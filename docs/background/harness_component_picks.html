@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness Component Picks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--code:#f6f8fa;--ink:#1c1d1f;--muted:#62656b;--line:#e3e3df;--accent:#0f7b6c;--accent-bg:#e3f4f0;
+--own:#0f7b6c;--own-bg:#e3f4f0;--bor:#2f6fd0;--bor-bg:#e6effc;--idea:#7a4cc2;--idea-bg:#f1eafb;--warn:#a65d00;--warn-bg:#fbefdc}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#141517;--panel:#1c1d20;--code:#0d1117;--ink:#e7e7e4;--muted:#9a9da3;--line:#2c2e33;--accent:#4fd1b5;--accent-bg:#14302b;
+--own:#4fd1b5;--own-bg:#14302b;--bor:#7fb0ff;--bor-bg:#17263d;--idea:#b893f0;--idea-bg:#2a2140;--warn:#f0b35a;--warn-bg:#3a2a12}}
+:root[data-theme="dark"]{--bg:#141517;--panel:#1c1d20;--code:#0d1117;--ink:#e7e7e4;--muted:#9a9da3;--line:#2c2e33;--accent:#4fd1b5;--accent-bg:#14302b;
+--own:#4fd1b5;--own-bg:#14302b;--bor:#7fb0ff;--bor-bg:#17263d;--idea:#b893f0;--idea-bg:#2a2140;--warn:#f0b35a;--warn-bg:#3a2a12}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.65 Inter,system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:40px 16px 90px} h1{font-size:32px;line-height:1.2;margin:8px 0 10px;letter-spacing:-.015em}
+h2{font-size:23px;margin:56px 0 8px;letter-spacing:-.01em;scroll-margin-top:16px} h3{font-size:18px;margin:0}
+p{margin:0 0 12px;max-width:820px} ul,ol{max-width:820px;padding-left:22px} li{margin:5px 0}
+code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.86em}
+p code,li code,td code{overflow-wrap:anywhere;background:var(--code);border:1px solid var(--line);padding:1px 5px;border-radius:4px}
+a{color:var(--accent)} .lede{color:var(--muted);font-size:17px;max-width:820px} .muted{color:var(--muted)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;color:var(--accent);background:var(--accent-bg)}
+.dec{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:6px;white-space:nowrap}
+.dec-own{color:var(--own);background:var(--own-bg)} .dec-borrow{color:var(--bor);background:var(--bor-bg)} .dec-idea{color:var(--idea);background:var(--idea-bg)} .dec-park{color:var(--muted);background:var(--code);border:1px solid var(--line)}
+.tablewrap{overflow-x:auto;margin:12px 0 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:600px} th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600} tr:last-child td{border-bottom:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin:16px 0;scroll-margin-top:16px}
+.card .tablewrap{background:var(--bg)} .chead{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.num{font:600 12px "JetBrains Mono",monospace;color:var(--muted)} .pick{background:var(--accent-bg);border-radius:8px;padding:10px 14px;max-width:none}
+.talk{font-size:14px;color:var(--muted);margin:0;max-width:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px} .box b{display:block;margin-bottom:4px} .box p{font-size:14px;margin:0}
+.big{font-size:28px;font-weight:700;line-height:1.1;color:var(--accent)}
+pre{margin:12px 0;background:var(--code);border:1px solid var(--line);border-radius:8px;overflow-x:auto}
+pre code{display:block;padding:13px 15px;font-size:12.8px;line-height:1.6;white-space:pre}
+.warn{background:var(--warn-bg);border-left:3px solid var(--warn);border-radius:0 10px 10px 0;padding:12px 18px;margin:14px 0} .warn p{margin:0;max-width:none}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px} .toc a{font-size:13px;color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--panel);padding:4px 10px;border-radius:999px}
+</style></head><body><main>
+<span class="pill">Revision 7 · checked against latest releases · 25 Oct 2026</span>
+<h1>Which pieces to own, which to borrow</h1>
+<p class="lede">An assessment of each agent-harness component across LangChain/LangGraph, Google ADK 2, Microsoft Agent Framework, Pydantic AI and OpenAI Agents SDK, plus the standalone standards (MCP, AG-UI, OpenTelemetry), checked against 12-Factor Agents and Dex Horthy's talk. Every pick sits in our framework-free core or behind a port, so it works under any runtime. Revisions 3 and 4 add the execution contract, sub-agents and fan-out, approval binding, security, skills and AG-UI events, each backed by crash tests on LangGraph. Evals are out of scope.</p>
+<div class="toc"><a href="#changes">What changed</a><a href="#trunk">Final position</a><a href="#rings">Kernel &amp; extensions</a><a href="#summary">Summary</a><a href="#landscape">Deep-agent harnesses</a><a href="#principles">Principles</a><a href="#bakeoff">Head-to-head</a><a href="#components">Components</a><a href="#proof">Evidence</a><a href="#compat">Compatibility today</a><a href="#layout">Layout</a><a href="#plan">Adoption order</a><a href="#risks">Risks</a><a href="#sources">Sources</a></div>
+
+<h2 id="changes">What changed</h2>
+<p><b>Revision 7</b> splits what we own into a small kernel and contract extensions, with a fixed order and fail-closed rules. <b>Revision 6</b> settles the trunk question (our loop stays; Pydantic AI owning it was rejected on debuggability), adds the gap list from comparing with Pydantic AI and its Harness, and records which Harness pieces work outside an agent. <b>Revision 5</b> surveys the deep-agent harnesses (Claude Agent SDK, Deep Agents, Pydantic AI Harness, OpenAI Agents SDK), adds the workspace and a three-part memory design, and raises one open question: whether Pydantic AI should be the trunk, with our runtime adapters on top of it. <b>Revision 4</b> adds skills, moves AG-UI from "later" to "now", parks A2A, and backs all three with a second crash-tested prototype (step 8). <b>Revision 3</b> folded in the external review and your point that sub-agents and fan-out are central to your work (step 7). Evals remain out of scope.</p>
+<div class="tablewrap"><table><thead><tr><th>Change</th><th>Source</th><th>Status</th></tr></thead><tbody>
+<tr><td><b>Rev 7.</b> Structure: kernel (~260 lines) + contract extensions (~250) + feature extensions; fixed-order pipeline; required guarantees fail closed; port wrappers vs pure hooks</td><td>Your proposal</td><td>Design; refactor is step 9</td></tr>
+<tr><td><b>Rev 6.</b> Final position: own the loop and execution contract; borrow everything else, as code where standalone, as design otherwise</td><td>Your decision</td><td>Decided</td></tr>
+<tr><td><b>Rev 6.</b> Eight gaps vs Pydantic AI + Harness: sandbox, guardrails, run context, steering, spend limits, model fallback, ask-user, token streaming</td><td>Comparison</td><td>Planned</td></tr>
+<tr><td><b>Rev 6.</b> Pi reviewed: confirms a small core works; its deliberate omissions (sub-agents, permissions, durability) are what our unattended agents need. New idea taken: forkable sessions</td><td>Your request</td><td>Research</td></tr>
+<tr><td><b>Rev 6.</b> Harness probed outside an agent: detectors, compaction, memory stores usable as code</td><td>Probe</td><td>Tested</td></tr>
+<tr><td><b>Rev 5.</b> Deep-agent harnesses compared; best idea taken from each</td><td>Your question</td><td>Research</td></tr>
+<tr><td><b>Rev 5.</b> New card: workspace (mounted virtual filesystem); memory card rewritten (semantic, episodic, procedural)</td><td>Your question</td><td>Design</td></tr>
+<tr><td><b>Rev 5.</b> Open question: Pydantic AI as the trunk</td><td>Your question</td><td>Settled in rev 6: rejected</td></tr>
+<tr><td><b>Rev 4.</b> New card: skills (open <code>SKILL.md</code> format, our own loader modelled on Deep Agents, snapshot by hash, per-agent skills, trust levels)</td><td>Your request</td><td>Built and crash-tested</td></tr>
+<tr><td><b>Rev 4.</b> AG-UI 1.0 now: our runtime writes events to an outbox; sub-agent and interrupt events used natively</td><td>Your request</td><td>Built and crash-tested</td></tr>
+<tr><td><b>Rev 4.</b> New card: A2A, parked, with the seam for it named</td><td>Your request</td><td>Decided</td></tr>
+<tr><td><b>Rev 4.</b> Fix: approvals scoped to thread and sub-agent (a second run was being auto-approved)</td><td>Step 8 test</td><td>Fixed in steps 7 and 8</td></tr>
+<tr><td><b>Rev 4.</b> Fix: tool names an agent wasn't given are rejected before the tool layer</td><td>Step 8 review</td><td>Fixed</td></tr>
+<tr><td><b>Rev 3.</b> New card: execution contract (effect ids, durable steps, at-least-once, idempotency ledger, <code>unknown_outcome</code>)</td><td>Review</td><td>Built and crash-tested</td></tr>
+<tr><td>New card: sub-agents and fan-out (<code>RunAgent</code>, list of effects, listed-order join)</td><td>Your use of sub-agents</td><td>Built and crash-tested</td></tr>
+<tr><td>Approvals bound to call id + argument hash + approver + expiry; edited args need a new approval</td><td>Review</td><td>Built and tested</td></tr>
+<tr><td>Host-side approval store, recorded before resuming</td><td>Crash test</td><td>Built and tested</td></tr>
+<tr><td>Versioned agent state separate from the transcript; artifacts by reference</td><td>Review</td><td>State done; artifacts next</td></tr>
+<tr><td>Lossless messages (<code>provider_raw</code>); processors build a model view, never rewrite the transcript</td><td>Review</td><td>Type done; processors next</td></tr>
+<tr><td>Full <code>ModelResult</code> and <code>ModelRequest</code> with a stable execution id; async port</td><td>Review</td><td>Built (scripted model)</td></tr>
+<tr><td><code>ToolSpec</code> gains risk, approval, idempotency (timeout and attempts next); retries in one layer only</td><td>Review</td><td>Partly built</td></tr>
+<tr><td>New card: security and policy, MCP annotations treated as untrusted</td><td>Review</td><td>Design only</td></tr>
+<tr><td>Telemetry: message content off by default; one source of model spans</td><td>Review</td><td>Design only</td></tr>
+<tr><td>Correction: AG-UI 1.0 has 31 event types, not 38 (I had counted an older release); AG-UI deferred until a UI exists</td><td>Review</td><td>Corrected</td></tr>
+<tr><td>Postgres checkpointer before any custom thread store</td><td>Review</td><td>Adopted</td></tr>
+</tbody></table></div>
+
+
+<h2 id="trunk">Decided: own the loop, borrow everything else</h2>
+<p>Revision 5 asked whether Pydantic AI should own the loop, with our runtime adapters plugged in underneath it. Pydantic AI does allow that: its durability is pluggable, with a documented backend API. We decided against it, because the goal of control is <b>debuggability</b>: when something fails, it should fail in code we wrote and can replay.</p>
+<div class="tablewrap"><table><thead><tr><th></th><th>Our loop (decided)</th><th>Pydantic AI owns the loop (rejected)</th></tr></thead><tbody>
+<tr><td>Code on the path from model answer to saved checkpoint</td><td>~1,100 lines of ours (incl. ledger, skills, event outbox)</td><td>~30,000 lines of theirs (loop ~12k, capabilities ~11.5k, engine-independent durability ~6k) + ~600 of ours</td></tr>
+<tr><td>Release cadence of that code</td><td>Ours</td><td>51 releases in 3 months (~4 a week); 2.0 shipped June 2026</td></tr>
+<tr><td>Where our tests found bugs</td><td colspan="2">All four at the loop–runtime seam or in approval logic: exactly the part that would move into their code</td></tr>
+<tr><td>Features</td><td>Borrowed piece by piece (see below)</td><td>All of the Harness at once</td></tr>
+</tbody></table></div>
+<p><b>Then borrow as much as possible.</b> We installed Pydantic AI Harness 0.61 and called its pieces outside a Pydantic AI agent:</p>
+<div class="tablewrap"><table><thead><tr><th>Piece</th><th>Result outside an agent</th><th>Decision</th></tr></thead><tbody>
+<tr><td>Redaction detectors</td><td>Plain functions; redacted an email and an Anthropic key; <b>missed an Australian mobile</b> with default patterns</td><td>Borrow code; add patterns</td></tr>
+<tr><td>Compaction (<code>compact_now</code>)</td><td><code>ClearToolResults</code>: 18k → 6k tokens on a 6-query history; summarising strategy didn't trigger with our settings</td><td>Borrow code; tune</td></tr>
+<tr><td>Memory stores</td><td>Write and read work; a write on a stale version is rejected</td><td>Borrow code</td></tr>
+<tr><td>Sandbox backends, spend stores, overflow store, ask-user types, conversation-search store</td><td>Standalone APIs; not run yet (no Docker here; budget scope expects their run context)</td><td>Borrow code, after a check</td></tr>
+<tr><td>Guardrail hooks, system reminders, trajectory judge, advisor, sub-agents, planning, cache monitor</td><td>Capabilities: only run inside a Pydantic AI agent</td><td>Copy design</td></tr>
+</tbody></table></div>
+<p><b>Gaps found by comparing with Pydantic AI and the Harness</b>, now in the plan: code sandbox, guardrails and redaction, run context passed to tools, steering (reminders, judge), spend limits across runs, model fallback and an advisor, an ask-the-user tool, token streaming to the UI; smaller: tool search, cache-break detection, prompt-injection defence.</p>
+<div class="warn"><p><b>Review points.</b> Revisit the split if the core passes ~3,000–4,000 lines, if we're rebuilding most of an existing Harness feature rather than copying its idea, if harness work outweighs agent work, or if we need something genuinely complex: borrow it, don't build it. Open item: use Pydantic AI's message types as our transcript (data, not control flow), pending a round-trip test.</p></div>
+
+
+<h2 id="rings">Structure: a kernel, contract extensions, feature extensions</h2>
+<p>Like Pi, we keep the core of the core small and push everything else into extensions. Unlike Pi, the guarantees our unattended agents need (no duplicate actions, bound approvals, crash recovery) are extensions an agent <em>must</em> load when its tools need them.</p>
+<div class="tablewrap"><table><thead><tr><th>Ring</th><th>Contents</th><th>Size (step 8)</th><th>Who loads it</th></tr></thead><tbody>
+<tr><td><b>0 · Kernel</b> (own)</td><td>Effect types and ids; <code>decide</code>/<code>fold</code>; batch runner (start in listed order, join by id, siblings finish before a pause, unknown effects fail); sub-agent effect; error kinds; run context; ports; extension pipeline</td><td>~260 lines (<code>types</code>, <code>ports</code>, <code>loop</code>)</td><td>Every agent</td></tr>
+<tr><td><b>1 · Contract extensions</b> (own)</td><td>Idempotency ledger and <code>unknown_outcome</code>; approvals (argument binding, per-run store); version pinning; tool permissions; exactly-once event outbox</td><td>~250 lines, already separate modules</td><td>Required when an agent's tools need them</td></tr>
+<tr><td><b>2 · Feature extensions</b></td><td>Skills, workspace, memory, compaction, guardrails, sandbox, budgets, reminders, ask-user: borrowed code or copied designs</td><td>Skills 135 lines; rest planned</td><td>Per agent</td></tr>
+<tr><td>Ports and runtime adapters</td><td>Model access, tool schemas, MCP, AG-UI types, OpenTelemetry; LangGraph, ADK, MAF adapters</td><td>Adapters ~140 lines</td><td>Per deployment</td></tr>
+</tbody></table></div>
+<div class="warn"><p><b>Two rules.</b> (1) <b>Fixed order, set by the kernel</b>, for every tool call: allowlist → guardrails → approval → ledger → tool → redact result → events. Extensions never order themselves, because behaviour that depends on how extensions happen to combine is the debuggability problem we rejected Pydantic AI for. (2) <b>Required guarantees fail closed:</b> an agent with an irreversible tool won't start without the ledger; one with an approval-gated tool won't start without approvals. A read-only agent loads neither.</p></div>
+<p><b>Port wrappers vs pure hooks.</b> Extensions that do I/O (ledger, outbox, sandbox, stores) wrap ports and run inside durable steps, so a replay doesn't repeat them. Extensions that decide (policy, reminders, model-view processors) are pure hooks in the loop and must be deterministic, so a replay makes the same choices. Pydantic AI's Temporal integration has the same rule for the same reason.</p>
+<pre><code>class Extension(Protocol):
+    name: str
+    provides: frozenset[str] = frozenset()                     # e.g. {"idempotency"} or {"approval"}
+    def wrap_tools(self, tools: ToolPort) -&gt; ToolPort: ...      # I/O, inside durable steps
+    def wrap_model(self, model: ModelPort) -&gt; ModelPort: ...
+    def model_view(self, messages: list) -&gt; list: ...           # pure
+    def check(self, effect, state) -&gt; Allow | Block | NeedsApproval: ...   # pure, fixed order</code></pre>
+<div class="tablewrap"><table><thead><tr><th>Agent</th><th>Extensions it loads</th></tr></thead><tbody>
+<tr><td>Read-only analyst sub-agent</td><td>Outbox (+ skills)</td></tr>
+<tr><td>Fixer sub-agent</td><td>Approvals, ledger, outbox</td></tr>
+<tr><td>Video agent</td><td>Ledger, approvals, budgets, workspace, outbox; async sub-agents from the kernel</td></tr>
+<tr><td>Software factory</td><td>Approvals, ledger, sandbox, workspace, reminders, outbox</td></tr>
+</tbody></table></div>
+
+<p class="muted">The one-page version with the full decision register is <a href="harness_brief.html">harness_brief.html</a>.</p>
+<h2 id="summary">The picks at a glance</h2>
+<p><span class="dec dec-own">Own</span> = write it ourselves. <span class="dec dec-park">Park</span> = not now; the seam for it is named. <span class="dec dec-idea">Own, copying an idea</span> = write it ourselves, modelled on the best design found. <span class="dec dec-borrow">Borrow</span> = use the library, wrapped behind one module of ours.</p>
+<div class="tablewrap"><table><thead><tr><th>Component</th><th>Decision</th><th>Pick</th></tr></thead><tbody><tr><td><a href="#loop">Agent loop & control flow</a></td><td><span class="dec dec-idea">Own, copying an idea</span></td><td>Our own loop: <code>decide()</code> returns a list of effects (one, or several to run in parallel); the core runs the batch, joins results in listed order and folds them.</td></tr><tr><td><a href="#execution">Execution contract (what survives a crash)</a></td><td><span class="dec dec-own">Own</span></td><td>Written down and tested: every effect has a stable <code>effect_id</code>; every model call, tool call and sub-agent is its own durable step; a step that was running when the process died runs again (at-least-once); side-effecting tools are protected by an idempotency key (thread id + effect path) and a ledger; a call whose outcome can't be known is reported as <code>unknown_outcome</code> and never blindly retried.</td></tr><tr><td><a href="#subagents">Sub-agents & fan-out</a></td><td><span class="dec dec-idea">Own, copying an idea</span></td><td><code>decide()</code> returns a <em>list</em> of effects; the core starts them in listed order, runs them concurrently and joins the results by effect id in that same order.</td></tr><tr><td><a href="#messages">Messages & content model</a></td><td><span class="dec dec-idea">Own, copying an idea</span></td><td>Our own <code>Msg</code> v2: a role plus type-tagged parts shaped after LangChain's v1 content blocks, and a <code>provider_raw</code> field that keeps the provider's original blocks verbatim (e.g.</td></tr><tr><td><a href="#state">Agent state & artifacts</a></td><td><span class="dec dec-own">Own</span></td><td>Three separate things: the transcript (append-only messages), a small versioned <code>AgentState</code> (plan, approvals granted, counters; carries a <code>v</code> field and an upgrade function), and artifacts (tables, files, query results) stored outside the thread and referenced by id.</td></tr><tr><td><a href="#model">Model access (ModelPort)</a></td><td><span class="dec dec-borrow">Borrow</span></td><td>Default <code>ModelPort</code>: Pydantic AI's standalone model layer (<code>pydantic_ai.direct</code>), behind an <em>async</em> port that takes a <code>ModelRequest</code> (messages, tools, settings, a stable <code>execution_id</code>) and returns a full <code>ModelResult</code> (message, finish reason, usage, response id, provider metadata).</td></tr><tr><td><a href="#tools">Tool definitions & schemas</a></td><td><span class="dec dec-borrow">Borrow</span></td><td>Borrow Pydantic AI's schema builder (<code>Tool(fn).tool_def</code>) for the JSON schema.</td></tr><tr><td><a href="#errors">Tool errors & retries</a></td><td><span class="dec dec-idea">Own, copying an idea</span></td><td>Own code.</td></tr><tr><td><a href="#structured">Structured output</a></td><td><span class="dec dec-own">Own</span></td><td>Pydantic models as the contract.</td></tr><tr><td><a href="#hitl">Human-in-the-loop & approvals</a></td><td><span class="dec dec-idea">Own, copying an idea</span></td><td>An approval authorises one exact call: the request carries the tool call id and a hash of its arguments; the decision must carry the same hash plus the approver and an expiry, or it's treated as stale and the agent asks again.</td></tr><tr><td><a href="#context">Context management</a></td><td><span class="dec dec-idea">Own, copying an idea</span></td><td>History processors are pure functions that build the <em>model view</em> for one call (trim, compact old tool results, clear resolved errors).</td></tr><tr><td><a href="#workspace">Workspace (virtual filesystem)</a></td><td><span class="dec dec-idea">Own, copying an idea</span></td><td>One file tree for the agent, built from mounts declared up front: <code>/skills</code> (read-only, pinned at run start), <code>/memories</code> (per user; writes go through the ledger), <code>/artifacts</code> (large results by reference, shared across sub-agents), <code>/scratch</code> (kept in thread state).</td></tr><tr><td><a href="#skills">Skills</a></td><td><span class="dec dec-idea">Own, copying an idea</span></td><td>Use the open Agent Skills format (a folder with <code>SKILL.md</code>: name and description up top, instructions below, optional <code>references/</code> and <code>scripts/</code>) and our own small loader, modelled on Deep Agents.</td></tr><tr><td><a href="#retrieval">Memory & retrieval</a></td><td><span class="dec dec-own">Own</span></td><td>Three kinds of memory, each with its own write path.</td></tr><tr><td><a href="#mcp">MCP tools</a></td><td><span class="dec dec-borrow">Borrow</span></td><td>Official <code>mcp</code> SDK (2.3) as a client behind <code>ToolPort</code>.</td></tr><tr><td><a href="#security">Security & policy</a></td><td><span class="dec dec-own">Own</span></td><td>Policy enforced by the host, outside the model: per-agent tool allowlists, a risk level on every tool, approval for irreversible ones, secrets never placed in context, and code execution only in a sandbox.</td></tr><tr><td><a href="#events">Streaming & UI events (AG-UI)</a></td><td><span class="dec dec-borrow">Borrow</span></td><td>AG-UI 1.0 now, emitted by our runtime rather than a framework adapter.</td></tr><tr><td><a href="#a2a">Agent-to-agent protocol (A2A)</a></td><td><span class="dec dec-park">Park</span></td><td>Not now.</td></tr><tr><td><a href="#tracing">Observability</a></td><td><span class="dec dec-borrow">Borrow</span></td><td>Own the span structure, borrow the standard: OpenTelemetry with the GenAI conventions.</td></tr><tr><td><a href="#durability">Durability & persistence (Runtime)</a></td><td><span class="dec dec-own">Own</span></td><td>Our <code>Runtime</code> interface.</td></tr><tr><td><a href="#prompts">Prompts</a></td><td><span class="dec dec-own">Own</span></td><td>Prompts as code in each agent's brain (templates + tests).</td></tr><tr><td><a href="#cost">Cost, budgets & usage</a></td><td><span class="dec dec-borrow">Borrow</span></td><td>Token usage from the model port; prices from <code>genai-prices</code>; a budget policy in the core loop that stops or escalates.</td></tr></tbody></table></div>
+<div class="grid">
+  <div class="box"><b>Core dependencies</b><div class="big">1</div><p>Pydantic only. No agent framework or SDK in <code>core/</code>.</p></div>
+  <div class="box"><b>Borrowed at the edges</b><div class="big">6</div><p>Pydantic AI (model layer, tool schemas), Anthropic SDK, official MCP SDK, AG-UI 1.0, OpenTelemetry, genai-prices; plus the open Agent Skills format. LangChain kept as a fallback model port.</p></div>
+  <div class="box"><b>Runtimes</b><div class="big">1 active</div><p>LangGraph on a Postgres checkpointer, with the ledger and approval store beside it. ADK 2 and MS Agent Framework proven and parked.</p></div>
+  <div class="box"><b>Crash-tested</b><div class="big">22/22</div><p>Fan-out with two sub-agents and a tool, a skill, an approval, an irreversible action, AG-UI events, five hard kills: no finished work re-ran, one side effect, events seen once.</p></div>
+</div>
+
+
+<h2 id="landscape">Deep-agent harnesses compared</h2>
+<p>The "deep agent" shape (planning, a filesystem, sub-agents, skills, memory, compaction, a sandbox) is now the standard harness design. Five implementations exist, plus Pi as the deliberately minimal counterpoint; we copy the best idea from each.</p>
+<div class="tablewrap"><table><thead><tr><th>Implementation</th><th>By</th><th>What's in it</th><th>Best idea to borrow</th></tr></thead><tbody>
+<tr><td>Claude Agent SDK</td><td>Anthropic</td><td>Claude Code's harness as a library: file tools, sub-agents, skills, <code>CLAUDE.md</code>, compaction, hooks. Claude only; runs in a sandbox</td><td>Memory tool command set; context editing; server-side compaction</td></tr>
+<tr><td>Deep Agents</td><td>LangChain</td><td>Virtual filesystem with swappable storage and path permissions; <code>task</code> sub-agents (isolated or forked, plus async); skills; <code>AGENTS.md</code>; scoped long-term memory; summarisation; sandboxes</td><td>Storage routing, memory scoping, async sub-agents, consolidation agent</td></tr>
+<tr><td>Pydantic AI Harness</td><td>Pydantic (official)</td><td>Skills, FileSystem, Planning, Subagents, Dynamic Workflow, Memory, Conversation Search, Compaction, Tool Output Limits, Shell, Sandboxes, Code Mode, Spend Limits, Prompt Injection Defender</td><td>The most ideas: bounded memory + search, tiered compaction, output spill-to-file, cache-safe plan reminders, call budgets</td></tr>
+<tr><td>pydantic-deep</td><td>Vstorm (community)</td><td>Deep Agents' feature set on Pydantic AI</td><td>Superseded by the official Harness</td></tr>
+<tr><td>Pi</td><td>Mario Zechner; Earendil since Apr 2026 (TypeScript)</td><td>Minimal by design: <code>read</code>, <code>write</code>, <code>edit</code>, <code>bash</code>; system prompt and tools under 1,000 tokens; no sub-agents, plan mode or permission prompts (add via extensions); sessions as a JSONL tree you can fork; MCP via Codemode since 1.0 (Oct 2026); Pi Durable for checkpointed agents</td><td>Small core + extensions; full visibility of what the model sees; forkable sessions</td></tr>
+<tr><td>OpenAI Agents SDK</td><td>OpenAI (Apr 2026)</td><td><code>SandboxAgent</code>, <code>Manifest</code>, memory, skills, <code>AGENTS.md</code>, snapshot and rehydration; sub-agents were "what's next" at launch</td><td>Declaring the workspace up front</td></tr>
+</tbody></table></div>
+
+
+<h2 id="bakeoff">Head-to-head: Pydantic AI vs LangChain vs LiteLLM</h2>
+<p>Run against a fake Anthropic Messages API that records each request and replays scripted responses (including thinking blocks with signatures, cache-token usage, an overloaded 529 and a 400). Each library ran in its own clean environment on the Anthropic SDK version it officially supports.</p>
+<div class="tablewrap"><table><thead><tr><th>Model-port test</th><th>Pydantic AI 2.61</th><th>LangChain 1.7.6</th><th>LiteLLM 1.106</th></tr></thead><tbody>
+<tr><td>Request shape (system field, tool_use, 2 results in one turn)</td><td>✅</td><td>✅</td><td>✅</td></tr>
+<tr><td>Parse text, tool calls, usage incl. cache read/write</td><td>✅</td><td>✅</td><td>✅</td></tr>
+<tr><td>Thinking block + signature kept and resent</td><td>✅</td><td>✅</td><td>✅</td></tr>
+<tr><td>Prompt caching on system, tools, messages</td><td>✅ typed settings</td><td>✅ raw <code>cache_control</code> blocks</td><td>✅ raw <code>cache_control</code> blocks</td></tr>
+<tr><td>Retry on 529 by default</td><td>✅ 2 requests</td><td>✅ 2 requests</td><td>❌ 1 request; opt-in <code>num_retries</code></td></tr>
+<tr><td>400 mapped to a typed error</td><td>✅ <code>ModelHTTPError</code></td><td>✅ <code>AnthropicInvalidRequestError</code></td><td>✅ <code>BadRequestError</code></td></tr>
+<tr><td>Clean install works</td><td>✅</td><td>✅</td><td>❌ needs undeclared <code>mcp</code>, <code>tenacity</code></td></tr>
+<tr><td>Anthropic SDK 2.x / OpenAI SDK 3.x</td><td>✅ / ✅</td><td>❌ (&lt;2) / —</td><td>— / ❌ (&lt;3)</td></tr>
+<tr><td>Packages in a clean env / cold import</td><td>24 / 1.4 s</td><td>41 / 1.4 s</td><td>76 / 2.7 s</td></tr>
+<tr><td>Default <code>max_tokens</code></td><td>Model max; streams long requests automatically</td><td>Model max (64k)</td><td>Model max (64k)</td></tr>
+<tr><td>Monthly downloads (PyPI)</td><td>24M (<code>pydantic-ai-slim</code>)</td><td>18M (<code>langchain-anthropic</code>)</td><td>92M</td></tr>
+</tbody></table></div>
+<div class="tablewrap"><table><thead><tr><th>Criterion</th><th>Pydantic AI</th><th>LangChain</th><th>LiteLLM</th></tr></thead><tbody>
+<tr><td>1. Fitness (tests above)</td><td>High</td><td>High</td><td>Medium (retry default)</td></tr>
+<tr><td>2. Runtime independence</td><td>High (direct API)</td><td>High (chat model)</td><td>High</td></tr>
+<tr><td>3. Currency &amp; packaging health</td><td>High</td><td>Medium (SDK pin, temporary)</td><td>Low (undeclared deps, SDK pin)</td></tr>
+<tr><td>4. Adoption</td><td>Medium</td><td>High (ecosystem)</td><td>High</td></tr>
+<tr><td>5. Footprint &amp; swap cost</td><td>High</td><td>Medium</td><td>Low</td></tr>
+<tr><td>Tool schemas (separate test)</td><td>High: all docstring styles</td><td>Low: Google style only, errors otherwise</td><td>— (no builder)</td></tr>
+</tbody></table></div>
+<div class="warn"><p><b>Honest verdict.</b> For the model port, Pydantic AI vs LangChain is close: they tied on every functional test, and LangChain has the bigger ecosystem. Pydantic AI wins on SDK currency, typed coverage of Anthropic features and footprint, so it's the default, with a LangChain port kept ready (the converter already exists). For tool schemas the gap is real and measured. LiteLLM's high download count reflects its proxy/gateway use; as an in-process model port its defaults and packaging were the weakest.</p></div>
+
+
+<h2 id="principles">Principles applied (12-Factor Agents and the talk)</h2>
+<ul>
+  <li><b>Agents are mostly software.</b> Small LLM loops (roughly 3–20 steps) embedded in deterministic workflows. Our loop is the small loop; a plain workflow can sit around it.</li>
+  <li><b>LLMs are stateless functions; the tokens you send are the main lever.</b> Own prompts and the context window (factors 2 and 3): hence an owned message type, history processors, and a model layer that adds nothing hidden.</li>
+  <li><b>Own your state and control flow</b> (factors 5, 8 and 12): our loop, the thread as the state, <code>decide()</code> as the reducer.</li>
+  <li><b>Pause between choosing a tool and running it</b> (factors 6 and 7): approval policies and a human-contact tool; decisions recorded as structured input in the thread.</li>
+  <li><b>Errors go back into context, then get cleaned up</b> (factor 9 and the talk), with a limit of about three consecutive failures.</li>
+  <li><b>Accuracy is a performance metric; 90% isn't customer-ready.</b> Evals are out of scope here (handled by your separate eval frameworks); this design's job is complete, portable traces for them to consume.</li>
+  <li><b>Build memory yourself; guard MCP inside your own loop</b> (talk Q&amp;A).</li>
+  <li><b>Frameworks are fine where they don't hide what you need to see.</b> That is exactly the borrow-at-the-edges rule: borrow leaves, never the trunk.</li>
+</ul>
+
+<h2 id="components">Component by component</h2>
+
+<section class="card" id="loop">
+  <div class="chead"><span class="num">01</span><h3>Agent loop & control flow</h3><span class="dec dec-idea">Own, copying an idea</span></div>
+  <p class="pick"><b>Pick.</b> Our own loop: <code>decide()</code> returns a list of effects (one, or several to run in parallel); the core runs the batch, joins results in listed order and folds them. Policy hooks around it (max steps, budget, approval rules, redaction). An unknown effect type raises immediately.</p>
+  <p><b>Why.</b> This is the one piece every framework does differently and the one 12-Factor and the talk say to own. Our loop is ~25 lines and already runs on four runtimes. Pydantic AI's <em>capabilities</em> and LangChain's <em>middleware</em> show the right extension shape (hooks around the loop), but both only work inside their own agent runtime, so we copy the idea, not the code.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>LangGraph / LangChain</td><td>Graph edges, or <code>create_agent</code> + middleware</td><td>Runtime-bound</td></tr><tr><td>Google ADK 2</td><td>LlmAgent loop; dynamic workflows in plain Python</td><td>Runtime-bound</td></tr><tr><td>MS Agent Framework</td><td>ChatAgent loop; functional or graph workflows</td><td>Runtime-bound</td></tr><tr><td>Pydantic AI</td><td>Agent graph (request → call tools → …) + 40 capability modules</td><td>Runtime-bound</td></tr><tr><td>12-Factor</td><td>A <code>while True</code> switch on the model's next step; break to wait</td><td>Principle</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factor 8 (own your control flow); talk: "Own your state and control flow", "agents are mostly software", and small loops embedded inside deterministic workflows.</p>
+</section>
+<section class="card" id="execution">
+  <div class="chead"><span class="num">02</span><h3>Execution contract (what survives a crash)</h3><span class="dec dec-own">Own</span></div>
+  <p class="pick"><b>Pick.</b> Written down and tested: every effect has a stable <code>effect_id</code>; every model call, tool call and sub-agent is its own durable step; a step that was running when the process died runs again (at-least-once); side-effecting tools are protected by an idempotency key (thread id + effect path) and a ledger; a call whose outcome can't be known is reported as <code>unknown_outcome</code> and never blindly retried.</p>
+  <p><b>Why.</b> This was the review's main point and the gap in revision 2: "durable" meant little until we said which work can repeat. The crash tests showed it precisely. Finished steps never re-ran after a hard kill; the one step in flight did. For reads that costs a repeat; for a model call it costs tokens; for a payment or a campaign pause it would be a duplicate, which is what the key and ledger prevent. No framework gives this contract for free: LangGraph, ADK, MS Agent Framework, Temporal and DBOS all replay or retry steps, and all of them leave side-effect idempotency to you.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Our contract (step 7)</td><td>Effect ids, durable steps, idempotency key + ledger, <code>unknown_outcome</code></td><td>✅ Own</td></tr><tr><td>LangGraph functional API</td><td>Durable <code>@task</code> results; re-runs a task that didn't finish</td><td>Provides the steps</td></tr><tr><td>Temporal / DBOS</td><td>Activities / steps retried at-least-once; idempotency is yours</td><td>Same contract</td></tr><tr><td>Stripe-style Idempotency-Key</td><td>The external API dedupes repeated requests</td><td>Ask for it per tool</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factor 6 (launch, pause, resume with simple APIs) and factor 12 (stateless reducer): pausing and resuming is only simple if a resume can never repeat an action.</p>
+</section>
+<section class="card" id="subagents">
+  <div class="chead"><span class="num">03</span><h3>Sub-agents & fan-out</h3><span class="dec dec-idea">Own, copying an idea</span></div>
+  <p class="pick"><b>Pick.</b> <code>decide()</code> returns a <em>list</em> of effects; the core starts them in listed order, runs them concurrently and joins the results by effect id in that same order. A sub-agent is one more effect, <code>RunAgent(agent, task)</code>: its own small input, its own context and step budget, its own durable namespace, and a plain result back. A model can ask for one through a "delegate" tool, but the harness runs it.</p>
+  <p><b>Why.</b> This is how your growth agent's root-cause investigation worked: a checklist of independent checks (decomposition, experiment lookup, evidence, data quality) run in parallel and joined deterministically. Every framework has a version (LangGraph <code>Send</code> and subgraphs, ADK <code>ParallelAgent</code> and <code>AgentTool</code>, MS Agent Framework concurrent workflows and agents-as-tools, OpenAI Agents <code>as_tool()</code> and handoffs, Claude Agent SDK subagents), but each is tied to its runtime. Owning it costs about 40 lines. The tests found one trap that would have been silent: in LangGraph's functional API, cached results are matched to calls by call order within a parent, so two children running in parallel under one parent got each other's results after a resume. Running each child inside its own <code>@task</code> fixed it, and the adapter now always does that.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Our <code>RunAgent</code> + batch join</td><td>Listed-order join; child namespace; works on any runtime</td><td>✅ Own</td></tr><tr><td>LangGraph</td><td><code>Send</code>, subgraphs, parallel <code>@task</code>s</td><td>Runtime; use nested tasks</td></tr><tr><td>Google ADK 2</td><td><code>ParallelAgent</code>, <code>AgentTool</code></td><td>Runtime-bound</td></tr><tr><td>MS Agent Framework</td><td>Concurrent workflows, agent as tool, handoff</td><td>Runtime-bound</td></tr><tr><td>OpenAI Agents / Claude Agent SDK</td><td><code>as_tool()</code> and handoffs / subagents via a task tool</td><td>Reference</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk: small, focused agents (3–20 steps) inside deterministic workflows. Fan-out with a deterministic join is exactly that shape.</p>
+</section>
+<section class="card" id="messages">
+  <div class="chead"><span class="num">04</span><h3>Messages & content model</h3><span class="dec dec-idea">Own, copying an idea</span></div>
+  <p class="pick"><b>Pick.</b> Our own <code>Msg</code> v2: a role plus type-tagged parts shaped after LangChain's v1 content blocks, and a <code>provider_raw</code> field that keeps the provider's original blocks verbatim (e.g. Claude's thinking block and signature), so a round trip is lossless. Stored as versioned JSON.</p>
+  <p><b>Why.</b> Every framework defines its own message classes and none accepts another's. LangChain's v1 content blocks are the most deliberately <em>provider-neutral</em> design (14 block types, including a <code>NonStandardContentBlock</code> for anything unrecognised), so copying that shape makes conversion near one-to-one. Owning the type keeps the centre stable; storing plain JSON avoids the module-path trap we found with LangGraph's serializer.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>LangChain 1.7</td><td>Class per role + 14 standard content block types</td><td>Copy the shape</td></tr><tr><td>google-genai (ADK)</td><td><code>Content(role=user|model, parts)</code>; tool results need the tool name</td><td>Converter only</td></tr><tr><td>MS Agent Framework</td><td><code>Message(role, contents)</code>, 26 content types</td><td>Converter only</td></tr><tr><td>Pydantic AI 2.61</td><td><code>ModelRequest</code>/<code>ModelResponse</code> + ~25 part types (thinking, retry, compaction)</td><td>Converter; borrow ideas</td></tr><tr><td>OpenAI Agents 0.24</td><td>Run items (tool call, approval, reasoning, compaction)</td><td>Reference only</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factor 3 (own your context window) and factor 5 (the thread is the state): messages are the thread, so they must be ours and durable.</p>
+</section>
+<section class="card" id="state">
+  <div class="chead"><span class="num">05</span><h3>Agent state & artifacts</h3><span class="dec dec-own">Own</span></div>
+  <p class="pick"><b>Pick.</b> Three separate things: the transcript (append-only messages), a small versioned <code>AgentState</code> (plan, approvals granted, counters; carries a <code>v</code> field and an upgrade function), and artifacts (tables, files, query results) stored outside the thread and referenced by id.</p>
+  <p><b>Why.</b> Revision 2 used the message list as the whole state. The review pointed out that a sub-agent's 50,000-row result or a chart doesn't belong in the context window, and that state the code relies on (which calls are approved) shouldn't be inferred from messages. Step 7 implements the versioned state and keeps approvals out of the transcript; artifacts by reference are the next piece.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Step 7 state</td><td><code>{v, messages, approved, asks}</code></td><td>Done (partial)</td></tr><tr><td>Artifacts by reference</td><td>Store blob, put id + summary in context</td><td>Next</td></tr><tr><td>LangGraph / ADK state</td><td>Channels / session state, runtime-bound</td><td>Reference</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factor 5 (unify execution state and business state) with factor 3 (own the context window): one source of truth, but not everything goes into the prompt.</p>
+</section>
+<section class="card" id="model">
+  <div class="chead"><span class="num">06</span><h3>Model access (ModelPort)</h3><span class="dec dec-borrow">Borrow</span></div>
+  <p class="pick"><b>Pick.</b> Default <code>ModelPort</code>: Pydantic AI's standalone model layer (<code>pydantic_ai.direct</code>), behind an <em>async</em> port that takes a <code>ModelRequest</code> (messages, tools, settings, a stable <code>execution_id</code>) and returns a full <code>ModelResult</code> (message, finish reason, usage, response id, provider metadata). Keep a LangChain port as a ready alternative. Not LiteLLM.</p>
+  <p><b>Why.</b> Head-to-head against a fake Anthropic API (same 6 tests, each library on the SDK version it supports): all three send identical requests, parse tool calls and cache-token usage identically, and resend Claude's thinking block with its signature. The differences: Pydantic AI and LangChain retry an overloaded (529) response by default; LiteLLM doesn't, and its <code>num_retries</code> needs <code>tenacity</code>, which it doesn't declare. A clean LiteLLM install also fails to import without <code>mcp</code>. Pydantic AI is on Anthropic SDK 2.x and OpenAI SDK 3.x today, exposes prompt caching and Anthropic's newest features as typed settings, and has the smallest footprint (24 packages vs 41 vs 76). LangChain's margin to Pydantic AI is small and partly temporary (its Anthropic SDK pin), so it stays the fallback.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Pydantic AI direct 2.61</td><td>6/6 tests; retries by default; typed caching settings; Anthropic SDK 2.x; 24 packages</td><td>✅ Default</td></tr><tr><td>LangChain (langchain-anthropic 1.7.6)</td><td>6/6 tests; retries by default; caching via raw blocks; Anthropic SDK &lt;2; 41 packages</td><td>Fallback port</td></tr><tr><td>LiteLLM 1.106</td><td>5/6 by default (no 529 retry); undeclared <code>mcp</code> and <code>tenacity</code>; OpenAI &lt;3; 76 packages</td><td>No</td></tr><tr><td>Raw Anthropic SDK 2.3</td><td>Full control; Claude only</td><td>Second port</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk: "LLMs are stateless functions" and the lever is the tokens you put in. The direct API sends only what we give it, which keeps factor 2 (own your prompts).</p>
+</section>
+<section class="card" id="tools">
+  <div class="chead"><span class="num">07</span><h3>Tool definitions & schemas</h3><span class="dec dec-borrow">Borrow</span></div>
+  <p class="pick"><b>Pick.</b> Borrow Pydantic AI's schema builder (<code>Tool(fn).tool_def</code>) for the JSON schema. Our <code>ToolSpec</code> adds the execution facts the loop needs: <code>risk</code> (read / write / irreversible), <code>requires_approval</code>, <code>idempotent</code> (honours an idempotency key), plus timeout and max attempts.</p>
+  <p><b>Why.</b> Tested on five functions covering enums, nested models, dates, bounds, optional values and four docstring styles. LangChain by default drops every parameter description; with <code>parse_docstring=True</code> it only understands Google-style docstrings and <b>raises errors</b> on NumPy style, Sphinx style, type-annotation descriptions without an <code>Args:</code> section, and functions with no docstring. Pydantic AI handled all five correctly. Argument validation is identical in both (same Pydantic errors, same coercion). This is the contract every tool exposes to the model, so robustness wins.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Pydantic AI <code>Tool</code></td><td>5/5 functions; all docstring styles; standard <code>$ref</code> for nested models</td><td>✅ Pick</td></tr><tr><td>LangChain <code>@tool</code> (default)</td><td>Parameter descriptions dropped; rejects functions without docstrings</td><td>No</td></tr><tr><td>LangChain <code>parse_docstring=True</code></td><td>Google style only; errors on 4 of 5 functions</td><td>No</td></tr><tr><td>google-genai / MAF / OpenAI Agents</td><td>Earlier test: dropped descriptions or forced defaults to required</td><td>No</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factor 4 (tools are just structured outputs): the schema is a contract the model reads, so description quality matters.</p>
+</section>
+<section class="card" id="errors">
+  <div class="chead"><span class="num">08</span><h3>Tool errors & retries</h3><span class="dec dec-idea">Own, copying an idea</span></div>
+  <p class="pick"><b>Pick.</b> Own code. Tool failures use four kinds: <code>invalid_args</code> and <code>retryable</code> (the model sees them and may retry, with a ~3-strike limit), <code>permanent</code>, and <code>unknown_outcome</code> (the action may have happened, so reconcile before any retry). Retry in one layer only: the provider SDK already retries transient API errors, so our loop and the durable engine must not add their own retries on top, or attempts multiply.</p>
+  <p><b>Why.</b> For tool errors both Pydantic AI (<code>ModelRetry</code>) and LangChain (<code>ToolException</code>) offer the same idea inside their own agents, so it's a few lines of our core either way. Argument validation errors look identical in both. For API failures, the bake-off showed the model layer matters: LiteLLM made a single attempt on a 529 unless configured.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Our taxonomy (step 7)</td><td>4 kinds; <code>unknown_outcome</code> never retried blindly</td><td>✅ Own</td></tr><tr><td>Pydantic AI</td><td><code>ModelRetry</code> → <code>RetryPromptPart</code></td><td>Copy idea</td></tr><tr><td>LangChain</td><td><code>ToolException</code> + <code>handle_tool_error</code></td><td>Reference</td></tr><tr><td>12-Factor</td><td>Factor 9: compact errors; ~3-strike limit</td><td>Principle</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk: feed errors back, but clean them up once a valid tool call occurs, so the context doesn't fill with failures.</p>
+</section>
+<section class="card" id="structured">
+  <div class="chead"><span class="num">09</span><h3>Structured output</h3><span class="dec dec-own">Own</span></div>
+  <p class="pick"><b>Pick.</b> Pydantic models as the contract. The final answer is itself a tool call (e.g. <code>final_answer</code> or <code>done_for_now</code>); validate with Pydantic and send validation errors back as a retry.</p>
+  <p><b>Why.</b> No library dependency: the final answer is one more tool call validated with Pydantic, so it works with any model port. Pydantic AI's output types and LangChain's <code>with_structured_output</code> are references only.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Pydantic AI</td><td>Output types: tool, native or prompted modes</td><td>Reference</td></tr><tr><td>LangChain</td><td><code>with_structured_output</code></td><td>Reference</td></tr><tr><td>12-Factor</td><td>Factor 7: always output structured intent, including <code>done_for_now</code></td><td>Principle</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk Q&A: constrained generation can hurt quality, so prefer tool-call-style outputs plus validation over forcing the grammar.</p>
+</section>
+<section class="card" id="hitl">
+  <div class="chead"><span class="num">10</span><h3>Human-in-the-loop & approvals</h3><span class="dec dec-idea">Own, copying an idea</span></div>
+  <p class="pick"><b>Pick.</b> An approval authorises one exact call: the request carries the tool call id and a hash of its arguments; the decision must carry the same hash plus the approver and an expiry, or it's treated as stale and the agent asks again. Edited arguments are a new action that needs a new approval. The host records every decision durably before resuming, scoped to one thread and one sub-agent's call, so an approval can never answer a different run. To a UI, a request is an AG-UI interrupt and a decision is an AG-UI resume entry.</p>
+  <p><b>Why.</b> Two findings changed this card. The review: an approval that isn't bound to the arguments can approve something different from what the person saw. The crash test: LangGraph saves a resume value along with the step's other pending writes, so a kill straight after the human answered lost the answer and the run asked again. That fails safe, but the person would be asked twice; recording decisions in our own store first, and re-answering only an identical request (same call, same hash, not expired), closed it. Pydantic AI's deferred-tools data shape is still the best reference.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Our binding (step 7)</td><td>Call id + args hash + approver + expiry; stale → ask again</td><td>✅ Own</td></tr><tr><td>Pydantic AI</td><td><code>ToolApproved</code> / <code>ToolDenied(message)</code></td><td>Copy shape</td></tr><tr><td>OpenAI Agents</td><td><code>needs_approval</code>; <code>ToolApprovalItem</code></td><td>Reference</td></tr><tr><td>LangGraph / ADK 2 / MAF</td><td><code>interrupt()</code> / <code>RequestInput</code> / <code>request_info</code></td><td>Runtime wait</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factors 6 and 7 and the talk: pause between tool selection and execution; contact humans via a tool; approval is structured input in the thread, not a side channel.</p>
+</section>
+<section class="card" id="context">
+  <div class="chead"><span class="num">11</span><h3>Context management</h3><span class="dec dec-idea">Own, copying an idea</span></div>
+  <p class="pick"><b>Pick.</b> History processors are pure functions that build the <em>model view</em> for one call (trim, compact old tool results, clear resolved errors). They never rewrite the stored transcript, so nothing is lost and replays stay exact. Summarisation is a model call, so it's an effect. Prompt caching goes through the model port.</p>
+  <p><b>Why.</b> Pydantic AI's <code>ProcessHistory</code> capability, LangChain's <code>SummarizationMiddleware</code> and ADK's <code>EventsCompactionConfig</code> all solve this, each inside its own runtime. Pure processors are trivially testable and run anywhere.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Pydantic AI</td><td><code>ProcessHistory</code> capability; <code>CachePoint</code></td><td>Copy idea</td></tr><tr><td>LangChain</td><td><code>SummarizationMiddleware</code></td><td>Reference</td></tr><tr><td>ADK 2</td><td><code>EventsCompactionConfig</code> (interval, overlap, token threshold)</td><td>Reference</td></tr><tr><td>12-Factor</td><td>Factor 3: dense custom formats (e.g. XML-tagged events)</td><td>Principle</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk: the main quality lever is what's in the context; keep it small, curated and source-linked; XML can be more token-efficient than JSON.</p>
+</section>
+<section class="card" id="workspace">
+  <div class="chead"><span class="num">12</span><h3>Workspace (virtual filesystem)</h3><span class="dec dec-idea">Own, copying an idea</span></div>
+  <p class="pick"><b>Pick.</b> One file tree for the agent, built from mounts declared up front: <code>/skills</code> (read-only, pinned at run start), <code>/memories</code> (per user; writes go through the ledger), <code>/artifacts</code> (large results by reference, shared across sub-agents), <code>/scratch</code> (kept in thread state). One small set of file tools, with permissions per mount.</p>
+  <p><b>Why.</b> Every deep-agent harness converged on the filesystem as the shared building block: skills, memory, plans, offloaded tool results and scratch work are all files. Models are trained heavily on file operations, so this suits them. The best idea from each: OpenAI's <em>Manifest</em> (declare the workspace), Deep Agents' routing of path prefixes to different stores with allow/deny rules, Pydantic AI Harness's <em>Tool Output Limits</em> (spill oversized results to a file), and the command set of Anthropic's memory tool (<code>view</code>, <code>create</code>, <code>str_replace</code>, <code>insert</code>, <code>delete</code>, <code>rename</code>) with its path-traversal guidance. What we add: reads are durable effects (a resumed run sees what it read), writes are ledgered side effects.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>OpenAI Agents SDK (Apr 2026)</td><td><code>Manifest</code>: mounted files, output dirs, cloud storage; snapshot and rehydration</td><td>Copy the declaration</td></tr><tr><td>Deep Agents</td><td>Composite backend: state, store, disk, sandbox; permission rules</td><td>Copy routing + rules</td></tr><tr><td>Pydantic AI Harness</td><td>FileSystem (traversal and symlink guards), Tool Output Limits</td><td>Copy, or borrow if usable standalone</td></tr><tr><td>Anthropic memory tool</td><td>Six file commands Claude is trained on; runs on your side</td><td>Copy the command set</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factor 3 (own your context window): files let the agent keep most of what it knows out of the prompt and load it on demand.</p>
+</section>
+<section class="card" id="skills">
+  <div class="chead"><span class="num">13</span><h3>Skills</h3><span class="dec dec-idea">Own, copying an idea</span></div>
+  <p class="pick"><b>Pick.</b> Use the open Agent Skills format (a folder with <code>SKILL.md</code>: name and description up top, instructions below, optional <code>references/</code> and <code>scripts/</code>) and our own small loader, modelled on Deep Agents. Three levels: names and descriptions in the system prompt; the full <code>SKILL.md</code> read through a <code>read_skill</code> tool when a task matches; supporting files only when the instructions point to them. Each agent and sub-agent names the skills it may use.</p>
+  <p><b>Why.</b> Skills are the cheapest way to give an agent a lot of know-how without filling its context, and the format now works across many agent tools, so a skill written once runs in Claude Code, Deep Agents and our harness. Deep Agents' <code>SkillsMiddleware</code> is the best reference: progressive disclosure, a later source overriding an earlier one, skills saved once per thread in state, and custom sub-agents declaring their own skills. It only works inside <code>create_deep_agent</code>, so we copy the design. What we add, all tested in step 8: the skill snapshot is a durable effect at the start of each agent run, with files stored by content hash, so a paused run that resumes after someone edits a skill still reads the version it started with; an untrusted source can't shadow a trusted skill; a skill's <code>allowed-tools</code> is recorded but never grants a tool; and a model can't ask for a skill, or the snapshot tool, that its agent wasn't given.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Agent Skills format (open standard)</td><td><code>SKILL.md</code> frontmatter rules, folders, progressive disclosure</td><td>✅ Borrow format</td></tr><tr><td>Our loader (step 8, ~150 lines)</td><td>Snapshot by hash, per-agent allowlist, trust levels, <code>read_skill</code></td><td>✅ Own</td></tr><tr><td>Deep Agents <code>SkillsMiddleware</code></td><td>3 levels, source precedence, state-saved list, sub-agent skills</td><td>Copy design</td></tr><tr><td>Claude Code / Claude Agent SDK</td><td>Where the format started; filesystem skills</td><td>Reference</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factor 3 (own your context window): skills are curated context loaded only when needed. The talk's warning about hidden prompts applies too: every skill is a visible file, versioned like code.</p>
+</section>
+<section class="card" id="retrieval">
+  <div class="chead"><span class="num">14</span><h3>Memory & retrieval</h3><span class="dec dec-own">Own</span></div>
+  <p class="pick"><b>Pick.</b> Three kinds of memory, each with its own write path. <b>Semantic</b> (facts, preferences): files under <code>/memories</code>, scoped per user by default, organisation files read-only. <b>Episodic</b> (past investigations): a short summary of each finished run in Postgres with search, exposed as a tool. <b>Procedural</b> (how to do things): skills, changed by review rather than live writes. Retrieval over catalogues and metric definitions stays a tool.</p>
+  <p><b>Why.</b> For a growth or data agent, episodic memory is the most valuable ("last time signups dropped, the cause was paid-search tracking"). Files-first memory is what Deep Agents, Anthropic's memory tool, Claude Code and Pydantic AI Harness all chose: visible, editable, diffable. Pydantic AI Harness adds two ideas worth copying: only a bounded amount of memory goes into the prompt, the rest is searched; and conversation search covers turns that compaction dropped. Prefer a background consolidation job over live writes (Deep Agents warns concurrent writes to one file are last-write-wins). Treat memory as untrusted input: it can be poisoned by a past run or a document it read.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Files (Deep Agents, Anthropic memory tool, Pydantic AI Harness Memory)</td><td>Agent-edited files; scoped namespaces</td><td>✅ Default</td></tr><tr><td>Postgres + pgvector (own tables)</td><td>Searchable run summaries</td><td>✅ Episodic</td></tr><tr><td>Zep / Graphiti</td><td>Temporal knowledge graph, facts with validity windows</td><td>Later, if "what was true when" matters</td></tr><tr><td>Mem0</td><td>Extraction and conflict resolution; graph memory now paid-platform only</td><td>Possible edge service</td></tr><tr><td>LangMem</td><td>Episodic / semantic / procedural on the LangGraph store</td><td>Copy the taxonomy</td></tr><tr><td>Letta / Vertex AI Memory Bank</td><td>Memory-centric runtime / managed ADK memory</td><td>No (runtime lock-in)</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk Q&A: good memory is built from scratch, not from an abstraction.</p>
+</section>
+<section class="card" id="mcp">
+  <div class="chead"><span class="num">15</span><h3>MCP tools</h3><span class="dec dec-borrow">Borrow</span></div>
+  <p class="pick"><b>Pick.</b> Official <code>mcp</code> SDK (2.3) as a client behind <code>ToolPort</code>. Approval policy applies to MCP tools like any other.</p>
+  <p><b>Why.</b> Framework MCP integrations are bound to their runtimes: ADK's <code>McpToolset</code>, MS Agent Framework's <code>MCPStdioTool</code>/<code>MCPStreamableHTTPTool</code>, Pydantic AI's MCP capability (needs its Agent and <code>fastmcp</code>). The official SDK works anywhere.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Official mcp SDK 2.3</td><td>Client sessions, stdio and HTTP</td><td>✅ Pick</td></tr><tr><td>ADK / MAF / Pydantic AI</td><td>Toolsets tied to their agents</td><td>No</td></tr><tr><td>langchain-mcp-adapters</td><td>LangChain tool wrappers</td><td>No</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk Q&A on MCP safety: keep control of the loop and put guardrails in it.</p>
+</section>
+<section class="card" id="security">
+  <div class="chead"><span class="num">16</span><h3>Security & policy</h3><span class="dec dec-own">Own</span></div>
+  <p class="pick"><b>Pick.</b> Policy enforced by the host, outside the model: per-agent tool allowlists, a risk level on every tool, approval for irreversible ones, secrets never placed in context, and code execution only in a sandbox. Treat MCP tool annotations ("read-only", "destructive") as hints from an untrusted server, never as policy.</p>
+  <p><b>Why.</b> A prompt can be talked out of a rule; the host can't. Our <code>ToolSpec</code> now carries <code>risk</code>, <code>requires_approval</code> and <code>idempotent</code>, and the loop checks them before any call. The MCP specification itself says tool annotations should be considered untrusted unless they come from a trusted server.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Host policy in core</td><td>Allowlists, risk, approvals</td><td>✅ Own</td></tr><tr><td>MCP tool annotations</td><td>Hints from the server</td><td>Untrusted input</td></tr><tr><td>Sandboxes (e.g. containers, E2B-style)</td><td>Code execution isolation</td><td>Borrow when needed</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk Q&A on MCP safety: keep control of the loop and put the guardrails in it.</p>
+</section>
+<section class="card" id="events">
+  <div class="chead"><span class="num">17</span><h3>Streaming & UI events (AG-UI)</h3><span class="dec dec-borrow">Borrow</span></div>
+  <p class="pick"><b>Pick.</b> AG-UI 1.0 now, emitted by our runtime rather than a framework adapter. Events are written inside durable steps to an outbox with a unique key per event, so a replay emits nothing and a re-run step can't duplicate what the UI saw. Approvals go out as AG-UI interrupts and come back as <code>ResumeEntry</code> objects, which the host turns into our <code>Decision</code>.</p>
+  <p><b>Why.</b> You were right to push this up. Reading the installed 1.0 package showed it fits our design closely: it has <code>SUBAGENT_STARTED</code>/<code>SUBAGENT_FINISHED</code> events (with a <em>suspended</em> outcome listing interrupt ids), every tool and text event can carry a <code>subagent_run_id</code>, and <code>RUN_FINISHED</code> can end with an <em>interrupt</em> outcome whose <code>Interrupt</code> carries the tool call id, an expiry and metadata (where we put the argument hash). Fan-out progress and approvals, the two things your UI most needs, are first-class. Emitting it ourselves avoids adapter lag (MS Agent Framework's and Pydantic AI's AG-UI packages still require the pre-1.0 protocol).</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>AG-UI 1.0 via our outbox (step 8)</td><td>31 event types incl. sub-agent and interrupt events; exactly-once per key</td><td>✅ Borrow now</td></tr><tr><td>ag-ui-adk 0.11 / ag-ui-langgraph 0.0.47</td><td>Support 1.0</td><td>Compatible</td></tr><tr><td>agent-framework-ag-ui 1.7 / Pydantic AI ag-ui extra</td><td>Require &lt;0.2 / &lt;1</td><td>Lagging</td></tr><tr><td>Framework-native streams</td><td>LangGraph stream modes, ADK events, MAF events</td><td>Runtime-bound</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factor 11 (trigger from anywhere, meet users where they are): one event vocabulary for every channel.</p>
+</section>
+<section class="card" id="a2a">
+  <div class="chead"><span class="num">18</span><h3>Agent-to-agent protocol (A2A)</h3><span class="dec dec-park">Park</span></div>
+  <p class="pick"><b>Pick.</b> Not now. Our sub-agents run in-process as <code>RunAgent</code> effects, so A2A adds nothing there. If a sub-agent ever has to be a remote service owned by another team or company, add an A2A client as one more way to run <code>RunAgent</code>, and treat the call like an irreversible tool: stable id, ledger entry, <code>unknown_outcome</code> handling.</p>
+  <p><b>Why.</b> A2A connects separately deployed agents, usually across organisational boundaries. It has broad backing (the Linux Foundation reported over 150 supporting organisations by April 2026), but agent identity, delegation and audit across organisations remain largely unsolved, and most demos didn't need agent-to-agent calls. Our seam for it already exists, so parking costs nothing.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>A2A (Linux Foundation)</td><td>Remote agents, tasks, agent cards</td><td>Park</td></tr><tr><td>MCP</td><td>Agents to tools and data</td><td>✅ Already picked</td></tr><tr><td>Our <code>RunAgent</code></td><td>In-process sub-agents with durable namespaces</td><td>✅ Own</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk: small, focused agents you control. Remote agents you don't control are tools with unknown outcomes, not sub-agents.</p>
+</section>
+<section class="card" id="tracing">
+  <div class="chead"><span class="num">19</span><h3>Observability</h3><span class="dec dec-borrow">Borrow</span></div>
+  <p class="pick"><b>Pick.</b> Own the span structure, borrow the standard: OpenTelemetry with the GenAI conventions. Our runtime emits <code>invoke_agent</code> (one per agent and sub-agent), <code>chat</code> and <code>execute_tool</code> spans, keyed by effect id and created inside durable steps so replays don't duplicate them. Pick <em>one</em> source of model-call spans (ours, or Pydantic AI's) so calls aren't counted twice. Message content capture is off by default (Pydantic AI's <code>include_content</code> defaults to on) and turned on per environment.</p>
+  <p><b>Why.</b> Measured: the Anthropic SDK itself now emits a standard <code>anthropic.messages.create</code> span with token counts whenever a tracer is configured, so every Anthropic-backed layer gets one for free. Pydantic AI adds a full <code>chat</code> span (messages in and out) with <code>instrument=True</code>; LangChain gets the same via OpenLLMetry; LiteLLM emits nothing by default (it bypasses the SDK) but its OTel callback adds cost attributes. Our own spans nested all of these in a single trace, so observability doesn't depend on the model-port choice.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Our runtime spans (OTel GenAI)</td><td><code>invoke_agent</code> → <code>chat</code> → <code>execute_tool</code>, one trace</td><td>✅ Own</td></tr><tr><td>Anthropic SDK 2.3 / 1.17</td><td>Native <code>anthropic.messages.create</code> span, tokens and cache tokens</td><td>Free</td></tr><tr><td>Pydantic AI <code>instrument=True</code></td><td>Standard <code>chat</code> span with input/output messages</td><td>✅ Use</td></tr><tr><td>LangChain + OpenLLMetry 0.62</td><td>Equivalent <code>chat</code> span</td><td>If LangChain port</td></tr><tr><td>LiteLLM OTel callback</td><td>Spans with cost attributes; nothing by default</td><td>Only if LiteLLM</td></tr><tr><td>Langfuse / LangSmith</td><td>OTLP backends</td><td>Either</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Talk: accuracy is a performance metric. Complete, portable traces are what your eval framework will consume.</p>
+</section>
+<section class="card" id="durability">
+  <div class="chead"><span class="num">20</span><h3>Durability & persistence (Runtime)</h3><span class="dec dec-own">Own</span></div>
+  <p class="pick"><b>Pick.</b> Our <code>Runtime</code> interface. Active: LangGraph functional adapter on a <b>Postgres checkpointer</b>, with the idempotency ledger and approval store in the same database. Each sub-agent runs in its own <code>@task</code>. A separate thread-store runtime only if replay versioning becomes painful. ADK 2 and MS Agent Framework adapters: parked.</p>
+  <p><b>Why.</b> The crash tests (SQLite standing in for Postgres) proved the pieces work together: hard kills at three points, results identical to the no-crash run, one side effect. The review was right that a durable checkpointer comes before building our own thread store. Replay-based runtimes still need versioning when <code>decide()</code> changes while runs are paused. DBOS 3.3 and Temporal 1.34 remain the options if durability needs outgrow LangGraph.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>LangGraph 1.2.17 functional + Postgres</td><td><code>@entrypoint</code>/<code>@task</code>/<code>interrupt</code>; tested with SQLite</td><td>✅ Active</td></tr><tr><td>Ledger + approval store</td><td>Same database as checkpoints</td><td>✅ Add with it</td></tr><tr><td>Thread store (12-Factor)</td><td>Save thread; resume by loading it</td><td>Only if needed</td></tr><tr><td>ADK 2.13 / MAF 1.23</td><td>Tested adapters (step 6)</td><td>Parked</td></tr><tr><td>DBOS 3.3 / Temporal 1.34</td><td>Durable engines</td><td>Options</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factors 5, 6 and 12: unify state in the thread; launch/pause/resume with simple APIs; the agent as a stateless reducer.</p>
+</section>
+<section class="card" id="prompts">
+  <div class="chead"><span class="num">21</span><h3>Prompts</h3><span class="dec dec-own">Own</span></div>
+  <p class="pick"><b>Pick.</b> Prompts as code in each agent's brain (templates + tests). BAML is an option if prompt complexity grows.</p>
+  <p><b>Why.</b> Frameworks that hide prompts make them hard to tune. Plain templates keep every token visible and testable.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>Plain templates</td><td>Full control</td><td>✅ Pick</td></tr><tr><td>BAML 0.226</td><td>Typed prompt DSL with codegen</td><td>Optional</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> Factor 2 and the talk: "Don't outsource your prompt engineering to a framework."</p>
+</section>
+<section class="card" id="cost">
+  <div class="chead"><span class="num">22</span><h3>Cost, budgets & usage</h3><span class="dec dec-borrow">Borrow</span></div>
+  <p class="pick"><b>Pick.</b> Token usage from the model port; prices from <code>genai-prices</code>; a budget policy in the core loop that stops or escalates.</p>
+  <p><b>Why.</b> <code>genai-prices</code> is what Pydantic AI uses and comes along with it; budgets belong in core policies so every agent gets them.</p>
+  <div class="tablewrap"><table><thead><tr><th>Candidate</th><th>What it offers</th><th>Verdict</th></tr></thead><tbody><tr><td>genai-prices 0.1.13</td><td>Price tables per model</td><td>✅ Borrow</td></tr></tbody></table></div>
+  <p class="talk"><b>12-Factor / talk.</b> The bounded-loop advice: stop conditions and budget ceilings belong to the application, not the model.</p>
+</section>
+
+<h2 id="proof">Evidence from running the code</h2>
+<div class="grid">
+  <div class="box"><b>Borrowed model layer on every runtime</b><div class="big">8/8</div><p>Pydantic AI's <code>direct.model_request</code> wrapped as our <code>ModelPort</code> drove the unchanged data agent on plain, LangGraph, ADK 2 and MS Agent Framework, approve and reject paths.</p></div>
+  <div class="box"><b>Existing suite on latest versions</b><div class="big">20/20</div><p>Step 6 (two agents × four runtimes) still passes after upgrading to LangGraph 1.2.17, AG-UI 1.0 and Anthropic SDK 2.3.</p></div>
+  <div class="box"><b>Tool schema quality</b><div class="big">3 of 6</div><p>Only Pydantic AI, LangChain and OpenAI Agents kept per-parameter descriptions from the docstring.</p></div>
+</div>
+<p style="margin-top:16px">The model port wrapper (simplified, made async):</p>
+<pre><code>class PydanticAIModel:                      # edge: the ONLY file importing pydantic_ai
+    def __init__(self, model):              # &quot;anthropic:claude-...&quot;, &quot;openai:...&quot;, &quot;google-gla:...&quot;
+        self.model = model
+
+    async def complete(self, req: ModelRequest) -&gt; ModelResult:      # step 7 contract
+        params = ModelRequestParameters(function_tools=[
+            ToolDefinition(name=t.name, description=t.description,
+                           parameters_json_schema=t.input_schema) for t in req.tools])
+        resp = await model_request(self.model, to_pydantic_ai(req.messages),
+                                   model_request_parameters=params)
+        return ModelResult(message=from_pydantic_ai(resp),           # back to our Msg (+ provider_raw)
+                           finish_reason=resp.finish_reason, usage=usage_dict(resp.usage),
+                           response_id=resp.provider_response_id)
+
+def spec_from_function(fn) -&gt; ToolSpec:     # edge: borrowed schema builder
+    td = Tool(fn).tool_def
+    return ToolSpec(name=td.name, description=td.description or &quot;&quot;,
+                    input_schema=td.parameters_json_schema)</code></pre>
+<div class="warn"><p><b>Design finding (now done).</b> The step 6 <code>ModelPort</code> was synchronous, but every runtime calls it from inside an event loop, so the proof needed a helper thread. Core v2 (step 7) makes it async.</p></div>
+
+<h3 style="margin-top:28px">Step 7: fan-out, sub-agents and approvals under forced crashes</h3>
+<p>Scenario, modelled on the growth agent's investigation: an orchestrator's model call fans out to <b>two sub-agents and one tool in parallel</b> (an analyst that runs two queries, a fixer that wants to pause a live campaign, and a data-quality check). The fixer needs approval for an irreversible action. Each row below is a separate process; <code>os._exit(9)</code> kills it with no clean-up. Only the SQLite files survive (checkpoints, ledger, approvals, and a fake campaign service that dedupes on an idempotency key, the way Stripe does).</p>
+<div class="tablewrap"><table><thead><tr><th>Process</th><th>What actually executed</th><th>What this proves</th></tr></thead><tbody>
+<tr><td>1. start</td><td>plan call → data-quality tool, analyst's 1st call and query, fixer's 1st call, analyst's 2nd call, 2nd query → <b>killed</b></td><td>Siblings run concurrently</td></tr>
+<tr><td>2. resume</td><td>2nd query again, analyst's final call; fixer asks for approval</td><td>Nothing that finished re-ran (6 steps skipped); only the step in flight repeated</td></tr>
+<tr><td>3. approve, wrong args hash</td><td>nothing; asked again</td><td>An approval for other arguments can't authorise this call</td></tr>
+<tr><td>4. approve</td><td>campaign service commits the pause → <b>killed</b> before the result was saved</td><td>The worst moment for a side effect</td></tr>
+<tr><td>5. resume</td><td>host re-answers the identical approval from its store; ledger sees the unfinished key and retries with the <em>same</em> key; service dedupes; fixer and orchestrator finish</td><td>One pause, not two. Final answer identical to the no-crash run, joined in listed order</td></tr>
+</tbody></table></div>
+<div class="grid">
+  <div class="box"><b>Crash acceptance</b><div class="big">16/16</div><p>Three kill points (mid-tool, after an external commit, right after a model response) plus a no-crash baseline.</p></div>
+  <div class="box"><b>Core contract</b><div class="big">10/10</div><p>Join order, unknown effects, approval binding, ledger, error kinds, separation, and the same scenario on the plain runtime.</p></div>
+  <div class="box"><b>Side effects after 3 kills</b><div class="big">1</div><p>The campaign service was called twice and acted once, because the key is stable across replays.</p></div>
+</div>
+<div class="warn"><p><b>Found by testing, not by reading docs.</b> (1) LangGraph's functional API matches cached task results to calls by order within a parent; two parallel children calling the same task swapped results after a resume. Fix: each child runs in its own <code>@task</code>. (2) A resume value is saved with the step's pending writes, so a kill straight after an approval lost it; the run asked again (safe), and the host's approval store now answers an identical request. (3) A model call in flight at a kill is paid for twice; that's inherent to at-least-once steps.</p></div>
+<p style="margin-top:16px">The core's batch executor (framework-free) and the one LangGraph rule it relies on:</p>
+<pre><code># core/loop.py: start in listed order, run together, join by effect id in listed order
+for eff in effects:
+    if   isinstance(eff, CallLLM):  started[eff.effect_id] = rt.llm(eff)
+    elif isinstance(eff, CallTool): started[eff.effect_id] = rt.tool(eff)
+    elif isinstance(eff, RunAgent): started[eff.effect_id] = rt.agent(eff)
+    elif not isinstance(eff, AskHuman): raise UnknownEffect(type(eff).__name__)
+outcomes = await asyncio.gather(*started.values(), return_exceptions=True)  # siblings finish first
+...
+return [by_id[eff.effect_id] for eff in effects]                         # never arrival order
+
+# adapters/langgraph_runtime.py: every sub-agent in its OWN task (own call-order namespace)
+@task
+async def run_child(payload: dict) -&gt; dict:
+    answer = await registry[payload[&quot;agent&quot;]](payload[&quot;task&quot;], LangGraphRuntime(payload[&quot;path&quot;]))
+    return EffectResult(effect_id=payload[&quot;effect_id&quot;], value=answer).model_dump()</code></pre>
+
+
+<h3 style="margin-top:28px">Step 8: skills and AG-UI events under the same crashes</h3>
+<p>The step 7 scenario again, now with the analyst sub-agent using a skill and every process writing AG-UI 1.0 events to an outbox. An untrusted source also offers a tampered copy of the analyst's skill. Two new kill points: one just after a step's events were written but before its result was saved, and one between the analyst choosing to read its skill and reading it, with the skill edited on disk while the run was down.</p>
+<div class="tablewrap"><table><thead><tr><th>Check</th><th>Result</th></tr></thead><tbody>
+<tr><td>Five kill points, all ending with the no-crash answer and one side effect</td><td>✅</td></tr>
+<tr><td>Skill edited mid-run: the paused run read v1, the version it started with; a new run read v2</td><td>✅</td></tr>
+<tr><td>Untrusted copy of the skill ignored; the fixer never saw the analyst's skill or <code>read_skill</code></td><td>✅</td></tr>
+<tr><td>Every event valid against the AG-UI 1.0 models; every tool call has exactly one result; every sub-agent finishes</td><td>✅</td></tr>
+<tr><td>Step re-ran after its events were sent: the UI still saw them once</td><td>✅</td></tr>
+<tr><td>Approval surfaced as <code>RUN_FINISHED</code> interrupt with the sub-agent's tool call id and argument hash; waiting sub-agent reported <em>suspended</em></td><td>✅</td></tr>
+</tbody></table></div>
+<div class="grid">
+  <div class="box"><b>Step 8 acceptance</b><div class="big">22/22</div><p>Five kill points, a skill edit mid-run, a second run, and AG-UI stream checks after every scenario.</p></div>
+  <div class="box"><b>Step 8 contract</b><div class="big">16/16</div><p>Adds skill validation, precedence and trust, pinning, level-3 files, no tool grants, the AG-UI interrupt round trip, and one importer per library.</p></div>
+  <div class="box"><b>Step 7 suites, re-run</b><div class="big">26/26</div><p>Still passing after the approval-store fix below.</p></div>
+</div>
+<div class="warn"><p><b>Found in this round.</b> (1) <b>A real bug in step 7:</b> the approval store matched on tool call id and argument hash only. Model-generated call ids repeat across runs, so a second run was auto-approved with the first run's decision. Decisions are now scoped to thread and sub-agent, step 7 is fixed too, and a regression test checks that a second run asks again. (2) A model could call a tool name its agent wasn't given (including the host's skill-snapshot tool); such calls now return an <code>invalid_args</code> error instead of reaching the tool layer. (3) An unquoted colon in a skill description broke the YAML frontmatter and crashed the run; frontmatter errors are now reported as invalid skills. (4) A run killed mid-way leaves <code>RUN_STARTED</code> without <code>RUN_FINISHED</code>; a UI should treat the next run on the same thread as replacing it.</p></div>
+
+
+<h2 id="compat">Compatibility today</h2>
+<p>Upgrading to the latest releases exposed which integrations lag the newest SDKs. This is the strongest argument for keeping libraries behind our own ports: we can move to a new SDK when one adapter supports it, without waiting for every framework.</p>
+<div class="tablewrap"><table><thead><tr><th>Integration</th><th>Anthropic SDK 2.x</th><th>OpenAI SDK 3.x</th><th>AG-UI 1.0</th></tr></thead><tbody>
+<tr><td>Pydantic AI 2.61</td><td>✅ <code>&gt;=1.12.1</code></td><td>✅ <code>&gt;=3.26</code></td><td>❌ <code>&lt;1</code></td></tr>
+<tr><td><code>langchain-anthropic</code> 1.7.6</td><td>❌ <code>&lt;2</code></td><td>—</td><td>—</td></tr>
+<tr><td>LiteLLM 1.106</td><td>—</td><td>❌ <code>&lt;3</code></td><td>—</td></tr>
+<tr><td>MS Agent Framework integrations</td><td>❌ <code>&lt;2</code></td><td>—</td><td>❌ <code>&lt;0.2</code></td></tr>
+<tr><td><code>ag-ui-adk</code> 0.11 / <code>ag-ui-langgraph</code> 0.0.47</td><td>—</td><td>—</td><td>✅ / ✅</td></tr>
+</tbody></table></div>
+<p class="muted">Versions checked on PyPI today:</p>
+<div class="tablewrap"><table><thead><tr><th>Package</th><th>Latest</th><th>Released</th></tr></thead><tbody><tr><td><code>langgraph</code></td><td>1.2.17</td><td>2026-10-24</td></tr><tr><td><code>langchain-core</code></td><td>1.7.0</td><td>2026-10-22</td></tr><tr><td><code>google-adk</code></td><td>2.13.0</td><td>2026-10-23</td></tr><tr><td><code>google-genai</code></td><td>2.33.0</td><td>2026-10-23</td></tr><tr><td><code>agent-framework</code></td><td>1.23.0</td><td>2026-10-22</td></tr><tr><td><code>pydantic-ai-slim</code></td><td>2.61.0</td><td>2026-10-24</td></tr><tr><td><code>langchain-anthropic</code></td><td>1.7.6</td><td>2026-10-12</td></tr><tr><td><code>openai-agents</code></td><td>0.24.0</td><td>2026-10-15</td></tr><tr><td><code>anthropic</code></td><td>2.3.0</td><td>2026-10-23</td></tr><tr><td><code>mcp</code></td><td>2.3.0</td><td>2026-10-02</td></tr><tr><td><code>ag-ui-protocol</code></td><td>1.0.0</td><td>2026-09-17</td></tr><tr><td><code>litellm</code></td><td>1.106.3</td><td>2026-10-24</td></tr><tr><td><code>genai-prices</code></td><td>0.1.13</td><td>2026-10-15</td></tr><tr><td><code>opentelemetry-instrumentation-langchain</code></td><td>0.62.4</td><td>—</td></tr><tr><td><code>dbos</code></td><td>3.3.0</td><td>2026-10-15</td></tr><tr><td><code>temporalio</code></td><td>1.34.0</td><td>2026-09-30</td></tr></tbody></table></div>
+
+<h2 id="layout">Proposed layout</h2>
+<pre><code>kernel/            ring 0, every agent; pure, pydantic only                       (~260 lines)
+  types.py         effects with ids, ModelRequest/ModelResult, ToolSpec, approvals, error kinds
+  loop.py          make_agent(brain), run_batch (fan-out + ordered join), extension pipeline
+  ports.py         ModelPort, ToolPort, Runtime, Brain, Extension, RunContext
+contract/          ring 1, required when tools need them                          (~250 lines)
+  ledger.py        idempotency keys, unknown_outcome                                   [step 7]
+  approvals.py     argument binding + per-run decision store                            [step 7-8]
+  pinning.py       snapshot-by-hash reads (skills, memory)                              [step 8]
+  permissions.py   allowlists, unknown tools rejected                                   [step 8]
+  outbox.py        exactly-once UI events (AG-UI types)                                 [step 8]
+features/          ring 2, per agent: skills, workspace, memory, compaction, guardrails,
+                   sandbox, budgets, reminders, ask_user (borrowed code or copied design)
+ports/             models/ (Pydantic AI direct, LangChain fallback), tools/ (schemas, mcp),
+                   tracing/ (OpenTelemetry)
+runtimes/          langgraph.py (active), plain.py (tests); adk.py, maf.py (parked)
+agents/            one brain each: prompts, tools, skills, which extensions to load
+tests/             contract tests per runtime, crash acceptance suites</code></pre>
+<p>Separation tests extend naturally: <code>core/</code>, <code>host/</code> and <code>agents/</code> import no third-party agent library (step 7 already checks <code>core/</code> and the host pieces); each library is imported in exactly one <code>edges/</code> module; runtimes import no agent.</p>
+
+<h2 id="plan">Adoption order (execution correctness first)</h2>
+<ol>
+  <li><b>Step 9, kernel + extensions</b>: refactor step 8 into the three rings with the fixed-order pipeline and fail-closed checks; rerun the 22 crash checks and 16 core tests unchanged.</li>
+  <li><b>Execution correctness, including fan-out</b>: effect ids, batches with listed-order join, <code>RunAgent</code>, approval binding, idempotency ledger, approval store. <span class="muted">Prototype done in steps 7–8; next: Postgres checkpointer with the ledger, approvals, skills store and event outbox in the same database, the crash suites in CI, a run context passed to every port, and hook points for guardrails, reminders and budgets.</span></li>
+  <li><b>Async <code>ModelPort</code> over Pydantic AI direct</b> returning <code>ModelResult</code>, plus <code>spec_from_function</code>; keep the LangChain port as a tested fallback. Then one live check per provider.</li>
+  <li><b>Borrowed edges</b>: code sandbox, redaction detectors, compaction and memory stores from Pydantic AI Harness; model fallback in the model port; settle message types with a round-trip test.</li>
+  <li><b>Workspace and memory</b>: mounts for skills, memories, artifacts and scratch; episodic search over past investigations.</li>
+  <li><b>AG-UI events and skills</b>, alongside the model port: the outbox and the skills loader are prototyped (step 8); wire the outbox to an SSE endpoint for the first UI, and move your existing investigation know-how into <code>SKILL.md</code> files.</li>
+  <li><b><code>Msg</code> v2</b>: typed parts, <code>provider_raw</code>, versioned JSON, upgrade-on-load test; artifacts by reference for large sub-agent results.</li>
+  <li><b>Errors and retries</b>: the four kinds, the 3-strike limit, and retries in one layer only; loop limits (steps, budget) per agent and sub-agent.</li>
+  <li><b>OpenTelemetry spans</b> (agent and sub-agent, chat, tool; content off by default; one model-span source) with OTLP export to Langfuse or LangSmith.</li>
+  <li><b>Security policy</b>: per-agent tool allowlists and risk checks, before the first write-capable tool reaches production.</li>
+  <li><b>History processors</b> (model view only), when contexts grow.</li>
+  <li><b>Thread-store runtime</b> only if replay versioning becomes painful. <b>A2A</b> only if a sub-agent must live outside your control.</li>
+</ol>
+
+<h2 id="risks">Risks to watch</h2>
+<ul>
+  <li><b>Pydantic AI moves fast</b> (2.61 today; <code>history_processors</code> already moved from an agent argument to a capability). Mitigation: it lives in two edge modules, and we only use the low-level model and schema APIs.</li>
+  <li><b>Integration lag on new major SDKs</b> (table above). Mitigation: ports let us choose per adapter.</li>
+  <li><b>MS Agent Framework's functional workflow API is experimental.</b> Its adapter stays parked.</li>
+  <li><b>Replay runtimes and code changes</b>: changing <code>decide()</code> while runs are paused needs versioning or the thread-store runtime.</li>
+  <li><b>LangGraph's task identity is order-based.</b> The nested-task rule depends on behaviour we observed, not a documented guarantee. Mitigation: the probe and crash suites run in CI on every LangGraph upgrade.</li>
+  <li><b>At-least-once steps.</b> A model call in flight at a crash is paid for twice, and a tool without idempotency-key support can only report <code>unknown_outcome</code>. Mitigation: ask every write API for idempotency keys; reconcile the rest.</li>
+  <li><b>Not yet verified against live models or Postgres</b>: everything here ran with scripted models and SQLite; one live check per provider and a Postgres run of the crash suite are next.</li>
+  <li><b>Skills are a supply-chain input.</b> A skill is instructions the model will follow, so an edited or third-party skill is a prompt-injection path. Mitigation: trust levels, no tool grants, snapshot by hash, and review skill changes like code.</li>
+  <li><b>AG-UI 1.0 is new</b> (Sept 2026), and its sub-agent events newer still in most clients. Mitigation: we emit it from one edge module and validate every event against the official models in tests.</li>
+  <li><b>Events from a re-run model step.</b> The outbox keeps the first version of a step's events; if a crash forces a model call to run again and it answers differently, the UI keeps showing the first answer while the agent uses the second. Mitigation: send a messages snapshot after each resume (AG-UI <code>MESSAGES_SNAPSHOT</code>) so the UI reconciles.</li>
+  <li><b>Borrowed pieces move fast.</b> Pydantic AI and its Harness release several times a week. Mitigation: pin versions, keep each behind one port, and run the contract tests on every upgrade.</li>
+  <li><b>Choosing a trunk on features alone.</b> Pydantic AI's feature list is impressive, but the guarantees that matter (no duplicate side effects, approvals bound and scoped, resumed runs consistent) only show up under crash tests. Mitigation: the spike runs the same suite.</li>
+  <li><b>Memory poisoning.</b> A past run, or a document it read, can write instructions into memory. Mitigation: memory is untrusted input, never grants tools, organisation memory is read-only, and consolidation runs as a reviewed job.</li>
+</ul>
+
+<h2 id="sources">Sources</h2>
+<ul>
+  <li><a href="https://github.com/humanlayer/12-factor-agents">12-Factor Agents (GitHub)</a> and <a href="https://www.humanlayer.dev/blog/12-factor-agents">HumanLayer: 12 Factor Agents</a></li>
+  <li><a href="https://www.youtube.com/watch?v=8kMaTybvDUw">Dex Horthy, 12-Factor Agents talk (AI Engineer World's Fair 2025)</a> and <a href="https://home.mlops.community/public/videos/12-factor-agents-patterns-of-reliable-llm-applications-dexter-horthy-agents-in-production-2025-2025-08-06">MLOps Community version</a></li>
+  <li><a href="https://pydantic.dev/docs/ai/capabilities/durable_execution/overview/index.md">Pydantic AI: durable execution</a></li>
+  <li><a href="https://www.diagrid.io/blog/keep-your-agent-framework">Diagrid: keep your agent framework</a></li>
+  <li><a href="https://adk.dev/graphs/dynamic/index.md">ADK: dynamic workflows</a> · <a href="https://learn.microsoft.com/en-us/agent-framework/concepts/workflows/functional">MS Agent Framework: functional workflows</a> · <a href="https://docs.langchain.com/oss/python/langgraph/quickstart.md">LangGraph quickstart</a></li>
+  <li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic: building effective agents</a> · <a href="https://newsletter.pragmaticengineer.com/p/building-claude-code-with-boris-cherny?open=false">Building Claude Code (Pragmatic Engineer)</a></li>
+  <li><a href="https://pydantic.dev/docs/ai/harness/guardrails/index.md">Harness guardrails</a> · <a href="https://pydantic.dev/docs/ai/harness/trajectory-judge/index.md">Trajectory judge</a> · <a href="https://pydantic.dev/docs/ai/harness/spend/index.md">Spend limits</a> · <a href="https://pydantic.dev/articles/what-makes-a-good-harness">What makes a good agent harness</a> · <a href="https://pypi.org/project/pydantic-ai-slim/#history">pydantic-ai-slim release history</a>; Harness 0.61.0 probed locally</li>
+  <li><a href="https://pydantic.dev/docs/ai/capabilities/overview/index.md">Pydantic AI capabilities and Harness</a> · <a href="https://pydantic.dev/docs/ai/capabilities/durable_execution/overview/index.md">Pydantic AI durable execution</a> · <a href="https://pydantic.dev/docs/ai/capabilities/durable_execution/temporal/">Temporal integration</a>; backend API read from the installed <code>pydantic-ai-slim</code> 2.61.0</li>
+  <li><a href="https://docs.langchain.com/oss/python/deepagents/overview">Deep Agents overview</a> · <a href="https://docs.langchain.com/oss/python/deepagents/long-term-memory">Deep Agents long-term memory</a> · <a href="https://docs.langchain.com/oss/python/deepagents/comparison.md">Deep Agents vs Claude Agent SDK</a></li>
+  <li><a href="https://github.com/badlogic/pi-mono">Pi (pi-mono)</a> · <a href="https://www.eesel.ai/blog/pi-coding-agent">Pi coding agent explained (eesel)</a> · <a href="https://www.implicator.ai/pi-is-not-a-claude-code-rival-it-is-a-harness-rebellion/">Pi as a harness rebellion (Implicator)</a></li>
+  <li><a href="https://openai.com/index/the-next-evolution-of-the-agents-sdk/">OpenAI: the next evolution of the Agents SDK</a> · <a href="https://platform.claude.com/en/docs/agents-and-tools/tool-use/memory-tool">Claude memory tool</a> · <a href="https://pydantic.dev/articles/pydantic-deep-agents.md">pydantic-deep (Vstorm)</a> · <a href="https://atlan.com/know/best-ai-agent-memory-frameworks-2026/">Agent memory frameworks 2026 (Atlan)</a></li>
+  <li><a href="https://docs.langchain.com/oss/python/deepagents/skills">Deep Agents: skills</a> · <a href="https://www.langchain.com/blog/revamping-skills-in-deep-agents">LangChain: revamping skills in Deep Agents</a> · <a href="https://jimmysong.io/ai/agentskills">Agent Skills specification overview</a></li>
+  <li><a href="https://www.glukhov.org/ai-systems/comparisons/a2a-protocol-2026-adoption/">A2A in 2026: adoption, hype and reality</a> · <a href="https://www.hpcwire.com/off-the-wire/linux-foundation-a2a-protocol-marks-one-year-with-broad-enterprise-and-cloud-adoption/">Linux Foundation: A2A marks one year</a></li>
+  <li>AG-UI 1.0 event and interrupt models read from the installed <code>ag-ui-protocol</code> 1.0.0 package.</li>
+  <li><a href="https://docs.langchain.com/oss/python/langgraph/functional-api">LangGraph functional API</a> · <a href="https://docs.langchain.com/oss/python/langgraph/durable-execution">LangGraph durable execution</a></li>
+  <li><a href="https://modelcontextprotocol.io/specification/2025-06-18/server/tools">MCP specification: tools (annotations are untrusted)</a> · <a href="https://docs.ag-ui.com/concepts/events">AG-UI events</a> · <a href="https://opentelemetry.io/docs/specs/semconv/gen-ai/">OpenTelemetry GenAI semantic conventions</a></li>
+  <li>Library facts from the installed packages and PyPI metadata, 25 Oct 2026. Step 7 and step 8 results from their <code>tests</code> folders, run 25 Oct 2026.</li>
+</ul>
+</main></body></html>

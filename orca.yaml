@@ -1,0 +1,9 @@
+# Orca runs scripts.setup in every new worktree.
+# ORCA_ROOT_PATH = main checkout, ORCA_WORKTREE_PATH = the new worktree.
+scripts:
+  setup: |
+    set -e
+    cd "$ORCA_WORKTREE_PATH"
+    uv sync
+    doppler setup --no-interactive
+    # from M1: ./scripts/worktree-db.sh

@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orca Build Workflow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--code:#f6f8fa;--ink:#1c1d1f;--muted:#62656b;--line:#e3e3df;--accent:#0f7b6c;--accent-bg:#e3f4f0;--warn:#a65d00;--warn-bg:#fbefdc;--blue:#2f6fd0;--blue-bg:#e6effc;--violet:#7a4cc2;--violet-bg:#f1eafb}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#141517;--panel:#1c1d20;--code:#0d1117;--ink:#e7e7e4;--muted:#9a9da3;--line:#2c2e33;--accent:#4fd1b5;--accent-bg:#14302b;--warn:#f0b35a;--warn-bg:#3a2a12;--blue:#7fb0ff;--blue-bg:#17263d;--violet:#b893f0;--violet-bg:#2a2140}}
+:root[data-theme="dark"]{--bg:#141517;--panel:#1c1d20;--code:#0d1117;--ink:#e7e7e4;--muted:#9a9da3;--line:#2c2e33;--accent:#4fd1b5;--accent-bg:#14302b;--warn:#f0b35a;--warn-bg:#3a2a12;--blue:#7fb0ff;--blue-bg:#17263d;--violet:#b893f0;--violet-bg:#2a2140}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.65 Inter,system-ui,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:40px 16px 80px}
+h1{font-size:30px;line-height:1.2;margin:8px 0 6px;letter-spacing:-.015em} h2{font-size:22px;margin:44px 0 8px;letter-spacing:-.01em;scroll-margin-top:16px} h3{font-size:16px;margin:18px 0 6px}
+p{margin:0 0 10px;max-width:820px} ul,ol{padding-left:22px;margin:6px 0 10px;max-width:860px} li{margin:5px 0}
+code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.85em;overflow-wrap:anywhere;background:var(--code);border:1px solid var(--line);padding:1px 5px;border-radius:4px}
+a{color:var(--accent)} .muted{color:var(--muted)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;color:var(--accent);background:var(--accent-bg)}
+.apex{background:var(--accent-bg);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:22px 0 8px}
+.apex .label{font:600 11px Inter;text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
+.apex p{font-size:19px;line-height:1.45;font-weight:600;margin:6px 0 0;max-width:none}
+.flow{display:flex;align-items:stretch;gap:6px;flex-wrap:wrap;margin:16px 0}
+.stage{flex:1 1 150px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;text-decoration:none;color:var(--ink);display:flex;flex-direction:column;gap:2px;min-width:0}
+.stage .sn{font:600 12px "JetBrains Mono",monospace;color:var(--accent)} .stage b{font-size:15px} .stage span:last-child{font-size:13px;color:var(--muted)}
+.arrow{align-self:center;color:var(--muted);font-size:18px}
+@media (max-width:700px){.arrow{display:none}}
+.tablewrap{overflow-x:auto;margin:10px 0 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:640px} th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600} tr:last-child td{border-bottom:0}
+section.step{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px 10px;margin:16px 0;scroll-margin-top:16px}
+.shead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px} .shead .n{font:600 13px "JetBrains Mono",monospace;color:var(--accent)} .shead h3{margin:0;font-size:18px}
+.who{font-size:12px;font-weight:600;padding:1px 8px;border-radius:6px;white-space:nowrap}
+.w-you{color:var(--warn);background:var(--warn-bg)} .w-cc{color:var(--blue);background:var(--blue-bg)} .w-orca{color:var(--violet);background:var(--violet-bg)}
+.cmd{position:relative;margin:8px 0 12px} .clabel{font-size:12px;color:var(--muted);margin-bottom:3px}
+.cmd pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:8px;overflow-x:auto}
+.cmd pre code{display:block;padding:11px 70px 11px 13px;font-size:12.8px;line-height:1.6;white-space:pre-wrap;border:0;background:none}
+.copy{position:absolute;top:6px;right:6px;font:600 12px Inter;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:3px 9px;cursor:pointer}
+.cmd .clabel + pre + .copy{top:26px}
+.gate{background:var(--warn-bg);border-left:3px solid var(--warn);border-radius:0 10px 10px 0;padding:11px 16px;margin:12px 0} .gate p{margin:0;max-width:none}
+.lanes{display:grid;gap:10px;margin:12px 0}
+.lane{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.lane b{display:block;margin-bottom:6px}
+.chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tk{font:500 12.5px "JetBrains Mono",monospace;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:3px 8px}
+.tk.par{background:var(--accent-bg);border-color:var(--accent)}
+.chain .to{color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:10px 0}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px} .box b{display:block;margin-bottom:4px;font-size:15px}
+footer{margin-top:36px;font-size:14px;color:var(--muted)}
+</style></head><body><main>
+<p style="background:#fbefdc;color:#7a4500;border-radius:8px;padding:8px 12px"><b>Roles changed 26 Oct 2026:</b> Pi implements, Claude Code reviews every PR and coordinates, Codex writes T0. Where this page says otherwise, <code>AGENTS.md</code> and <code>docs/prompts/</code> win.</p>
+<span class="pill">Build workflow · 25 Oct 2026 · Orca v1.4.219 + Claude Code (+ Codex, Pi) + Matt Pocock's skills</span>
+<h1>Building the harness: the end-to-end workflow</h1>
+
+<div class="apex"><div class="label">The workflow in one line</div>
+<p>One ticket → one Orca worktree → one Claude Code session → one PR. Tests come first, you review every diff, and the crash suite decides what merges.</p></div>
+
+<p><b>Why this combination:</b> Matt Pocock's skills produce GitHub tickets, and Orca opens a worktree straight from a ticket. The unit of work is the same in both tools, and you stay in the loop on every diff, which is what you want for the kernel. Superpowers stays out of this repo, so there's one workflow and one source of truth.</p>
+
+<div class="flow"><a class="stage" href="#setup"><span class="sn">0</span><b>Set up once</b><span>Repo, tools, skills</span></a><span class="arrow" aria-hidden="true">→</span><a class="stage" href="#align"><span class="sn">1</span><b>Align</b><span>/grill-with-docs on the milestone</span></a><span class="arrow" aria-hidden="true">→</span><a class="stage" href="#tickets"><span class="sn">2</span><b>Tickets + tests</b><span>/to-tickets, then T0: acceptance tests first</span></a><span class="arrow" aria-hidden="true">→</span><a class="stage" href="#build"><span class="sn">3</span><b>Build loop</b><span>Worktree per ticket → /implement → PR</span></a><span class="arrow" aria-hidden="true">→</span><a class="stage" href="#close"><span class="sn">4</span><b>Close milestone</b><span>Architecture pass, retro, next</span></a></div>
+<p class="muted">Also: <a href="#agents">using several agents</a> · <a href="#orch">orchestration (optional, from M1)</a> · <a href="#wrong">when things go wrong</a></p>
+
+<h2 id="who">Who does what</h2>
+<div class="tablewrap"><table><thead><tr><th>Stage</th><th>You</th><th>Claude Code + skills</th><th>Orca</th><th>GitHub</th></tr></thead><tbody><tr><td><b>0 · Set up</b></td><td>Create repo, add spec and prototype, connect GitHub</td><td><code>/setup-matt-pocock-skills</code> configures issue tracker, labels, doc layout</td><td>Add the repo</td><td>Repo + labels</td></tr><tr><td><b>1 · Align</b></td><td>Answer questions; edit <code>prd.md</code> yourself if anything changes</td><td><code>/grill-with-docs</code> interviews you; writes <code>GLOSSARY.md</code> and ADRs</td><td>Main worktree</td><td>—</td></tr><tr><td><b>2 · Tickets + tests</b></td><td>Check tickets; review T0 like the spec</td><td><code>/to-tickets</code> creates tickets with blocking edges; Codex writes T0 (tests first, strict-xfail)</td><td>T0 worktree (Codex)</td><td>Issues; T0 PR</td></tr><tr><td><b>3 · Build</b></td><td>Review each diff line by line; send comments; approve the PR</td><td><code>/implement</code>: test first (<code>/tdd</code>), then <code>/code-review</code>; <code>/diagnosing-bugs</code> when a test fails</td><td>One worktree per ticket; diff review; alerts</td><td>One PR per ticket</td></tr><tr><td><b>4 · Close</b></td><td>Decide which suggestions to take</td><td><code>/improve-codebase-architecture</code>, <code>/retro</code></td><td>Main worktree</td><td>Milestone closed</td></tr></tbody></table></div>
+
+<h2 id="setup">0 · Set up once</h2>
+<section class="step">
+  <div class="shead"><span class="n">0.1</span><h3>Install the tools</h3><span class="who w-you">You</span></div>
+  <div class="cmd"><div class="clabel">Orca (or download from onorca.dev)</div><pre><code>brew install --cask stablyai/orca/orca</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <div class="cmd"><div class="clabel">Matt Pocock's skills for Claude Code (updates itself; don't also install the editable copies)</div><pre><code>claude plugin install mattpocock-skills@claude-plugins-official</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <p class="muted">You also need the GitHub CLI signed in (<code>gh auth login</code>) and <code>uv</code> for Python.</p>
+</section>
+<section class="step">
+  <div class="shead"><span class="n">0.2</span><h3>Create the repo</h3><span class="who w-you">You</span></div>
+  <div class="cmd"><pre><code>mkdir agent-harness &amp;&amp; cd agent-harness
+git init
+# add: prd.md, AGENTS.md, CLAUDE.md, docs/test-plan.md,
+#      .github/CODEOWNERS (replace @OWNER with your GitHub handle)
+mkdir -p reference/prototype   # unzip harness_steps7_8.zip here
+uv init &amp;&amp; uv add --dev pytest
+git add -A &amp;&amp; git commit -m &quot;Spec, prototype reference, CLAUDE.md&quot;
+gh repo create agent-harness --private --source . --push</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <p>Then add the repo in Orca.</p>
+</section>
+<section class="step">
+  <div class="shead"><span class="n">0.3</span><h3>Configure the skills for this repo</h3><span class="who w-cc">Claude Code</span></div>
+  <p>In Orca, open a Claude Code terminal on the main worktree and run:</p>
+  <div class="cmd"><pre><code>/setup-matt-pocock-skills  Put the Agent skills block in AGENTS.md, not CLAUDE.md (CLAUDE.md only imports AGENTS.md, and Codex and Pi read AGENTS.md).</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <p>It shows you a draft before writing anything, then:</p>
+  <ul>
+    <li>adds an <code>## Agent skills</code> block (issue tracker, triage labels, domain docs) to the rules file, leaving our existing rules untouched;</li>
+    <li>writes <code>docs/agents/issue-tracker.md</code>, <code>docs/agents/domain.md</code> and, if triage is installed, <code>docs/agents/triage-labels.md</code>;</li>
+    <li>creates the GitHub labels;</li>
+    <li>records the default doc layout: <code>GLOSSARY.md</code> at the root and decisions in <code>docs/adr/</code>.</li>
+  </ul>
+  <p class="muted">By default it edits <code>CLAUDE.md</code> when that file exists, hence the instruction above. Check the draft before approving.</p>
+  <p>Then seed the glossary and decision records from the spec:</p>
+  <div class="cmd"><pre><code>Seed the ADRs from prd.md section 11 (one ADR per decision, keeping the one-line reasons) and GLOSSARY.md from section 3. Don&#x27;t change prd.md.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+</section>
+
+<section class="step">
+  <div class="shead"><span class="n">0.4</span><h3>Configure Orca for this repo</h3><span class="who w-you">You</span><span class="who w-orca">Orca</span></div>
+  <ol>
+    <li><b>Settings → Repository → "Auto-run commands on worktree create":</b> <code>uv sync</code>. Every new worktree is then ready to test. From M1, append <code>&amp;&amp; ./scripts/worktree-db.sh</code> (below) so each worktree gets its own Postgres database.</li>
+    <li><b><code>.worktreeinclude</code></b> at the repo root, listing gitignored files to copy into each worktree, e.g. <code>.env</code>. Literal paths only; no globs.</li>
+    <li><b>Settings → Notifications:</b> turn on "Agent-finished" and "PR check failures". Pair the mobile app if you want alerts away from the desk.</li>
+    <li><b>Settings → Shortcuts:</b> bind "Send Review Notes to Agent". It has no default key, and you'll use it on every ticket.</li>
+  </ol>
+  <div class="cmd"><div class="clabel">scripts/worktree-db.sh</div><pre><code>#!/usr/bin/env bash
+# scripts/worktree-db.sh: one test database per worktree (from M1)
+set -euo pipefail
+name=&quot;harness_$(git branch --show-current | tr -c &#x27;a-zA-Z0-9
+&#x27; &#x27;_&#x27;)&quot;
+createdb &quot;$name&quot; 2&gt;/dev/null || true
+echo &quot;TEST_DATABASE_URL=postgresql://localhost/$name&quot; &gt; .env.test</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+</section>
+<section class="step">
+  <div class="shead"><span class="n">0.5</span><h3>Add CI so Orca shows failing checks</h3><span class="who w-cc">Claude Code</span></div>
+  <p>With CI in place, a failed check appears as a red chip on the worktree, and the PR view's <b>Fix broken checks</b> sends the failures straight to an agent.</p>
+  <div class="cmd"><div class="clabel">.github/workflows/tests.yml</div><pre><code># .github/workflows/tests.yml
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run pytest
+      - run: uv run pytest tests/crash
+# From M1, add a postgres service container and TEST_DATABASE_URL.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+</section>
+
+<h2 id="align">1 · Align: once per milestone</h2>
+<section class="step">
+  <div class="shead"><span class="n">1</span><h3>Grill the spec for this milestone</h3><span class="who w-you">You</span><span class="who w-cc">Claude Code</span></div>
+  <div class="cmd"><pre><code>/grill-with-docs  Scope: milestone M0 in prd.md (section 9). The spec is prd.md; reference/prototype/step8 shows how the prototype solved it. Challenge gaps and edge cases in the M0 components and the crash scenarios in section 8. Don&#x27;t edit prd.md; list any changes you think it needs.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <ul>
+    <li><b>You answer</b> one question at a time. Each question comes with a recommended answer you can accept.</li>
+    <li><b>If the spec should change, you edit <code>prd.md</code> yourself</b> and the skill records an ADR. Agents never edit the spec.</li>
+  </ul>
+</section>
+
+<h2 id="tickets">2 · Tickets</h2>
+<section class="step">
+  <div class="shead"><span class="n">2</span><h3>Break the milestone into tickets</h3><span class="who w-cc">Claude Code</span><span class="who w-you">You check</span></div>
+  <div class="cmd"><pre><code>/to-tickets  From prd.md, milestone M0 only. First ticket: T0 · Test harness (docs/test-plan.md sections 2–6), which blocks every other M0 ticket. Then one ticket per independently testable slice. Each ticket lists: the spec IDs it implements (K1, C2, …), the test IDs from docs/test-plan.md it must turn green, and which tickets block it. Label them M0.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <p><b>Check before building:</b></p>
+  <ul>
+    <li>Every M0 ID from section 9 appears in some ticket.</li>
+    <li>Every M0 test ID in <code>docs/test-plan.md</code> is owned by exactly one ticket.</li>
+    <li>T0 blocks every other M0 ticket.</li>
+    <li>The blocking order makes sense.</li>
+    <li>No ticket is "big bang".</li>
+  </ul>
+</section>
+
+<section class="step">
+  <div class="shead"><span class="n">2.5</span><h3>T0: the tests come first, written by another agent</h3><span class="who w-orca">Orca</span><span class="who w-you">You review</span></div>
+  <p>None of the workflow tools designs a test suite; they write tests per slice, so each agent would grade its own work. T0 fixes that: the acceptance tests exist before any implementation, written by Codex from the spec and <code>docs/test-plan.md</code>, and every implementer must turn them green without changing them.</p>
+  <ol>
+    <li>Create a worktree from the T0 issue and choose <b>Codex</b> as the agent.</li>
+    <li>Give it the prompt below.</li>
+    <li>Review the PR as carefully as the spec: these tests <em>are</em> the definition of done. Check the expected behaviours against the catalogue, and that every test fails for the right reason (a stub raising <code>NotImplementedError</code>, not an import error).</li>
+    <li>Merge. CI should be green with every acceptance test reported as an expected failure.</li>
+  </ol>
+  <div class="cmd"><div class="clabel">T0 prompt for Codex</div><pre><code>Implement ticket T0 (GitHub issue #&lt;n&gt;) from docs/test-plan.md sections 2–6 and prd.md. Follow AGENTS.md.
+- Create the test layout and pytest markers (section 2), shared fixtures (section 4, adapted from reference/prototype/step8, not imported), and interface stubs with the agreed signatures that raise NotImplementedError (section 3).
+- Write every M0 test in the catalogue (section 5), each marked @pytest.mark.xfail(strict=True, reason=&quot;&lt;ticket that will satisfy it&gt;&quot;).
+- Wire CI to run the fast suites and the crash suite.
+- Do not implement any production logic. Open a PR; say Codex wrote it.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+</section>
+
+<h2 id="build">3 · The build loop: once per ticket</h2>
+<section class="step">
+  <div class="shead"><span class="n">3.1</span><h3>Open a worktree from the ticket</h3><span class="who w-orca">Orca</span></div>
+  <ol>
+    <li>Open the <b>Create Worktree</b> dialog. In the name field, link the GitHub issue (only unblocked tickets). The name and branch come from the issue, and the issue stays attached to the worktree.</li>
+    <li><b>Branch from:</b> the repo's base ref (usually <code>origin/main</code>).</li>
+    <li><b>Agent:</b> choose Claude Code. It opens as the first tab once the checkout and your auto-run <code>uv sync</code> finish.</li>
+  </ol>
+</section>
+<section class="step">
+  <div class="shead"><span class="n">3.2</span><h3>Implement, test first</h3><span class="who w-cc">Claude Code</span></div>
+  <div class="cmd"><pre><code>/implement  Ticket #&lt;number&gt;. Read AGENTS.md, the spec sections for its IDs, and docs/test-plan.md. Make the ticket&#x27;s listed test IDs pass, then remove their xfail markers; never change those tests otherwise. Add your own tests in tests/unit/ first for anything else. Use this worktree&#x27;s own test database. Finish with /code-review.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <p><code>/implement</code> uses <code>/tdd</code> one vertical slice at a time, then <code>/code-review</code>, which checks the diff against standards and against the spec. If a test fails and the cause isn't obvious, it should switch to <code>/diagnosing-bugs</code>. If it doesn't, ask for it.</p>
+</section>
+<section class="step">
+  <div class="shead"><span class="n">3.3</span><h3>Review the diff yourself</h3><span class="who w-you">You</span><span class="who w-orca">Orca</span></div>
+  <ol>
+    <li>Open the diff viewer. Hover a line and click <b>+</b> (or press <code>c</code>); drag or Shift-select for a range within one hunk. Write the note (Markdown works) and press Enter to save.</li>
+    <li>Click <b>Send to agent</b> at the top of the diff (or your shortcut). Orca bundles every note, anchored to its line, into one prompt; pick the worktree's Claude Code session in <b>Send notes to</b>.</li>
+    <li>Repeat until you have no notes left. Unresolved notes go out with the next batch; resolve threads as they're fixed.</li>
+  </ol>
+  <ul>
+    <li>For kernel and contract code, don't approve anything you couldn't explain in an interview. That's the debuggability goal in practice.</li>
+  </ul>
+</section>
+<section class="step">
+  <div class="shead"><span class="n">3.4</span><h3>PR and merge</h3><span class="who w-cc">Claude Code</span><span class="who w-you">You</span></div>
+  <div class="cmd"><pre><code>Write the PR body for this ticket (the pr skill shapes it): link the issue so merging closes it, list the spec IDs, paste the test and crash-suite results, and say which agent wrote the code. Push the branch.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <p>Then, in Orca's <b>Source Control</b> panel, open a hosted review: confirm the base branch, title, description and draft state. The PR and its checks appear in the sidebar and in a PR tab.</p>
+  <div class="gate"><p><b>Merge gate:</b> CI green (both suites), and for kernel and guarantee-extension tickets you've also run <code>uv run pytest tests/crash</code> yourself. One ticket = one PR. Leave auto-merge off until M1. Then delete the worktree (one action removes the worktree and its branch).</p></div>
+</section>
+
+<h3>What can run in parallel</h3>
+<p>Only tickets with no unfinished blockers. The ticket names below show the likely shape; <code>/to-tickets</code> decides the real ones.</p>
+<div class="lanes">
+  <div class="lane"><b>M0 · mostly one chain</b>
+    <div class="chain"><span class="tk">K1 effects</span><span class="to">→</span><span class="tk">K3 batch runner</span><span class="to">→</span><span class="tk">K2 loop + R2 plain</span><span class="to">→</span><span class="tk">R1 LangGraph + T2 crash harness</span><span class="to">→</span><span class="tk par">C1 ledger</span><span class="tk par">C2 approvals</span><span class="tk par">C4 permissions</span><span class="to">→</span><span class="tk par">F1 skills + C3</span><span class="tk par">C5 outbox</span></div>
+    <p class="muted" style="margin:8px 0 0">The crash harness lands with the LangGraph runtime, so each later ticket brings its own crash scenario. Highlighted tickets can run side by side once their blockers merge; expect 1–3 worktrees at a time.</p></div>
+  <div class="lane"><b>M1 onward · real parallel lanes</b>
+    <div class="chain"><span class="tk par">Postgres stores</span><span class="tk par">P1 model port</span><span class="tk par">P2–P4 schemas, MCP, tracing</span><span class="tk par">K6 run context + K9 stamps</span></div>
+    <p class="muted" style="margin:8px 0 0">Then M2 (server) and M3 (data agent features) can run as separate lanes.</p></div>
+  <div class="lane"><b>Spikes · any time</b>
+    <div class="chain"><span class="tk par">Q1 message types: /prototype</span><span class="tk par">DBOS adapter vs LangGraph</span></div>
+    <p class="muted" style="margin:8px 0 0">Throwaway worktrees. Compare side by side in Orca, keep the answer as an ADR, delete the code.</p></div>
+</div>
+
+<h2 id="agents">Using several agents in Orca</h2>
+<div class="tablewrap"><table><thead><tr><th>Agent</th><th>Role</th><th>Watch out for</th></tr></thead><tbody>
+<tr><td><b>Claude Code</b></td><td>Main implementer for every ticket; the skills plugin is native here</td><td>—</td></tr>
+<tr><td><b>Codex</b></td><td>Second-opinion reviewer on kernel and guarantee-extension PRs; a candidate in spikes</td><td>Separate usage limits; Orca tracks both</td></tr>
+<tr><td><b>Pi</b></td><td>Spikes and small, tightly scoped tickets</td><td>No sub-agents or plan mode, and no permission prompts. Keep it off kernel tickets; use a container if unattended</td></tr>
+</tbody></table></div>
+<p>Rules: one agent per ticket and worktree; the PR says which agent wrote it; the crash suite gates every merge. All agents read <code>AGENTS.md</code>; <code>CLAUDE.md</code> just imports it.</p>
+<div class="cmd"><div class="clabel">Pocock's skills for Codex or Pi (editable copies; check npx skills --help for agent names)</div><pre><code>npx skills@latest add mattpocock/skills -a &lt;agent&gt;</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+<div class="cmd"><div class="clabel">Cross-review prompt for Codex after a kernel ticket</div><pre><code>Review this PR&#x27;s diff against prd.md section 4 invariants and the ticket&#x27;s acceptance tests. Report findings by severity only; don&#x27;t edit anything.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+<p class="muted">Some skills run sub-agents (<code>/code-review</code>, <code>/implement-spec</code>), so they may behave differently in Pi, which has none.</p>
+
+<h2 id="orch">Orchestration (optional, from M1)</h2>
+<p><b>What it is:</b> a coordinator agent creates tasks, starts worker agents in their own worktrees, receives their completion reports, and raises <em>decision gates</em> for you. Use it to automate the build loop once tickets can run in parallel. <b>Not for M0:</b> the chain is deeper than the three or four steps Orca recommends, and you want to review each kernel diff yourself.</p>
+<div class="gate"><p><b>Status (checked 25 Oct 2026, Orca v1.4.219):</b> Orca's Settings reference no longer lists orchestration under Experimental. The Orchestration docs page still says to enable it there, so if your build shows a toggle under Settings → Experimental, turn it on. The old <code>run</code>, <code>run-stop</code>, <code>coordinator-start</code> and <code>coordinator-stop</code> commands are retired; use the Run + <code>worker-start</code> flow below. Flags change often: the coordinator must load the guide for <em>your</em> installed version first.</p></div>
+
+<h3>Rules for using it with Pocock's skills</h3>
+<ul>
+  <li><b>GitHub issues stay the only dependency graph.</b> The coordinator creates an Orca task only for a ticket whose blockers are closed; each task names its issue number. No dependencies are kept in Orca.</li>
+  <li><b>One worker = one ticket = one child worktree = one PR.</b> At most three workers at once.</li>
+  <li><b>The coordinator never edits code and never merges.</b> It dispatches, answers questions it can answer from <code>prd.md</code>, and opens gates for everything else.</li>
+  <li><b>Codex reviews, report-only:</b> after a worker's PR is up, a second, review-only task goes to Codex.</li>
+  <li><b>You still review every diff and approve every merge.</b></li>
+</ul>
+
+<h3>Step by step</h3>
+<section class="step">
+  <div class="shead"><span class="n">Orch 1</span><h3>Check the runtime</h3><span class="who w-you">You</span></div>
+  <div class="cmd"><pre><code>orca status --json                          # must succeed: the CLI talks to the running app
+orca skills get orchestration --full        # the current guide and flags for your installed version</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <p class="muted">On Linux outside an Orca terminal, the command is <code>orca-ide</code>.</p>
+</section>
+<section class="step">
+  <div class="shead"><span class="n">Orch 2</span><h3>Start a coordinator</h3><span class="who w-you">You</span><span class="who w-cc">Claude Code</span></div>
+  <p>Open Claude Code in the <b>main</b> worktree and give it this prompt (edit the milestone):</p>
+  <div class="cmd"><div class="clabel">Coordinator prompt</div><pre><code>You are the coordinator for milestone M1. Don&#x27;t write or edit code yourself.
+1. Run `orca skills get orchestration --full` and follow it for exact flags.
+2. Create a Run: objective &quot;M1 · Postgres, model port, tracing&quot;.
+3. Source of truth: open GitHub issues labelled M1 (`gh issue list --label M1`). A ticket is ready only when every issue it&#x27;s blocked by is closed. Never invent dependencies.
+4. For each ready ticket without a task (max 3 workers running at once):
+   - task-create with spec: &quot;Implement GitHub issue #&lt;n&gt; (spec IDs …). Follow AGENTS.md: test first, own test DB, crash suite green, open a PR, say which agent wrote it, don&#x27;t merge.&quot;
+   - worker-start in a new child worktree named issue-&lt;n&gt;-&lt;slug&gt;, with --setup run and Claude Code as the agent.
+5. Loop on `check --wait --types worker_done,escalation,question --timeout-ms 900000 --json`; ack each delivery after handling it.
+   - question: answer only if prd.md clearly settles it (quote the section); otherwise create a gate and tell me.
+   - worker_done succeeded: create a review-only task for Codex in the current worktree: &quot;Review PR #&lt;n&gt; with `gh pr diff &lt;n&gt;` against prd.md section 4 invariants and the ticket&#x27;s acceptance tests. Report findings by severity; don&#x27;t edit.&quot; Post the findings as a PR comment.
+   - worker_done failed: read its output with worker-read, then retry once with --retry-of, or open a gate for me.
+   - release finished workers with worker-release.
+6. Never merge, never reset orchestration state. When no tickets are ready or running, summarise: PRs waiting for me, gates open, failures.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+</section>
+<section class="step">
+  <div class="shead"><span class="n">Orch 3</span><h3>While it runs</h3><span class="who w-you">You</span><span class="who w-orca">Orca</span></div>
+  <ul>
+    <li><b>Gates:</b> answer them when notified. Each one blocks only its task.</li>
+    <li><b>PRs:</b> review each diff with annotations (step 3.3), read Codex's review comment, merge when CI is green. Merging closes the issue, which unblocks the next tickets for the coordinator.</li>
+    <li><b>Watching a worker:</b> its terminal or chat is a normal Orca tab; <code>worker-read</code> shows its output after release.</li>
+  </ul>
+</section>
+
+<h3>Command reference (verify flags with the guide for your version)</h3>
+<div class="tablewrap"><table><thead><tr><th>Purpose</th><th>Command</th></tr></thead><tbody>
+<tr><td>Create a run</td><td><code>orca orchestration run-create --objective "…" --json</code></td></tr>
+<tr><td>Create a task</td><td><code>orca orchestration task-create --spec "…" --task-title "#41 Model port" --json</code></td></tr>
+<tr><td>Start a worker</td><td><code>orca orchestration worker-start --task &lt;taskId&gt; --worktree new-child --name issue-41-model-port --setup run --agent &lt;agent&gt; --json</code> (<code>--worktree current</code> for review-only work)</td></tr>
+<tr><td>Wait for mail</td><td><code>orca orchestration check --wait --types worker_done,escalation,question --timeout-ms 900000 --json</code>; add <code>--ack &lt;deliveryId&gt;</code> once handled</td></tr>
+<tr><td>Worker reports done</td><td><code>orca orchestration send --type worker_done --task-id &lt;taskId&gt; --dispatch-id &lt;dispatchId&gt; --outcome succeeded|failed</code> (exactly once, even on failure)</td></tr>
+<tr><td>Worker asks a question</td><td><code>orca orchestration ask --to &lt;coordinatorHandle&gt; --question "…" --options "…" --timeout-ms … --json</code></td></tr>
+<tr><td>Decision gate</td><td><code>orca orchestration gate-create --task &lt;taskId&gt; --question "…" --options "…" --json</code>; resolve with <code>--id &lt;gateId&gt; --resolution "yes"</code></td></tr>
+<tr><td>Inspect</td><td><code>task-list --json</code> · <code>dispatch-show --task &lt;taskId&gt; [--preamble]</code> · <code>worker-show</code> / <code>worker-read --dispatch &lt;dispatchId&gt; --limit 50</code></td></tr>
+<tr><td>Finish or retry a worker</td><td><code>worker-release --dispatch &lt;id&gt;</code> · <code>worker-stop</code> · <code>worker-retain</code> · <code>worker-start --task &lt;taskId&gt; --retry-of &lt;dispatchId&gt; …</code> (placement flags don't carry over)</td></tr>
+<tr><td>Mark blocked</td><td><code>orca orchestration task-update --id &lt;taskId&gt; --status blocked --result '{"reason":"…"}' --json</code></td></tr>
+</tbody></table></div>
+<p class="muted">Cautions from Orca's docs: <code>reset</code> is global, so never run it while a coordinator is active. Long tasks can take 15–60 minutes, and a wait timing out is a checkpoint, not a failure. Include both task and dispatch ids so a stale retry can't complete the wrong dispatch. <code>--model</code>/<code>--effort</code> can't be combined with <code>--terminal</code>.</p>
+
+<h3>First trial: a spike, not a ticket</h3>
+<p>Learn orchestration where mistakes are cheap: open question 1 (message types). One task, three workers, then compare.</p>
+<div class="cmd"><div class="clabel">Spike prompt</div><pre><code>Coordinator: create a Run &quot;Q1 spike: message types&quot;. Create one task: &quot;Write a round-trip test for Pydantic AI message types (provider blocks, thinking signatures, JSON storage) in a throwaway prototype. Report pass/fail and pitfalls; no PR.&quot; Start three workers on it, each in its own child worktree with --setup run: Claude Code, Codex, and Pi. Collect the three worker_done reports and summarise where they agree and differ.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+<p class="muted">Without orchestration, the same race works by hand: Orca's "Race three agents" recipe uses three worktrees from the same ref, one agent each, the same prompt, then keeps the winner and deletes the rest.</p>
+
+<h2 id="close">4 · Close the milestone</h2>
+<section class="step">
+  <div class="shead"><span class="n">4</span><h3>Tidy up, learn, move on</h3><span class="who w-cc">Claude Code</span><span class="who w-you">You decide</span></div>
+  <div class="cmd"><div class="clabel">Look for deeper modules and simpler interfaces; you pick what to act on</div><pre><code>/improve-codebase-architecture</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <div class="cmd"><div class="clabel">Suggests improvements to CLAUDE.md, tests or setup from how the milestone went</div><pre><code>/retro</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+  <p>Check the kernel is still small (target under ~500 lines), all milestone tickets are closed, and the crash suite is green on main. Then go back to <a href="#align">step 1</a> for the next milestone.</p>
+</section>
+
+<h2 id="wrong">When things go wrong</h2>
+<div class="tablewrap"><table><thead><tr><th>Situation</th><th>Do this</th></tr></thead><tbody><tr><td><b>A crash-suite test fails</b></td><td>Don't patch around it. Ask for <code>/diagnosing-bugs</code>: reproduce, hypothesise, instrument, fix, add a regression test. Same discipline that found the prototype's four bugs.</td></tr><tr><td><b>The agent wants to change an invariant</b></td><td>Stop. That's a spec change: talk it through, edit <code>prd.md</code> yourself, add an ADR.</td></tr><tr><td><b>Two worktrees' crash tests interfere</b></td><td>Each worktree needs its own test database (named after the branch), already a rule in <code>CLAUDE.md</code>.</td></tr><tr><td><b>Context is getting full mid-ticket</b></td><td><code>/handoff</code> compacts the session into a document; start a fresh session in the same worktree from it.</td></tr><tr><td><b>A ticket turns out bigger than expected</b></td><td>Split it: ask for a follow-up ticket, finish the smaller slice, keep one ticket = one PR.</td></tr><tr><td><b>An open design question blocks you</b></td><td><code>/prototype</code> in a throwaway worktree (or several, to compare). Keep the answer, delete the code.</td></tr><tr><td><b>CI fails on a PR</b></td><td>Click the red chip on the worktree to see the failing job, or use <b>Fix broken checks</b> in the PR view to send the failures to the agent.</td></tr><tr><td><b>An orchestration worker is stuck</b></td><td><code>worker-read</code> to see what it did, then <code>worker-stop</code> and a retry with <code>--retry-of</code>, or open a gate. Never use <code>reset</code> while a coordinator runs.</td></tr></tbody></table></div>
+
+<h2 id="rules">Rules that hold throughout</h2>
+<div class="grid">
+  <div class="box"><b>One workflow</b>Matt Pocock's skills only in this repo; no Superpowers or OpenSpec alongside.</div>
+  <div class="box"><b>You own the spec</b>Agents propose; you edit <code>prd.md</code>; decisions become ADRs.</div>
+  <div class="box"><b>One ticket, one worktree, one PR</b>Small, reviewable, reversible.</div>
+  <div class="box"><b>Tests first, by someone else</b>T0's acceptance tests exist before the code and are written by a different agent; implementers only turn them green.</div>
+  <div class="box"><b>The crash suite gates merges</b>Run it yourself; don't take "all passed" on trust.</div>
+  <div class="box"><b>Prototype is reference only</b><code>reference/prototype/</code> is read, never imported.</div>
+</div>
+
+<h2 id="repo">What's in the repo</h2>
+<div class="tablewrap"><table><thead><tr><th>File</th><th>Role</th><th>Who changes it</th></tr></thead><tbody>
+<tr><td><code>prd.md</code></td><td>The spec: invariants, component register, requirements, acceptance, milestones</td><td>You</td></tr>
+<tr><td><code>AGENTS.md</code></td><td>Rules every agent reads first (Claude Code, Codex, Pi)</td><td>You, with <code>/retro</code> suggestions</td></tr>
+<tr><td><code>CLAUDE.md</code></td><td>Imports <code>AGENTS.md</code> for Claude Code</td><td>Rarely</td></tr>
+<tr><td>ADRs, <code>GLOSSARY.md</code></td><td>Decisions with reasons; shared vocabulary</td><td>Grilling sessions, approved by you</td></tr>
+<tr><td>GitHub issues</td><td>The work: one per ticket, with blocking edges</td><td><code>/to-tickets</code>, then PRs close them</td></tr>
+<tr><td><code>docs/test-plan.md</code></td><td>Test catalogue (U, A, X, R, P, M, G, L IDs), layers, fixtures, rules</td><td>You</td></tr>
+<tr><td><code>tests/spec</code>, <code>tests/crash</code>, <code>tests/contract</code>, <code>tests/arch</code></td><td>Protected acceptance tests: the definition of done</td><td>Written once by T0; agents only remove <code>xfail</code> markers</td></tr>
+<tr><td><code>tests/unit</code></td><td>Agents' own tests, per ticket</td><td>Implementers</td></tr>
+<tr><td><code>.github/CODEOWNERS</code></td><td>Makes changes to spec and protected tests need your review</td><td>You</td></tr>
+<tr><td><code>reference/prototype/</code></td><td>Working prototype from this session</td><td>Nobody</td></tr>
+</tbody></table></div>
+
+<footer>Sources: <a href="https://github.com/mattpocock/skills">Matt Pocock's skills</a> · <a href="https://github.com/stablyai/orca">Orca</a> · Orca docs: <a href="https://www.onorca.dev/docs/cli/orchestration">Orchestration</a>, <a href="https://www.onorca.dev/docs/model/worktrees">Worktrees</a>, <a href="https://www.onorca.dev/docs/review/github">Hosted reviews &amp; issues</a>, <a href="https://www.onorca.dev/docs/review/annotate-ai-diff">Annotate AI diff</a>, <a href="https://www.onorca.dev/docs/recipes/parallel-agents">Race three agents</a>, <a href="https://www.onorca.dev/docs/settings">Settings</a> · <a href="https://github.com/stablyai/orca/releases">Orca releases</a>. Skill names, install commands and Orca settings were checked against their docs on 25 Oct 2026; Orca releases often, so trust <code>orca skills get orchestration --full</code> over this page for flags.</footer>
+</main>
+<script>
+document.querySelectorAll('.copy').forEach(function(b){
+  b.addEventListener('click',function(){
+    var t=b.parentElement.querySelector('code').innerText;
+    try{ navigator.clipboard.writeText(t).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy';},1200);}); }
+    catch(err){ b.textContent='Select & copy'; }
+  });
+});
+</script>
+</body></html>

@@ -1,0 +1,35 @@
+[project]
+name = "agent-harness"
+version = "0.0.1"
+description = "A small, framework-independent harness for running AI agents in production. See prd.md."
+requires-python = ">=3.13,<3.14"
+# M0 runtime dependencies (prd.md section 10). Later milestones add theirs in the ticket that needs them.
+dependencies = [
+    "pydantic>=2.13,<2.14",
+    "langgraph==1.2.17",
+    "langgraph-checkpoint-sqlite==3.1.2",
+    "ag-ui-protocol==1.0.0",
+    "pyyaml>=6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "hypothesis>=6",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+    "spec: protected spec tests",
+    "crash: protected crash scenarios with real process kills",
+    "contract: protected conformance suites",
+    "arch: protected dependency rules",
+    "unit: agent-written tests per ticket",
+    "live: real provider calls, nightly from M1",
+]
+
+[tool.uv]
+package = false

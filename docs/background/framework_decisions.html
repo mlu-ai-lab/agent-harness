@@ -1,0 +1,661 @@
+<title>Agent Harness Decisions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,600;112,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: a design-review register. Thesis and scorecard first, then one card per decision with three columns: theirs, theirs, ours. */
+:root {
+  --bg: #f4f6f9; --surface: #ffffff; --ink: #141a26; --muted: #586174; --line: #dde2ea; --accent: #2346d8; --accent-soft: #e6ebfd;
+  --ours: #0d7a5f; --ours-soft: #e1f3ec; --adopt: #9a5a00; --adopt-soft: #fbefdc; --same: #4d5668; --same-soft: #eceff4; --lead: #a3302e; --lead-soft: #fbe8e7;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif; --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1219; --surface: #151b26; --ink: #e5e9f0; --muted: #9aa4b6; --line: #273043; --accent: #8aa2ff; --accent-soft: #1d2747;
+  --ours: #4fd1a5; --ours-soft: #12302a; --adopt: #f0b35a; --adopt-soft: #33260f; --same: #b5bdcc; --same-soft: #222a38; --lead: #ff8d86; --lead-soft: #3a1c1c; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1219; --surface: #151b26; --ink: #e5e9f0; --muted: #9aa4b6; --line: #273043; --accent: #8aa2ff; --accent-soft: #1d2747;
+  --ours: #4fd1a5; --ours-soft: #12302a; --adopt: #f0b35a; --adopt-soft: #33260f; --same: #b5bdcc; --same-soft: #222a38; --lead: #ff8d86; --lead-soft: #3a1c1c; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.6 var(--body); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 40px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--display); font-stretch: 112%; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 46px); font-weight: 800; line-height: 1.05; letter-spacing: -0.01em; }
+h2 { font-size: 22px; font-weight: 800; }
+h3 { font-size: 17px; font-weight: 600; line-height: 1.3; }
+p { margin: 0; }
+code { font-family: var(--mono); font-size: 0.86em; background: var(--accent-soft); color: var(--ink); padding: 0 4px; border-radius: 3px; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.hero { display: grid; gap: 14px; padding-bottom: 28px; border-bottom: 2px solid var(--ink); }
+.thesis { font-size: 18px; max-width: 64ch; }
+.pipeline { font: 500 13px/1.5 var(--mono); color: var(--muted); overflow-x: auto; white-space: nowrap; padding: 10px 0; }
+.pipeline b { color: var(--ink); font-weight: 500; }
+.block { margin-top: 40px; display: grid; gap: 14px; }
+.lede { color: var(--muted); max-width: 70ch; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+thead th { font: 500 11px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+tbody th { font-weight: 600; }
+tbody th a { color: var(--ink); text-decoration-color: var(--line); text-underline-offset: 3px; }
+td.o { color: var(--ours); font-weight: 600; }
+.evgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.ev { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; display: grid; gap: 4px; }
+.evn { font: 800 26px/1 var(--display); font-stretch: 112%; font-variant-numeric: tabular-nums; }
+.evt { font-size: 13px; color: var(--muted); }
+.legend { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+.verdict { display: inline-block; font: 600 12px/1.2 var(--body); padding: 4px 9px; border-radius: 999px; white-space: nowrap; }
+.v-ours { color: var(--ours); background: var(--ours-soft); }
+.v-adopted { color: var(--adopt); background: var(--adopt-soft); }
+.v-same { color: var(--same); background: var(--same-soft); }
+.v-lead { color: var(--lead); background: var(--lead-soft); }
+.filters { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.frow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.frow .lbl { font: 500 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.f { font: 500 13px/1 var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line); padding: 7px 10px; border-radius: 999px; cursor: pointer; }
+.f[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.f .c { font-variant-numeric: tabular-nums; opacity: .7; }
+.f:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#q { font: 14px var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: min(100%, 340px); }
+#shown { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.area { margin-top: 30px; display: grid; gap: 14px; }
+.area-h { display: flex; align-items: baseline; gap: 10px; scroll-margin-top: 200px; }
+.area-h .n { font: 500 13px var(--mono); color: var(--muted); }
+.dec { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 14px; scroll-margin-top: 200px; }
+.dec-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.dec-h h3 { flex: 1 1 260px; min-width: 0; }
+.did { font: 500 12px var(--mono); color: var(--muted); }
+.cmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.col { display: grid; gap: 4px; align-content: start; font-size: 14px; min-width: 0; }
+.col.ours { border-left: 3px solid var(--ours); padding-left: 10px; }
+.who { font: 500 11px/1.3 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.col.ours .who { color: var(--ours); }
+.why { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; border-top: 1px dashed var(--line); padding-top: 12px; font-size: 14px; }
+.why dt { font: 500 11px/1.3 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.why dd { margin: 2px 0 0; min-width: 0; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+.q summary { cursor: pointer; font-weight: 600; }
+.q p { margin-top: 8px; max-width: 75ch; }
+.refs { font-size: 13px; color: var(--muted); }
+.leadlist { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 80ch; }
+.empty { color: var(--muted); padding: 20px 0; }
+footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
+@media (max-width: 760px) { .cmp, .why { grid-template-columns: 1fr; } .filters { position: static; } }
+@media (prefers-reduced-motion: no-preference) { .dec { transition: border-color .15s; } .dec:target { border-color: var(--accent); } }
+</style>
+
+<div class="wrap">
+<header class="hero">
+  <div class="eyebrow">Agent Harness · design review · October 2026</div>
+  <h1>Own the loop and the guarantees. Borrow everything else.</h1>
+  <p class="thesis">A small, framework-independent Python harness for production agents. Every design decision below is compared with the LangChain ecosystem (LangChain, LangGraph, Deep Agents) and with Pydantic AI and its Harness, with the reason for our call and the evidence behind it.</p>
+  <div class="pipeline" aria-label="Fixed extension pipeline"><b>allowlist</b> → <b>validate arguments</b> → <b>guardrails</b> → <b>approval</b> → <b>ledger</b> → <b>tool</b> → <b>redact</b> → <b>events</b></div>
+</header>
+
+<section class="block" aria-labelledby="score-h">
+  <h2 id="score-h">At a glance</h2>
+  <p class="lede">The guarantees that decide whether an agent is safe to let act in production, plus the costs of our choice. Each row links to its decision below.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th scope="col">Question</th><th scope="col">LangChain · LangGraph · Deep Agents</th><th scope="col">Pydantic AI · Harness</th><th scope="col">Agent Harness</th></tr></thead>
+    <tbody><tr><th scope="row"><a href="#d8">Side effects happen once after a crash</a></th><td>Advice (make it idempotent)</td><td>Advice; effects recorded, not enforced</td><td class="o">Enforced ledger, crash-tested</td></tr>
+<tr><th scope="row"><a href="#d13">Approval authorises only the exact call</a></th><td>Matched by position</td><td>Matched by call id</td><td class="o">Bound to argument hash, scoped per run</td></tr>
+<tr><th scope="row"><a href="#d9">Parallel sub-agents recover after a kill</a></th><td>Order-sensitive</td><td>Failed on DBOS in our spike</td><td class="o">Joined by effect id, crash-tested</td></tr>
+<tr><th scope="row"><a href="#d20">Paused run sees the same skills</a></th><td>Read when used</td><td>Re-read at each run start</td><td class="o">Pinned by content hash</td></tr>
+<tr><th scope="row"><a href="#d28">UI sees each event once</a></th><td>Not deduplicated</td><td>Not deduplicated</td><td class="o">Outbox with unique keys</td></tr>
+<tr><th scope="row"><a href="#d5">Missing safeguard blocks start-up</a></th><td>No</td><td>No</td><td class="o">Yes</td></tr>
+<tr><th scope="row"><a href="#d29">Traces correct across replay and workers</a></th><td>Follows the graph run</td><td>Follows the framework run</td><td class="o">Spans in durable steps, persisted trace id</td></tr>
+<tr><th scope="row"><a href="#d6">Engines supported</a></th><td>LangGraph</td><td>Nine</td><td class="o">LangGraph now, more via adapters</td></tr>
+<tr><th scope="row"><a href="#d2">Ready-made integrations</a></th><td>Largest</td><td>Large</td><td class="o">Borrowed from Pydantic AI and Harness</td></tr>
+<tr><th scope="row"><a href="#d1">Time to a first working agent</a></th><td>Hours</td><td>Hours</td><td class="o">After milestones M0–M2</td></tr></tbody>
+  </table></div>
+</section>
+
+<section class="block" aria-labelledby="ev-h">
+  <h2 id="ev-h">Evidence, not opinion</h2>
+  <div class="evgrid"><div class="ev"><div class="evn">22/22</div><div class="evt">acceptance checks pass in the prototype, with real process kills</div></div>
+<div class="ev"><div class="evn">20/20</div><div class="evt">crash checks for Pydantic AI&#x27;s loop on Temporal, with our guarantees added</div></div>
+<div class="ev"><div class="evn">7/18</div><div class="evt">crash checks for Pydantic AI&#x27;s loop on DBOS with parallel sub-agents</div></div>
+<div class="ev"><div class="evn">3 of 10</div><div class="evt">DBOS recoveries failed in a control test with none of our code</div></div>
+<div class="ev"><div class="evn">4 of 5</div><div class="evt">tool-schema tests LangChain failed in our model-access bake-off</div></div>
+<div class="ev"><div class="evn">5</div><div class="evt">real bugs our tests found in the prototype: a result swap in LangGraph, a lost approval, a reused approval, a reachable host tool, a skill-file crash</div></div></div>
+</section>
+
+<section class="block" aria-labelledby="faq-h">
+  <h2 id="faq-h">Questions people ask</h2>
+  <details class="q"><summary>Why not just use LangGraph or Deep Agents?</summary><p>We do use LangGraph, as the durable engine underneath. What we don&#x27;t hand over is the agent loop, because the guarantees we need (exactly-once side effects, argument-bound approvals, pinned skills, exactly-once UI events) are advice or absent there. Our crash tests also found LangGraph matching parallel results by position, which we fixed in our adapter.</p><p class="refs">See <a href="#d1">D1</a>, <a href="#d8">D8</a>, <a href="#d9">D9</a>, <a href="#d13">D13</a></p></details>
+<details class="q"><summary>Pydantic AI supports nine engines. Why not build on it?</summary><p>We tested exactly that: Pydantic AI owning the loop, with our guarantees added as its capabilities, through the same crash suite. On Temporal it passed. On DBOS it lost runs with parallel sub-agents, and every guarantee still had to be written by us. So we borrow Pydantic AI&#x27;s model access, tools and Harness pieces, and keep the loop.</p><p class="refs">See <a href="#d1">D1</a>, <a href="#d6">D6</a>, <a href="#d9">D9</a></p></details>
+<details class="q"><summary>Isn&#x27;t this reinventing the wheel?</summary><p>About 15% of the harness is ours: the kernel and the guarantees. Model access, tools, MCP, memory stores, compaction, sandboxes, guardrails and tracing are borrowed, and each borrowed piece sits behind a port with a conformance test.</p><p class="refs">See <a href="#d2">D2</a>, <a href="#d36">D36</a></p></details>
+<details class="q"><summary>How do you know it&#x27;s crash-safe?</summary><p>A crash suite kills real processes at exact points: mid-tool, after an external service committed, right after a model answered, after UI events were sent, and when a worker dies. Each scenario checks what ran again and what didn&#x27;t. The prototype passes the scenarios built so far (X0–X6); worker death and trace checks (X7, X8) come with M1–M2. The same suite exposed issues in LangGraph and in Pydantic AI on DBOS.</p><p class="refs">See <a href="#d35">D35</a>, <a href="#d8">D8</a>, <a href="#d12">D12</a></p></details>
+<details class="q"><summary>Can I still use LangChain tools or a Deep Agents agent?</summary><p>Yes, behind our ports. Tools come through the tool port or MCP. An existing Deep Agents agent can run as a sub-agent if it uses only our wrapped tools and nothing approval-gated, because its own checkpoints and pauses sit outside our crash suite.</p><p class="refs">See <a href="#d26">D26</a>, <a href="#d17">D17</a></p></details>
+<details class="q"><summary>Does this lock us into LangGraph?</summary><p>No. LangGraph is one runtime adapter. DBOS or Temporal can replace it with a new adapter that passes the crash suite; the kernel, guarantees and agents don&#x27;t change. Runs in flight finish on the engine they started on.</p><p class="refs">See <a href="#d6">D6</a></p></details>
+<details class="q"><summary>What if the frameworks add these guarantees later?</summary><p>Then we borrow them. The crash suite is framework-neutral and is re-run against Pydantic AI&#x27;s loop on major releases, so the decision to own the loop is re-tested with evidence, not opinion.</p><p class="refs">See <a href="#d1">D1</a>, <a href="#d35">D35</a></p></details>
+<details class="q"><summary>What does it cost us?</summary><p>Breadth and speed. We maintain the kernel and guarantees, a visual debugger like LangGraph Studio isn&#x27;t there yet, and the first agent arrives after the foundations (M0–M2) instead of on day one.</p><p class="refs">See <a href="#d6">D6</a>, <a href="#d30">D30</a></p></details>
+</section>
+
+<section class="block" aria-labelledby="reg-h">
+  <h2 id="reg-h">Every decision</h2>
+  <ul class="legend"><li><span class="verdict v-ours">Ours is stronger</span> Our approach differs on purpose, and we have evidence for it</li><li><span class="verdict v-adopted">Adopted from them</span> Their documented practice, taken into our spec</li><li><span class="verdict v-same">Same practice</span> We match the established practice</li><li><span class="verdict v-lead">They lead</span> A trade-off we accept, or a gap we close later</li></ul>
+  <div class="filters">
+    <div class="frow"><span class="lbl">Area</span><button type="button" class="f" data-kind="area" data-val="arch" aria-pressed="false">Architecture</button><button type="button" class="f" data-kind="area" data-val="dur" aria-pressed="false">Durability and crash safety</button><button type="button" class="f" data-kind="area" data-val="hitl" aria-pressed="false">Human approvals</button><button type="button" class="f" data-kind="area" data-val="safe" aria-pressed="false">Tools and safety</button><button type="button" class="f" data-kind="area" data-val="ctx" aria-pressed="false">Context and memory</button><button type="button" class="f" data-kind="area" data-val="sub" aria-pressed="false">Sub-agents and interop</button><button type="button" class="f" data-kind="area" data-val="ui" aria-pressed="false">Streaming and UI</button><button type="button" class="f" data-kind="area" data-val="obs" aria-pressed="false">Observability and operations</button><button type="button" class="f" data-kind="area" data-val="eval" aria-pressed="false">Evals and improvement</button><button type="button" class="f" data-kind="area" data-val="eng" aria-pressed="false">Engineering process</button></div>
+    <div class="frow"><span class="lbl">Verdict</span><button type="button" class="f" data-kind="verdict" data-val="ours" aria-pressed="false">Ours is stronger <span class="c">18</span></button><button type="button" class="f" data-kind="verdict" data-val="adopted" aria-pressed="false">Adopted from them <span class="c">5</span></button><button type="button" class="f" data-kind="verdict" data-val="same" aria-pressed="false">Same practice <span class="c">12</span></button><button type="button" class="f" data-kind="verdict" data-val="lead" aria-pressed="false">They lead <span class="c">2</span></button></div>
+    <div class="frow"><label class="lbl" for="q">Search</label><input id="q" type="search" placeholder="approval, ledger, MCP…" autocomplete="off"><span id="shown" aria-live="polite">37 decisions</span></div>
+  </div>
+  <section class="area" data-area="arch"><h2 class="area-h" id="area-arch">Architecture <span class="n">6</span></h2><article class="dec" id="d1" data-area="arch" data-verdict="ours" data-text="own the agent loop langgraph, langchain&#x27;s `create_agent` and deep agents own the loop; you extend it with nodes and middleware. pydantic ai&#x27;s `agent` owns the loop (its run graph); you extend it with capabilities and hooks. a small kernel of our own: brains are pure `decide`/`fold` functions that return effects; the kernel runs them. when something breaks, the failure path is about 1,100 lines of our code instead of roughly 30,000 lines of framework code released several times a week. every guarantee below lives in that kernel, where we can test and replay it.">
+  <header class="dec-h"><span class="did">D1</span><h3>Own the agent loop</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>LangGraph, LangChain&#x27;s <code>create_agent</code> and Deep Agents own the loop; you extend it with nodes and middleware.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Pydantic AI&#x27;s <code>Agent</code> owns the loop (its run graph); you extend it with capabilities and hooks.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>A small kernel of our own: brains are pure <code>decide</code>/<code>fold</code> functions that return effects; the kernel runs them.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>When something breaks, the failure path is about 1,100 lines of our code instead of roughly 30,000 lines of framework code released several times a week. Every guarantee below lives in that kernel, where we can test and replay it.</dd></div>
+    <div><dt>Cost</dt><dd>We write and maintain the kernel and guarantees (about 15% of the harness).</dd></div>
+    <div><dt>Evidence</dt><dd>Spike: Pydantic AI owning the loop passed every crash test on Temporal, but lost runs on DBOS, and every guarantee still had to be written by us.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d2" data-area="arch" data-verdict="same" data-text="borrow everything else behind ports large integration ecosystem: model wrappers, tools, retrievers, middleware. model access, tool schemas, mcp, instrumentation; harness adds memory, compaction, sandboxes, guardrails, spend stores. depend on those libraries through small interfaces we own. 29 of 52 components are borrowed as they are; most of the rest adapt borrowed code. we only write what nobody else offers: the loop and the guarantees.">
+  <header class="dec-h"><span class="did">D2</span><h3>Borrow everything else behind ports</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Large integration ecosystem: model wrappers, tools, retrievers, middleware.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Model access, tool schemas, MCP, instrumentation; Harness adds memory, compaction, sandboxes, guardrails, spend stores.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Depend on those libraries through small interfaces we own. 29 of 52 components are borrowed as they are; most of the rest adapt borrowed code.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>We only write what nobody else offers: the loop and the guarantees.</dd></div>
+    <div><dt>Cost</dt><dd>Each port needs a conformance test so upgrades can&#x27;t change behaviour silently.</dd></div>
+    <div><dt>Evidence</dt><dd>Gap map against Pydantic AI 2.61 and Harness 0.61, component by component.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d3" data-area="arch" data-verdict="ours" data-text="model access through pydantic ai, not langchain or litellm langchain chat models with provider packages. `pydantic_ai.direct` plus fallback and concurrency-limit wrappers; ollama, anthropic, openai and others. depend on `pydantic_ai.direct` behind our model port. local ollama first, hosted providers by config. bake-off on schema fidelity and provider currency: pydantic ai tied on fidelity and was current on sdks with typed caching and the smallest footprint.">
+  <header class="dec-h"><span class="did">D3</span><h3>Model access through Pydantic AI, not LangChain or LiteLLM</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>LangChain chat models with provider packages.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p><code>pydantic_ai.direct</code> plus fallback and concurrency-limit wrappers; Ollama, Anthropic, OpenAI and others.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Depend on <code>pydantic_ai.direct</code> behind our model port. Local Ollama first, hosted providers by config.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Bake-off on schema fidelity and provider currency: Pydantic AI tied on fidelity and was current on SDKs with typed caching and the smallest footprint.</dd></div>
+    <div><dt>Cost</dt><dd>One upstream to track for model access.</dd></div>
+    <div><dt>Evidence</dt><dd>LangChain failed 4 of 5 tool-schema tests; LiteLLM didn&#x27;t retry on overload by default and its installs failed without undeclared dependencies.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d4" data-area="arch" data-verdict="ours" data-text="a fixed extension pipeline middleware runs in the order you list it. capabilities run in registration order, with optional ordering constraints (`capabilityordering`). the kernel fixes the order: allowlist → validate arguments → guardrails → approval → ledger → tool → redact → events. safety must not depend on how someone composed a list. the ledger can never run before approval, and redaction always runs before events leave.">
+  <header class="dec-h"><span class="did">D4</span><h3>A fixed extension pipeline</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Middleware runs in the order you list it.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Capabilities run in registration order, with optional ordering constraints (<code>CapabilityOrdering</code>).</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>The kernel fixes the order: allowlist → validate arguments → guardrails → approval → ledger → tool → redact → events.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Safety must not depend on how someone composed a list. The ledger can never run before approval, and redaction always runs before events leave.</dd></div>
+    <div><dt>Cost</dt><dd>Less freedom to reorder; new extensions must fit a slot.</dd></div>
+    <div><dt>Evidence</dt><dd>Test U17: order holds whatever order extensions are registered in.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d5" data-area="arch" data-verdict="ours" data-text="fail closed when a safeguard is missing an agent starts with whatever middleware it was given. an agent starts with whatever capabilities it was given. an agent with an irreversible tool won&#x27;t start without the ledger; one with an approval-gated tool won&#x27;t start without approvals. a forgotten safeguard becomes a startup error, not a production incident.">
+  <header class="dec-h"><span class="did">D5</span><h3>Fail closed when a safeguard is missing</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>An agent starts with whatever middleware it was given.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>An agent starts with whatever capabilities it was given.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>An agent with an irreversible tool won&#x27;t start without the ledger; one with an approval-gated tool won&#x27;t start without approvals.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>A forgotten safeguard becomes a startup error, not a production incident.</dd></div>
+    <div><dt>Cost</dt><dd>None in practice; it costs one check at start.</dd></div>
+    <div><dt>Evidence</dt><dd>Test U16.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d6" data-area="arch" data-verdict="lead" data-text="engines plug in through runtime adapters langchain agents and deep agents run on langgraph only. nine durable engines supported (temporal, dbos, prefect, restate, aws lambda and more). langgraph today, plain runtime for tests; any new engine needs an adapter that passes the full crash suite. the kernel stays the same when the engine changes, and an engine is trusted only once it survives our kill tests.">
+  <header class="dec-h"><span class="did">D6</span><h3>Engines plug in through runtime adapters</h3><span class="verdict v-lead">They lead</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>LangChain agents and Deep Agents run on LangGraph only.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Nine durable engines supported (Temporal, DBOS, Prefect, Restate, AWS Lambda and more).</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>LangGraph today, plain runtime for tests; any new engine needs an adapter that passes the full crash suite.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>The kernel stays the same when the engine changes, and an engine is trusted only once it survives our kill tests.</dd></div>
+    <div><dt>Cost</dt><dd>Pydantic AI covers more engines today; we add ours one at a time.</dd></div>
+    <div><dt>Evidence</dt><dd>Spike: DBOS through Pydantic AI could not recover parallel sub-agents, so breadth alone doesn&#x27;t mean safe.</dd></div>
+  </dl>
+</article></section><section class="area" data-area="dur"><h2 class="area-h" id="area-dur">Durability and crash safety <span class="n">6</span></h2><article class="dec" id="d7" data-area="dur" data-verdict="same" data-text="one durable step per model call, tool call and sub-agent langgraph functional api: put side effects and non-deterministic work in tasks; task results are checkpointed. model requests and tool calls run as durable units (activities or steps). every model call, tool call and sub-agent is its own durable step (`@task` on langgraph); all i/o happens inside one. a resumed run reuses finished work instead of repeating it.">
+  <header class="dec-h"><span class="did">D7</span><h3>One durable step per model call, tool call and sub-agent</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>LangGraph functional API: put side effects and non-deterministic work in tasks; task results are checkpointed.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Model requests and tool calls run as durable units (activities or steps).</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Every model call, tool call and sub-agent is its own durable step (<code>@task</code> on LangGraph); all I/O happens inside one.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>A resumed run reuses finished work instead of repeating it.</dd></div>
+    <div><dt>Cost</dt><dd>More, smaller checkpoints.</dd></div>
+    <div><dt>Evidence</dt><dd>Crash scenarios X1 and X4: only the step in flight repeats.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d8" data-area="dur" data-verdict="ours" data-text="exactly-once side effects, enforced &quot;design side effects to be idempotent&quot;; &quot;use idempotency keys or verify existing results&quot;. advice, left to you. &quot;a durable unit may execute more than once … require idempotency&quot;. harness `steppersistence` records tool effects; deduplication is &quot;the orchestrator&#x27;s responsibility&quot;. a ledger inside the tool&#x27;s durable step, keyed by thread + effect path: finished calls return the stored result; unfinished ones retry with the same key, or become `unknown_outcome` if the tool isn&#x27;t idempotent. irreversible actions (pausing a campaign, sending money) must happen once even if the process dies at the worst moment.">
+  <header class="dec-h"><span class="did">D8</span><h3>Exactly-once side effects, enforced</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>&quot;Design side effects to be idempotent&quot;; &quot;use idempotency keys or verify existing results&quot;. Advice, left to you.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>&quot;A durable unit may execute more than once … require idempotency&quot;. Harness <code>StepPersistence</code> records tool effects; deduplication is &quot;the orchestrator&#x27;s responsibility&quot;.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>A ledger inside the tool&#x27;s durable step, keyed by thread + effect path: finished calls return the stored result; unfinished ones retry with the same key, or become <code>unknown_outcome</code> if the tool isn&#x27;t idempotent.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Irreversible actions (pausing a campaign, sending money) must happen once even if the process dies at the worst moment.</dd></div>
+    <div><dt>Cost</dt><dd>One more table in Postgres.</dd></div>
+    <div><dt>Evidence</dt><dd>Crash scenario X3: killed right after the external service committed; the action happened exactly once.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d9" data-area="dur" data-verdict="ours" data-text="parallel sub-agents recover by id, not by order cached results and interrupt answers are matched by position, so the order must be identical on every replay. on dbos, step ids follow call order; concurrent sub-agents can&#x27;t always be recovered. each sub-agent gets its own durable namespace; results join by effect id in listed order. parallel fan-out is the core of a data investigation; recovery can&#x27;t depend on timing.">
+  <header class="dec-h"><span class="did">D9</span><h3>Parallel sub-agents recover by id, not by order</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Cached results and interrupt answers are matched by position, so the order must be identical on every replay.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>On DBOS, step ids follow call order; concurrent sub-agents can&#x27;t always be recovered.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Each sub-agent gets its own durable namespace; results join by effect id in listed order.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Parallel fan-out is the core of a data investigation; recovery can&#x27;t depend on timing.</dd></div>
+    <div><dt>Cost</dt><dd>None.</dd></div>
+    <div><dt>Evidence</dt><dd>Our crash tests caught LangGraph swapping two children&#x27;s results; the Pydantic AI spike lost 3 of 10 DBOS recoveries with none of our code involved.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d10" data-area="dur" data-verdict="adopted" data-text="synchronous checkpoints, retries in one layer checkpoint timing is configurable; tasks can carry their own retry policy. docs warn not to stack transport retries on engine retries. save each step before the next starts; provider sdk retries are the only api-level retries; no engine retry policy on tasks. stacked retries multiply calls and hide failures; late checkpoints lose work.">
+  <header class="dec-h"><span class="did">D10</span><h3>Synchronous checkpoints, retries in one layer</h3><span class="verdict v-adopted">Adopted from them</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Checkpoint timing is configurable; tasks can carry their own retry policy.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Docs warn not to stack transport retries on engine retries.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Save each step before the next starts; provider SDK retries are the only API-level retries; no engine retry policy on tasks.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Stacked retries multiply calls and hide failures; late checkpoints lose work.</dd></div>
+    <div><dt>Cost</dt><dd>Slightly more write latency per step.</dd></div>
+    <div><dt>Evidence</dt><dd>Taken from LangGraph&#x27;s durability settings and Pydantic AI&#x27;s retry guidance.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d11" data-area="dur" data-verdict="adopted" data-text="effect paths are compatibility data code changes can shift node or task identity for runs in flight. persisted operation names are pinned by compatibility tests. a golden test pins the effect paths of the reference scenario; changing them needs a version-stamp migration. a refactor must never silently break runs that are paused mid-way.">
+  <header class="dec-h"><span class="did">D11</span><h3>Effect paths are compatibility data</h3><span class="verdict v-adopted">Adopted from them</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Code changes can shift node or task identity for runs in flight.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Persisted operation names are pinned by compatibility tests.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>A golden test pins the effect paths of the reference scenario; changing them needs a version-stamp migration.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>A refactor must never silently break runs that are paused mid-way.</dd></div>
+    <div><dt>Cost</dt><dd>A small migration step when paths change on purpose.</dd></div>
+    <div><dt>Evidence</dt><dd>Adopted from Pydantic AI&#x27;s durable-execution guidelines (test U22).</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d12" data-area="dur" data-verdict="same" data-text="workers resume crashed runs automatically langgraph&#x27;s agent server queues runs and resumes interrupted ones. temporal and dbos resume workflows themselves. a postgres queue with leases and heartbeats; when a worker dies, another resumes its runs; one worker per thread. crash safety only helps if something resumes runs without a human.">
+  <header class="dec-h"><span class="did">D12</span><h3>Workers resume crashed runs automatically</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>LangGraph&#x27;s Agent Server queues runs and resumes interrupted ones.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Temporal and DBOS resume workflows themselves.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>A Postgres queue with leases and heartbeats; when a worker dies, another resumes its runs; one worker per thread.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Crash safety only helps if something resumes runs without a human.</dd></div>
+    <div><dt>Cost</dt><dd>We run our own worker pool.</dd></div>
+    <div><dt>Evidence</dt><dd>Crash scenario X7: a killed worker&#x27;s run is finished by another.</dd></div>
+  </dl>
+</article></section><section class="area" data-area="hitl"><h2 class="area-h" id="area-hitl">Human approvals <span class="n">3</span></h2><article class="dec" id="d13" data-area="hitl" data-verdict="ours" data-text="approvals bound to the exact arguments `interrupt_on` lets a human approve, edit or reject; resume values are matched by position. approval by tool call id (`requires_approval`, `deferredtoolresults`). an approval carries the arguments&#x27; hash, is scoped to thread + sub-agent + call, and is stored before the run resumes. a mismatched hash is stale: ask again. an approval for one action must never authorise a different one, a later run, or a replay.">
+  <header class="dec-h"><span class="did">D13</span><h3>Approvals bound to the exact arguments</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p><code>interrupt_on</code> lets a human approve, edit or reject; resume values are matched by position.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Approval by tool call id (<code>requires_approval</code>, <code>DeferredToolResults</code>).</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>An approval carries the arguments&#x27; hash, is scoped to thread + sub-agent + call, and is stored before the run resumes. A mismatched hash is stale: ask again.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>An approval for one action must never authorise a different one, a later run, or a replay.</dd></div>
+    <div><dt>Cost</dt><dd>One more lookup per approval.</dd></div>
+    <div><dt>Evidence</dt><dd>Our crash tests caught an approval lost on a kill and another reused by a second run; both fixed (X2, X5).</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d14" data-area="hitl" data-verdict="adopted" data-text="validate before asking; typed answers `interrupt(..., response_schema=...)` rejects invalid resume values. argument validators run before approval, so humans never see invalid calls. arguments are validated before approval; the human&#x27;s answer must match our `decision` model. don&#x27;t waste a human&#x27;s attention on a call that would fail anyway, and don&#x27;t accept a malformed answer.">
+  <header class="dec-h"><span class="did">D14</span><h3>Validate before asking; typed answers</h3><span class="verdict v-adopted">Adopted from them</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p><code>interrupt(..., response_schema=...)</code> rejects invalid resume values.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Argument validators run before approval, so humans never see invalid calls.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Arguments are validated before approval; the human&#x27;s answer must match our <code>Decision</code> model.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Don&#x27;t waste a human&#x27;s attention on a call that would fail anyway, and don&#x27;t accept a malformed answer.</dd></div>
+    <div><dt>Cost</dt><dd>None.</dd></div>
+    <div><dt>Evidence</dt><dd>Taken from Pydantic AI and LangGraph (tests U17, U24).</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d15" data-area="hitl" data-verdict="ours" data-text="approvals inside sub-agents interrupts raised in subgraphs surface to the parent and are matched by position. harness `subagents`: the parent cannot approve a child&#x27;s tool calls. the interrupt names the sub-agent and its tool call; the waiting sub-agent reports &quot;suspended&quot; in the ui stream. real agents delegate risky actions to specialists; approval has to work there.">
+  <header class="dec-h"><span class="did">D15</span><h3>Approvals inside sub-agents</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Interrupts raised in subgraphs surface to the parent and are matched by position.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Harness <code>SubAgents</code>: the parent cannot approve a child&#x27;s tool calls.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>The interrupt names the sub-agent and its tool call; the waiting sub-agent reports &quot;suspended&quot; in the UI stream.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Real agents delegate risky actions to specialists; approval has to work there.</dd></div>
+    <div><dt>Cost</dt><dd>None.</dd></div>
+    <div><dt>Evidence</dt><dd>Crash scenario X0: the fixer sub-agent&#x27;s approval round-trips with its call id and argument hash.</dd></div>
+  </dl>
+</article></section><section class="area" data-area="safe"><h2 class="area-h" id="area-safe">Tools and safety <span class="n">4</span></h2><article class="dec" id="d16" data-area="safe" data-verdict="same" data-text="unknown tool names never reach the tools an invalid tool call becomes an error message to the model. an unknown tool name becomes a retry prompt to the model. rejected before the tool layer as `invalid_args`. a model must not reach host-only tools by guessing names.">
+  <header class="dec-h"><span class="did">D16</span><h3>Unknown tool names never reach the tools</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>An invalid tool call becomes an error message to the model.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>An unknown tool name becomes a retry prompt to the model.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Rejected before the tool layer as <code>invalid_args</code>.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>A model must not reach host-only tools by guessing names.</dd></div>
+    <div><dt>Cost</dt><dd>None.</dd></div>
+    <div><dt>Evidence</dt><dd>Found in our prototype: a model could call the host&#x27;s skill-snapshot tool (test U14).</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d17" data-area="safe" data-verdict="ours" data-text="nothing untrusted can grant a tool tools come from the agent&#x27;s configuration; mcp adapters load server tools. mcp servers may add tools mid-run; provider-native tools bypass tool guardrails. skills never grant tools; mcp tool lists are pinned at run start; provider-native tools are off unless allowlisted as read-only. prompt injection through a tool result, skill or mcp server must not expand what an agent can do.">
+  <header class="dec-h"><span class="did">D17</span><h3>Nothing untrusted can grant a tool</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Tools come from the agent&#x27;s configuration; MCP adapters load server tools.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>MCP servers may add tools mid-run; provider-native tools bypass tool guardrails.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Skills never grant tools; MCP tool lists are pinned at run start; provider-native tools are off unless allowlisted as read-only.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Prompt injection through a tool result, skill or MCP server must not expand what an agent can do.</dd></div>
+    <div><dt>Cost</dt><dd>New MCP tools appear on the next run, not mid-run.</dd></div>
+    <div><dt>Evidence</dt><dd>Invariant 12; tests U11, U14.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d18" data-area="safe" data-verdict="same" data-text="redaction everywhere; injection contained by design pii middleware; content moderation for some providers. guardrails and redaction detectors; harness notes regex detectors don&#x27;t catch prompt injection. redact before results reach the model, traces, events, memory or exports; contain injection structurally (no tool grants, approval for irreversible actions). detectors miss things; structure doesn&#x27;t.">
+  <header class="dec-h"><span class="did">D18</span><h3>Redaction everywhere; injection contained by design</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>PII middleware; content moderation for some providers.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Guardrails and redaction detectors; Harness notes regex detectors don&#x27;t catch prompt injection.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Redact before results reach the model, traces, events, memory or exports; contain injection structurally (no tool grants, approval for irreversible actions).</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Detectors miss things; structure doesn&#x27;t.</dd></div>
+    <div><dt>Cost</dt><dd>A model-based tool-call judge is a later option.</dd></div>
+    <div><dt>Evidence</dt><dd>Invariant 12 plus the approval and ledger tests.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d19" data-area="safe" data-verdict="adopted" data-text="secrets never enter sandboxes or prompts deep agents: inject credentials through a proxy; avoid passing secrets into sandboxes. per-user credentials from the run context. a credentials broker injects per-user tokens into tool calls only; nothing secret in the sandbox or model context; doppler in development. code the model writes runs in the sandbox, so the sandbox must hold nothing worth stealing.">
+  <header class="dec-h"><span class="did">D19</span><h3>Secrets never enter sandboxes or prompts</h3><span class="verdict v-adopted">Adopted from them</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Deep Agents: inject credentials through a proxy; avoid passing secrets into sandboxes.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Per-user credentials from the run context.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>A credentials broker injects per-user tokens into tool calls only; nothing secret in the sandbox or model context; Doppler in development.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Code the model writes runs in the sandbox, so the sandbox must hold nothing worth stealing.</dd></div>
+    <div><dt>Cost</dt><dd>Tools needing credentials run outside the sandbox.</dd></div>
+    <div><dt>Evidence</dt><dd>Taken from Deep Agents&#x27; production guide.</dd></div>
+  </dl>
+</article></section><section class="area" data-area="ctx"><h2 class="area-h" id="area-ctx">Context and memory <span class="n">5</span></h2><article class="dec" id="d20" data-area="ctx" data-verdict="ours" data-text="skills pinned for the whole run deep agents loads skills progressively, reading them from storage when used. harness `skills` re-reads skill files at the start of every run, including a resumed one. progressive disclosure, snapshotted by content hash at run start; untrusted sources can&#x27;t shadow trusted skills; `allowed-tools` is recorded, never obeyed. a paused run must resume in the world it started in.">
+  <header class="dec-h"><span class="did">D20</span><h3>Skills pinned for the whole run</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Deep Agents loads skills progressively, reading them from storage when used.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Harness <code>Skills</code> re-reads skill files at the start of every run, including a resumed one.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Progressive disclosure, snapshotted by content hash at run start; untrusted sources can&#x27;t shadow trusted skills; <code>allowed-tools</code> is recorded, never obeyed.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>A paused run must resume in the world it started in.</dd></div>
+    <div><dt>Cost</dt><dd>A skill edit reaches new runs only.</dd></div>
+    <div><dt>Evidence</dt><dd>Crash scenario X5: a skill edited mid-run leaked into the paused run on Pydantic AI; ours kept the original.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d21" data-area="ctx" data-verdict="ours" data-text="the transcript is never rewritten summarisation middleware writes the summary back into saved state. history processors can rewrite the message history. each model call gets a model view built from the full transcript; summaries live only in the view. replay, audit and evals need the true history.">
+  <header class="dec-h"><span class="did">D21</span><h3>The transcript is never rewritten</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Summarisation middleware writes the summary back into saved state.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>History processors can rewrite the message history.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Each model call gets a model view built from the full transcript; summaries live only in the view.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Replay, audit and evals need the true history.</dd></div>
+    <div><dt>Cost</dt><dd>More storage, handled by retention (S9).</dd></div>
+    <div><dt>Evidence</dt><dd>Required by replay (E2) and the run inspector (S8).</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d22" data-area="ctx" data-verdict="adopted" data-text="compaction that can&#x27;t take a run down append injected context at the end, since models weigh recent messages most. one compaction layer; trigger on a fraction of the context window; fall back when summarising fails. all three, plus plans and state at the end of the model view so the cached prompt prefix stays stable. long investigations must survive a failed summary and keep their cache.">
+  <header class="dec-h"><span class="did">D22</span><h3>Compaction that can&#x27;t take a run down</h3><span class="verdict v-adopted">Adopted from them</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Append injected context at the end, since models weigh recent messages most.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>One compaction layer; trigger on a fraction of the context window; fall back when summarising fails.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>All three, plus plans and state at the end of the model view so the cached prompt prefix stays stable.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Long investigations must survive a failed summary and keep their cache.</dd></div>
+    <div><dt>Cost</dt><dd>None.</dd></div>
+    <div><dt>Evidence</dt><dd>Taken from Harness context-management and LangChain context-engineering guides.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d23" data-area="ctx" data-verdict="same" data-text="memory: pluggable, built-in always on long-term store with namespaces; deep agents defaults to user-scoped memory and treats shared memory as an injection risk. harness `memory` with file, sqlite and postgres stores; the namespace is never exposed to the model. a `memoryprovider` port with a built-in provider always on; reads pinned, writes through the ledger, scope from the run context, redaction before writing. a data agent needs past investigations and organisation knowledge; memory writes are side effects like any other.">
+  <header class="dec-h"><span class="did">D23</span><h3>Memory: pluggable, built-in always on</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Long-term store with namespaces; Deep Agents defaults to user-scoped memory and treats shared memory as an injection risk.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Harness <code>Memory</code> with file, SQLite and Postgres stores; the namespace is never exposed to the model.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>A <code>MemoryProvider</code> port with a built-in provider always on; reads pinned, writes through the ledger, scope from the run context, redaction before writing.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>A data agent needs past investigations and organisation knowledge; memory writes are side effects like any other.</dd></div>
+    <div><dt>Cost</dt><dd>External providers (Mem0, Honcho) come later as adapters.</dd></div>
+    <div><dt>Evidence</dt><dd>Memory provider suite M1 (no duplicate after replay, tenant isolation).</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d24" data-area="ctx" data-verdict="same" data-text="large data by reference keep large files out of checkpointed state. spill large tool results to files. large results go to `/artifacts`; the model sees a preview and a reference. checkpoints stay small and fast.">
+  <header class="dec-h"><span class="did">D24</span><h3>Large data by reference</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Keep large files out of checkpointed state.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Spill large tool results to files.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Large results go to <code>/artifacts</code>; the model sees a preview and a reference.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Checkpoints stay small and fast.</dd></div>
+    <div><dt>Cost</dt><dd>None.</dd></div>
+    <div><dt>Evidence</dt><dd>Requirement F5.</dd></div>
+  </dl>
+</article></section><section class="area" data-area="sub"><h2 class="area-h" id="area-sub">Sub-agents and interop <span class="n">3</span></h2><article class="dec" id="d25" data-area="sub" data-verdict="same" data-text="sub-agents get only their task deep agents isolates sub-agent context by default; forked sub-agents are an option. harness `subagents` run with their own history. own task, own context, own step budget and durable namespace. a forked mode comes later. small contexts are cheaper and more reliable.">
+  <header class="dec-h"><span class="did">D25</span><h3>Sub-agents get only their task</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Deep Agents isolates sub-agent context by default; forked sub-agents are an option.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Harness <code>SubAgents</code> run with their own history.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Own task, own context, own step budget and durable namespace. A forked mode comes later.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Small contexts are cheaper and more reliable.</dd></div>
+    <div><dt>Cost</dt><dd>None.</dd></div>
+    <div><dt>Evidence</dt><dd>Test U18.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d26" data-area="sub" data-verdict="ours" data-text="no foreign agents as sub-agents by default deep agents agents can be nested as subgraphs. any agent can be called from a tool. specialists are built on our kernel. wrapping an existing deep agents agent is allowed only with our wrapped tools and never with approval-gated ones. a wrapped agent brings its own checkpoints, pauses and stream, outside our crash suite.">
+  <header class="dec-h"><span class="did">D26</span><h3>No foreign agents as sub-agents by default</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Deep Agents agents can be nested as subgraphs.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Any agent can be called from a tool.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Specialists are built on our kernel. Wrapping an existing Deep Agents agent is allowed only with our wrapped tools and never with approval-gated ones.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>A wrapped agent brings its own checkpoints, pauses and stream, outside our crash suite.</dd></div>
+    <div><dt>Cost</dt><dd>Reusing an existing agent costs an adapter.</dd></div>
+    <div><dt>Evidence</dt><dd>Sub-agent contract test.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d27" data-area="sub" data-verdict="ours" data-text="a2a only across boundaries agent server can expose agents to other systems. a2a support through companion packages. in-process sub-agents stay `runagent`; a2a (later) for other teams&#x27; agents, with the remote task id stored in our ledger. a protocol hop adds nothing inside one process, and remote work still needs exactly-once handling.">
+  <header class="dec-h"><span class="did">D27</span><h3>A2A only across boundaries</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Agent Server can expose agents to other systems.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>A2A support through companion packages.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>In-process sub-agents stay <code>RunAgent</code>; A2A (later) for other teams&#x27; agents, with the remote task id stored in our ledger.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>A protocol hop adds nothing inside one process, and remote work still needs exactly-once handling.</dd></div>
+    <div><dt>Cost</dt><dd>Later milestone.</dd></div>
+    <div><dt>Evidence</dt><dd>Requirements A6 and S6.</dd></div>
+  </dl>
+</article></section><section class="area" data-area="ui"><h2 class="area-h" id="area-ui">Streaming and UI <span class="n">1</span></h2><article class="dec" id="d28" data-area="ui" data-verdict="ours" data-text="ui events from our outbox, exactly once typed streaming modes; frontends reconnect to keep progress. ag-ui 1.0 adapter with interrupts; no deduplication across replays and no sub-agent events. ag-ui 1.0 events written inside durable steps with unique keys, including sub-agent and state events; reconnect with `last-event-id`. a user should never see a step twice or miss one after a crash or reconnect.">
+  <header class="dec-h"><span class="did">D28</span><h3>UI events from our outbox, exactly once</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Typed streaming modes; frontends reconnect to keep progress.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>AG-UI 1.0 adapter with interrupts; no deduplication across replays and no sub-agent events.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>AG-UI 1.0 events written inside durable steps with unique keys, including sub-agent and state events; reconnect with <code>Last-Event-ID</code>.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>A user should never see a step twice or miss one after a crash or reconnect.</dd></div>
+    <div><dt>Cost</dt><dd>We maintain the event mapping.</dd></div>
+    <div><dt>Evidence</dt><dd>Crash scenario X6: the engine delivered an event twice; the outbox showed it once.</dd></div>
+  </dl>
+</article></section><section class="area" data-area="obs"><h2 class="area-h" id="area-obs">Observability and operations <span class="n">3</span></h2><article class="dec" id="d29" data-area="obs" data-verdict="ours" data-text="tracing: opentelemetry behind our observer, to langfuse langsmith tracing through callbacks; spans follow langgraph&#x27;s nodes and tasks. opentelemetry instrumentation (logfire or any backend), following the framework&#x27;s run. one four-callback `observer`; one opentelemetry module; spans inside durable steps, one persisted trace id per run, attempts numbered, no span open across a pause. traces have to stay correct through replay, retries, pauses and worker changes, and line up with the ledger and crash logs.">
+  <header class="dec-h"><span class="did">D29</span><h3>Tracing: OpenTelemetry behind our observer, to Langfuse</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>LangSmith tracing through callbacks; spans follow LangGraph&#x27;s nodes and tasks.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>OpenTelemetry instrumentation (Logfire or any backend), following the framework&#x27;s run.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>One four-callback <code>Observer</code>; one OpenTelemetry module; spans inside durable steps, one persisted trace id per run, attempts numbered, no span open across a pause.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Traces have to stay correct through replay, retries, pauses and worker changes, and line up with the ledger and crash logs.</dd></div>
+    <div><dt>Cost</dt><dd>We own one small adapter module.</dd></div>
+    <div><dt>Evidence</dt><dd>Crash scenario X8 checks traces through kills; model spans reuse Pydantic AI&#x27;s instrumentation.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d30" data-area="obs" data-verdict="lead" data-text="run inspector for operators time travel: browse checkpoint history, fork, edit state and resume; langgraph studio as a visual debugger. harness `steppersistence`: continue or fork a run from a saved step. a cli over checkpoints, ledger, approvals and outbox: effect tree, unresolved side effects, fork from step k, edit-and-resume with an audit record. debuggability is the reason we own the loop.">
+  <header class="dec-h"><span class="did">D30</span><h3>Run inspector for operators</h3><span class="verdict v-lead">They lead</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Time travel: browse checkpoint history, fork, edit state and resume; LangGraph Studio as a visual debugger.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Harness <code>StepPersistence</code>: continue or fork a run from a saved step.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>A CLI over checkpoints, ledger, approvals and outbox: effect tree, unresolved side effects, fork from step k, edit-and-resume with an audit record.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Debuggability is the reason we own the loop.</dd></div>
+    <div><dt>Cost</dt><dd>No visual UI yet; Studio is ahead here.</dd></div>
+    <div><dt>Evidence</dt><dd>Requirement S8; milestone M2.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d31" data-area="obs" data-verdict="same" data-text="retention and encryption handled by your deployment. handled by your deployment. retention per store, deletion per tenant and thread, encryption at rest for customer payloads. data agents touch sensitive data; checkpoints and run records hold it.">
+  <header class="dec-h"><span class="did">D31</span><h3>Retention and encryption</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Handled by your deployment.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Handled by your deployment.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Retention per store, deletion per tenant and thread, encryption at rest for customer payloads.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Data agents touch sensitive data; checkpoints and run records hold it.</dd></div>
+    <div><dt>Cost</dt><dd>A scheduled job to run.</dd></div>
+    <div><dt>Evidence</dt><dd>Requirement S9.</dd></div>
+  </dl>
+</article></section><section class="area" data-area="eval"><h2 class="area-h" id="area-eval">Evals and improvement <span class="n">2</span></h2><article class="dec" id="d32" data-area="eval" data-verdict="ours" data-text="eval building blocks; braintrust runs the evals langsmith datasets and evaluators. `pydantic-evals`; logfire. run records with the committed side effects; record and replay (from step k, with one change); trial runner with frozen environments; scorer port; metric libraries through adapters. agents that take actions need evals that replay real trajectories safely; only the harness knows the run well enough to do that.">
+  <header class="dec-h"><span class="did">D32</span><h3>Eval building blocks; Braintrust runs the evals</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>LangSmith datasets and evaluators.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p><code>pydantic-evals</code>; Logfire.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Run records with the committed side effects; record and replay (from step k, with one change); trial runner with frozen environments; scorer port; metric libraries through adapters.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Agents that take actions need evals that replay real trajectories safely; only the harness knows the run well enough to do that.</dd></div>
+    <div><dt>Cost</dt><dd>Evals arrive with the first agent (M3), not before.</dd></div>
+    <div><dt>Evidence</dt><dd>Anthropic&#x27;s eval guidance (trials, pass@k, outcome vs transcript) mapped to blocks E1–E5.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d33" data-area="eval" data-verdict="same" data-text="prompt and skill optimisation offline prompt management in langsmith. no built-in optimiser. gepa offline (later) over our replay, trials and scorers; tuned prompts ship as versioned files through a pr. optimisation must never change production behaviour without review.">
+  <header class="dec-h"><span class="did">D33</span><h3>Prompt and skill optimisation offline</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Prompt management in LangSmith.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>No built-in optimiser.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>GEPA offline (later) over our replay, trials and scorers; tuned prompts ship as versioned files through a PR.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Optimisation must never change production behaviour without review.</dd></div>
+    <div><dt>Cost</dt><dd>Later milestone.</dd></div>
+    <div><dt>Evidence</dt><dd>Requirement E10.</dd></div>
+  </dl>
+</article></section><section class="area" data-area="eng"><h2 class="area-h" id="area-eng">Engineering process <span class="n">4</span></h2><article class="dec" id="d34" data-area="eng" data-verdict="ours" data-text="tests first, written by a different agent unit tests with fake chat models. `testmodel` and `functionmodel` for deterministic tests. each milestone starts with acceptance tests written by codex, marked strict expected-failure; pi implements; claude code reviews; protected test folders. no agent grades its own work.">
+  <header class="dec-h"><span class="did">D34</span><h3>Tests first, written by a different agent</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Unit tests with fake chat models.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p><code>TestModel</code> and <code>FunctionModel</code> for deterministic tests.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Each milestone starts with acceptance tests written by Codex, marked strict expected-failure; Pi implements; Claude Code reviews; protected test folders.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>No agent grades its own work.</dd></div>
+    <div><dt>Cost</dt><dd>A slower first day per milestone.</dd></div>
+    <div><dt>Evidence</dt><dd>Test plan T0; CODEOWNERS on protected tests.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d35" data-area="eng" data-verdict="ours" data-text="a crash suite with real process kills no crash suite for your agents. engine-level replay tests inside the library. scenarios kill real processes at exact points (mid-tool, after a commit, after a model answer, after events) and check what repeated: x0–x6 today, worker death and tracing (x7, x8) in m1–m2. guarantees are only real if a kill can&#x27;t break them.">
+  <header class="dec-h"><span class="did">D35</span><h3>A crash suite with real process kills</h3><span class="verdict v-ours">Ours is stronger</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>No crash suite for your agents.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Engine-level replay tests inside the library.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Scenarios kill real processes at exact points (mid-tool, after a commit, after a model answer, after events) and check what repeated: X0–X6 today, worker death and tracing (X7, X8) in M1–M2.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Guarantees are only real if a kill can&#x27;t break them.</dd></div>
+    <div><dt>Cost</dt><dd>Slower CI.</dd></div>
+    <div><dt>Evidence</dt><dd>Prototype: 22 of 22 acceptance checks; the same suite run against Pydantic AI exposed its DBOS issue.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d36" data-area="eng" data-verdict="same" data-text="stay current with upstream depend on packages; upgrade as you go. depend on packages; upgrade as you go. depend for anything external; copied code tracked in `vendor.toml`; weekly upstream-diff job; every bump gated by conformance and crash tests. copied code goes stale; unguarded upgrades break things silently.">
+  <header class="dec-h"><span class="did">D36</span><h3>Stay current with upstream</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Depend on packages; upgrade as you go.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Depend on packages; upgrade as you go.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Depend for anything external; copied code tracked in <code>vendor.toml</code>; weekly upstream-diff job; every bump gated by conformance and crash tests.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Copied code goes stale; unguarded upgrades break things silently.</dd></div>
+    <div><dt>Cost</dt><dd>A weekly job.</dd></div>
+    <div><dt>Evidence</dt><dd>Requirement T5.</dd></div>
+  </dl>
+</article>
+<article class="dec" id="d37" data-area="eng" data-verdict="same" data-text="prompts as versioned files prompt hub and versioned assistant configurations. instructions in code or templates. prompt files hashed into every run&#x27;s version stamp; a paused run never silently switches version. every eval score and trace says exactly which prompt produced it.">
+  <header class="dec-h"><span class="did">D37</span><h3>Prompts as versioned files</h3><span class="verdict v-same">Same practice</span></header>
+  <div class="cmp">
+    <div class="col"><div class="who">LangChain · LangGraph · Deep Agents</div><p>Prompt hub and versioned assistant configurations.</p></div>
+    <div class="col"><div class="who">Pydantic AI · Harness</div><p>Instructions in code or templates.</p></div>
+    <div class="col ours"><div class="who">Our decision</div><p>Prompt files hashed into every run&#x27;s version stamp; a paused run never silently switches version.</p></div>
+  </div>
+  <dl class="why">
+    <div><dt>Why</dt><dd>Every eval score and trace says exactly which prompt produced it.</dd></div>
+    <div><dt>Cost</dt><dd>None.</dd></div>
+    <div><dt>Evidence</dt><dd>Requirements A2 and K9.</dd></div>
+  </dl>
+</article></section>
+  <p class="empty" id="none" hidden>No decision matches. Clear a filter or the search.</p>
+</section>
+
+<section class="block" aria-labelledby="lead-h">
+  <h2 id="lead-h">Where they are ahead</h2>
+  <p class="lede">We chose guarantees and debuggability over breadth and speed. These are the costs, stated plainly.</p>
+  <ul class="leadlist"><li><b>Breadth of integrations.</b> LangChain and Pydantic AI have far more ready-made pieces. We borrow them through ports, one at a time.</li>
+<li><b>Time to a first agent.</b> A Deep Agents or Pydantic AI agent runs in hours. Ours waits for the kernel, durability and server milestones.</li>
+<li><b>Visual debugging.</b> LangGraph Studio shows graphs and state visually. Our run inspector is a command-line tool for now.</li>
+<li><b>Engine breadth.</b> Pydantic AI supports nine durable engines. We support LangGraph and add others only after they pass our crash suite.</li>
+<li><b>Maturity.</b> Their code is used by thousands of teams. Ours is new; the crash suite, protected tests and independent review are how we compensate.</li></ul>
+</section>
+
+<footer>
+  <div>Compared against LangGraph 1.2 (functional API, interrupts, persistence), LangChain built-in middleware and context-engineering guides, Deep Agents' overview and production guide, Pydantic AI 2.61 and Pydantic AI Harness 0.61 (their bundled guides and source), as of 26 October 2026. Spike and crash-test figures come from our own runs.</div>
+  <div>Sources: <a href="https://docs.langchain.com/oss/python/langgraph/functional-api">LangGraph functional API</a> · <a href="https://docs.langchain.com/oss/python/langgraph/interrupts">LangGraph interrupts</a> · <a href="https://docs.langchain.com/oss/python/langchain/middleware/built-in">LangChain middleware</a> · <a href="https://docs.langchain.com/oss/python/langchain/context-engineering">LangChain context engineering</a> · <a href="https://docs.langchain.com/oss/python/deepagents/overview">Deep Agents overview</a> · <a href="https://docs.langchain.com/oss/python/deepagents/going-to-production">Deep Agents in production</a> · <a href="https://pydantic.dev/docs/ai/capabilities/durable_execution/backends/">Pydantic AI durable execution</a> · <a href="https://anthropic.com/engineering/demystifying-evals-for-ai-agents">Anthropic on agent evals</a></div>
+</footer>
+</div>
+
+<script>
+(function () {
+  var sel = { area: null, verdict: null };
+  var q = document.getElementById('q');
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.dec'));
+  var areas = Array.prototype.slice.call(document.querySelectorAll('.area'));
+  function apply() {
+    var term = (q.value || '').trim().toLowerCase(), shown = 0;
+    cards.forEach(function (c) {
+      var ok = (!sel.area || c.dataset.area === sel.area) && (!sel.verdict || c.dataset.verdict === sel.verdict) && (!term || c.dataset.text.indexOf(term) !== -1);
+      c.hidden = !ok; if (ok) shown++;
+    });
+    areas.forEach(function (a) { a.hidden = !a.querySelector('.dec:not([hidden])'); });
+    document.getElementById('shown').textContent = shown + (shown === 1 ? ' decision' : ' decisions');
+    document.getElementById('none').hidden = shown !== 0;
+  }
+  document.querySelectorAll('.f').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var kind = b.dataset.kind, on = sel[kind] === b.dataset.val;
+      sel[kind] = on ? null : b.dataset.val;
+      document.querySelectorAll('.f[data-kind="' + kind + '"]').forEach(function (x) { x.setAttribute('aria-pressed', String(!on && x === b)); });
+      apply();
+    });
+  });
+  q.addEventListener('input', apply);
+})();
+</script>

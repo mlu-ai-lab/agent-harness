@@ -1,0 +1,154 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pydantic AI Gap Map</title>
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--code:#f6f8fa;--ink:#1c1d1f;--muted:#62656b;--line:#e3e3df;--accent:#0f7b6c;--accent-bg:#e3f4f0;--warn:#a65d00;--warn-bg:#fbefdc;--red:#b4232a;--red-bg:#fbe9ea;--blue:#2f6fd0;--blue-bg:#e6effc;--grey-bg:#eeeeeb}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#141517;--panel:#1c1d20;--code:#0d1117;--ink:#e7e7e4;--muted:#9a9da3;--line:#2c2e33;--accent:#4fd1b5;--accent-bg:#14302b;--warn:#f0b35a;--warn-bg:#3a2a12;--red:#ff8a8f;--red-bg:#3a1a1c;--blue:#7fb0ff;--blue-bg:#17263d;--grey-bg:#26282c}}
+:root[data-theme="dark"]{--bg:#141517;--panel:#1c1d20;--code:#0d1117;--ink:#e7e7e4;--muted:#9a9da3;--line:#2c2e33;--accent:#4fd1b5;--accent-bg:#14302b;--warn:#f0b35a;--warn-bg:#3a2a12;--red:#ff8a8f;--red-bg:#3a1a1c;--blue:#7fb0ff;--blue-bg:#17263d;--grey-bg:#26282c}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.6 Inter,system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:40px 16px 80px}
+h1{font-size:30px;line-height:1.2;margin:8px 0 6px;letter-spacing:-.015em} h2{font-size:22px;margin:44px 0 8px} h3{font-size:16px;margin:14px 0 6px}
+p{margin:0 0 10px;max-width:840px} ul{padding-left:22px;margin:6px 0 10px} li{margin:4px 0}
+code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.85em;background:var(--code);border:1px solid var(--line);padding:1px 5px;border-radius:4px}
+.muted{color:var(--muted)} .small{font-size:12.5px}
+.apex{background:var(--accent-bg);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:22px 0 8px}
+.apex .label{font:600 11px Inter,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
+.apex p{font-size:19px;line-height:1.45;font-weight:600;margin:6px 0 0;max-width:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin:14px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card h3{margin:0 0 6px} .card ul{margin:0;padding-left:18px;font-size:14.5px}
+.num{font:700 26px Inter,sans-serif}
+.st{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.st-has{color:var(--accent);background:var(--accent-bg)} .st-partial{color:var(--warn);background:var(--warn-bg)}
+.st-missing{color:var(--red);background:var(--red-bg)} .st-ours,.st-na{color:var(--muted);background:var(--grey-bg)}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:760px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:var(--code)}
+td.id{font:600 13px "JetBrains Mono",monospace;white-space:nowrap}
+.ev{margin-top:4px;font-size:12.5px;color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.filters button{font:600 13px Inter,sans-serif;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:5px 12px;border-radius:999px;cursor:pointer}
+.filters button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.note{background:var(--blue-bg);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:12px 0}
+</style></head><body><main>
+<div class="muted small">Agent harness · last design check · Pydantic AI 2.61.0 + Harness 0.61.0, verified against installed source and the crash spike</div>
+<h1>Our design mapped onto Pydantic AI</h1>
+
+<div class="apex"><div class="label">Answer</div>
+<p>Pydantic AI already has nearly everything we planned to borrow. What it lacks is what we planned to write: the guarantees. It enforces 2 of our 13 applicable invariants fully. The gaps cluster in one place: exact-argument approvals, an enforcing ledger, pinning, exactly-once UI events, a fixed fail-closed pipeline, and the server.</p></div>
+
+<div class="grid">
+<div class="card"><div class="num" style="color:var(--accent)">29</div><h3>components it has</h3><ul><li>Every port (P1–P7), the agent layer (A1–A3), cancellation</li><li>12 of 15 feature extensions (F2, F4–F14)</li><li>Session branching (F13) is new: Harness <code>StepPersistence</code></li></ul></div>
+<div class="card"><div class="num" style="color:var(--warn)">13</div><h3>partial: the parts exist, our guarantee doesn't</h3><ul><li>Ledger: records effects, doesn't stop a re-run</li><li>Approvals: by call id, no args binding or scope</li><li>AG-UI: 1.0 with interrupts, but not exactly-once</li><li>Sub-agents: not crash-safe in parallel on DBOS</li></ul></div>
+<div class="card"><div class="num" style="color:var(--red)">8</div><h3>missing</h3><ul><li>Version stamp per run (K9), pinning (C3), result cache (F15)</li><li>LangGraph runtime (R1): has 9 other engines</li><li>Server: auth, credentials, triggers (S3–S5)</li><li>A crash suite for your agents (T2)</li></ul></div>
+</div>
+
+<div class="note"><b>Two earlier claims need correcting.</b>
+<ul><li><b>"Framework AG-UI adapters lag 1.0"</b> is out of date for Pydantic AI: its adapter runs on <code>ag-ui-protocol</code> 1.0.0 and maps interrupts to deferred tools. It still lacks exactly-once delivery and sub-agent events, so C5 stays ours, but we can borrow its interrupt mapping.</li>
+<li><b>"No ledger anywhere"</b> was too strong. Harness <code>StepPersistence</code> keeps a tool-effect ledger that flags <code>unknown_after_crash</code>. It reports and leaves deduplication to you, so C1 stays ours, but its schema is a good design reference.</li></ul></div>
+
+<h2>What this means for the PRD</h2>
+<ul>
+<li><b>Nothing moves out of Write.</b> All the guarantees we planned to write (C1–C3, C5 exactly-once, K7 fail-closed, K9) are partial or missing there.</li>
+<li><b>Three source updates.</b> C1 design reference: <code>StepPersistence</code> tool-effect ledger. C5 and S2: adapt Pydantic AI's AG-UI interrupt ↔ deferred-tool mapping. F13: Harness <code>StepPersistence</code> (<code>continue_run</code>, <code>fork_run</code>) instead of Pi/LangGraph forks.</li>
+<li><b>One test addition.</b> The crash suite ran against Pydantic AI's loop unchanged, so keep it framework-neutral and re-run it on Pydantic AI releases as a standing check of the "own the loop" decision.</li>
+</ul>
+
+<h2>Invariants: does Pydantic AI enforce them?</h2>
+<p class="muted">2 has · 6 partial · 5 missing · 4 apply to our code only.</p>
+<div class="tablewrap"><table><thead><tr><th>#</th><th>Invariant</th><th>Status</th><th>Why</th></tr></thead><tbody>
+<tr data-s="n/a"><td class="id">1</td><td>Kernel/contract import no framework</td><td><span class="st st-na">Not applicable</span></td><td>Their loop is the framework.</td></tr>
+<tr data-s="missing"><td class="id">2</td><td>decide/fold pure</td><td><span class="st st-missing">Missing</span></td><td>The loop does I/O through hooks and the graph.</td></tr>
+<tr data-s="partial"><td class="id">3</td><td>All I/O in durable steps through a port</td><td><span class="st st-partial">Partial</span></td><td>Model and tool calls yes on Temporal; on DBOS tools only if you wrap them as steps; Skills read files in workflow code (Temporal&#x27;s sandbox blocked it).</td></tr>
+<tr data-s="has"><td class="id">4</td><td>Listed-order start and join; siblings finish before a pause</td><td><span class="st st-has">Has it</span></td><td>Spike X0 on both engines.</td></tr>
+<tr data-s="partial"><td class="id">5</td><td>Each sub-agent in its own durable namespace</td><td><span class="st st-partial">Partial</span></td><td>Temporal yes (with delegation forced into the workflow); DBOS parallel children not recoverable.</td></tr>
+<tr data-s="partial"><td class="id">6</td><td>Every side effect through the ledger</td><td><span class="st st-partial">Partial</span></td><td>StepPersistence records effects; it doesn&#x27;t stop a re-run.</td></tr>
+<tr data-s="missing"><td class="id">7</td><td>Approval bound to args hash, scoped, recorded before resume</td><td><span class="st st-missing">Missing</span></td><td>Bound to the tool call id only.</td></tr>
+<tr data-s="partial"><td class="id">8</td><td>Fixed pipeline order</td><td><span class="st st-partial">Partial</span></td><td>CapabilityOrdering can fix positions; default is user order.</td></tr>
+<tr data-s="missing"><td class="id">9</td><td>Required guarantees fail closed</td><td><span class="st st-missing">Missing</span></td><td>An agent with an irreversible tool starts without any ledger.</td></tr>
+<tr data-s="missing"><td class="id">10</td><td>Skill and memory reads pinned</td><td><span class="st st-missing">Missing</span></td><td>Only via durable workspace reads.</td></tr>
+<tr data-s="has"><td class="id">11</td><td>Unknown tool names never reach the tool layer</td><td><span class="st st-has">Has it</span></td><td>Returned to the model as a retry prompt.</td></tr>
+<tr data-s="partial"><td class="id">12</td><td>Untrusted input can&#x27;t grant a tool</td><td><span class="st st-partial">Partial</span></td><td>Skills can&#x27;t grant tools; no trust levels for sources; injection defender available.</td></tr>
+<tr data-s="partial"><td class="id">13</td><td>Retries in exactly one layer</td><td><span class="st st-partial">Partial</span></td><td>Documented advice, not enforced.</td></tr>
+<tr data-s="missing"><td class="id">14</td><td>UI events exactly once, via an outbox</td><td><span class="st st-missing">Missing</span></td><td>Spike X6: engine delivered twice.</td></tr>
+<tr data-s="n/a"><td class="id">15</td><td>Message formats out of the kernel</td><td><span class="st st-na">Not applicable</span></td><td>Their loop is built on messages.</td></tr>
+<tr data-s="n/a"><td class="id">16</td><td>Borrowed code behind a port with conformance tests</td><td><span class="st st-na">Not applicable</span></td><td>Applies to us.</td></tr>
+<tr data-s="n/a"><td class="id">17</td><td>Kernel changes need an ADR and the crash suite</td><td><span class="st st-na">Not applicable</span></td><td>Applies to us.</td></tr>
+</tbody></table></div>
+
+<h2>Component register, one row per PRD ID</h2>
+<div class="filters" role="group" aria-label="Filter by status">
+<button data-f="all" aria-pressed="true">All (52)</button>
+<button data-f="has" aria-pressed="false">Has it (29)</button>
+<button data-f="partial" aria-pressed="false">Partial (13)</button>
+<button data-f="missing" aria-pressed="false">Missing (8)</button>
+<button data-f="ours" aria-pressed="false">Ours by nature (2)</button>
+</div>
+<div class="tablewrap"><table id="reg"><thead><tr><th>ID</th><th>Our component</th><th>Pydantic AI / Harness equivalent</th><th>Status</th><th>What's missing · evidence</th></tr></thead><tbody>
+<tr data-s="partial"><td class="id">K1</td><td><b>Effects with ids and paths</b><div class="muted small">Kernel</div></td><td>tool_call_id, run_id, parent_run_id (StepPersistence lineage), durable operation names</td><td><span class="st st-partial">Partial</span></td><td>No single effect path that identifies every model call, tool call and sub-agent across nesting. Ids are per run, so keys must be assembled by hand (run_id + tool_call_id).<div class=ev>spike: ledger key built from ctx.run_id + ctx.tool_call_id</div></td></tr>
+<tr data-s="has"><td class="id">K2</td><td><b>Brain protocol and loop</b><div class="muted small">Kernel</div></td><td>Agent run graph (_agent_graph.py, ~3.5k lines)</td><td><span class="st st-has">Has it</span></td><td>Different shape: no pure decide/fold. The loop reads messages and calls hooks itself.<div class=ev>invariant 2 not applicable</div></td></tr>
+<tr data-s="has"><td class="id">K3</td><td><b>Batch runner (fan-out, ordered join)</b><div class="muted small">Kernel</div></td><td>Parallel tool calls; parallel_ordered_events; deferred calls returned after siblings</td><td><span class="st st-has">Has it</span></td><td>No rule that unknown or duplicate calls raise; unknown names become a retry prompt instead.<div class=ev>spike X0: results joined in listed order on both engines</div></td></tr>
+<tr data-s="partial"><td class="id">K4</td><td><b>Sub-agents (RunAgent)</b><div class="muted small">Kernel</div></td><td>Harness SubAgents: own history, budgets, timeouts, max depth</td><td><span class="st st-partial">Partial</span></td><td>Durable namespace per child isn&#x27;t guaranteed: on DBOS parallel children can&#x27;t be recovered; on Temporal delegation must be forced into the workflow. A child can&#x27;t surface its approval to the parent.<div class=ev>spike: DBOS 7/18 parallel, control repro 3/10 lost; SubAgents README &#x27;parent cannot approve the child&#x27;s tool calls&#x27;</div></td></tr>
+<tr data-s="partial"><td class="id">K5</td><td><b>Error kinds and retry layering</b><div class="muted small">Kernel</div></td><td>ModelRetry, tool retries, UnexpectedModelBehavior, per-engine non-retryable errors</td><td><span class="st st-partial">Partial</span></td><td>Retries in exactly one layer is advice in the docs (&#x27;don&#x27;t stack retries&#x27;), not enforced.<div class=ev>DBOS/Temporal docs</div></td></tr>
+<tr data-s="has"><td class="id">K6</td><td><b>Run context</b><div class="muted small">Kernel</div></td><td>RunContext (our source)</td><td><span class="st st-has">Has it</span></td><td>—<div class=ev>we adapt it</div></td></tr>
+<tr data-s="partial"><td class="id">K7</td><td><b>Extension pipeline and fail-closed checks</b><div class="muted small">Kernel</div></td><td>Capabilities with CapabilityOrdering (outermost/innermost, wraps)</td><td><span class="st st-partial">Partial</span></td><td>Order is user order plus optional constraints, not a fixed kernel order (allowlist → guardrails → approval → ledger → tool → redact → events). No fail-closed start checks.<div class=ev>capabilities/abstract.py CapabilityOrdering</div></td></tr>
+<tr data-s="partial"><td class="id">K8</td><td><b>Agent state, versioned, separate from transcript</b><div class="muted small">Kernel</div></td><td>deps, RunContext.metadata, Conversation (messages, usage, deferred requests)</td><td><span class="st st-partial">Partial</span></td><td>No versioned agent state separate from the transcript.<div class=ev>conversation.py fields</div></td></tr>
+<tr data-s="missing"><td class="id">K9</td><td><b>Version stamp per run</b><div class="muted small">Kernel</div></td><td>Only engine-level (DBOS application_version, Temporal versioning)</td><td><span class="st st-missing">Missing</span></td><td>No stamp of prompt, skill, tool and model versions on each run.<div class=ev>—</div></td></tr>
+<tr data-s="has"><td class="id">K10</td><td><b>Cancellation, timeouts, mid-run input</b><div class="muted small">Kernel</div></td><td>RunContext.cancel / AgentRun.cancel, run(timeout=), enqueue (steering)</td><td><span class="st st-has">Has it</span></td><td>—<div class=ev>_cancel.py, _enqueue.py</div></td></tr>
+<tr data-s="partial"><td class="id">C1</td><td><b>Idempotency ledger</b><div class="muted small">Contract</div></td><td>Harness StepPersistence tool-effect ledger: started / completed / failed per (run_id, tool_call_id), flags unknown_after_crash</td><td><span class="st st-partial">Partial</span></td><td>It records and reports; it doesn&#x27;t act. &#x27;Side-effect deduplication is the orchestrator&#x27;s responsibility.&#x27; No automatic unknown_outcome result, no key passed to the tool. A capability hook can&#x27;t do it either (its I/O is replayed).<div class=ev>StepPersistence README; spike: ledger had to live in the tool body</div></td></tr>
+<tr data-s="partial"><td class="id">C2</td><td><b>Approvals and approval store</b><div class="muted small">Contract</div></td><td>requires_approval, ApprovalRequired, ToolApproved(override_args), HandleDeferredToolCalls, Harness ApprovalReviewer</td><td><span class="st st-partial">Partial</span></td><td>Approval is by tool call id. Missing: binding to an args hash, scope per thread + sub-agent + call, stale-approval re-ask, a store. The approval itself survives crashes on Temporal/DBOS.<div class=ev>spike X2, X5: passed only with our Approvals capability</div></td></tr>
+<tr data-s="missing"><td class="id">C3</td><td><b>Version pinning (skills, memory)</b><div class="muted small">Contract</div></td><td>None. Skills re-read their files at the start of every run</td><td><span class="st st-missing">Missing</span></td><td>Pinning happens only as a side effect of reading skills through a durable workspace on a durable engine.<div class=ev>spike X5: failed with in-process skills, passed with workspace</div></td></tr>
+<tr data-s="has"><td class="id">C4</td><td><b>Tool permissions</b><div class="muted small">Contract</div></td><td>Unknown tool name → retry prompt; prepare_tools filtering; ReadOnlyWorkspace; SubAgent(read_only=True)</td><td><span class="st st-has">Has it</span></td><td>Skills can&#x27;t grant tools (instructions only). Trust levels for untrusted sources are missing (see F1).<div class=ev>tool_manager.py &#x27;Unknown tool name&#x27;</div></td></tr>
+<tr data-s="partial"><td class="id">C5</td><td><b>Event outbox (AG-UI 1.0)</b><div class="muted small">Contract</div></td><td>AG-UI adapter on ag-ui-protocol 1.0.0 with interrupts ↔ deferred tools (ResumeEntry)</td><td><span class="st st-partial">Partial</span></td><td>No exactly-once delivery across replay (engines delivered an event twice). No sub-agent events in the AG-UI stream.<div class=ev>ui/ag_ui/_interrupt.py; spike X6: delivered 2x, deduped by our outbox</div></td></tr>
+<tr data-s="has"><td class="id">P1</td><td><b>Model port (fallback, concurrency)</b><div class="muted small">Port</div></td><td>pydantic_ai.direct, FallbackModel, ConcurrencyLimitedModel</td><td><span class="st st-has">Has it</span></td><td>—<div class=ev>our source</div></td></tr>
+<tr data-s="has"><td class="id">P2</td><td><b>Tool schemas</b><div class="muted small">Port</div></td><td>Tool / tool_def</td><td><span class="st st-has">Has it</span></td><td>—<div class=ev>our source</div></td></tr>
+<tr data-s="has"><td class="id">P3</td><td><b>MCP client</b><div class="muted small">Port</div></td><td>MCPToolset (mcp SDK)</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">P4</td><td><b>Tracing</b><div class="muted small">Port</div></td><td>OpenTelemetry instrumentation (Logfire or any OTel backend)</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">P5</td><td><b>Prices</b><div class="muted small">Port</div></td><td>genai-prices</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">P6</td><td><b>Message types</b><div class="muted small">Agent</div></td><td>ModelMessage types</td><td><span class="st st-has">Has it</span></td><td>Open question Q1 (round-trip test) still applies.</td></tr>
+<tr data-s="has"><td class="id">P7</td><td><b>Embeddings</b><div class="muted small">Port</div></td><td>pydantic_ai.embeddings</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="missing"><td class="id">R1</td><td><b>LangGraph runtime adapter</b><div class="muted small">Runtime</div></td><td>No LangGraph backend. Has Temporal, DBOS, Prefect, Restate, AWS Lambda, Absurd, pgtask, Render, Airflow</td><td><span class="st st-missing">Missing</span></td><td>Our active engine isn&#x27;t one of theirs. They cover 9 others.<div class=ev>durable execution backends page</div></td></tr>
+<tr data-s="has"><td class="id">R2</td><td><b>Plain runtime</b><div class="muted small">Runtime</div></td><td>agent.run() outside a workflow</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">A1</td><td><b>Tool-loop brain helper</b><div class="muted small">Agent</div></td><td>The Agent itself</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">A2</td><td><b>Prompts</b><div class="muted small">Agent</div></td><td>instructions, templates</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">A3</td><td><b>Structured output</b><div class="muted small">Agent</div></td><td>output_type (tool, native, prompted)</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="ours"><td class="id">A4</td><td><b>Retrieval tools (catalogue, metrics)</b><div class="muted small">Agent</div></td><td>—</td><td><span class="st st-ours">Ours by nature</span></td><td>Domain-specific; ours whichever loop we use.</td></tr>
+<tr data-s="partial"><td class="id">F1</td><td><b>Skills</b><div class="muted small">Feature</div></td><td>Harness Skills (load_capability, include/exclude, duplicate_names)</td><td><span class="st st-partial">Partial</span></td><td>No trusted/untrusted sources with no-shadowing and labelling; no pinning (C3).<div class=ev>skills README</div></td></tr>
+<tr data-s="has"><td class="id">F2</td><td><b>Workspace mounts</b><div class="muted small">Feature</div></td><td>Workspaces, LocalWorkspace, Harness FileSystem, ReadOnlyWorkspace</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="partial"><td class="id">F3</td><td><b>Memory</b><div class="muted small">Feature</div></td><td>Harness Memory: File, SQLite, Postgres stores; namespaces</td><td><span class="st st-partial">Partial</span></td><td>No pluggable external providers (Mem0, Honcho); reads not pinned.<div class=ev>memory README</div></td></tr>
+<tr data-s="has"><td class="id">F4</td><td><b>Compaction</b><div class="muted small">Feature</div></td><td>Harness compaction</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">F5</td><td><b>Large tool outputs to files</b><div class="muted small">Feature</div></td><td>Harness overflowing_tool_output, tool_output_limits</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">F6</td><td><b>Guardrails and redaction</b><div class="muted small">Feature</div></td><td>Harness guardrails, prompt_injection_defender, tool_call_judge</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">F7</td><td><b>Code sandbox</b><div class="muted small">Feature</div></td><td>Docker, E2B, Modal, Daytona, Bubblewrap and more</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">F8</td><td><b>Spend limits</b><div class="muted small">Feature</div></td><td>Harness spend</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">F9</td><td><b>Ask the user</b><div class="muted small">Feature</div></td><td>Harness ask_user</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">F10</td><td><b>Citations</b><div class="muted small">Feature</div></td><td>capabilities/citations</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">F11</td><td><b>System reminders</b><div class="muted small">Feature</div></td><td>Harness system_reminders</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">F12</td><td><b>Trajectory judge and advisor</b><div class="muted small">Feature</div></td><td>Harness trajectory_judge, advisor</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="has"><td class="id">F13</td><td><b>Session branching</b><div class="muted small">Feature</div></td><td>Harness StepPersistence: continue_run, fork_run from any settled step</td><td><span class="st st-has">Has it</span></td><td>New finding: a better source than Pi or LangGraph forks.<div class=ev>step_persistence README</div></td></tr>
+<tr data-s="has"><td class="id">F14</td><td><b>Tool search</b><div class="muted small">Feature</div></td><td>_tool_search, Harness smart_search</td><td><span class="st st-has">Has it</span></td><td>—</td></tr>
+<tr data-s="missing"><td class="id">F15</td><td><b>Result caching</b><div class="muted small">Feature</div></td><td>Prompt caching only (cache_points)</td><td><span class="st st-missing">Missing</span></td><td>No cache of tool or step results.</td></tr>
+<tr data-s="partial"><td class="id">S1</td><td><b>Threads and runs API, SSE</b><div class="muted small">Server</div></td><td>AG-UI and Vercel AI adapters, to_web chat UI, StepPersistence conversations</td><td><span class="st st-partial">Partial</span></td><td>No threads/runs server with run listing, history and SSE.</td></tr>
+<tr data-s="partial"><td class="id">S2</td><td><b>Interrupt and resume</b><div class="muted small">Server</div></td><td>AG-UI interrupts ↔ DeferredToolRequests / ResumeEntry</td><td><span class="st st-partial">Partial</span></td><td>Protocol mapping exists; binding and store are C2&#x27;s gap.<div class=ev>ui/ag_ui/_adapter.py</div></td></tr>
+<tr data-s="missing"><td class="id">S3</td><td><b>Auth, tenancy, run history, audit</b><div class="muted small">Server</div></td><td>—</td><td><span class="st st-missing">Missing</span></td><td>Ours.</td></tr>
+<tr data-s="missing"><td class="id">S4</td><td><b>Credentials broker</b><div class="muted small">Server</div></td><td>—</td><td><span class="st st-missing">Missing</span></td><td>Ours.</td></tr>
+<tr data-s="missing"><td class="id">S5</td><td><b>Triggers (cron, webhooks)</b><div class="muted small">Server</div></td><td>Engine schedules only</td><td><span class="st st-missing">Missing</span></td><td>Use the engine&#x27;s or a scheduler library.</td></tr>
+<tr data-s="has"><td class="id">T1</td><td><b>Test kit</b><div class="muted small">Tests</div></td><td>TestModel, FunctionModel</td><td><span class="st st-has">Has it</span></td><td>—<div class=ev>used in the spike</div></td></tr>
+<tr data-s="missing"><td class="id">T2</td><td><b>Crash acceptance suite</b><div class="muted small">Tests</div></td><td>Engine-level replay tests inside their repo</td><td><span class="st st-missing">Missing</span></td><td>No crash suite for your agents. Ours ran against theirs unchanged (test_spike.py).<div class=ev>spike</div></td></tr>
+<tr data-s="partial"><td class="id">T3</td><td><b>Conformance tests</b><div class="muted small">Tests</div></td><td>Pinned durable operation names (their compat tests)</td><td><span class="st st-partial">Partial</span></td><td>Ours for each borrowed piece.</td></tr>
+<tr data-s="ours"><td class="id">T4</td><td><b>Separation tests</b><div class="muted small">Tests</div></td><td>—</td><td><span class="st st-ours">Ours by nature</span></td><td>About our layering; not applicable to theirs.</td></tr>
+</tbody></table></div>
+
+<h2>Method</h2>
+<ul class="small">
+<li>Each row was checked against the installed source of <code>pydantic-ai-slim</code> 2.61.0 and <code>pydantic-ai-harness</code> 0.61.0 (module, README or class named in the evidence line), not against memory.</li>
+<li>Guarantee rows (K3, K4, C1–C3, C5, inv. 4–7, 10, 14) are backed by the crash spike: X0–X6 with Pydantic AI owning the loop, on Temporal (20/20) and DBOS (7/18 parallel; 19/20 sequential).</li>
+<li>"Partial" means a building block exists but our invariant isn't enforced without code of ours.</li>
+</ul>
+</main>
+<script>
+document.querySelectorAll('.filters button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.filters button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const f=b.dataset.f; document.querySelectorAll('#reg tbody tr').forEach(r=>{r.style.display=(f==='all'||r.dataset.s===f)?'':'none';});
+}));
+</script></body></html>

@@ -1,0 +1,11 @@
+# Spec, rules, CI and protected tests: changes need Mi's review. Replace @OWNER with your GitHub username.
+/prd.md            @OWNER
+/AGENTS.md         @OWNER
+/CLAUDE.md         @OWNER
+/docs/test-plan.md @OWNER
+/.github/          @OWNER
+/tests/spec/       @OWNER
+/tests/crash/      @OWNER
+/tests/contract/   @OWNER
+/tests/arch/       @OWNER
+/evals/            @OWNER

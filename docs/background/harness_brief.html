@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Harness Brief</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f7f7f5;--panel:#fff;--code:#f6f8fa;--ink:#1c1d1f;--muted:#62656b;--line:#e3e3df;--accent:#0f7b6c;--accent-bg:#e3f4f0;--warn:#a65d00;--warn-bg:#fbefdc;--blue:#2f6fd0;--blue-bg:#e6effc;--violet:#7a4cc2;--violet-bg:#f1eafb;--red:#b4232a;--red-bg:#fbe9ea}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#141517;--panel:#1c1d20;--code:#0d1117;--ink:#e7e7e4;--muted:#9a9da3;--line:#2c2e33;--accent:#4fd1b5;--accent-bg:#14302b;--warn:#f0b35a;--warn-bg:#3a2a12;--blue:#7fb0ff;--blue-bg:#17263d;--violet:#b893f0;--violet-bg:#2a2140;--red:#ff8a8f;--red-bg:#3a1a1c}}
+:root[data-theme="dark"]{--bg:#141517;--panel:#1c1d20;--code:#0d1117;--ink:#e7e7e4;--muted:#9a9da3;--line:#2c2e33;--accent:#4fd1b5;--accent-bg:#14302b;--warn:#f0b35a;--warn-bg:#3a2a12;--blue:#7fb0ff;--blue-bg:#17263d;--violet:#b893f0;--violet-bg:#2a2140;--red:#ff8a8f;--red-bg:#3a1a1c}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.65 Inter,system-ui,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:40px 16px 80px}
+h1{font-size:30px;line-height:1.2;margin:8px 0 6px;letter-spacing:-.015em} h2{font-size:22px;margin:0;letter-spacing:-.01em} h3{font-size:16px;margin:18px 0 6px}
+h2.sec{margin:48px 0 6px;scroll-margin-top:16px}
+p{margin:0 0 10px;max-width:820px} ul,ol{padding-left:22px;margin:6px 0 10px;max-width:860px} li{margin:4px 0}
+code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.85em;overflow-wrap:anywhere;background:var(--code);border:1px solid var(--line);padding:1px 5px;border-radius:4px}
+a{color:var(--accent)} .muted{color:var(--muted)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;color:var(--accent);background:var(--accent-bg)}
+.apex{background:var(--accent-bg);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:22px 0 8px}
+.apex .label{font:600 11px Inter;text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
+.apex p.answer{font-size:20px;line-height:1.45;font-weight:600;margin:6px 0 0;max-width:none}
+.keyline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:12px 0 6px}
+.kl{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;text-decoration:none;color:var(--ink);display:block}
+.kl .n{font:600 12px "JetBrains Mono",monospace;color:var(--muted)} .kl b{display:block;margin:2px 0 4px;font-size:15.5px} .kl span{font-size:14px;color:var(--muted)}
+.scq{font-size:14.5px;color:var(--muted);border-left:3px solid var(--line);padding:2px 0 2px 14px;margin:18px 0;max-width:none} .scq b{color:var(--ink)}
+section.pillar{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 20px 12px;margin:22px 0;scroll-margin-top:16px}
+.phead{display:flex;gap:12px;align-items:baseline;margin-bottom:10px} .phead .n{font:600 13px "JetBrains Mono",monospace;color:var(--accent)}
+.claim{font-size:16px;font-weight:500;margin-bottom:12px;max-width:none}
+.tablewrap{overflow-x:auto;margin:10px 0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+section .tablewrap{background:var(--bg)}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:640px} th,td{text-align:left;padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600} tr:last-child td{border-bottom:0}
+tr.grp td{background:var(--code);font-weight:700;font-size:13px;letter-spacing:.02em}
+details{border-top:1px solid var(--line);padding:10px 0 4px;margin-top:8px} summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--muted)} details[open] summary{margin-bottom:8px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:10px 0}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px} .stat .big{font-size:24px;font-weight:700;color:var(--accent);line-height:1.1} .stat span{font-size:13px;color:var(--muted)}
+.rule{background:var(--warn-bg);border-left:3px solid var(--warn);border-radius:0 10px 10px 0;padding:12px 16px;margin:12px 0} .rule p{max-width:none;margin:0}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:6px;white-space:nowrap;margin-top:3px}
+.t-own{color:var(--accent);background:var(--accent-bg)} .t-code{color:var(--blue);background:var(--blue-bg)} .t-idea{color:var(--violet);background:var(--violet-bg)} .t-park{color:var(--muted);background:var(--code);border:1px solid var(--line)}
+.st{font-size:12px;font-weight:600;white-space:nowrap} .s-built{color:var(--accent)} .s-plan{color:var(--muted)} .s-gap{color:var(--red)} .s-parked{color:var(--muted)} .s-open{color:var(--warn)}
+.ring{display:inline-block;font-size:11.5px;color:var(--muted);margin-top:3px}
+.rings{display:grid;gap:8px;margin:12px 0 4px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.filters button{font:600 13px Inter;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:5px 12px;border-radius:999px;cursor:pointer}
+.filters button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.talk{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:14px 0}
+.talk ol li{margin:8px 0}
+.agents{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin:12px 0}
+.agent{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px} .agent b{font-size:15.5px} .agent p{font-size:14px;margin:6px 0} .agent ul{font-size:14px;margin:4px 0}
+.stack{display:grid;gap:8px;margin:12px 0 4px} .split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px}
+.band{border-radius:10px;padding:10px 14px;font-size:14px;border:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.band .bl{font-weight:700;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.b-agents{background:var(--bg)} .b-own{background:var(--accent-bg);border-color:var(--accent)} .b-own .bl{color:var(--accent)} .b-own2{background:var(--accent-bg)} .b-own2 .bl{color:var(--accent)} .b-code{background:var(--blue-bg)} .b-code .bl{color:var(--blue)}
+.b-idea{background:var(--violet-bg)} .b-idea .bl{color:var(--violet)} .b-rt{background:var(--code)} .b-rt .bl{color:var(--muted)}
+footer{margin-top:36px;font-size:14px;color:var(--muted)}
+</style></head><body><main>
+<span class="pill">Brief · 25 Oct 2026 · final position: kernel + extensions, after steps 1–8, the bake-off, the Harness probe and the Pi review</span>
+<h1>Agent harness: what we own, what we borrow, and why</h1>
+
+<div class="apex">
+  <div class="label">The answer</div>
+  <p class="answer">Own a small kernel and the execution-contract extensions closest to it: the code that decides behaviour when things fail. Agents differ in their brains and in which extensions they load, never in the kernel. Borrow everything else: as code where it runs on its own, as design where it doesn't.</p>
+</div>
+
+<div class="keyline">
+  <a class="kl" href="#why"><span class="n">1</span><b>Why own the loop</b><span>So every failure lands in code we wrote and can replay.</span></a>
+  <a class="kl" href="#what"><span class="n">2</span><b>Kernel, extensions, edges</b><span>Three rings we own; one test sorts the rest; 41 decisions below.</span></a>
+  <a class="kl" href="#how"><span class="n">3</span><b>How we decided</b><span>Measured, not chosen: bake-off, crash tests, standalone probes.</span></a>
+  <a class="kl" href="#many"><span class="n">4</span><b>One kernel, many agents</b><span>Each agent loads only the extensions it needs.</span></a>
+</div>
+
+<p class="scq"><b>Situation:</b> we're building several agents (data and growth investigations first, then video agents and a software factory) that fan out to sub-agents, pause for approvals and take irreversible actions. <b>Complication:</b> frameworks bundle a loop, durability and features; the features are converging and good, but how they behave under crashes differs, is rarely tested, and lives in fast-moving code we didn't write. <b>Question:</b> which parts do we write, which do we take, and how do we keep it one harness for many agents?</p>
+
+<section class="pillar" id="why">
+  <div class="phead"><span class="n">1</span><h2>Own the loop, so every failure lands in code we wrote</h2></div>
+  <p class="claim">Control here means debuggability: when something goes wrong, we know exactly where to look and the answer is in our own code, not in someone else's.</p>
+  <ul>
+    <li><b>The hard bugs live at the seam between loop and runtime.</b> All four real bugs our tests found were there or in approval logic: parallel sub-agents swapping results after a resume, an approval lost by a crash, a second run reusing the first run's approval, a model reaching a tool it wasn't given.</li>
+    <li><b>Owning that seam is cheap.</b> A kernel of about 260 lines plus about 250 lines of contract extensions (ledger, approvals, pinning, outbox); about 1,100 lines with skills and runtime adapters. Letting Pydantic AI own it would put roughly 30,000 lines of its loop, capabilities and durability code on that path, released about four times a week.</li>
+    <li><b>Our loop is replayable.</b> <code>decide()</code> is pure: feed it a recorded state and you get the same decision. A failure is in a decision, at a port boundary we log, or in one runtime adapter.</li>
+    <li><b>It's the mainstream position.</b> Anthropic's guidance (thin harness, start from the API), 12-Factor Agents (own your control flow), and how Claude Code was built.</li>
+  </ul>
+  <details><summary>Evidence</summary>
+    <div class="stats">
+      <div class="stat"><div class="big">22/22</div><span>crash acceptance checks, five kill points</span></div>
+      <div class="stat"><div class="big">1</div><span>side effect after the service was called twice</span></div>
+      <div class="stat"><div class="big">4</div><span>real bugs found only by testing</span></div>
+      <div class="stat"><div class="big">~260</div><span>kernel lines; ~1.1k with extensions and adapters (vs ~30k on the same path if Pydantic AI owned it)</span></div>
+    </div>
+  </details>
+</section>
+
+<section class="pillar" id="what">
+  <div class="phead"><span class="n">2</span><h2>A small kernel, contract extensions, and borrowed edges</h2></div>
+  <p class="claim">We own two rings: a kernel every agent uses, and contract extensions an agent must load when its tools need them. Everything else is a feature extension or a port, built from borrowed code where it runs on its own, or a copied design where it doesn't.</p>
+  <div class="stack" aria-label="Architecture rings">
+    <div class="band b-agents"><span class="bl">Agents · one brain each</span><span>Prompts, tools, skills, sub-agent composition: data / growth agent · video agent · software factory · …</span></div>
+    <div class="band b-idea"><span class="bl">Feature extensions · loaded per agent</span><span>Skills · workspace · memory · compaction · guardrails · sandbox · budgets · reminders · ask-user. Built from borrowed code (Pydantic AI Harness stores, detectors, sandboxes) or copied designs (Deep Agents, Pi, OpenAI)</span></div>
+    <div class="band b-own2"><span class="bl">Own · contract extensions · required when an agent's tools need them (~250 lines)</span><span>Idempotency ledger + <code>unknown_outcome</code> · approvals (argument binding, per-run store) · version pinning · tool permissions · exactly-once event outbox</span></div>
+    <div class="band b-own"><span class="bl">Own · kernel · every agent (~260 lines)</span><span>Effects with ids · <code>decide()</code>/<code>fold()</code> · batch runner (fan-out, ordered join, siblings finish before a pause) · sub-agent effect · error kinds · run context · extension pipeline</span></div>
+    <div class="split">
+      <div class="band b-code"><span class="bl">Ports · borrowed code</span><span>Model access, tool schemas (Pydantic AI) · <code>mcp</code> SDK · AG-UI types · OpenTelemetry</span></div>
+      <div class="band b-rt"><span class="bl">Runtime adapters · one per engine</span><span>LangGraph + Postgres (active) · Google ADK 2 · MS Agent Framework (proven, parked)</span></div>
+    </div>
+  </div>
+  <div class="rule"><p><b>Two rules keep extensions debuggable.</b> (1) <b>Fixed order, set by the kernel:</b> allowlist → guardrails → approval → ledger → tool → redact result → events; extensions never order themselves. (2) <b>Required guarantees fail closed:</b> an agent with an irreversible tool won't start without the ledger; one with an approval-gated tool won't start without approvals. And one technical split: <b>port wrappers</b> do I/O inside durable steps (ledger, outbox, sandbox, stores); <b>pure hooks</b> decide in the loop and must be deterministic (policy, reminders, model view).</p></div>
+  <div class="rule"><p><b>The borrowing test</b> for everything outside the two owned rings: borrow code only if (a) its failures show up at a boundary we log, (b) it sits behind a port we can swap, and (c) it doesn't hold control flow or state across a crash. Result: <b>16 owned, 15 borrowed as code, 8 copied as design, 2 parked</b>.</p></div>
+</section>
+
+<section class="pillar" id="how">
+  <div class="phead"><span class="n">3</span><h2>Decided by measurement, not preference</h2></div>
+  <p class="claim">Where candidates were close, we ran them against each other; where behaviour mattered, we killed processes; where we wanted to borrow, we called the code outside its framework.</p>
+  <ul>
+    <li><b>Bake-off</b> against a fake Anthropic API: Pydantic AI, LangChain and LiteLLM tied on request fidelity; Pydantic AI won on SDK currency, typed caching and footprint (24 packages vs 41 vs 76); LiteLLM didn't retry a 529 by default and had undeclared dependencies.</li>
+    <li><b>Tool schemas</b>: Pydantic AI handled all five test functions and every docstring style; LangChain failed four of five.</li>
+    <li><b>Crash tests</b> on LangGraph with SQLite: five hard kills, results identical to a run with no crash, one side effect, UI events seen once.</li>
+    <li><b>Standalone probe</b> of Pydantic AI Harness 0.61: compaction cut 18k → 6k tokens, memory stores rejected a stale write, detectors redacted an email and an API key (but missed an Australian mobile), all without a Pydantic AI agent.</li>
+    <li><b>Pi</b>, the most minimal harness (four tools, a system prompt under 1,000 tokens, no sub-agents, plan mode or permission prompts by design): confirms a small core plus extensions works. What it leaves out (sub-agents, permissions, durability) is exactly what our unattended agents with irreversible actions need, so those stay in our core. It's TypeScript, so we borrow ideas, not code.</li>
+    <li><b>Portability</b>: the same core ran unchanged on plain Python, LangGraph, Google ADK 2 and MS Agent Framework (step 6).</li>
+  </ul>
+  <div class="rule"><p><b>Review points.</b> Revisit the split if the core passes ~3,000–4,000 lines, if we're rebuilding most of an existing Harness feature, if harness work outweighs agent work, or if we need something genuinely complex (sandboxing, code mode): borrow it, don't build it.</p></div>
+</section>
+
+<section class="pillar" id="many">
+  <div class="phead"><span class="n">4</span><h2>One kernel, many agents</h2></div>
+  <p class="claim">A new agent is a new brain plus a choice of extensions. The kernel and its guarantees don't change; agents differ only in what they load.</p>
+  <p><b>Agent complexity doesn't grow the kernel.</b> A complex agent has more prompts, tools, skills, sub-agents and extensions, all outside the kernel. When a use case needs something new from the kernel (async sub-agents for long renders, say), it's added once and every agent gets it. If agents keep forcing kernel changes, that's a design smell.</p>
+  <div class="agents">
+    <div class="agent"><b>Data &amp; growth agent</b> <span class="muted">· first</span>
+      <p>Investigate a metric change: a checklist fanned out to sub-agents, joined deterministically.</p>
+      <ul><li>Leans on: fan-out, approvals for actions, episodic memory of past investigations</li>
+      <li>Adds: code sandbox for pandas and SQL, PII redaction on warehouse results, catalogue retrieval</li>
+      <li>Loads: analyst sub-agents → outbox only; fixer → + approvals + ledger</li></ul></div>
+    <div class="agent"><b>Video agent</b> <span class="muted">· next</span>
+      <p>Script → assets → render → review → publish; long, expensive, external jobs.</p>
+      <ul><li>Leans on: ledger and <code>unknown_outcome</code> (paid generation calls), approval before publishing, artifacts by reference</li>
+      <li>Adds: async sub-agents or background jobs for renders, spend limits per user</li>
+      <li>Loads: ledger, approvals, budgets, workspace, outbox</li></ul></div>
+    <div class="agent"><b>Software factory</b> <span class="muted">· later</span>
+      <p>Plan → implement → test → review → merge, with parallel workers.</p>
+      <ul><li>Leans on: fan-out, durability for long runs, approvals for push and merge</li>
+      <li>Adds: sandbox and shell, workspace mounts for the repo, reminders and a judge against drift</li>
+      <li>Loads: approvals, ledger, sandbox, workspace, reminders, outbox</li></ul></div>
+  </div>
+  <p class="muted">What the next use cases ask of the kernel: async sub-agents (video, software factory), token streaming to the UI, and the run context. Everything else is extensions and edges.</p>
+</section>
+
+<h2 class="sec" id="talk">How to explain it in an interview</h2>
+<div class="talk"><ol>
+  <li><b>"I own the loop because I want every failure to land in code I can read and replay."</b> A kernel of about 260 lines I can read in one sitting, plus contract extensions for no duplicate actions, bound approvals, version pinning and exactly-once events. That's where our crash tests found every serious bug.</li>
+  <li><b>"Guarantees are extensions, but not optional by accident."</b> They run in a fixed order the kernel sets, and they fail closed: an agent with an irreversible tool won't start without the ledger. A read-only agent loads none of it.</li>
+  <li><b>"Everything else I borrow, by a rule."</b> If its failures are visible at a boundary I log, it's swappable, and it doesn't hold state across a crash, I take the library behind a port. If it only works inside someone's framework, I copy the design.</li>
+  <li><b>"The choices are measured."</b> A head-to-head of model layers against a fake API, crash tests with real process kills, and probes that call each library outside its framework.</li>
+  <li><b>"Frameworks are runtimes, not homes."</b> The same core runs on LangGraph, Google ADK and Microsoft's Agent Framework through small adapters; LangGraph is active because it's mature and familiar.</li>
+  <li><b>"One kernel, many agents."</b> Data, video and software-factory agents differ in their brains and the extensions they load, not in the kernel.</li>
+  <li><b>A concrete example:</b> "LangGraph matches cached task results by call order, so two parallel sub-agents swapped results after a crash. I only found it because I own the seam and test it with real kills. The fix was a small change in my adapter: each sub-agent runs in its own task."</li>
+</ol></div>
+
+<h2 class="sec" id="register">Decision register: every component</h2>
+<p>Each row says what we decided, exactly what that means, where the best version came from, why, and where it stands. <span class="muted">Status: built &amp; tested (steps 7–8), planned, gap (found in the Pydantic AI comparison), open, parked.</span></p>
+<div class="filters" role="group" aria-label="Filter by decision">
+  <button type="button" data-f="all" aria-pressed="true">All (41)</button>
+  <button type="button" data-f="own" aria-pressed="false">Own (16)</button>
+  <button type="button" data-f="code" aria-pressed="false">Borrow code (15)</button>
+  <button type="button" data-f="idea" aria-pressed="false">Copy design (8)</button>
+  <button type="button" data-f="park" aria-pressed="false">Park (2)</button>
+</div>
+<div class="tablewrap"><table id="reg"><thead><tr><th style="width:17%">Component</th><th style="width:30%">What exactly</th><th style="width:20%">Best source</th><th style="width:23%">Why</th><th>Status</th></tr></thead>
+<tbody><tr class="grp"><td colspan="5">Core loop & execution contract</td></tr><tr data-dec="own"><td><b>Agent loop</b><br><span class="tag t-own">Own</span> <span class="ring">Kernel</span></td><td><code>decide()</code> returns a list of effects; the loop runs them and folds results. Pure, replayable</td><td>12-Factor, Anthropic, Claude Code</td><td>The behaviour you debug when things go wrong; a few dozen lines that never change per agent</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="own"><td><b>Effects with stable ids</b><br><span class="tag t-own">Own</span> <span class="ring">Kernel</span></td><td>Model call, tool call, ask human, run sub-agent, done; each with an id and a path</td><td>Our design</td><td>Ids are what make replay, idempotency and tracing line up</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="own"><td><b>Fan-out & ordered join</b><br><span class="tag t-own">Own</span> <span class="ring">Kernel</span></td><td>Batch runs concurrently; results joined in the order <code>decide()</code> listed them</td><td>Growth-agent checklist pattern</td><td>Deterministic results whatever finishes first, including after a crash</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="own"><td><b>Sub-agents</b><br><span class="tag t-own">Own</span> <span class="ring">Kernel</span></td><td><code>RunAgent</code>: own context, budget and durable namespace; delegate tools let the model ask for one</td><td>Deep Agents, ADK, OpenAI (ideas)</td><td>LangGraph swapped parallel children's results until each got its own namespace</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="own"><td><b>Runtime adapters</b><br><span class="tag t-own">Own</span> <span class="ring">Runtime adapter</span></td><td>One small adapter per engine: LangGraph active; ADK 2 and MS Agent Framework proven, parked</td><td>Our design</td><td>Portability: the core never imports a framework</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="own"><td><b>Idempotency ledger</b><br><span class="tag t-own">Own</span> <span class="ring">Contract ext.</span></td><td>Key = run + effect path; done → stored result; in flight → retry same key or <code>unknown_outcome</code></td><td>Stripe-style keys, Temporal practice</td><td>No engine prevents duplicate side effects for you</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="own"><td><b>Approvals</b><br><span class="tag t-own">Own</span> <span class="ring">Contract ext.</span></td><td>Bound to the exact arguments' hash; scoped to run and sub-agent; recorded before resume</td><td>Pydantic AI deferred tools (shape)</td><td>Tests caught a lost approval and a cross-run reuse</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="own"><td><b>Version pinning</b><br><span class="tag t-own">Own</span> <span class="ring">Contract ext.</span></td><td>Skill (and memory) reads fixed to what the run started with</td><td>Our design</td><td>A resumed run must see the same world</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="own"><td><b>Error kinds & retry layering</b><br><span class="tag t-own">Own</span> <span class="ring">Kernel</span></td><td><code>invalid_args</code>, <code>retryable</code>, <code>permanent</code>, <code>unknown_outcome</code>; retries in one layer only</td><td>Review, 12-Factor factor 9</td><td>Retries multiply across SDK, loop and engine</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="own"><td><b>Run context for tools</b><br><span class="tag t-own">Own</span> <span class="ring">Kernel</span></td><td>User, tenant, permissions and connections passed to every port</td><td>Pydantic AI <code>RunContext</code> (idea)</td><td>Needed by memory scoping, budgets and guardrails</td><td><span class="st s-gap">Gap</span></td></tr><tr data-dec="own"><td><b>Extension interface</b><br><span class="tag t-own">Own</span> <span class="ring">Kernel</span></td><td>Fixed-order pipeline per tool call: allowlist → guardrails → approval → ledger → tool → redact → events. Port wrappers for I/O (inside durable steps), pure hooks for decisions; required extensions fail closed</td><td>Pi extensions, Pydantic AI capabilities (ideas)</td><td>Lets agents load only what they need without combination order deciding behaviour</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="own"><td><b>Agent state</b><br><span class="tag t-own">Own</span> <span class="ring">Kernel</span></td><td>Versioned state separate from transcript; artifacts by reference</td><td>Review</td><td>Code relies on state, not on parsing messages</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr class="grp"><td colspan="5">Model & tools</td></tr><tr data-dec="code"><td><b>Model access</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Port</span></td><td>Async port over <code>pydantic_ai.direct</code>; LangChain port as fallback; not LiteLLM</td><td>Pydantic AI</td><td>Bake-off: tied on fidelity; ahead on SDK currency, typed caching, footprint</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="code"><td><b>Model fallback</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Port</span></td><td>Switch model or provider on failure, inside the model port</td><td>Pydantic AI <code>FallbackModel</code> (to verify standalone)</td><td>Provider outages shouldn't fail a run</td><td><span class="st s-gap">Gap</span></td></tr><tr data-dec="code"><td><b>Tool schemas</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Port</span></td><td><code>Tool(fn).tool_def</code> → our <code>ToolSpec</code> plus risk, approval, idempotency</td><td>Pydantic AI</td><td>Handled every docstring style; LangChain failed 4 of 5</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="code"><td><b>MCP client</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Port</span></td><td>Official <code>mcp</code> SDK behind the tool port; annotations untrusted</td><td>Anthropic / MCP</td><td>Framework MCP toolsets are tied to their agents</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="code"><td><b>Message types</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Kernel data</span></td><td>Use Pydantic AI's message types as the transcript, instead of our own <code>Msg</code> plus converters</td><td>Pydantic AI</td><td>Compaction, memory and model access already speak them; data, not control flow</td><td><span class="st s-open">Open</span></td></tr><tr data-dec="idea"><td><b>Structured output</b><br><span class="tag t-idea">Copy design</span> <span class="ring">Feature ext.</span></td><td>Final answer is one more tool call, validated with Pydantic, errors sent back as a retry</td><td>12-Factor factor 7, Pydantic AI output types</td><td>One path through the loop for every provider</td><td><span class="st s-plan">Planned</span></td></tr><tr class="grp"><td colspan="5">Context & knowledge</td></tr><tr data-dec="idea"><td><b>Skills</b><br><span class="tag t-idea">Copy design</span> <span class="ring">Feature ext.</span></td><td>Open <code>SKILL.md</code> format (borrowed standard); our loader with snapshot by hash, per-agent skills, trust levels</td><td>Deep Agents, Agent Skills standard</td><td>Pinning and no-tool-grants aren't offered by framework loaders</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="idea"><td><b>Workspace</b><br><span class="tag t-idea">Copy design</span> <span class="ring">Feature ext.</span></td><td>Mounted virtual filesystem: <code>/skills</code>, <code>/memories</code>, <code>/artifacts</code>, <code>/scratch</code></td><td>OpenAI Manifest, Deep Agents routing, Anthropic memory-tool commands</td><td>Every deep-agent harness converged on files</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="code"><td><b>Memory stores</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Feature ext.</span></td><td>Harness <code>FileStore</code> / <code>InMemoryStore</code>: version-checked writes</td><td>Pydantic AI Harness</td><td>Tested standalone: a stale write was rejected</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="code"><td><b>Episodic memory</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Feature ext.</span></td><td>Summaries of past investigations, searchable as a tool</td><td>Harness conversation search, or pgvector</td><td>The most valuable memory for a data agent</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="code"><td><b>Compaction</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Feature ext.</span></td><td><code>compact_now(strategy, messages)</code>: clear tool results, sliding window, summarise, tiered</td><td>Pydantic AI Harness</td><td>Tested standalone: 18k → 6k tokens</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="code"><td><b>Large tool outputs</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Feature ext.</span></td><td>Spill to a file and pass a reference</td><td>Harness overflow store</td><td>Keeps sub-agent results out of the context window</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="idea"><td><b>Session branching</b><br><span class="tag t-idea">Copy design</span> <span class="ring">Feature ext.</span></td><td>Fork a run from any earlier step to try another path; the transcript keeps parent ids</td><td>Pi (sessions as a JSONL tree with fork), LangGraph checkpoint forks</td><td>Investigations explore alternatives; a fork shouldn't clutter the main run</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="own"><td><b>Prompts</b><br><span class="tag t-own">Own</span> <span class="ring">Agent brain</span></td><td>Templates in each agent's brain, tested</td><td>12-Factor factor 2</td><td>Never outsource prompt engineering</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="own"><td><b>Retrieval</b><br><span class="tag t-own">Own</span> <span class="ring">Agent brain (tools)</span></td><td>Search over catalogues and metric definitions, as tools</td><td>12-Factor appendix</td><td>Domain-specific; no portable abstraction</td><td><span class="st s-plan">Planned</span></td></tr><tr class="grp"><td colspan="5">Safety & cost</td></tr><tr data-dec="code"><td><b>Redaction detectors</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Feature ext.</span></td><td><code>redact_secrets</code>, <code>redact_personal_data</code>, custom patterns</td><td>Pydantic AI Harness</td><td>Tested: caught email and API key; missed an AU mobile, so extend patterns</td><td><span class="st s-gap">Gap</span></td></tr><tr data-dec="own"><td><b>Guardrail policy</b><br><span class="tag t-own">Own</span> <span class="ring">Feature ext.</span></td><td>Allow, block, replace, retry or approve at our hook points</td><td>Harness guardrails (shape)</td><td>The decision belongs to the loop; the detectors don't</td><td><span class="st s-gap">Gap</span></td></tr><tr data-dec="own"><td><b>Tool permissions</b><br><span class="tag t-own">Own</span> <span class="ring">Contract ext.</span></td><td>Per-agent allowlists, risk levels; unknown tool names rejected</td><td>Review, Deep Agents permissions</td><td>A prompt can be talked out of a rule; the host can't</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="code"><td><b>Code sandbox</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Feature ext.</span></td><td>Docker, E2B, Modal or Daytona backends behind the tool port</td><td>Pydantic AI Harness sandboxes</td><td>A data agent must run pandas and SQL safely</td><td><span class="st s-gap">Gap</span></td></tr><tr data-dec="code"><td><b>Spend limits</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Feature ext.</span></td><td>Harness spend stores and budgets (per user, day, month); our policy decides</td><td>Pydantic AI Harness, <code>genai-prices</code></td><td>Per-run limits aren't enough for a product</td><td><span class="st s-gap">Gap</span></td></tr><tr data-dec="idea"><td><b>Prompt-injection defence</b><br><span class="tag t-idea">Copy design</span> <span class="ring">Feature ext.</span></td><td>Treat tool results, memory and skills as untrusted; evaluate a defender later</td><td>Harness defender (needs extra package)</td><td>Part of guardrails</td><td><span class="st s-plan">Planned</span></td></tr><tr class="grp"><td colspan="5">Steering & people</td></tr><tr data-dec="idea"><td><b>Ask the user</b><br><span class="tag t-idea">Copy design</span> <span class="ring">Feature ext.</span></td><td>Clarifying questions through the same pause as approvals</td><td>Harness AskUser (types borrowable)</td><td>Dropped by accident in revision 3; restored</td><td><span class="st s-gap">Gap</span></td></tr><tr data-dec="idea"><td><b>System reminders</b><br><span class="tag t-idea">Copy design</span> <span class="ring">Feature ext.</span></td><td>Rule-based notes added to the model view (cache-safe)</td><td>Harness SystemReminders</td><td>Long investigations drift</td><td><span class="st s-gap">Gap</span></td></tr><tr data-dec="idea"><td><b>Trajectory judge / advisor</b><br><span class="tag t-idea">Copy design</span> <span class="ring">Feature ext.</span></td><td>A second model reviews progress, or a stronger model is consulted, as ordinary effects</td><td>Harness Trajectory Judge, Advisor</td><td>Theirs is rejected inside durable workflows; ours is just an effect</td><td><span class="st s-plan">Planned</span></td></tr><tr class="grp"><td colspan="5">Delivery & operations</td></tr><tr data-dec="code"><td><b>UI events</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Contract ext. (outbox) + port</span></td><td>AG-UI 1.0 event types; our outbox emits them exactly once; token streaming as live-only events</td><td>AG-UI protocol</td><td>Native sub-agent and interrupt events; adapters lag 1.0</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="code"><td><b>Tracing</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Port</span></td><td>OpenTelemetry GenAI conventions; our span structure; content off by default; Langfuse backend</td><td>OTel, Langfuse</td><td>Vendor-neutral; one trace across borrowed layers</td><td><span class="st s-plan">Planned</span></td></tr><tr data-dec="code"><td><b>Durable engine</b><br><span class="tag t-code">Borrow code</span> <span class="ring">Runtime</span></td><td>LangGraph functional API on a Postgres checkpointer</td><td>LangChain</td><td>Mature, familiar; our adapter keeps it swappable</td><td><span class="st s-built">Built &amp; tested</span></td></tr><tr data-dec="park"><td><b>A2A</b><br><span class="tag t-park">Park</span> <span class="ring">—</span></td><td>Only if a sub-agent must run as someone else's remote service</td><td>Linux Foundation A2A</td><td>Adds nothing for in-process sub-agents</td><td><span class="st s-parked">Parked</span></td></tr><tr data-dec="park"><td><b>Evals</b><br><span class="tag t-park">Park</span> <span class="ring">—</span></td><td>Out of scope here; traces feed your existing eval frameworks</td><td>—</td><td>Handled elsewhere</td><td><span class="st s-parked">Parked</span></td></tr></tbody></table></div>
+
+<h2 class="sec" id="next">Sequence</h2>
+<ol>
+  <li><b>Step 9, kernel + extensions:</b> refactor step 8 into the three rings with the fixed-order pipeline and fail-closed checks; rerun the 22 crash checks and 16 core tests unchanged to prove behaviour didn't move.</li>
+  <li><b>Production-grade:</b> Postgres for checkpoints, ledger, approvals, skills and events; crash suites in CI; run context.</li>
+  <li><b>Borrow the edges:</b> model port over Pydantic AI (with fallback), tool schemas, sandbox, redaction, compaction, memory stores; settle the message-type question with a round-trip test.</li>
+  <li><b>Data agent on top:</b> workspace mounts, episodic memory, catalogue retrieval, guardrails, spend limits.</li>
+  <li><b>UI and observability:</b> AG-UI over SSE with token streaming; OpenTelemetry to Langfuse.</li>
+  <li><b>For the video agent and software factory:</b> async sub-agents, reminders and a judge.</li>
+</ol>
+
+<footer>Full evidence, candidate tables, test results and sources: <a href="harness_component_picks.html">harness_component_picks.html</a>. Code: steps 7 and 8 in <code>harness_steps7_8.zip</code>.</footer>
+</main>
+<script>
+(function(){
+  var btns=document.querySelectorAll('.filters button'), rows=document.querySelectorAll('#reg tbody tr');
+  btns.forEach(function(b){ b.addEventListener('click',function(){
+    var f=b.getAttribute('data-f');
+    btns.forEach(function(x){x.setAttribute('aria-pressed', x===b?'true':'false');});
+    var lastGrp=null, shown=0;
+    rows.forEach(function(r){
+      if(r.classList.contains('grp')){ if(lastGrp) lastGrp.style.display=shown?'':'none'; lastGrp=r; shown=0; return; }
+      var ok = f==='all' || r.getAttribute('data-dec')===f; r.style.display=ok?'':'none'; if(ok) shown++;
+    });
+    if(lastGrp) lastGrp.style.display=shown?'':'none';
+  }); });
+})();
+</script>
+</body></html>

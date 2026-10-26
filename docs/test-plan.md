@@ -1,0 +1,168 @@
+# Test plan
+
+**Status:** approved by Mi · **Applies to:** every milestone · **Spec:** `prd.md` (IDs like K3, C2 refer to its section 6)
+
+## 0. Scope
+
+This plan covers the **harness**: kernel, contract extensions, feature extensions, ports and runtime adapters. These tests are deterministic (scripted models, test doubles) and answer one question: *does the harness keep its promises whatever the model says?*
+
+**Agent behaviour is evaluated separately with evals** (cases and scorers in `evals/<agent>/`, run on Braintrust). This plan tests only the eval building blocks the harness provides (E1–E5): run records, record and replay, the trial runner and scorers.
+
+## 1. Principles
+
+1. **The acceptance tests are written before the code, by a different agent, and they define done.** Implementers make them pass. Implementers never redefine them.
+2. **Strict expected-failure.** Every acceptance test starts marked `@pytest.mark.xfail(strict=True, reason="<ticket>")`. A ticket is done when its named tests pass and their markers are removed. Strict means a test that passes while still marked fails the run, so markers can't linger.
+3. **Protected tests.** `tests/spec/`, `tests/crash/`, `tests/contract/` and `tests/arch/` are owned by Mi. Agents never delete, skip or weaken them; the only allowed change is removing an `xfail` marker when the test passes. Agents add their own tests freely in `tests/unit/`.
+4. **No test hooks in production code.** Crashes are injected through test doubles (scripted model, fake services, a wrapped event sink), never through flags in `kernel/` or `contract/`.
+5. **Deterministic by default.** No live model calls except the `live` layer. Scripted models are keyed by execution id.
+
+## 2. Layout and markers
+
+```
+tests/
+  conftest.py       registers markers, shared fixtures (section 4)
+  spec/             protected · U* and A* tests below            marker: spec
+  crash/            protected · X* scenarios, real process kills  marker: crash
+  contract/         protected · R*, P*, O*, V*, RR*, M* suites    marker: contract
+  arch/             protected · G* dependency rules               marker: arch
+  unit/             agent-written, per ticket                     marker: unit
+  live/             real provider calls, nightly from M1          marker: live
+```
+
+| Marker | Runs | Command |
+|---|---|---|
+| `spec`, `unit`, `arch`, `contract` | Every PR | `uv run pytest -m "not crash and not live"` |
+| `crash` | Every PR (CI) and by Mi locally for kernel/contract tickets | `uv run pytest tests/crash` |
+| `live` | Nightly, from M1 | `uv run pytest -m live` |
+
+## 3. Interface first
+
+Tests import the public interface agreed in the M0 grilling session (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
+
+## 4. Shared fixtures (adapt from `reference/prototype/step8`)
+
+| Fixture | Purpose | Prototype source |
+|---|---|---|
+| `scripted_model` | Deterministic `ModelPort`: response chosen by execution id; can assert what the model view contained | `impl/world.py` `ScriptedModel` |
+| `fake_service` | External system that dedupes on idempotency key; counts calls and actions | `impl/world.py` campaign service |
+| `exec_log` | Counts real executions across processes (append + fsync) | `impl/world.py` `World.log` |
+| `crash_runner` | Runs one scenario step in a new process; `CRASH_AT=<label>` kills it with `os._exit(9)` at that point; returns exit code and JSON result | `acceptance.py`, `tests/test_acceptance.py` |
+| `crash_sink` | Wraps the event sink to kill right after events are written | `impl/world.py` `CrashAfterEmit` |
+| `stream_checker` | Validates AG-UI events against `ag-ui-protocol` models and checks completeness | `tests/stream_checks.py` |
+| `skill_factory` | Writes skills into trusted and untrusted source folders, with versions | `impl/world.py` `write_skill` |
+| `tmp_stores` | Fresh SQLite files (M0) or a per-test Postgres schema (M1+) for checkpoints, ledger, approvals, skills, events | — |
+
+## 5. Catalogue
+
+### Spec tests: `tests/spec/` (M0 unless noted)
+
+| ID | Test | Spec IDs | Origin |
+|---|---|---|---|
+| U1 | Results joined in listed order, not arrival order; plus a property-based version (`hypothesis`): any completion order gives listed order | K3 | prototype + new |
+| U2 | Unknown effect type raises | K3 | prototype |
+| U3 | Duplicate effect ids rejected | K3 | prototype |
+| U4 | `Done` can't be batched with other effects | K3 | prototype |
+| U5 | Siblings finish before a pause propagates | K3 | new |
+| U6 | Approval bound to exact arguments: approved, denied, stale; argument key order doesn't matter | C2 | prototype |
+| U7 | Ledger returns the stored result without calling the tool again | C1 | prototype |
+| U8 | Crash mid-call on a non-idempotent tool gives `unknown_outcome`, tool not called | C1, K5 | prototype |
+| U9 | All four error kinds map to the right result status | K5 | prototype |
+| U10 | Skill format validation: bad names, name/folder mismatch, empty or long description, invalid YAML | F1 | prototype |
+| U11 | Later source wins; untrusted can't shadow trusted; untrusted labelled in model view | F1 | prototype |
+| U12 | A run keeps the skill version it started with; a new snapshot sees the new one | C3 | prototype |
+| U13 | Level-3 skill files read on demand; missing file lists what exists | F1 | prototype |
+| U14 | Skills never grant tools; unknown tool names and the snapshot tool return `invalid_args`; provider-native tools are refused unless explicitly allowlisted as read-only | F1, C4 | prototype |
+| U15 | AG-UI interrupt ↔ resume round trip, including cancel | C2, C5 | prototype |
+| U16 | Fail closed: agent with an irreversible tool and no ledger refuses to start; approval-gated tool and no approvals refuses to start | K7 | new |
+| U17 | Pipeline order is fixed (allowlist → validate arguments → guardrails → approval → ledger → tool → redact → events) whatever order extensions are registered in; a call with invalid arguments is rejected before any approval is requested | K7 | new |
+| U18 | A sub-agent receives only its task, not the parent's transcript; its effects carry its own path | K4 | new |
+| U19 | `make_agent` stops at max steps with a stopped result | K2 | new |
+| U20 | Agent state round-trips through JSON; an older state version is upgraded by its function; state and transcript stay separate | K8 | new |
+| U21 | A brain loads its prompt files; the prompt hash changes when a file changes and is identical otherwise | A2 | new |
+| U22 | Golden test: the reference scenario produces exactly the recorded list of effect paths; a change fails unless it ships with a K9 migration | K1, K9 | new |
+| U23 | A final answer returned together with other tool calls: the other calls run first, then the run finishes with that answer and no extra model call | A1, K3 | new |
+| U24 | A typed `Decision` is required at resume: an invalid answer is rejected and the approval asked again; effect results that aren't JSON-serialisable are rejected | C2, R1, K1 | new |
+| A1 | Full investigation scenario on the plain runtime: correct answer, one side effect, valid AG-UI stream | K2, K4, A1, C5 | prototype |
+
+### Crash scenarios: `tests/crash/` (M0 on SQLite, M1 on Postgres)
+
+**Setup** (same as prototype): investigator fans out to an analyst (reads a skill, two queries), a fixer (approval-gated, irreversible, idempotent external service) and a data-quality tool. An untrusted source offers a tampered copy of the analyst's skill.
+
+| ID | Kill or event | Expected | Spec IDs |
+|---|---|---|---|
+| X0 | None | Pauses for approval → approve → answer in listed order; every call ran once; interrupt carries sub-agent tool call id and args hash; waiting sub-agent reported suspended | K3, K4, C2, C5 |
+| X1 | Inside analyst's 2nd query | Resume: nothing finished re-runs; only the in-flight query repeats | R1, K3 |
+| X2 | Approve with wrong args hash | Nothing executes; asked again with a new approval id | C2 |
+| X3 | After the external service committed | Action happened once (service called twice, deduped); ledger retried with same key; answer identical to X0; no model call ran twice; stream valid with 2 unfinished runs | C1, C5 |
+| X4 | Right after the orchestrator's model call returned | Only that model call repeats | R1 |
+| X5 | After analyst chose to read its skill; skill edited on disk | Resumed run reads original version; new thread reads new one and asks for its own approval | C3, C2 |
+| X6 | After a step's events were written, before its result was saved | Step re-runs; UI sees its events once | C5 |
+| X7 (M2) | Kill a worker mid-run while a second worker is idle | The second worker takes the run after the lease expires and finishes it; same result as X0; nothing finished re-runs; no thread is ever held by two workers; spans from both workers share one trace id | S7, R1 |
+| X8 (M1) | Run X1 and X3 with the OpenTelemetry adapter and an in-memory exporter | Replayed completed steps emit no spans; the in-flight step emits a second span with `harness.attempt` = 2; every span of the run, before and after the kill, shares one trace id and has the right parent; a pause for approval leaves no open span | P4 |
+
+### Contract suites: `tests/contract/`
+
+| ID | Suite | Applies to | Milestone |
+|---|---|---|---|
+| R1 | A1 and X0 behaviour identical on every runtime adapter, including parallel sub-agents | plain, LangGraph (and any future engine) | M0 |
+| R2 | Full crash catalogue passes | every durable runtime | M0 / M1 |
+| P1 | Conformance per borrowed piece: same input → same kind of output and error | model port, tool schemas, MCP, tracing | M1 |
+| V1 | Upstream tracking: every vendored file has a header and a `vendor.toml` entry; the upstream-diff job flags a changed source path | `vendor.toml`, T5 job | M1 |
+| RR1 | Run record (spec E1): schema round-trips; outcome equals the ledger's committed side effects; version stamp present | run record export | M3 |
+| O1 | Observers: callbacks arrive in order with effect paths; an observer or exporter that raises doesn't change the result, retries or checkpoints; a human wait produces `approval.requested` and `approval.resolved` sharing the approval id; the OpenTelemetry adapter's spans carry the GenAI and `harness.*` attributes, and model spans carry them via the span processor (M1) | test observer, OpenTelemetry adapter | M0 / M1 |
+| M1 | Memory provider: write then read; no duplicate after replay; tenant isolation; delete deletes | built-in and every external provider | M3 |
+
+### Architecture: `tests/arch/`
+
+| ID | Rule | Spec |
+|---|---|---|
+| G1 | `kernel/` and `contract/` import no agent framework | invariant 1 |
+| G2 | Outside `tests/` and `server/`, each third-party library other than pydantic is imported in exactly one module | invariant 1 |
+| G3 | Nothing imports `reference/` | AGENTS.md |
+
+### Live: `tests/live/` (M1, nightly)
+
+| ID | Test |
+|---|---|
+| L1 | One real call per configured provider through the model port: text, a tool call, usage returned. Starts with local Ollama (runs on Mi's machine: `doppler run -- uv run pytest -m live`); hosted providers join when configured |
+
+### Adversarial checklist (use when adding tests for any milestone)
+
+For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
+
+| Adversary | Ask | Existing tests |
+|---|---|---|
+| A wrong or malicious model output | Can it call a tool it wasn't given, pass bad arguments, or request a hidden host tool? | U14, U9 |
+| A crash at the worst moment | What if the process dies mid-step, after an external commit, after events were sent? | X1, X3, X4, X6 |
+| A second run or replay | Can anything from one run (approval, ledger entry, memory) leak into another? | X5, U7 |
+| A stale or mismatched human decision | Can an approval for other arguments, another run or an expired time authorise this call? | X2, X5, U6 |
+| Untrusted content | Can a skill, memory entry, tool result or MCP annotation grant a tool or override a trusted source? | U11, U14 |
+| A missing safeguard | What if an extension the agent needs isn't loaded? | U16 |
+| Ordering and concurrency | Does any result depend on which parallel step finished first? | U1 (property-based), X0 |
+| Something changing mid-run | What if a skill, prompt or config changes while a run is paused? | X5, U12 |
+| Watchers that act | Can tracing or eval code change what the agent does, or break a run when it fails? | O1 |
+| A dead worker | What if the process running a run dies and nobody restarts it by hand? | X7 |
+
+## 6. Tickets
+
+- **T0 · Test harness** is the first M0 ticket and blocks all others. It delivers: markers and layout, fixtures (section 4), interface stubs (section 3), every M0 test in section 5 marked strict-xfail with the ticket that will satisfy it, and CI.
+- **T0 is written by a different agent** from the implementers (Codex), from this plan and the spec. Mi reviews it like spec.
+- **Every later milestone starts with its own T0** (`docs/prompts/t0-codex.md`): that milestone's tests from this plan, strict-xfail, before any implementation.
+- **Every ticket lists the test IDs it must turn green.**
+
+## 7. Tests scheduled after M0
+
+- **Mutation testing** on `kernel/` and `contract/` after M0 (e.g. `mutmut`), to check the tests actually catch broken logic.
+- **New crash scenarios** for each new guarantee (memory writes in M3, cancellation in M2).
+- **Standing check on the 'own the loop' decision:** re-run `reference/spikes/pydantic_ai_trunk` on major Pydantic AI releases (Temporal and DBOS). It is reference code, not part of CI.
+- **M1:** P3 an MCP server's tool list is pinned at run start (a tool added mid-run is unavailable until the next run) and per-user credentials come from the run context; K9 every run records its version stamp, and a paused run started on an older version is never silently switched; K6 the run context reaches every port; A3 an invalid final answer is sent back as a retry.
+- **M2 server:** a client reconnecting with `Last-Event-ID` receives every later event exactly once (S1); a cancel or timeout during tool calls leaves no open call in the transcript (K10); start, approve, cancel, send new input and resume a run over HTTP (S1, S2, K10); cancelling during an irreversible call gives `unknown_outcome`; one tenant never sees another's runs (S3); per-user tokens never appear in the model context (S4); a schedule starts a run (S5); feedback attaches to a run id (E4).
+- **M3 features** (F2–F10, A4, P7): their tests are added to this catalogue in the M3 grilling session, before its T0. The same applies to any Later component when it is scheduled.
+- **Eval building blocks** get tests in their milestone:
+  - E2 (M1): replaying a recorded run gives an identical result with zero live model or tool calls; replay from step k re-runs only steps after k; replay with one change reports the first divergent effect.
+  - E3 (M3): an eval trial never reaches a real side-effect tool; two trials of one case share no state; pass@k and pass^k computed correctly on a fixed set of outcomes.
+  - E5 (M3): code graders on known run records; every score carries the grader and judge versions; a rubric judge's calls appear as effects in the trace.
+  - Later: E6 adapters pass the same `Scorer` conformance test; E7 simulated approvers go through C2 like real ones.
+- **Operations (M2):** S8 inspector shows the effect tree and unresolved side effects; a fork from step k leaves the original thread unchanged; an edited run's edit appears in the audit trail. S9 deletion of a tenant leaves none of its rows in any store, including memory.
+- **A2A (later):** S6 maps `input-required` to our interrupts and a replay sends no duplicate task updates; A6 resumes the same remote task after a crash (crash scenario with a fake A2A server).
+- **New runtimes** (DBOS, Temporal, LangSmith Deployment) must pass R1, R2 and the full crash suite before use.

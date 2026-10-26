@@ -1,0 +1,12 @@
+# Every vendored or adapted file in this repo. Read by the weekly upstream-diff job (T5).
+# Depend (pinned in pyproject) for anything that talks to an external service, API or format.
+# Copy only stable logic, and add an entry here in the same PR.
+#
+# [[file]]
+# path      = "features/skills/validation.py"        # our file
+# mode      = "vendored"                              # vendored | adapted
+# source    = "https://github.com/pydantic/pydantic-ai"
+# upstream  = "src/pydantic_ai_harness/pydantic_ai_harness/skills/_loader.py"
+# version   = "pydantic-ai-harness 0.61.0"
+# commit    = "<sha>"
+# licence   = "MIT"
