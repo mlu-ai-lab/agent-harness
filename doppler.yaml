@@ -1,5 +1,5 @@
 # Doppler project and config for every checkout and Orca worktree.
 # Each new worktree runs `doppler setup --no-interactive`, which reads this file.
 setup:
-  - project: agent-harness
+  - project: incubator
     config: dev
