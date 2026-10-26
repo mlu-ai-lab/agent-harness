@@ -1,11 +1,11 @@
-# Spec, rules, CI and protected tests: changes need Mi's review. Replace @OWNER with your GitHub username.
-/prd.md            @OWNER
-/AGENTS.md         @OWNER
-/CLAUDE.md         @OWNER
-/docs/test-plan.md @OWNER
-/.github/          @OWNER
-/tests/spec/       @OWNER
-/tests/crash/      @OWNER
-/tests/contract/   @OWNER
-/tests/arch/       @OWNER
-/evals/            @OWNER
+# Spec, rules, CI and protected tests: changes need Mi's review. Replace @lumiai with your GitHub username.
+/prd.md            @lumiai
+/AGENTS.md         @lumiai
+/CLAUDE.md         @lumiai
+/docs/test-plan.md @lumiai
+/.github/          @lumiai
+/tests/spec/       @lumiai
+/tests/crash/      @lumiai
+/tests/contract/   @lumiai
+/tests/arch/       @lumiai
+/evals/            @lumiai
