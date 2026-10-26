@@ -1,11 +1,11 @@
-# Spec, rules, CI and protected tests: changes need Mi's review. Replace @lumiai with your GitHub username.
-/prd.md            @lumiai
-/AGENTS.md         @lumiai
-/CLAUDE.md         @lumiai
-/docs/test-plan.md @lumiai
-/.github/          @lumiai
-/tests/spec/       @lumiai
-/tests/crash/      @lumiai
-/tests/contract/   @lumiai
-/tests/arch/       @lumiai
-/evals/            @lumiai
+# Spec, rules, CI and protected tests: changes need Mi's review. Replace @mlu-ai with your GitHub username.
+/prd.md            @mlu-ai
+/AGENTS.md         @mlu-ai
+/CLAUDE.md         @mlu-ai
+/docs/test-plan.md @mlu-ai
+/.github/          @mlu-ai
+/tests/spec/       @mlu-ai
+/tests/crash/      @mlu-ai
+/tests/contract/   @mlu-ai
+/tests/arch/       @mlu-ai
+/evals/            @mlu-ai
