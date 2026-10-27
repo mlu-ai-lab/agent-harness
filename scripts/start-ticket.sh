@@ -24,12 +24,37 @@ esac
 created=$(orca worktree create --name "$name" --setup run --json)
 wt=$(printf '%s' "$created" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["worktree"]["path"])')
 echo "$wt" > "$state/worktree"
-# Terminal surface: the agent CLI runs with its own settings (never Orca's chat default model),
-# and Orca returns a terminal handle that fix-loop.sh can type into.
-out=$(orca agent launch --agent "$agent" --surface terminal --worktree "path:$wt" \
-        --model "$model" --effort medium --prompt "$prompt" --focus --json)
-handle=$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["outcome"].get("handle",""))')
-[[ -n $handle ]] || { echo "Launch returned no terminal handle:"; echo "$out"; exit 1; }
+handle_of() { python3 -c '
+import json,sys
+def find(o):
+    if isinstance(o,dict):
+        if isinstance(o.get("handle"),str) and o["handle"].startswith("term_"): return o["handle"]
+        for v in o.values():
+            h=find(v)
+            if h: return h
+    if isinstance(o,list):
+        for v in o:
+            h=find(v)
+            if h: return h
+    return ""
+print(find(json.load(sys.stdin)))'; }
+
+if [[ $agent == pi ]]; then
+  # Orca can't set Pi's model at launch, so run the Pi CLI directly in an Orca terminal.
+  cmd="pi --model $model --thinking medium $(printf '%q' "$prompt")"
+  out=$(orca terminal create --worktree "path:$wt" --title "Pi #$n" --command "$cmd" --json)
+else
+  # Terminal surface: the agent CLI runs with its own settings, never Orca's chat default model.
+  out=$(orca agent launch --agent "$agent" --surface terminal --worktree "path:$wt" \
+          --model "$model" --effort medium --prompt "$prompt" --focus --json)
+fi
+handle=$(printf '%s' "$out" | handle_of)
+if [[ -z $handle ]]; then
+  echo "Launch returned no terminal handle:"; echo "$out"
+  orca worktree rm --worktree "path:$wt" --force --json >/dev/null 2>&1 || true   # don't leave a half-started worktree
+  git branch -D "$(git -C "$wt" branch --show-current 2>/dev/null)" >/dev/null 2>&1 || true
+  rm -f "$state/worktree"; exit 1
+fi
 echo "$handle" > "$state/implementer"
 echo "Started $name: $agent on $model (medium), terminal $handle."
 echo "When its PR is open and CI is green: scripts/fix-loop.sh $n"
