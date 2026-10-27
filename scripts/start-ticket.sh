@@ -17,7 +17,7 @@ case $agent in
          prompt=$(scripts/prompt.sh t0-codex n="$n" M="$M") ;;
   pi)    [[ $needs_sol == yes ]] && model=openai-codex/gpt-6.1-sol || model=openai-codex/gpt-6-luna
          # Pi invokes skills as /skill:<name> (a bare /name is a prompt template in Pi).
-         prompt="/skill:implement #$n. Follow AGENTS.md. Test first; open a PR (with \"Closes #$n\") when CI is green; don't merge. If a test owned by another ticket starts passing, remove its strict-xfail marker and say so in the PR description." ;;
+         prompt="/skill:implement #$n. Follow AGENTS.md. Test first. Do NOT run git commit, git push or gh pr: the harness commits, pushes and opens the PR for you when you stop. Finish when the issue's tests pass locally (uv run pytest -m \"not crash and not live\" and uv run pytest -m crash), then write a short summary as your last message. If a test owned by another ticket starts passing, remove its strict-xfail marker and mention it in the summary." ;;
   *)     echo "agent must be pi or codex"; exit 1 ;;
 esac
 
@@ -41,7 +41,10 @@ print(find(json.load(sys.stdin)))'; }
 
 if [[ $agent == pi ]]; then
   # Orca can't set Pi's model at launch, so run the Pi CLI directly in an Orca terminal.
-  cmd="pi --model $model --thinking medium $(printf '%q' "$prompt")"
+  # pi-sandbox blocks the macOS Keychain, where gh keeps its token, so pass the token in GH_TOKEN.
+  # It's read inside the new terminal at launch, so it never appears in this script's output.
+  # The sandbox can't read ~/.gitconfig (a symlink into ~/dotfiles), so git uses a small agent-only config instead.
+  cmd="GH_TOKEN=\$(gh auth token) GIT_CONFIG_GLOBAL=$HOME/.config/git/agent.gitconfig pi --model $model --thinking medium $(printf '%q' "$prompt")"
   out=$(orca terminal create --worktree "path:$wt" --title "Pi #$n" --command "$cmd" --json)
 else
   # Terminal surface: the agent CLI runs with its own settings, never Orca's chat default model.

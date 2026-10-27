@@ -32,7 +32,21 @@ for t in "${tickets[@]}"; do
   impl=$(cat "$state/implementer"); wt=$(cat "$state/worktree")
   branch=$(git -C "$wt" branch --show-current)
 
-  # Wait for Pi's PR: wait until Pi is idle; nudge it once if there's still no PR.
+  # Pi works without git; when it stops, the harness commits, pushes and opens the PR.
+  pr=$(gh pr list --head "$branch" --json number -q '.[0].number')
+  if [[ -z $pr ]]; then
+    sleep 20
+    out=$(orca terminal wait --terminal "$impl" --for tui-idle --timeout-ms $((180*60000)) --json 2>&1 || true)
+    grep -q '"timedOut": *true' <<<"$out" && stop "#$n: Pi still working after 3 h"
+    grep -qi blocked <<<"$out" && stop "#$n: Pi is waiting for input (check its tab)"
+    [[ -n $(git -C "$wt" status --porcelain) ]] || stop "#$n: Pi stopped without changing anything"
+    title=$(gh issue view "$n" --json title -q .title)
+    git -C "$wt" add -A && git -C "$wt" commit -q -m "$title (#$n)" && git -C "$wt" push -q -u origin HEAD \
+      || stop "#$n: commit/push failed"
+    gh pr create --head "$branch" --title "$title" \
+      --body "Closes #$n. Written by Pi (implementer); committed and opened by the autopilot. See Pi's summary in its terminal for xfail markers removed." >/dev/null \
+      || stop "#$n: could not open the PR"
+  fi
   pr=""
   for attempt in 1 2 3; do
     pr=$(gh pr list --head "$branch" --json number -q '.[0].number')
@@ -46,7 +60,7 @@ for t in "${tickets[@]}"; do
     (( attempt < 3 )) || stop "#$n: Pi stopped without opening a PR"
     say "#$n: no PR yet, nudging Pi"
     orca terminal send --terminal "$impl" --enter --wait-submit 30 --json --text \
-      "Continue ticket #$n until done: tests green, push, open the PR with \"Closes #$n\". If something the spec doesn't settle blocks you, explain it in a comment on issue #$n and stop." >/dev/null
+      "Continue ticket #$n until the issue's tests pass locally. Commit, push (git push origin HEAD, GIT_CONFIG_GLOBAL=/Users/milu/.config/git/agent.gitconfig prefix) and open the PR yourself; if git fails, leave changes uncommitted and the harness will. If something the spec doesn't settle blocks you, explain it in a comment on issue #$n and stop." >/dev/null
   done
   say "#$n: PR #$pr open, starting review loop"
 

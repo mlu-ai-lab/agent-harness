@@ -3,7 +3,7 @@
 #   1. waits for CI; 2. launches the reviewers (Claude; plus OpenCode on Sol tickets) and waits for them;
 #   3. all approve → notifies "ready for your review"; 4. blockers → sends them to the implementer,
 #   waits for its push and CI, and reviews again. After <rounds> fix rounds (default 2) → notifies "needs you".
-# Usage: scripts/fix-loop.sh <issue> [rounds]
+# Usage: scripts/fix-loop.sh <issue> [rounds]      (REVIEWERS="opencode" to override the reviewers)
 set -euo pipefail
 cd "$(git rev-parse --path-format=absolute --git-common-dir)/.."
 n=$1; rounds=${2:-2}
@@ -30,23 +30,34 @@ wait_idle() {   # $1 handle, $2 minutes, $3 label. tui-idle also settles when th
   if grep -q '"timedOut": *true' <<<"$out"; then notify "PR #$pr: $3 still busy after $2 min — check its tab"; exit 1; fi
   if grep -qi 'blocked' <<<"$out"; then notify "PR #$pr: $3 is waiting for your input — answer it, then rerun fix-loop.sh $n"; exit 1; fi
 }
+commit_push() {   # the harness owns git: Pi works in a sandbox without git access
+  if [[ -n $(git -C "$wt" status --porcelain) ]]; then
+    git -C "$wt" add -A && git -C "$wt" commit -q -m "$1" && git -C "$wt" push -q || { notify "PR #$pr: commit/push failed"; exit 1; }
+  fi
+}
 tell_impl() {
   [[ -n $impl ]] || { notify "PR #$pr: $1 — no implementer terminal recorded; handle it by hand"; exit 1; }
   orca terminal send --terminal "$impl" --text "$2" --enter --wait-submit 30 --json >/dev/null
   wait_idle "$impl" 90 implementer
+  commit_push "Address review: $1 (round $((round+1)))"
 }
 ci_green() {
   gh pr checks "$pr" --watch >/dev/null 2>&1 || true
   ! gh pr checks "$pr" --json bucket -q '.[].bucket' 2>/dev/null | grep -qE 'fail|cancel'
 }
 
-reviewers=(claude)
-gh issue view "$n" --json body -q .body | grep -q "Model: gpt-6.1-sol" && reviewers+=(opencode)
+# Reviewers: Claude, plus OpenCode on Sol tickets. Override, e.g. when Claude is out of quota:
+#   REVIEWERS=opencode scripts/fix-loop.sh <issue>
+if [[ -n ${REVIEWERS:-} ]]; then read -ra reviewers <<<"$REVIEWERS"
+else
+  reviewers=(claude)
+  gh issue view "$n" --json body -q .body | grep -q "Model: gpt-6.1-sol" && reviewers+=(opencode)
+fi
 
 for (( round=0; round<=rounds; round++ )); do
   if ! ci_green; then
     (( round < rounds )) || { notify "PR #$pr: CI still red after $rounds fix rounds — needs you"; exit 1; }
-    tell_impl "CI is red" "CI is failing on PR #$pr. Run gh pr checks $pr, fix the cause, push to the same branch, then stop."
+    tell_impl "CI is red" "CI is failing on PR #$pr. The failing checks are visible with gh pr checks $pr. Fix the cause and run the tests locally. Then commit and push yourself (GIT_CONFIG_GLOBAL=/Users/milu/.config/git/agent.gitconfig prefix on every git command; git push origin HEAD, never -u). If git fails, leave the changes uncommitted; the harness commits them."
     continue
   fi
   since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -69,5 +80,5 @@ for (( round=0; round<=rounds; round++ )); do
     notify "PR #$pr approved by ${reviewers[*]} — ready for your review"; exit 0
   fi
   (( round < rounds )) || { notify "PR #$pr: still blocked after $rounds fix rounds — needs your decision"; exit 1; }
-  tell_impl "blockers" "The reviewers found blockers on PR #$pr. Read the latest review comments (gh pr view $pr --comments) and fix every blocker. If a blocker needs a decision the spec doesn't settle, don't guess: say so in a PR comment and stop. Push to the same branch, then stop."
+  tell_impl "blockers" "The reviewers found blockers on PR #$pr. Read the latest review comments (gh pr view $pr --comments) and fix every blocker. If a blocker needs a decision the spec doesn't settle, don't guess: say so in a PR comment and stop. Then commit and push yourself (GIT_CONFIG_GLOBAL=/Users/milu/.config/git/agent.gitconfig prefix on every git command; git push origin HEAD, never -u). If git fails, leave the changes uncommitted; the harness commits them."
 done
