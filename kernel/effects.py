@@ -1,0 +1,120 @@
+"""M0 public data contracts; execution belongs to later tickets."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field, JsonValue, computed_field
+
+from kernel.ids import RunScope
+
+type ErrorKind = Literal["invalid_args", "retryable", "permanent", "unknown_outcome"]
+
+
+class ToolSpec(BaseModel):
+    name: str
+    description: str
+    input_schema: dict[str, JsonValue]
+    risk: Literal["read", "write", "irreversible"] = "read"
+    requires_approval: bool = False
+    idempotent: bool = False
+    timeout_s: float | None = None
+    max_attempts: int = 1
+    approval_ttl_s: int = 3600
+
+
+class ToolCall(BaseModel):
+    id: str
+    name: str
+    args: dict[str, JsonValue]
+
+
+class CallLLM(BaseModel):
+    kind: Literal["llm"] = "llm"
+    effect_id: str
+    messages: list[JsonValue]
+    tools: list[ToolSpec] = Field(default_factory=list)
+    settings: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class CallTool(BaseModel):
+    kind: Literal["tool"] = "tool"
+    effect_id: str
+    call: ToolCall
+
+
+class SideEffect(BaseModel):
+    path: tuple[str, ...]
+    tool: str
+    status: Literal["done", "unknown_outcome"]
+
+
+class AgentResult(BaseModel):
+    status: Literal["done", "stopped", "failed"]
+    answer: JsonValue
+    steps: int
+    error: str | None = None
+    side_effects: list[SideEffect] = Field(default_factory=list)
+
+
+class ApprovalRequest(BaseModel):
+    approval_id: str
+    scope: RunScope
+    target_call_id: str
+    tool: str
+    args: dict[str, JsonValue]
+    args_hash: str
+    reason: str = ""
+    expires_at: float | None = None
+
+
+class Decision(BaseModel):
+    approved: bool
+    args_hash: str
+    approver: str
+    message: str | None = None
+
+
+class AskHuman(BaseModel):
+    kind: Literal["human"] = "human"
+    effect_id: str
+    request: ApprovalRequest
+
+
+class RunAgent(BaseModel):
+    kind: Literal["agent"] = "agent"
+    effect_id: str
+    agent: str
+    task: str
+
+
+class Done(BaseModel):
+    kind: Literal["done"] = "done"
+    answer: JsonValue
+
+
+type Effect = CallLLM | CallTool | AskHuman | RunAgent | Done
+
+
+class EffectResult(BaseModel):
+    effect_id: str
+    value: JsonValue = None
+    error_kind: ErrorKind | None = None
+    error: str | None = None
+
+    @computed_field
+    @property
+    def status(self) -> Literal["ok", "error", "unknown"]:
+        """Derived from error_kind; never accepted as independent state."""
+        raise NotImplementedError
+
+
+class ToolFailure(Exception):
+    def __init__(self, kind: ErrorKind, message: str, *, nothing_sent: bool = False):
+        super().__init__(message)
+        self.kind = kind
+        self.nothing_sent = nothing_sent
+
+
+class ModelFailure(Exception):
+    def __init__(self, kind: Literal["retryable", "permanent"], message: str):
+        super().__init__(message)
+        self.kind = kind
