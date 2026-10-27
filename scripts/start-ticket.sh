@@ -51,8 +51,9 @@ fi
 handle=$(printf '%s' "$out" | handle_of)
 if [[ -z $handle ]]; then
   echo "Launch returned no terminal handle:"; echo "$out"
+  b=$(git -C "$wt" branch --show-current 2>/dev/null || true)
   orca worktree rm --worktree "path:$wt" --force --json >/dev/null 2>&1 || true   # don't leave a half-started worktree
-  git branch -D "$(git -C "$wt" branch --show-current 2>/dev/null)" >/dev/null 2>&1 || true
+  [[ -n $b ]] && git branch -D "$b" >/dev/null 2>&1 || true
   rm -f "$state/worktree"; exit 1
 fi
 echo "$handle" > "$state/implementer"
