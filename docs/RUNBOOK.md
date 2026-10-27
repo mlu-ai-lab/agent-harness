@@ -2,7 +2,7 @@
 
 Every step says exactly what to type (**Terminal** = your Mac terminal or an Orca terminal tab, in the repo root) or where to click (**Orca**). Where `docs/workflow.html` differs, this file wins.
 
-Roles: **Pi** implements (Orca's default agent) · **Claude Code** grills, writes tickets, reviews, and (from M1) coordinates · **Codex** writes each milestone's acceptance tests (T0) · **you** own the spec and merge.
+Roles: **Pi** implements (Orca's default agent) · **Claude Code** grills, writes tickets, reviews, and (from M1) coordinates · **Codex** writes each milestone's acceptance tests (T0) · **OpenCode** gives kernel and contract PRs a second review on a third model family (OpenCode Go) · **you** own the spec and merge.
 
 `scripts/prompt.sh` prints any prompt from `docs/prompts/` with its placeholders filled in; `| pbcopy` puts it on your clipboard to paste.
 
@@ -56,15 +56,16 @@ Terminal (for Pi and Codex; global, so every worktree sees them):
 ```bash
 npx skills@latest add mattpocock/skills -g -a pi -a codex
 ```
-Other agents (OpenCode, Cursor, Hermes) have no role here and get no skills for this project.
+OpenCode reads the shared copy in `~/.agents/skills`, so it needs no separate install. Cursor and Hermes have no role here.
 
 **A8. Pi's agent name** is `pi` (confirmed in Orca → Settings → Agents).
 
 **A9. Set each agent's model**
 Orca: **Orca → Settings** → **Agents** → click **⌄** on a row → edit its command:
-- Pi: `pi --model gpt-6-luna` (medium effort; check the flag form and effort flag with `pi --help`)
-- Claude: `claude --dangerously-skip-permissions --model opus`
-- Codex: its strongest coding model (`codex --help` for the flag)
+- Pi: already set in Orca: `pi --model openai-codex/gpt-6-luna --thinking medium --models openai-codex/gpt-6-luna,openai-codex/gpt-6.1-sol`
+- Claude: `claude --dangerously-skip-permissions --model opus`, then set effort to high in Claude Code.
+- Codex: at the start of the T0 session, `/model` → `gpt-6.1-sol`, reasoning medium.
+- OpenCode: set inside OpenCode (Orca uses OpenCode's own settings). Run `opencode` → `/connect` → **OpenCode Go** (paste your Go key) and **OpenAI** ("Sign in with ChatGPT") → `/models` → DeepSeek V4 Pro (OpenCode Go), variant high. Then **Agents → Refresh**.
 
 Note: Orca's Permissions setting is **Full access**, so every agent runs commands without asking. Keep one agent per worktree and watch what's running.
 
@@ -112,6 +113,7 @@ Terminal:
 orca worktree create --name issue-3-t0 --agent codex --setup run \
   --prompt "$(scripts/prompt.sh t0-codex n=3 M=M0)" --json
 ```
+In Codex: `/model` → `gpt-6.1-sol`, medium, before pasting.
 
 **C2. Review the T0 pull request**
 Orca: click **issue-3-t0** → open its PR/diff view. Check that every test fails for the right reason (a stub raising `NotImplementedError`, not an import error), and that CI is green with the tests reported as expected failures.
@@ -145,8 +147,9 @@ Terminal: `scripts/prompt.sh review n=<pr-number> issue=12 | pbcopy` → paste i
 **D5. If there are blockers: send them to Pi**
 Orca: in the worktree's diff view, add the blockers as notes on the lines → **Send Review Notes to Agent** → choose Pi's session. When Pi has pushed fixes, repeat D4.
 
-**D6. Kernel or contract ticket: optional second review by Codex**
-Orca: same worktree → **Cmd-T** → **Codex** → paste the same review prompt.
+**D6. Kernel or contract ticket: second review by OpenCode**
+Orca: same worktree → **Cmd-T** → **OpenCode** → check `/models` shows DeepSeek V4 Pro, variant high (not GPT, not Claude) → paste the same review prompt.
+If Pi is stuck on a ticket: same worktree → **Cmd-T** → **OpenCode** → switch to ChatGPT `gpt-6-luna` → paste the `/implement` prompt from D2.
 
 **D7. Merge**
 When the review approves and CI plus the crash suite are green:

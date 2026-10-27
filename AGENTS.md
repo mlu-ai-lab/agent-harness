@@ -26,21 +26,32 @@ The spec is `prd.md`. Read sections 0–5 before any task. Each GitHub ticket na
 |---|---|---|
 | **Pi** | Implements tickets: test first, then code, then opens a PR (Pocock's `/implement` and `/tdd`, installed for Pi) | Merge; run unattended outside a sandbox (Pi has no permission prompts) |
 | **Claude Code** | Grilling and tickets with Mi in the main worktree; reviews every implementation PR (report only); from M1 the Orca coordinator | Edit code in a ticket it reviews; merge |
-| **Codex** | Writes T0 (the acceptance tests) once per milestone, so tests, code and review come from three different agents; optional second review on kernel and contract PRs | Implement production logic |
+| **Codex** | Writes T0 (the acceptance tests) once per milestone, so tests, code and review come from three different agents | Implement production logic |
+| **OpenCode** | Second reviewer on kernel and contract PRs (report only), on OpenCode Go with DeepSeek V4 Pro (a third model family); backup implementer on ChatGPT when Pi is stuck on a ticket | Edit code in a ticket it reviews; merge |
 | **Mi** | Owns `prd.md`, `docs/test-plan.md`, `evals/` and the protected tests; reviews and merges every PR | — |
 
 Prompts for each role are in `docs/prompts/`.
 
 ## Models
-- **Pi**: `gpt-6-luna`, medium effort, by default. Use `gpt-6.1-sol` for kernel and contract tickets and for any ticket that fails review twice; the ticket says which (kernel and contract tickets carry the line `Model: gpt-6.1-sol`).
-- **Claude Code**: Opus (`--model opus`) for grilling, tickets and reviews.
-- **Codex**: its strongest coding model, for T0.
+| Agent | Role | Model | Effort |
+|---|---|---|---|
+| Claude Code | Grilling, tickets, reviews | Opus (`--model opus`, currently 5.5) | high |
+| Pi | Implements | `openai-codex/gpt-6-luna` | medium |
+| Pi (escalation) | Kernel and contract tickets, and any ticket that failed review twice; the ticket carries `Model: gpt-6.1-sol` | `openai-codex/gpt-6.1-sol` (Ctrl+P in Pi) | medium |
+| Codex | T0 acceptance tests | `gpt-6.1-sol` | medium |
+| OpenCode | Second review of kernel and contract PRs | DeepSeek V4 Pro on OpenCode Go (challenger: GLM-5.3) | high |
+| OpenCode (backup) | Implements when Pi is stuck | `gpt-6-luna` on ChatGPT | medium |
+
+- Effort is high only for reviewing and planning; for writing code, more effort doesn't add care. Raise effort or switch models as a retry, not as a default.
+- Never use the "Muse Spark Contributor" models on OpenCode Go: they train on requests.
+- Before every OpenCode review, check the bottom bar shows the review model and "high"; it starts on the last model used.
 
 ## Working in Orca
 - One GitHub issue = one Orca worktree, named `issue-<n>-<slug>`. Create it from the issue.
 - Orca's default agent is Pi: a worktree created without `--agent` starts Pi. Grilling, tickets and reviews must pick Claude explicitly.
 - Keep Orca on one version during a milestone; update only between milestones.
-- Pocock's skills are installed globally (`-g`) for Pi, Codex and Claude Code only.
+- Pocock's skills are installed globally (`-g`) for Pi, Codex and Claude Code; OpenCode reads the shared copy in `~/.agents/skills`.
+- OpenCode asks before reading `*.env.*` files. From M1 (when `worktree-db.sh` writes `.env.test`), allow `.env.test` in OpenCode's project config, or an unattended OpenCode run stalls.
 - Every new worktree runs `scripts.setup` from `orca.yaml`: `uv sync` and `doppler setup` (reads `doppler.yaml`); from M1 also `./scripts/worktree-db.sh`, which writes `TEST_DATABASE_URL` to `.env.test`.
 - Secrets come only from Doppler: run anything that needs keys as `doppler run -- <command>`. Never write keys to files. M0 needs none (scripted models).
 - GitHub issues are the only dependency graph. Start a ticket only when every issue blocking it is closed.
