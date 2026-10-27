@@ -12,7 +12,6 @@ from tests.harness import host
 from tests.support import ScriptBrain, Tools, call, spec
 
 
-@pytest.mark.xfail(strict=True, reason="#3", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "options",
     [{"risk": "write"}, {"risk": "irreversible"}, {"requires_approval": True}],
@@ -101,7 +100,6 @@ async def test_U19_max_steps_and_run_wide_budget(tmp_path):
     assert not chain[-1].started
 
 
-@pytest.mark.xfail(strict=True, reason="#2", raises=NotImplementedError)
 async def test_U20_json_state_and_sequential_upgrades(tmp_path):
     from tests.support import ScriptedModel, response
 
@@ -150,7 +148,6 @@ async def test_U20_json_state_and_sequential_upgrades(tmp_path):
     assert all(state.transcript == {"not_messages": [42]} for state in received)
 
 
-@pytest.mark.xfail(strict=True, reason="#2", raises=NotImplementedError)
 async def test_U20_non_json_state_is_a_brain_bug(tmp_path):
     class BadBrain(ScriptBrain):
         def start(self, task, pins):
@@ -193,7 +190,6 @@ async def test_U30_start_refuses_paused_thread(tmp_path):
         await h.start("t", "test", "two")
 
 
-@pytest.mark.xfail(strict=True, reason="#2", raises=NotImplementedError)
 @pytest.mark.parametrize("kind", ["retryable", "permanent"])
 async def test_U32_model_failure_has_no_kernel_retry(tmp_path, scripted_model, kind):
     brain = ScriptBrain([[CallLLM(effect_id="llm:0", messages=[])]])
@@ -214,7 +210,6 @@ def test_U29_valid_acyclic_registry():
     assert set(registry.agents) == {"parent", "child"}
 
 
-@pytest.mark.xfail(strict=True, reason="#2", raises=NotImplementedError)
 async def test_U1_effect_ids_are_positional_and_defaults_are_safe():
     from kernel.ids import agent_id, ask_id, child_path, llm_id, tool_id
 
@@ -231,7 +226,6 @@ async def test_U1_effect_ids_are_positional_and_defaults_are_safe():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="#2", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "kind,status",
     [

@@ -104,13 +104,15 @@ class EffectResult(BaseModel):
     @property
     def status(self) -> Literal["ok", "error", "unknown"]:
         """Derived from error_kind; never accepted as independent state."""
-        raise NotImplementedError
+        if self.error_kind == "unknown_outcome":
+            return "unknown"
+        return "error" if self.error_kind is not None else "ok"
 
 
 class ToolFailure(Exception):
     def __init__(self, kind: ErrorKind, message: str, *, nothing_sent: bool = False):
         super().__init__(message)
-        self.kind = kind
+        self.kind: ErrorKind = kind
         self.nothing_sent = nothing_sent
 
 
