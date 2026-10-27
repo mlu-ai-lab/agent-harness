@@ -37,7 +37,7 @@ tests/
 
 ## 3. Interface first
 
-Tests import the public interface agreed in the M0 grilling session (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
+Tests import the public interface agreed in the M0 grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
 
 ## 4. Shared fixtures (adapt from `reference/prototype/step8`)
 
@@ -50,7 +50,7 @@ Tests import the public interface agreed in the M0 grilling session (module path
 | `crash_sink` | Wraps the event sink to kill right after events are written | `impl/world.py` `CrashAfterEmit` |
 | `stream_checker` | Validates AG-UI events against `ag-ui-protocol` models and checks completeness | `tests/stream_checks.py` |
 | `skill_factory` | Writes skills into trusted and untrusted source folders, with versions | `impl/world.py` `write_skill` |
-| `tmp_stores` | Fresh SQLite files (M0) or a per-test Postgres schema (M1+) for checkpoints, ledger, approvals, skills, events | — |
+| `tmp_stores` | One fresh SQLite file per test, WAL mode (M0), or a per-test Postgres schema (M1+), for checkpoints, ledger, approvals, pins, attempts, events | — |
 
 ## 5. Catalogue
 
@@ -63,25 +63,35 @@ Tests import the public interface agreed in the M0 grilling session (module path
 | U3 | Duplicate effect ids rejected | K3 | prototype |
 | U4 | `Done` can't be batched with other effects | K3 | prototype |
 | U5 | Siblings finish before a pause propagates | K3 | new |
-| U6 | Approval bound to exact arguments: approved, denied, stale; argument key order doesn't matter | C2 | prototype |
-| U7 | Ledger returns the stored result without calling the tool again | C1 | prototype |
-| U8 | Crash mid-call on a non-idempotent tool gives `unknown_outcome`, tool not called | C1, K5 | prototype |
-| U9 | All four error kinds map to the right result status | K5 | prototype |
+| U6 | Approval bound to exact arguments: approved, denied, stale; argument key order doesn't matter; the canonical hash matches a fixed test vector; NaN or infinity in arguments gives `invalid_args` | C2 | prototype + new |
+| U7 | Ledger returns the stored result without calling the tool again; `invalid_args` and `permanent` failures are stored as done and replay returns the same error | C1 | prototype + new |
+| U8 | Crash mid-call on a non-idempotent tool gives `unknown_outcome`, tool not called; a timeout after sending on a `write` or `irreversible` tool gives `unknown_outcome`, never `retryable` | C1, K5 | prototype + new |
+| U9 | All four error kinds map to the right result status; `retryable` clears the ledger key only when the port guarantees nothing was sent, and is retried in the step up to `max_attempts` (default 1); the third `invalid_args` strike returns `permanent` | K5, C1 | prototype + new |
 | U10 | Skill format validation: bad names, name/folder mismatch, empty or long description, invalid YAML | F1 | prototype |
 | U11 | Later source wins; untrusted can't shadow trusted; untrusted labelled in model view | F1 | prototype |
 | U12 | A run keeps the skill version it started with; a new snapshot sees the new one | C3 | prototype |
 | U13 | Level-3 skill files read on demand; missing file lists what exists | F1 | prototype |
-| U14 | Skills never grant tools; unknown tool names and the snapshot tool return `invalid_args`; provider-native tools are refused unless explicitly allowlisted as read-only | F1, C4 | prototype |
+| U14 | Skills never grant tools; unknown tool names (including `skills_snapshot`) return `invalid_args`; provider-native tools are refused unless explicitly allowlisted as read-only | F1, C4, K7 | prototype |
 | U15 | AG-UI interrupt ↔ resume round trip, including cancel | C2, C5 | prototype |
-| U16 | Fail closed: agent with an irreversible tool and no ledger refuses to start; approval-gated tool and no approvals refuses to start | K7 | new |
-| U17 | Pipeline order is fixed (allowlist → validate arguments → guardrails → approval → ledger → tool → redact → events) whatever order extensions are registered in; a call with invalid arguments is rejected before any approval is requested | K7 | new |
-| U18 | A sub-agent receives only its task, not the parent's transcript; its effects carry its own path | K4 | new |
-| U19 | `make_agent` stops at max steps with a stopped result | K2 | new |
-| U20 | Agent state round-trips through JSON; an older state version is upgraded by its function; state and transcript stay separate | K8 | new |
+| U16 | Fail closed: agent with a write or irreversible tool and no ledger refuses to start; approval-gated tool and no approvals refuses to start | K7 | new |
+| U17 | Pipeline order is fixed (allowlist → validate arguments → guardrails → approval → ledger → tool → redact → events) whatever order extensions are registered in; a call with invalid arguments is rejected before any approval is requested; port wrappers and `model_view` hooks also run in the fixed stage order; one extension returning `Allow` and another `Block` gives `Block`, in either registration order | K7 | new |
+| U18 | A sub-agent receives only its task, not the parent's transcript; its effects carry its own path; a stopped or failed child reaches the parent as `permanent` with its partial answer and the side effects that ran or are `unknown_outcome` | K4 | new |
+| U19 | `make_agent` stops at max steps with a stopped result; the run-wide step budget stops a deep acyclic tree | K2, K4 | new |
+| U20 | Agent state round-trips through JSON; a state at least two versions old is upgraded step by step (v1→v2→v3); the kernel never reads the transcript field | K8 | new |
 | U21 | A brain loads its prompt files; the prompt hash changes when a file changes and is identical otherwise | A2 | new |
 | U22 | Golden test: the reference scenario produces exactly the recorded list of effect paths; a change fails unless it ships with a K9 migration | K1, K9 | new |
-| U23 | A final answer returned together with other tool calls: the other calls run first, then the run finishes with that answer and no extra model call | A1, K3 | new |
-| U24 | A typed `Decision` is required at resume: an invalid answer is rejected and the approval asked again; effect results that aren't JSON-serialisable are rejected | C2, R1, K1 | new |
+| U23 | A final answer returned together with other tool calls: the other calls run first, then the run finishes with that answer and no extra model call; if any of those calls is denied, errors or is `unknown_outcome`, the answer is discarded and the model is called again | A1, K3 | new |
+| U24 | A typed `Decision` is required at resume: an invalid answer is rejected and the approval asked again; effect results that aren't JSON-serialisable are rejected; a non-JSON result after the side effect ran is stored in the ledger as done with an error and never re-run | C2, R1, K1, C1 | new |
+| U25 | A brain can't bypass the pipeline: a custom brain that emits `CallTool` for an approval-gated tool still pauses for approval, and one that emits an unknown tool name gets `invalid_args`, with no change to the brain | K7 | new |
+| U26 | The scripted model repeats tool call id `call_0` on every turn: no ledger hit or approval carries over between turns | K1, C1, C2 | new |
+| U27 | Two approval-gated calls in one batch (and in two parallel sub-agents) come out as one pause; a partial answer applies by interrupt id and the unanswered one is asked again | C2, K3 | new |
+| U28 | An answer that arrives after `expires_at` is stale and the approval is asked again; a recorded decision still executes after expiry | C2 | new |
+| U29 | `build_registry` rejects a delegation cycle and a delegate to an unregistered agent | K4 | new |
+| U30 | `Host.start` on a thread that has a paused run raises | Host | new |
+| U31 | A model that calls `skills_snapshot` gets `invalid_args`; pinning happens only in the runtime's pin step | C3, K7 | new |
+| U32 | `ModelFailure` ends the agent `failed` with no kernel retry | K5, P1 | new |
+| U33 | `ToolContext.idempotency_key` = sha256 of (thread id, run id, effect path), identical across a retry and a crash replay | C1, inv 6 | new |
+| U34 | Two runs on one thread don't dedupe each other's outbox events; a resume emits AG-UI `runId` `<run_id>.<n>` with a new segment; `RUN_STARTED` is emitted once per segment and `TOOL_CALL_RESULT` once per run | C5 | new |
 | A1 | Full investigation scenario on the plain runtime: correct answer, one side effect, valid AG-UI stream | K2, K4, A1, C5 | prototype |
 
 ### Crash scenarios: `tests/crash/` (M0 on SQLite, M1 on Postgres)
@@ -95,8 +105,9 @@ Tests import the public interface agreed in the M0 grilling session (module path
 | X2 | Approve with wrong args hash | Nothing executes; asked again with a new approval id | C2 |
 | X3 | After the external service committed | Action happened once (service called twice, deduped); ledger retried with same key; answer identical to X0; no model call ran twice; stream valid with 2 unfinished runs | C1, C5 |
 | X4 | Right after the orchestrator's model call returned | Only that model call repeats | R1 |
-| X5 | After analyst chose to read its skill; skill edited on disk | Resumed run reads original version; new thread reads new one and asks for its own approval | C3, C2 |
+| X5 | After analyst chose to read its skill; skill edited on disk | Resumed run reads original version; a new run (same or new thread) reads the new one and asks for its own approval | C3, C2 |
 | X6 | After a step's events were written, before its result was saved | Step re-runs; UI sees its events once | C5 |
+| X9 | Right after run start, before any effect | Resume reads back the persisted run id; it is never regenerated; ledger and approval scopes are unchanged | inv 6, C1, C2 |
 | X7 (M2) | Kill a worker mid-run while a second worker is idle | The second worker takes the run after the lease expires and finishes it; same result as X0; nothing finished re-runs; no thread is ever held by two workers; spans from both workers share one trace id | S7, R1 |
 | X8 (M1) | Run X1 and X3 with the OpenTelemetry adapter and an in-memory exporter | Replayed completed steps emit no spans; the in-flight step emits a second span with `harness.attempt` = 2; every span of the run, before and after the kill, shares one trace id and has the right parent; a pause for approval leaves no open span | P4 |
 
@@ -104,12 +115,12 @@ Tests import the public interface agreed in the M0 grilling session (module path
 
 | ID | Suite | Applies to | Milestone |
 |---|---|---|---|
-| R1 | A1 and X0 behaviour identical on every runtime adapter, including parallel sub-agents | plain, LangGraph (and any future engine) | M0 |
+| R1 | A1 and X0 behaviour identical on every runtime adapter, including parallel sub-agents: same effect paths, answer, side effects and AG-UI event sequence; pause boundaries are not compared; the parallel sub-agent case passes on SQLite | plain, LangGraph (and any future engine) | M0 |
 | R2 | Full crash catalogue passes | every durable runtime | M0 / M1 |
 | P1 | Conformance per borrowed piece: same input → same kind of output and error | model port, tool schemas, MCP, tracing | M1 |
 | V1 | Upstream tracking: every vendored file has a header and a `vendor.toml` entry; the upstream-diff job flags a changed source path | `vendor.toml`, T5 job | M1 |
 | RR1 | Run record (spec E1): schema round-trips; outcome equals the ledger's committed side effects; version stamp present | run record export | M3 |
-| O1 | Observers: callbacks arrive in order with effect paths; an observer or exporter that raises doesn't change the result, retries or checkpoints; a human wait produces `approval.requested` and `approval.resolved` sharing the approval id; the OpenTelemetry adapter's spans carry the GenAI and `harness.*` attributes, and model spans carry them via the span processor (M1) | test observer, OpenTelemetry adapter | M0 / M1 |
+| O1 | Observers: callbacks arrive in order with effect paths; after a kill mid-step, the re-run's `EffectContext.attempt` is 2 (`RecordingObserver`, M0); an observer or exporter that raises doesn't change the result, retries or checkpoints; a human wait produces `approval.requested` and `approval.resolved` sharing the approval id; the OpenTelemetry adapter's spans carry the GenAI and `harness.*` attributes, and model spans carry them via the span processor (M1) | test observer, OpenTelemetry adapter | M0 / M1 |
 | M1 | Memory provider: write then read; no duplicate after replay; tenant isolation; delete deletes | built-in and every external provider | M3 |
 
 ### Architecture: `tests/arch/`
@@ -119,6 +130,7 @@ Tests import the public interface agreed in the M0 grilling session (module path
 | G1 | `kernel/` and `contract/` import no agent framework | invariant 1 |
 | G2 | Outside `tests/` and `server/`, each third-party library other than pydantic is imported in exactly one module | invariant 1 |
 | G3 | Nothing imports `reference/` | AGENTS.md |
+| G4 | Only `runtimes/langgraph.py` calls LangGraph `invoke`/`stream` (sync or async), and every call passes `durability="sync"` | R1 |
 
 ### Live: `tests/live/` (M1, nightly)
 

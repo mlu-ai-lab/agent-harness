@@ -34,7 +34,11 @@ A small, framework-independent Python harness for running AI agents in productio
 | Term | Meaning |
 |---|---|
 | **Effect** | A request from a brain: `CallLLM`, `CallTool`, `AskHuman`, `RunAgent`, `Done`. Data, not action |
-| **Effect path** | The ids of the parent effects plus the effect's own id. Identical on every replay; used as the execution id |
+| **Effect path** | The ids of the parent effects plus the effect's own id. Ids are positional (`llm:<n>`, `tool:<n>.<i>`, `agent:<n>.<i>`), never the model's call id; the path carries no run id. Identical on every replay and every run of the same scenario |
+| **Run id** | Created once at run start, persisted with the first checkpoint before any effect, read back on resume, never regenerated |
+| **Run scope** | Thread id + run id + effect path: the identity of one effect in one run. Idempotency keys and approvals are bound to it |
+| **Segment** | One stretch of a run between pauses, counted from 0; one AG-UI run |
+| **Pin** | The skill versions (later also memory index and MCP tool lists) a run fixed at its start; a new run pins again |
 | **Brain** | One agent's pure decision logic: `start`, `decide`, `fold`, plus its prompts, tools and skills |
 | **Kernel** | Ring 0. Effects, the loop, the batch runner, ports, the extension pipeline. Used by every agent |
 | **Contract extension** | Ring 1. A guarantee (ledger, approvals, pinning, permissions, outbox). Required when an agent's tools need it |
@@ -48,7 +52,7 @@ A small, framework-independent Python harness for running AI agents in productio
 | **Observer** | A read-only listener the kernel notifies about runs and effects (tracing, eval export). Returns nothing; can't change behaviour |
 | **Run record** | One run's input, answer, every effect with its result, the side effects committed, and the version stamp (E1) |
 
-We write extensions for our kernel and adapters to other tools. We never write plugins into someone else's framework.
+Full definitions live in `GLOSSARY.md`. We write extensions for our kernel and adapters to other tools. We never write plugins into someone else's framework.
 
 ## 4. Invariants (must always hold)
 
@@ -57,19 +61,19 @@ We write extensions for our kernel and adapters to other tools. We never write p
 3. All I/O runs inside durable steps through a port. This includes model calls (also summarising compaction), tools, memory, sandboxes and stores. Pure hooks never do I/O.
 4. A batch starts effects in listed order, runs them concurrently, and joins results by effect id in listed order. Siblings finish before a pause. Unknown effects, duplicate ids and a `Done` mixed into a batch raise.
 5. Each sub-agent runs in its own durable namespace (with LangGraph: its own `@task`).
-6. Every side-effecting tool call goes through the ledger. Idempotency key = thread id + effect path. The ledger check runs inside the same durable step as the tool call, never in a hook outside it.
-7. An approval authorises one exact call. It is bound to the arguments' hash, scoped to thread + sub-agent + call, and recorded before resuming. A mismatched hash is stale, so ask again.
-8. The extension pipeline order is fixed by the kernel: allowlist → validate arguments → guardrails → approval → ledger → tool → redact result → events. A human is never asked to approve a call whose arguments are invalid.
-9. Required guarantees fail closed: an agent with an irreversible tool won't start without the ledger; one with an approval-gated tool won't start without approvals.
+6. Every side-effecting tool call goes through the ledger. Idempotency key = sha256 of (thread id, run id, effect path), stable across retries and crash replays. The ledger check runs inside the same durable step as the tool call, never in a hook outside it.
+7. An approval authorises one exact call. It is bound to the arguments' hash, scoped to thread + run id + effect path, and recorded before resuming. A mismatched hash is stale, so ask again.
+8. The extension pipeline order is fixed by the kernel: allowlist → validate arguments → guardrails → approval → ledger → tool → redact result → events. A human is never asked to approve a call whose arguments are invalid. Port wrappers and `model_view` hooks also run in a fixed, documented stage order, whatever order extensions are registered in.
+9. Required guarantees fail closed: an agent with a write or irreversible tool won't start without the ledger; one with an approval-gated tool won't start without approvals.
 10. Skill and memory reads are pinned to what the run started with.
 11. A tool name the agent wasn't given never reaches the tool layer; it returns `invalid_args`.
 12. Tool results, memory, skills from untrusted sources, and MCP annotations are untrusted input. Nothing they say can grant a tool.
 13. Retries happen in exactly one layer.
 14. UI events are emitted inside durable steps through the outbox, each with a unique key.
-15. Message formats stay out of the kernel; only brains and their helpers read messages.
+15. Message formats stay out of the kernel; only brains and their helpers read messages. The kernel carries messages as opaque JSON.
 16. Borrowed code sits behind a port and has a conformance test. Upgrading it never changes the kernel.
 17. Kernel changes are deliberate: a new ADR plus a passing crash suite.
-18. Observers only watch. They receive typed callbacks with effect path and attempt number, return nothing, and their failures are swallowed. Nothing eval-related changes what an agent does, except the in-run judge (F12): a feature whose verdict the agent acts on.
+18. Observers only watch. They receive typed callbacks with an `EffectContext` (thread id, run id, effect path, attempt number), return nothing, and their failures are swallowed. Nothing eval-related changes what an agent does, except the in-run judge (F12): a feature whose verdict the agent acts on.
 
 ## 5. Architecture
 
@@ -189,38 +193,132 @@ GLOSSARY.md    terms (seeded from section 3)
 
 ## 7. Requirements
 
+### Public interface (M0)
+Fixed in the M0 grilling; T0 stubs exactly this. Changing a module path or signature is a spec change.
+
+```
+kernel/            pydantic + stdlib only
+  effects.py   JsonValue · ToolSpec · ToolCall · CallLLM · CallTool · AskHuman · RunAgent · Done · Effect
+               EffectResult · ErrorKind · ToolFailure · ModelFailure · AgentResult · SideEffect · ApprovalRequest · Decision
+  ids.py       RunScope · llm_id · tool_id · agent_id · ask_id · child_path
+  ports.py     ModelRequest · ModelResult · ModelPort · ToolContext · ToolPort · HumanPort · ArgsValidator · EventSink
+               Runtime · Host · RunStatus (Finished | Paused)
+  brain.py     Brain[S] · Pins · SkillPin
+  pipeline.py  Extension · Stage · CheckContext · Allow · Block · NeedsApproval · compose()
+  batch.py     run_batch · BrainError · UnknownEffect · DuplicateEffectId · DoneInBatch · StateNotSerialisable
+  agent.py     make_agent · Agent · Registry · build_registry · FailClosed · DelegationError
+  observer.py  Observer · EffectContext · RunInfo
+contract/          pydantic + stdlib only (sqlite3 is stdlib)
+  approvals.py args_hash · review · ApprovalStore · ApprovalsExtension
+  ledger.py    LedgerStore · LedgerEntry · LedgerExtension
+  pinning.py   Pinner · PinStore
+  permissions.py PermissionsExtension
+  outbox.py    Outbox (keys, sequence, dedupe; stores serialised AG-UI JSON, never imports ag_ui) · OutboxStore
+  attempts.py  AttemptStore
+  sqlite.py    SQLite implementations of every store above (WAL mode, busy timeout)
+features/skills.py    parse_skill_md · validate · SkillError · SkillSource · SkillLibrary · SkillsExtension   (the one yaml module)
+ports/agui.py         AgUiSink(EventSink) · to_interrupt · decision_from_resume                                (the one ag_ui module)
+ports/jsonschema.py   JsonSchemaValidator(ArgsValidator)                                                       (the one jsonschema module)
+ports/recording_observer.py  RecordingObserver
+runtimes/plain.py     PlainHost(Host)
+runtimes/langgraph.py LangGraphHost(Host)                                                                       (the one langgraph module)
+agents/toolloop.py    Msg · ToolLoopBrain · delegate_spec · FINAL_ANSWER
+agents/prompts.py     Prompts · load_prompts
+```
+
+```python
+# kernel/effects.py
+class ToolSpec(BaseModel):
+    name: str; description: str; input_schema: dict[str, JsonValue]
+    risk: Literal["read", "write", "irreversible"] = "read"
+    requires_approval: bool = False; idempotent: bool = False      # safe default: not idempotent
+    timeout_s: float | None = None; max_attempts: int = 1; approval_ttl_s: int = 3600
+class CallTool(BaseModel):  kind: Literal["tool"]; effect_id: str; call: ToolCall   # ToolCall(id = model's id, kept as data; name; args)
+class Done(BaseModel):      kind: Literal["done"]; answer: JsonValue
+class AgentResult(BaseModel):
+    status: Literal["done", "stopped", "failed"]; answer: JsonValue; steps: int
+    error: str | None; side_effects: list[SideEffect]              # SideEffect(path, tool, status: "done" | "unknown_outcome")
+
+# kernel/brain.py
+class Brain(Protocol[S]):
+    name: str; State: type[S]; tools: Sequence[ToolSpec]; skills: Sequence[str]; delegates: Mapping[str, str]
+    upgrades: Mapping[int, Callable[[dict], dict]]                 # v -> v+1, applied in order
+    def start(self, task: str, pins: Pins) -> S: ...
+    def decide(self, state: S) -> list[Effect]: ...
+    def fold(self, state: S, effects: list[Effect], results: list[EffectResult]) -> S: ...
+
+# kernel/pipeline.py
+class Extension(Protocol):                                         # every member optional
+    stage: Stage; provides: frozenset[str]                         # e.g. {"ledger"}, {"approvals"}
+    def wrap_tools(self, tools: ToolPort) -> ToolPort: ...
+    def wrap_model(self, model: ModelPort) -> ModelPort: ...
+    def model_view(self, messages: list[JsonValue]) -> list[JsonValue]: ...
+    def check(self, call: CallTool, ctx: CheckContext) -> Allow | Block | NeedsApproval: ...
+    # CheckContext: tool spec, agent name, effect path, per-tool call counts this run; never brain state
+
+# kernel/agent.py
+def make_agent(brain: Brain, *, max_steps: int = 50, extensions: Sequence[Extension] = ()) -> Agent   # raises FailClosed
+def build_registry(agents: Sequence[Agent], *, run_step_budget: int = 500) -> Registry                 # raises DelegationError
+async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult]                     # kernel/batch.py
+
+# kernel/ports.py
+class ModelPort(Protocol):  async def complete(self, request: ModelRequest) -> ModelResult: ...      # raises ModelFailure
+class ToolPort(Protocol):   async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue: ...  # ctx: scope, idempotency_key, attempt, spec
+class HumanPort(Protocol):  async def ask(self, requests: list[ApprovalRequest]) -> dict[str, Decision]: ...
+class ArgsValidator(Protocol): def validate(self, schema: dict[str, JsonValue], args: dict[str, JsonValue]) -> list[str]: ...  # pure; errors
+class Host(Protocol):
+    async def start(self, thread_id: str, agent: str, task: str) -> RunStatus: ...                # raises if the thread has a paused run
+    async def resume(self, thread_id: str, answers: Mapping[str, Decision]) -> RunStatus: ...      # keyed by interrupt id
+RunStatus = Finished(run_id, result: AgentResult) | Paused(run_id, segment, requests: list[ApprovalRequest])
+
+# kernel/observer.py   all return None; errors swallowed by the kernel
+class Observer(Protocol):
+    def run_started(self, run: RunInfo) -> None: ...
+    def effect_started(self, ctx: EffectContext, effect: Effect) -> None: ...
+    def effect_finished(self, ctx: EffectContext, effect: Effect, result: EffectResult, usage: Mapping[str, int]) -> None: ...
+    def run_finished(self, run: RunInfo, outcome: RunStatus) -> None: ...
+    def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None: ...
+    def human_resolved(self, ctx: EffectContext, request: ApprovalRequest, decision: Decision) -> None: ...
+```
+
+- **Stores.** Each store (ledger, approvals, pins, outbox, attempts) is a protocol in `contract/`. M0 implementations are in `contract/sqlite.py`: one SQLite file shared by all stores, every connection opened with WAL mode and a busy timeout. M1 Postgres implementations go in `ports/postgres.py`, in the same database as the checkpoints.
+- **Host.** `start` raises if the thread already has a paused run (resume it, or cancel it via K10 in M2). `resume` applies answers by interrupt id; unanswered requests are asked again in the next pause.
+
 ### Kernel (ring 0)
-- **K1 Effects.** Five effect types, each with a stable `effect_id` and an effect path (section 3). Effect results are JSON-serialisable. Effect paths are compatibility data for runs in flight: a change to the paths a brain produces needs a K9 migration (pinned by a golden test).
-- **K2 Loop.** `make_agent(brain, max_steps)`: `start` → repeat (`decide` → batch → `fold`) until a lone `Done`, or until max steps, which returns a stopped result.
+- **K1 Effects.** Five effect types, each with a stable, positional `effect_id` and an effect path (section 3). The model's tool call id is kept only as data (transcript, AG-UI mapping), because providers may repeat ids such as `call_0` across turns. `Done.answer` is JSON. Effect results are JSON-serialisable. Effect paths are compatibility data for runs in flight: a change to the paths a brain produces needs a K9 migration (pinned by a golden test).
+- **K2 Loop.** `make_agent(brain, max_steps)`: `start` → repeat (`decide` → batch → `fold`) until a lone `Done`, or until max steps. Returns an `AgentResult`: `done`, `stopped` (budget spent) or `failed` (e.g. a model failure). Brain bugs (unknown effect, duplicate ids, `Done` in a batch, state that isn't JSON-serialisable) are not failures: they raise and fail the whole run, because replaying won't fix them.
 - **K3 Batch runner.** Implements invariant 4. `AskHuman` effects run after their siblings finish.
-- **K4 Sub-agents.** A `RunAgent` effect carries an agent name and a small task, not the parent's transcript. The child gets its own context, step budget and durable namespace. Delegate tools let a model request a sub-agent; the harness runs it. (Later: an optional forked mode where the child gets a filtered copy of the parent's model view.)
-- **K5 Errors.** Four tool failure kinds: `invalid_args` and `retryable` (the model sees them and may retry; limit ~3 strikes), `permanent` (the model sees the failure and adapts; never retried), and `unknown_outcome` (never retried blindly; reconcile instead). Provider SDK retries are the only API-level retries.
+- **K4 Sub-agents.** A `RunAgent` effect carries an agent name and a small task, not the parent's transcript. The child gets its own context, step budget and durable namespace. Delegate tools let a model request a sub-agent; the harness runs it. The parent's `RunAgent` result is the child's `AgentResult`: `done` reaches the parent as `ok`; `stopped` and `failed` reach it as `permanent`, with the partial answer and the side effects that ran or are `unknown_outcome` (from the ledger, under the child's path), so the parent's model doesn't blindly re-delegate an irreversible action. The registry is checked at build time: every delegate target exists and the delegation graph has no cycles, otherwise it fails closed. A run-wide step budget across all agents caps an acyclic tree too. (Later: an optional forked mode where the child gets a filtered copy of the parent's model view.)
+- **K5 Errors.** Four tool failure kinds: `invalid_args` (the model sees it and may correct the call; the kernel counts strikes per tool per agent, and the third strike returns `permanent`), `retryable` (only when the tool's port guarantees nothing happened, e.g. connection refused or a 429 before sending; retried inside the tool's durable step with the same idempotency key up to `ToolSpec.max_attempts`, then the model sees it), `permanent` (the model sees the failure and adapts; never retried), and `unknown_outcome` (never retried blindly; reconcile instead). A timeout after sending is `unknown_outcome` for `write` and `irreversible` tools and `retryable` for `read` tools. `max_attempts` defaults to 1; raise it only for tools whose own client doesn't retry, so harness and SDK retries never stack (invariant 13). A tool result that isn't JSON becomes `permanent` ("non-JSON result"). Model calls raise `ModelFailure(retryable | permanent)` after the provider SDK's own retries; the kernel never retries it, and the agent ends `failed`. Provider SDK retries are the only API-level retries.
 - **K6 Run context.** Passed to every port: user, tenant, permissions, credentials handle, budget, memory scope.
-- **K7 Pipeline.** The extension interface: port wrappers (`wrap_tools`, `wrap_model`); pure hooks (`model_view`, `check(effect, state) → Allow | Block | NeedsApproval`); `provides` (capabilities the extension supplies). Implements invariants 8–9.
-- **K8 State.** Versioned (`v` field plus an upgrade function), separate from the transcript, JSON-serialisable. Large data is held by reference, never inline in checkpoints.
+- **K7 Pipeline.** The extension interface: port wrappers (`wrap_tools`, `wrap_model`); pure hooks (`model_view`, `check(call, CheckContext) → Allow | Block | NeedsApproval`); `provides` (capabilities the extension supplies). `CheckContext` holds the tool spec, agent name, effect path and per-tool call counts for this run, never brain state. When several extensions check one call, the most restrictive result wins (`Block` > `NeedsApproval` > `Allow`). Port wrappers and `model_view` run in a fixed stage order. Arguments are validated through the pure `ArgsValidator` port, using the schema's `$schema` if present, else JSON Schema Draft 2020-12. The redact stage exists in M0 but stays empty until F6. Implements invariants 8–9; fail-closed is checked by `make_agent`: a `write` or `irreversible` tool needs an extension that provides `"ledger"`, a `requires_approval` tool one that provides `"approvals"`. The kernel runs the whole pipeline for every `CallTool`, whatever brain emitted it: the pure checks (allowlist, validate, guardrails, `check`) in the loop; on `NeedsApproval` the kernel itself issues the `AskHuman` (id `<tool effect id>/ask:<n>`); the I/O part (ledger → tool → redact → events) runs inside the tool's durable step. Brains never emit `AskHuman` for tool approval.
+- **K8 State.** Each brain declares `State`, a pydantic model with a `v` field, and upgrade functions that run step by step (v1→v2→v3). The transcript is a field of the state that the kernel never reads. JSON-serialisable. Large data is held by reference, never inline in checkpoints.
 - **K9 Version stamp.** Each run records agent, prompt-file hashes, model, tool and skill versions. A paused run started on an older version either finishes on its own code or is migrated explicitly; it never silently switches.
 - **K10 Cancel, timeouts, new input.** Timeouts per step and per run. Cancelling during an irreversible tool call yields `unknown_outcome`. New user input mid-run follows one strategy per agent: enqueue (default), reject, interrupt or rollback. Before the next model call, every tool call left open by a cancel, timeout or crash gets a synthesised result (`cancelled` or `unknown_outcome`), so the transcript stays valid for every provider.
 
 ### Contract extensions (ring 1)
-- **C1 Ledger.** Key = thread id + effect path. Done → return the stored result without calling the tool. Started but unfinished → retry with the same key if `ToolSpec.idempotent` (the external service dedupes), otherwise `unknown_outcome`. Lives in the same Postgres as the checkpoints, inside the tool's durable step (invariant 6: a check in a hook outside the step replays its first recorded answer and never sees a half-finished call).
+- **C1 Ledger.** Key = sha256 of (thread id, run id, effect path) (invariant 6). Done → return the stored result without calling the tool. Started but unfinished → retry with the same key if `ToolSpec.idempotent` (the external service dedupes), otherwise `unknown_outcome`. Failures: `invalid_args` and `permanent` are stored as done with their error, so a replay returns the same error; a non-JSON result after the side effect ran is stored as done with an error and never cleared; `retryable` clears the key only when the port guarantees nothing was sent; `unknown_outcome` stays started. Lives in the same Postgres as the checkpoints, inside the tool's durable step (invariant 6: a check in a hook outside the step replays its first recorded answer and never sees a half-finished call).
 - **C2 Approvals.**
-  - **Request:** target call id, tool, args, args hash, reason. **Decision:** approved, args hash, approver, expiry, message.
-  - **Rules:** stale hash → ask again; edited arguments → new approval.
-  - **Store:** the host records every decision before resuming, scoped to thread + sub-agent + call; when an identical request reappears after a crash, the store answers it.
+  - **Request:** run scope, target call id, tool, args, args hash, reason, `expires_at`. **Decision:** approved, args hash, approver, message.
+  - **Hash:** full sha256 over canonical JSON of `[tool, args]` (sorted keys, separators `(",", ":")`, `ensure_ascii=False`), encoded as UTF-8. NaN and infinity are `invalid_args`.
+  - **Rules:** stale hash → ask again; edited arguments → new approval. The host stamps `expires_at` when it emits the interrupt (`ToolSpec.approval_ttl_s`, default 1 hour) and checks it when the answer arrives; an expired answer is stale. Once a valid decision is recorded the call runs, even after expiry. A denial, or an AG-UI `cancelled` resume, reaches the model as a `permanent` tool error with the approver's message; it never cancels the run (K10).
+  - **One pause:** every `AskHuman` pending in a batch, including those of parallel sub-agents, comes out as one pause with all its interrupts. Answers apply by interrupt id; unanswered ones are asked again in the next pause.
+  - **Store:** the host records every decision before resuming, scoped to thread + run id + effect path; when an identical request reappears after a crash, the store answers it.
   - **AG-UI:** a request maps to an `Interrupt`; a `ResumeEntry` maps to our `Decision`.
-- **C3 Pinning.** At run start, snapshot the allowed skills (and the memory index) by content hash. Reads use the snapshot even if files change.
+- **C3 Pinning.** At run start, before `brain.start`, the runtime runs one durable pin step per agent (path `<agent path>/pin`): it snapshots the agent's allowed skills (and the memory index) by content hash and stores the pin under the run scope; `start(task, pins)` receives the catalogue. Reads use the pin even if files change. A new run, on the same or another thread, pins again. The pin step is not a tool, so no model can call it.
 - **C4 Permissions.** Each agent has an allowlist of tools and skills. Risk levels: read, write, irreversible. Optional per-tool call limits per run. Provider-native tools (run by the provider, e.g. built-in web search) bypass the pipeline, so they are off by default; read-only ones only by explicit allowlist, never anything with side effects. Implements invariant 11.
-- **C5 Outbox.** AG-UI 1.0 events with unique keys, written inside durable steps.
-  - **Mapping:** model text → `TEXT_MESSAGE_*`; tool calls → `TOOL_CALL_*`; sub-agents → `SUBAGENT_STARTED` / `SUBAGENT_FINISHED` (success or suspended); approvals → `RUN_FINISHED` with an interrupt outcome; state shown live (a plan, progress) → `STATE_SNAPSHOT` / `STATE_DELTA`; skill snapshot → `CUSTOM`.
+- **C5 Outbox.** AG-UI 1.0 events with unique keys, written inside durable steps. `contract/outbox.py` owns keys, sequence numbers and exactly-once storage of serialised events; `ports/agui.py` is the only module that imports `ag_ui` and does the mapping.
+  - **Segments:** the AG-UI `runId` is `<run_id>.<segment>`. `RUN_STARTED`, `RUN_FINISHED` and `SUBAGENT_STARTED` / `SUBAGENT_FINISHED` (suspended) are emitted once per segment; text, tool-call, `TOOL_CALL_RESULT` and `SUBAGENT_FINISHED` (success) once per run. Every key includes the thread and run id.
+  - **Mapping:** model text → `TEXT_MESSAGE_*`; tool calls → `TOOL_CALL_*`; sub-agents → `SUBAGENT_STARTED` / `SUBAGENT_FINISHED` (success or suspended); approvals → `RUN_FINISHED` with an interrupt outcome; state shown live (a plan, progress) → `STATE_SNAPSHOT` / `STATE_DELTA`; skill pin → `CUSTOM`.
   - Token streaming is sent live only and not stored; the stored message is authoritative.
 
 ### Ports
-- **`ToolSpec`** (kernel type, M0): name, description, input schema, `risk`, `requires_approval`, `idempotent`, `timeout`, `max_attempts`.
-- **P1 Model port.** Async `complete(ModelRequest) -> ModelResult` over `pydantic_ai.direct`. `ModelRequest`: effect path, messages, tools, settings. `ModelResult`: message, finish reason, usage, response id; raw provider blocks (e.g. thinking signatures) kept losslessly. Fallback and concurrency limits from Pydantic AI model wrappers. Not LiteLLM. **Providers:** start with a local Ollama model (Pydantic AI's Ollama provider; it must support tool calling); hosted providers are added by config. Secrets come from Doppler as environment variables (`doppler run --`), never from files in the repo.
+- **`ToolSpec`** (kernel type, M0): name, description, input schema, `risk`, `requires_approval`, `idempotent` (default `False`), `timeout_s`, `max_attempts` (default 1), `approval_ttl_s` (default 3600). See the public interface above.
+- **P1 Model port.** Async `complete(ModelRequest) -> ModelResult` over `pydantic_ai.direct`. `ModelRequest`: effect path, messages (opaque JSON to the kernel), tools, settings. `ModelResult`: message (opaque JSON), finish reason, usage, response id; raw provider blocks (e.g. thinking signatures) kept losslessly. Fallback and concurrency limits from Pydantic AI model wrappers. Not LiteLLM. **Providers:** start with a local Ollama model (Pydantic AI's Ollama provider; it must support tool calling); hosted providers are added by config. Secrets come from Doppler as environment variables (`doppler run --`), never from files in the repo.
 - **P2 Tool schemas.** `Tool(fn).tool_def` → `ToolSpec`.
 - **P3 MCP.** Official `mcp` SDK behind the tool port; annotations are untrusted. A server's tool list is pinned at run start like skills (C3): tools added mid-run (`tools/list_changed`) apply to the next run only. Per-user credentials come from the run context (S4), never shared and never shown to the model.
 - **P4 Observers and tracing.** One `Observer` protocol and one OpenTelemetry adapter module; nothing else imports OpenTelemetry. Backend: Langfuse, over OTLP/HTTP, no collector, 100% sampling (configurable).
-  - **Protocol:** `run_started(run)`, `effect_started(effect, attempt)`, `effect_finished(effect, result, usage)`, `run_finished(run, outcome)`, `human_requested(request)`, `human_resolved(request, decision)`. Callbacks return nothing; their errors are caught and dropped; failed exports never change a result, retry or checkpoint (invariant 18).
+  - **Protocol:** `run_started(run)`, `effect_started(ctx, effect)`, `effect_finished(ctx, effect, result, usage)`, `run_finished(run, outcome)`, `human_requested(ctx, request)`, `human_resolved(ctx, request, decision)`, where `ctx` is an `EffectContext(thread_id, run_id, path, attempt)`. Every durable step increments a durable attempt counter (keyed by run scope) as its first action; this lands in M0. Callbacks return nothing; their errors are caught and dropped; failed exports never change a result, retry or checkpoint (invariant 18).
   - **Replay:** effect callbacks fire inside the effect's durable step, so a replayed completed step fires nothing. Each physical attempt (including a retry after a crash) gets its own span with `harness.attempt`; attempts of one effect share `harness.effect_path`.
   - **Trace continuity across pauses and workers:** at run start the runtime generates a random trace id and stores it in the run's durable metadata. Each agent and sub-agent span id is pre-allocated, stored with its start time, and used as the parent of every child span in whichever process runs it; the agent span itself is emitted once, when the agent finishes, with that id and start time. No span stays open across a suspension. Telemetry ids live in runtime metadata, never in brain state.
   - **Spans:** `invoke_agent` per agent and sub-agent, `execute_tool` per tool call, and two point spans per human wait (`approval.requested`, `approval.resolved`, sharing the approval id; the wait time comes from their durable timestamps). Model `chat` spans come only from Pydantic AI's instrumentation in P1; a span processor adds our attributes in `on_start`.
@@ -234,20 +332,20 @@ GLOSSARY.md    terms (seeded from section 3)
 - **P8 Prompt caching (M3).** On by default for providers that support it; the cached prefix (system prompt, tool list, skills catalogue) stays stable, and an alert fires when it breaks (Harness `warn_on_cache_busts`).
 
 ### Runtime
-- **R1 LangGraph.** Functional API with a Postgres checkpointer. Every model call, tool call and sub-agent is its own `@task`. Each step's result is saved before the next starts (synchronous checkpoint durability; confirm the setting for the pinned version in the M0 grilling). No LangGraph retry policy on tasks (invariant 13). Idempotency key from thread id + effect path. `ask` → `interrupt()` carrying the request and the sub-agent path, with our `Decision` model as the interrupt's response schema so an invalid answer is rejected and asked again. Control-flow exceptions (pauses) pass through the batch runner.
-- **R2 Plain.** In-process, no durability, approvals answered by a callback. Used by unit tests.
+- **R1 LangGraph.** Functional API with a Postgres checkpointer. Every model call, tool call and sub-agent is its own `@task`. Each step's result is saved before the next starts: the adapter always passes `durability="sync"` (LangGraph 1.2.17 defaults to `"async"`) and doesn't expose the setting. No LangGraph retry policy on tasks (invariant 13). Idempotency key from thread id + run id + effect path (invariant 6). `ask` → `interrupt()` carrying the request and the sub-agent path, with our `Decision` model as the interrupt's response schema so an invalid answer is rejected and asked again. Control-flow exceptions (pauses) pass through the batch runner.
+- **R2 Plain.** In-process, no durability, never pauses: `AskHuman` is answered inline by an injected `HumanPort`. Used by unit tests; excluded from the crash suite.
 - **Any new runtime adapter** gives each step a stable identity, saves step results, supports pause and resume, and passes the R1–R2 contract suites and the full crash suite (including parallel sub-agents) before use. Runs in flight finish on the engine they started on. Pydantic AI's engine integrations are the design reference. A DBOS adapter gives each sub-agent its own child workflow (the equivalent of one task per sub-agent).
 
 ### Agent layer
-- **A1 Tool-loop helper.** A reusable brain: model → pending tool calls → batch; delegate tools become `RunAgent`; approval-gated tools become `AskHuman` first; unknown tool names become an `invalid_args` result; skills: snapshot effect first, catalogue in the model view, `read_skill` pinned to the snapshot. When the model returns the final answer together with other tool calls, the helper runs the other calls first, then emits `Done` with the already-validated answer, without another model call (invariant 4 holds).
-- **A2 Prompts.** Prompt files versioned in `agents/<agent>/prompts/`, loaded by the brain and hashed into the version stamp (K9); a file there may also override a tool's description (otherwise P2 takes it from the docstring). No hidden framework prompts. A tuned prompt (E10) is swapped in by changing the file, not code.
-- **A3 Structured output.** The final answer is one more tool call, validated with Pydantic; validation errors are sent back as a retry.
+- **A1 Tool-loop helper.** A reusable brain: model → pending tool calls → batch; delegate tools become `RunAgent`; every other tool call is emitted as `CallTool` (approval and unknown tool names are the kernel's job, K7); skills: the catalogue from `start(task, pins)` goes into the model view, and `read_skill` (a tool provided by F1) resolves the run's pin itself. The final answer is a `final_answer` tool (`{answer: string}` in M0; A3 gives it a Pydantic schema in M1); a text-only reply also ends the run in M0. When the model returns `final_answer` together with other tool calls, the helper runs the other calls first, then emits `Done` with the already-validated answer, without another model call (invariant 4 holds). If any of those calls ends non-ok (denied, an error, `unknown_outcome`), the answer is discarded and the model is called again with the results.
+- **A2 Prompts.** Prompt files versioned in `agents/<agent>/prompts/`, loaded by the brain and hashed into the version stamp (K9): sha256 over the sorted (POSIX-style relative path, raw file bytes) pairs; a file there may also override a tool's description (otherwise P2 takes it from the docstring). No hidden framework prompts. A tuned prompt (E10) is swapped in by changing the file, not code.
+- **A3 Structured output.** The final answer is one more tool call, validated with Pydantic; validation errors are sent back as a retry. A text-only reply gets one retry asking for `final_answer` instead of ending the run.
 - **A4 Retrieval.** Catalogue and metric-definition search as read-only tools that return source ids.
 
 ### Feature extensions (ring 2)
 - **F1 Skills.** `SKILL.md` format.
   - **Validation:** name 1–64 characters, lowercase and single hyphens, matching its folder; description 1–1,024 characters; frontmatter errors are reported as invalid skills.
-  - **Disclosure:** level 1, names and descriptions in the model view; level 2, `read_skill`; level 3, files on demand.
+  - **Disclosure:** level 1, names and descriptions in the model view; level 2, `read_skill` (reads the run's pin); level 3, files on demand.
   - **Precedence:** a later source wins, but an untrusted source can never shadow a trusted skill. `allowed-tools` is recorded, never obeyed.
 - **F2 Workspace.** Mounts declared per agent, each with its own permissions: `/skills` (read-only, pinned), `/memories/<scope>` (through F3), `/artifacts` (large results by reference, shared across sub-agents), `/scratch` (thread state). Commands follow Anthropic's memory tool (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) plus `glob` and `grep`, with path-traversal checks.
 - **F3 Memory.** Pluggable `MemoryProvider` port: `context()` (bounded text for the model view), `search()`, `record()`, `forget()`, optional tools.
@@ -314,7 +412,7 @@ We build what needs knowledge of the run; Braintrust runs the evals (`pydantic-e
 
 ## 10. Stack (pin; verify on install)
 
-Python 3.13 · `pydantic` 2.13 · `langgraph` 1.2.17 + Postgres checkpointer · `pydantic-ai-slim` 2.61.0 · `pydantic-ai-harness` 0.61.0 · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` + OTLP/HTTP exporter → Langfuse · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres + pgvector · Ollama (local models) · Doppler (secrets) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
+Python 3.13 · `pydantic` 2.13 · `langgraph` 1.2.17 + Postgres checkpointer · `jsonschema` 4.26.0 · `pydantic-ai-slim` 2.61.0 · `pydantic-ai-harness` 0.61.0 · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` + OTLP/HTTP exporter → Langfuse · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres + pgvector · Ollama (local models) · Doppler (secrets) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
 
 ## 11. Decisions already made
 
@@ -327,8 +425,8 @@ Python 3.13 · `pydantic` 2.13 · `langgraph` 1.2.17 + Postgres checkpointer · 
 | Depend for anything external; copy only stable logic, tracked in `vendor.toml` | Provider and protocol changes arrive with a version bump instead of going stale in copied code |
 | LangGraph is the engine; DBOS first alternative; Temporal for long waits or scale; Restate or AWS Lambda durable functions if hosting decides it; not Prefect | Familiar and crash-tested; any engine must pass the crash suite. LangSmith Deployment is reachable through the LangGraph adapter (R3) |
 | Each sub-agent in its own LangGraph task | LangGraph matches cached results by call order; parallel children swapped results without this |
-| Approval store, scoped per run | A crash lost an approval; then a second run reused the first run's approval |
-| Unknown tool names rejected before the tool layer | A model could reach the host's skill-snapshot tool |
+| Approval store, scoped per run | A crash lost an approval; then a second run reused the first run's approval. |
+| Unknown tool names rejected before the tool layer | A model could reach the host's skill-snapshot tool. Pinning is now a runtime step, not a tool (C3) |
 | Kernel + contract + feature rings with fixed order | Agents load only what they need, and order never emerges from composition |
 | Adopted from the frameworks' own practices (Oct 2026 review) | Validate arguments before approval and typed resume values (Pydantic AI, LangGraph); final answer with other tool calls handled gracefully and open tool calls repaired (Pydantic AI); stream reconnection, no secrets in sandboxes (Deep Agents); synchronous checkpoints, no stacked retries, pinned effect paths (LangGraph, Pydantic AI); MCP tool lists pinned per run; provider-native tools off by default; one compaction layer with a fallback; prompt caching in M3 |
 | AG-UI 1.0 emitted by us | Exactly-once delivery and sub-agent events; Pydantic AI's adapter is on 1.0 with interrupts but has neither |
