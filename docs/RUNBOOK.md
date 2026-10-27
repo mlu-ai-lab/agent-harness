@@ -129,11 +129,13 @@ Terminal: `gh pr merge <pr-number> --squash --delete-branch`
 **D1. Pick the next unblocked ticket**
 Terminal: `gh issue list --label M0 --state open` → choose one whose blockers are all closed (`gh issue view <n>` shows them).
 
-**D2. Pi implements** (replace `12` and the slug)
+**Shortcut for all of Part D:** `scripts/start-ticket.sh <n> <slug>` (D2), `scripts/review.sh <n>` (D4 and D6), `scripts/finish-ticket.sh <n>` (D7).
+
+**D2. Pi implements** (replace `12` and the slug). Pi invokes skills as `/skill:<name>`; a bare `/name` is a prompt template in Pi.
 Terminal:
 ```bash
 orca worktree create --name issue-12-batch-runner --agent pi --setup run \
-  --prompt "/implement #12. Follow AGENTS.md. Test first; open a PR when CI is green; don't merge." --json
+  --prompt "/skill:implement #12. Follow AGENTS.md. Test first; open a PR when CI is green; don't merge." --json
 ```
 If the ticket says **Model: gpt-6.1-sol** (kernel/contract tickets, or any ticket that failed review twice): once Pi starts, switch it to `gpt-6.1-sol` (Pi's `/model`, or check `pi --help`).
 
