@@ -65,7 +65,7 @@ Orca: **Orca → Settings** → **Agents** → click **⌄** on a row → edit i
 - Pi: already set in Orca: `pi --model openai-codex/gpt-6-luna --thinking medium --models openai-codex/gpt-6-luna,openai-codex/gpt-6.1-sol`
 - Claude: `claude --dangerously-skip-permissions --model opus`, then set effort to high in Claude Code.
 - Codex: at the start of the T0 session, `/model` → `gpt-6.1-sol`, reasoning medium.
-- OpenCode: set inside OpenCode (Orca uses OpenCode's own settings). Run `opencode` → `/connect` → **OpenCode Go** (paste your Go key) and **OpenAI** ("Sign in with ChatGPT") → `/models` → DeepSeek V4 Pro (OpenCode Go), variant high. Then **Agents → Refresh**.
+- OpenCode: set inside OpenCode (Orca uses OpenCode's own settings). Run `opencode` → `/connect` → **OpenCode Go** (sign in via **OpenCode Console**) → `/models` → DeepSeek V4 Pro (OpenCode Go), variant high. Then **Agents → Refresh**.
 
 Note: Orca's Permissions setting is **Full access**, so every agent runs commands without asking. Keep one agent per worktree and watch what's running.
 
@@ -151,7 +151,7 @@ Orca: in the worktree's diff view, add the blockers as notes on the lines → **
 
 **D6. Kernel or contract ticket: second review by OpenCode**
 Orca: same worktree → **Cmd-T** → **OpenCode** → check `/models` shows DeepSeek V4 Pro, variant high (not GPT, not Claude) → paste the same review prompt.
-If Pi is stuck on a ticket: same worktree → **Cmd-T** → **OpenCode** → switch to ChatGPT `gpt-6-luna` → paste the `/implement` prompt from D2.
+If Pi is stuck on a ticket: same worktree → **Cmd-T** → **OpenCode** → `/models` → **GPT 6 Luna (OpenCode Go)**, variant medium → paste the `/implement` prompt from D2. Use Go, not ChatGPT: Pi and Codex share the ChatGPT limit. Before starting any ticket, glance at Orca's usage panel (Codex bar = Pi + Codex; Claude bar = reviews); Go usage is in the OpenCode Console.
 
 **D7. Merge**
 When the review approves and CI plus the crash suite are green:

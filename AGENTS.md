@@ -27,7 +27,7 @@ The spec is `prd.md`. Read sections 0–5 before any task. Each GitHub ticket na
 | **Pi** | Implements tickets: test first, then code, then opens a PR (Pocock's `/implement` and `/tdd`, installed for Pi) | Merge; run unattended outside a sandbox (Pi has no permission prompts) |
 | **Claude Code** | Grilling and tickets with Mi in the main worktree; reviews every implementation PR (report only); from M1 the Orca coordinator | Edit code in a ticket it reviews; merge |
 | **Codex** | Writes T0 (the acceptance tests) once per milestone, so tests, code and review come from three different agents | Implement production logic |
-| **OpenCode** | Second reviewer on kernel and contract PRs (report only), on OpenCode Go with DeepSeek V4 Pro (a third model family); backup implementer on ChatGPT when Pi is stuck on a ticket | Edit code in a ticket it reviews; merge |
+| **OpenCode** | Second reviewer on kernel and contract PRs (report only), on OpenCode Go with DeepSeek V4 Pro (a third model family); backup implementer on OpenCode Go's GPT 6 Luna when Pi is stuck or the ChatGPT limit is used up (Go has its own budget) | Edit code in a ticket it reviews; merge |
 | **Mi** | Owns `prd.md`, `docs/test-plan.md`, `evals/` and the protected tests; reviews and merges every PR | — |
 
 Prompts for each role are in `docs/prompts/`.
@@ -40,7 +40,7 @@ Prompts for each role are in `docs/prompts/`.
 | Pi (escalation) | Kernel and contract tickets, and any ticket that failed review twice; the ticket carries `Model: gpt-6.1-sol` | `openai-codex/gpt-6.1-sol` (Ctrl+P in Pi) | medium |
 | Codex | T0 acceptance tests | `gpt-6.1-sol` | medium |
 | OpenCode | Second review of kernel and contract PRs | DeepSeek V4 Pro on OpenCode Go (challenger: GLM-5.3) | high |
-| OpenCode (backup) | Implements when Pi is stuck | `gpt-6-luna` on ChatGPT | medium |
+| OpenCode (backup) | Implements when Pi is stuck or the ChatGPT limit is used up | GPT 6 Luna on OpenCode Go (not ChatGPT: Pi and Codex share that limit) | medium |
 
 - Effort is high only for reviewing and planning; for writing code, more effort doesn't add care. Raise effort or switch models as a retry, not as a default.
 - Never use the "Muse Spark Contributor" models on OpenCode Go: they train on requests.
