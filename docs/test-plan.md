@@ -32,7 +32,7 @@ tests/
 | Marker | Runs | Command |
 |---|---|---|
 | `spec`, `unit`, `arch`, `contract` | Every PR | `uv run pytest -m "not crash and not live"` |
-| `crash` | Every PR (CI) and by Mi locally for kernel/contract tickets | `uv run pytest tests/crash` |
+| `crash` | Every PR (CI) and by Mi locally for kernel/contract tickets | `uv run pytest -m crash` |
 | `live` | Nightly, from M1 | `uv run pytest -m live` |
 
 ## 3. Interface first

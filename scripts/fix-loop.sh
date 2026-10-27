@@ -10,7 +10,8 @@ n=$1; rounds=${2:-2}
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 state="$HOME/.agent-harness/loop/issue-$n"
 impl=$(cat "$state/implementer" 2>/dev/null || true)
-wt=$(ls -d "$HOME/orca/workspaces/agent-harness/issue-$n-"* 2>/dev/null | head -1)
+wt=$(cat "$HOME/.agent-harness/loop/issue-$n/worktree" 2>/dev/null || true)
+[[ -n $wt && -d $wt ]] || wt=$(git worktree list --porcelain | awk '/^worktree /{p=$2} /^branch /{if ($2 ~ /issue-'"$n"'-/) print p}' | head -1)
 [[ -n $wt ]] || { echo "No worktree for issue $n"; exit 1; }
 branch=$(git -C "$wt" branch --show-current)
 pr=$(gh pr list --head "$branch" --json number -q '.[0].number')
@@ -22,14 +23,17 @@ notify() {
   orca worktree set --worktree "path:$wt" --unread --json >/dev/null 2>&1 || true
 }
 handle_of() { python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["outcome"].get("handle",""))'; }
-wait_idle() {   # $1 handle, $2 minutes
+wait_idle() {   # $1 handle, $2 minutes, $3 label. tui-idle also settles when the agent is BLOCKED on a prompt.
   sleep 20      # let the prompt start before checking for idle
-  orca terminal wait --terminal "$1" --for tui-idle --timeout-ms $(( $2 * 60000 )) --json >/dev/null
+  local out
+  out=$(orca terminal wait --terminal "$1" --for tui-idle --timeout-ms $(( $2 * 60000 )) --json 2>&1 || true)
+  if grep -q '"timedOut": *true' <<<"$out"; then notify "PR #$pr: $3 still busy after $2 min — check its tab"; exit 1; fi
+  if grep -qi 'blocked' <<<"$out"; then notify "PR #$pr: $3 is waiting for your input — answer it, then rerun fix-loop.sh $n"; exit 1; fi
 }
 tell_impl() {
   [[ -n $impl ]] || { notify "PR #$pr: $1 — no implementer terminal recorded; handle it by hand"; exit 1; }
   orca terminal send --terminal "$impl" --text "$2" --enter --wait-submit 30 --json >/dev/null
-  wait_idle "$impl" 90
+  wait_idle "$impl" 90 implementer
 }
 ci_green() {
   gh pr checks "$pr" --watch >/dev/null 2>&1 || true
@@ -53,13 +57,14 @@ for (( round=0; round<=rounds; round++ )); do
     [[ -n $h ]] || { notify "Could not launch $agent reviewer"; exit 1; }
     handles+=("$h"); echo "Round $round: $agent reviewing PR #$pr ($h)"
   done
-  for h in "${handles[@]}"; do wait_idle "$h" 45; done
+  for h in "${handles[@]}"; do wait_idle "$h" 45 reviewer; done
   verdicts=$(gh api "repos/$repo/issues/$pr/comments" --paginate \
     --jq ".[] | select(.created_at >= \"$since\") | .body" | grep -oE 'VERDICT: (APPROVE|BLOCKERS)' || true)
   approves=$(grep -c APPROVE <<<"$verdicts" || true); blocks=$(grep -c BLOCKERS <<<"$verdicts" || true)
   if (( approves + blocks < ${#reviewers[@]} )); then
     notify "PR #$pr: a reviewer posted no VERDICT line — check the review tabs"; exit 1
   fi
+  for h in "${handles[@]}"; do orca terminal close --terminal "$h" --json >/dev/null 2>&1 || true; done   # verdicts are on the PR
   if (( blocks == 0 )); then
     notify "PR #$pr approved by ${reviewers[*]} — ready for your review"; exit 0
   fi

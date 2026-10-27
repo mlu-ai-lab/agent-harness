@@ -63,7 +63,7 @@ Prompts for each role are in `docs/prompts/`.
 
 ## Commands
 - Fast suites: `uv run pytest -m "not crash and not live"`
-- Crash suite: `uv run pytest tests/crash` (required before any PR merges)
+- Crash suite: `uv run pytest -m crash` (every crash-marked test, wherever it lives; same as CI; required before any PR merges)
 - Live provider checks (nightly, from M1): `uv run pytest -m live`
 
 ## Agent skills

@@ -21,10 +21,12 @@ case $agent in
   *)     echo "agent must be pi or codex"; exit 1 ;;
 esac
 
-orca worktree create --name "$name" --setup run --json >/dev/null
+created=$(orca worktree create --name "$name" --setup run --json)
+wt=$(printf '%s' "$created" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["worktree"]["path"])')
+echo "$wt" > "$state/worktree"
 # Terminal surface: the agent CLI runs with its own settings (never Orca's chat default model),
 # and Orca returns a terminal handle that fix-loop.sh can type into.
-out=$(orca agent launch --agent "$agent" --surface terminal --worktree "name:$name" \
+out=$(orca agent launch --agent "$agent" --surface terminal --worktree "path:$wt" \
         --model "$model" --effort medium --prompt "$prompt" --focus --json)
 handle=$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["outcome"].get("handle",""))')
 [[ -n $handle ]] || { echo "Launch returned no terminal handle:"; echo "$out"; exit 1; }
