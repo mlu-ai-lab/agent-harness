@@ -2,11 +2,13 @@ import time
 
 import pytest
 
-from contract.approvals import args_hash, review
-from contract.sqlite import SQLiteApprovalStore
+from contract.approvals import ApprovalsExtension, args_hash, review
+from contract.ledger import LedgerExtension
+from contract.sqlite import SQLiteApprovalStore, SQLiteLedgerStore
 from kernel.effects import ApprovalRequest, Decision, ToolFailure
 from kernel.ids import RunScope
 from kernel.ports import Finished, Paused
+from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.support import AutoHuman, ScriptBrain, Tools, call, spec
 
@@ -43,11 +45,7 @@ def test_U6_approval_exact_arguments(approved, stale):
         message="declined",
     )
     result = review(req, answer)
-    assert result.status == ("ok" if approved and not stale else "error")
-    if not approved:
-        assert result.error_kind == "permanent" and "declined" in result.error
-    if stale:
-        assert result.error_kind == "invalid_args"
+    assert result == ("stale" if stale else "approved" if approved else "denied")
 
 
 @pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
@@ -69,10 +67,18 @@ def test_U6_non_finite_arguments(number):
     assert error.value.kind == "invalid_args"
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
+@pytest.mark.xfail(strict=True, reason="#8", raises=NotImplementedError)
 async def test_U24_invalid_resume_answer_is_asked_again(tmp_path):
     brain = ScriptBrain([[call()]], tools=[spec(requires_approval=True)])
-    h = host(tmp_path, [brain], runtime="langgraph")
+    h = host(
+        tmp_path,
+        [brain],
+        runtime="langgraph",
+        extensions=[
+            ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite"))
+        ],
+        validator=JsonSchemaValidator(),
+    )
     paused = await h.start("t", "test", "task")
     assert isinstance(paused, Paused)
     again = await h.resume(
@@ -86,13 +92,17 @@ async def test_U24_invalid_resume_answer_is_asked_again(tmp_path):
 async def test_U24_non_json_side_effect_is_never_repeated(tmp_path):
     tools = Tools(object())
     brain = ScriptBrain([[call()]], tools=[spec(risk="write")])
-    h = host(tmp_path, [brain], tools=tools)
+    h = host(
+        tmp_path,
+        [brain],
+        tools=tools,
+        extensions=[LedgerExtension(SQLiteLedgerStore(tmp_path / "harness.sqlite"))],
+        validator=JsonSchemaValidator(),
+    )
     await h.start("t", "test", "task")
     result = brain.folded[0][0]
     assert result.error_kind == "permanent" and "non-JSON" in result.error
     ctx = tools.calls[0][1]
-    from contract.ledger import LedgerExtension
-    from contract.sqlite import SQLiteLedgerStore
 
     replay = LedgerExtension(SQLiteLedgerStore(tmp_path / "harness.sqlite")).wrap_tools(
         tools
@@ -108,14 +118,27 @@ async def test_U24_non_json_side_effect_is_never_repeated(tmp_path):
 async def test_U25_custom_brain_cannot_bypass_pipeline(tmp_path, name, gated):
     tools = Tools()
     brain = ScriptBrain([[call(name)]], tools=[spec(requires_approval=True)])
-    h = host(tmp_path, [brain], runtime="langgraph", tools=tools)
+    human = AutoHuman(approved=False)
+    h = host(
+        tmp_path,
+        [brain],
+        tools=tools,
+        human=human,
+        extensions=[
+            ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite"))
+        ],
+        validator=JsonSchemaValidator(),
+    )
     result = await h.start("t", "test", "task")
+    assert isinstance(result, Finished)
     assert tools.calls == []
     if gated:
-        assert isinstance(result, Paused)
-        assert result.requests[0].target_call_id == "call_0"
+        assert len(human.requests) == 1
+        assert human.requests[0].target_call_id == "call_0"
+        assert brain.folded[0][0].error_kind == "permanent"
+        assert "test decision" in brain.folded[0][0].error
     else:
-        assert isinstance(result, Finished)
+        assert human.requests == []
         assert brain.folded[0][0].error_kind == "invalid_args"
 
 
@@ -126,7 +149,17 @@ async def test_U26_repeated_provider_call_id_is_not_effect_identity(tmp_path):
         [[call(effect_id=f"tool:{i}.0", args={"value": str(i)})] for i in range(2)],
         tools=[spec(risk="write", requires_approval=True)],
     )
-    await host(tmp_path, [brain], tools=tools, human=human).start("t", "test", "task")
+    await host(
+        tmp_path,
+        [brain],
+        tools=tools,
+        human=human,
+        extensions=[
+            LedgerExtension(SQLiteLedgerStore(tmp_path / "harness.sqlite")),
+            ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite")),
+        ],
+        validator=JsonSchemaValidator(),
+    ).start("t", "test", "task")
     assert len(tools.calls) == len(human.requests) == 2
     assert len({ctx.idempotency_key for _, ctx in tools.calls}) == 2
     assert len({r.scope.path for r in human.requests}) == 2
@@ -159,7 +192,16 @@ async def test_U27_one_pause_and_partial_answers(tmp_path, parallel_children):
         )
         children = []
     tools = Tools()
-    h = host(tmp_path, [brain, *children], runtime="langgraph", tools=tools)
+    h = host(
+        tmp_path,
+        [brain, *children],
+        runtime="langgraph",
+        tools=tools,
+        extensions=[
+            ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite"))
+        ],
+        validator=JsonSchemaValidator(),
+    )
     paused = await h.start("t", "test", "task")
     assert isinstance(paused, Paused) and len(paused.requests) == 2
     first, second = paused.requests
@@ -177,7 +219,15 @@ async def test_U28_expired_answer_stale_but_recorded_decision_survives(
     brain = ScriptBrain(
         [[call()]], tools=[spec(requires_approval=True, approval_ttl_s=1)]
     )
-    h = host(tmp_path, [brain], runtime="langgraph")
+    h = host(
+        tmp_path,
+        [brain],
+        runtime="langgraph",
+        extensions=[
+            ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite"))
+        ],
+        validator=JsonSchemaValidator(),
+    )
     paused = await h.start("t", "test", "task")
     req = paused.requests[0]
     monkeypatch.setattr(time, "time", lambda: req.expires_at + 2)
@@ -201,7 +251,7 @@ async def test_U24_non_json_effect_result_is_rejected():
         def tool(self, effect):
             async def result():
                 return EffectResult.model_construct(
-                    effect_id=effect.effect_id, status="ok", value=object()
+                    effect_id=effect.effect_id, value=object()
                 )
 
             return result()

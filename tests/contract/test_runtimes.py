@@ -59,9 +59,9 @@ def test_R1_plain_and_durable_runtime_contract(tmp_path, stream_checker):
         assert_answer(result)
         stream_checker(result["events"], finished=1 if runtime == "plain" else 2)
         records = result["observer"]
-        paths = sorted(
+        paths = {
             tuple(r["ctx"]["path"]) for r in records if r["kind"] == "effect_started"
-        )
+        }
         actions = [
             campaign for _, campaign in FakeService(folder / "service.sqlite").actions()
         ]
@@ -74,30 +74,3 @@ def test_R1_plain_and_durable_runtime_contract(tmp_path, stream_checker):
             )
         )
     assert outputs[0] == outputs[1]
-
-
-@pytest.mark.crash
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
-@pytest.mark.parametrize(
-    "case", ["X0", "X1", "X2", "X3", "X4", "X5_same", "X5_other", "X6", "X9"]
-)
-def test_R2_full_crash_catalogue_on_durable_runtime(case, request):
-    import inspect
-
-    from tests.crash import test_investigation as scenarios
-
-    test_id = case.split("_")[0]
-    scenario = next(
-        value
-        for name, value in vars(scenarios).items()
-        if name.startswith("test_" + test_id + "_")
-    )
-    arguments = {
-        name: (
-            case == "X5_same"
-            if name == "same_thread"
-            else request.getfixturevalue(name)
-        )
-        for name in inspect.signature(scenario).parameters
-    }
-    scenario(**arguments)

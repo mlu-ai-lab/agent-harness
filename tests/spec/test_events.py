@@ -1,9 +1,11 @@
 import pytest
 
-from contract.approvals import args_hash
+from contract.approvals import ApprovalsExtension, args_hash
+from contract.sqlite import SQLiteApprovalStore
 from kernel.effects import ApprovalRequest, Decision
 from kernel.ids import RunScope
 from ports.agui import decision_from_resume, to_interrupt
+from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.support import ScriptBrain, call, spec
 
@@ -50,7 +52,16 @@ async def test_U34_outbox_run_scopes_and_segments(tmp_path):
 
     outbox = Outbox(SQLiteOutboxStore(tmp_path / "harness.sqlite"))
     brain = ScriptBrain([[call()]], tools=[spec(requires_approval=True)])
-    h = host(tmp_path, [brain], runtime="langgraph", sink=AgUiSink(outbox))
+    h = host(
+        tmp_path,
+        [brain],
+        runtime="langgraph",
+        sink=AgUiSink(outbox),
+        extensions=[
+            ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite"))
+        ],
+        validator=JsonSchemaValidator(),
+    )
     runs = []
     for _ in range(2):
         paused = await h.start("t", "test", "task")

@@ -5,6 +5,7 @@ from contract.sqlite import SQLiteLedgerStore
 from kernel.effects import ToolFailure
 from kernel.ids import RunScope
 from kernel.ports import ToolContext
+from ports.jsonschema import JsonSchemaValidator
 from tests.support import Tools, call, spec
 
 
@@ -68,9 +69,13 @@ async def test_U8_timeout_after_send(tmp_stores, risk, expected):
 
     tools = Tools(TimeoutError("sent, then timeout"))
     brain = ScriptBrain([[call()]], tools=[spec(risk=risk)])
-    await host(tmp_stores.database.parent, [brain], tools=tools).start(
-        "t", "test", "task"
-    )
+    await host(
+        tmp_stores.database.parent,
+        [brain],
+        tools=tools,
+        extensions=[LedgerExtension(SQLiteLedgerStore(tmp_stores.database))],
+        validator=JsonSchemaValidator(),
+    ).start("t", "test", "task")
     assert brain.folded[0][0].error_kind == expected
     assert len(tools.calls) == 1
 
@@ -91,9 +96,13 @@ async def test_U9_error_mapping(tmp_stores, kind, status):
 
     tools = Tools(ToolFailure(kind, "failure", nothing_sent=kind == "retryable"))
     brain = ScriptBrain([[call()]], tools=[spec(risk="write")])
-    await host(tmp_stores.database.parent, [brain], tools=tools).start(
-        "t", "test", "task"
-    )
+    await host(
+        tmp_stores.database.parent,
+        [brain],
+        tools=tools,
+        extensions=[LedgerExtension(SQLiteLedgerStore(tmp_stores.database))],
+        validator=JsonSchemaValidator(),
+    ).start("t", "test", "task")
     result = brain.folded[0][0]
     assert (result.error_kind, result.status) == (kind, status)
     store = SQLiteLedgerStore(tmp_stores.database)
@@ -116,9 +125,13 @@ async def test_U9_retry_only_when_nothing_sent(
         ToolFailure("retryable", "connection refused", nothing_sent=nothing_sent)
     )
     brain = ScriptBrain([[call()]], tools=[spec(risk="write", max_attempts=attempts)])
-    await host(tmp_stores.database.parent, [brain], tools=tools).start(
-        "t", "test", "task"
-    )
+    await host(
+        tmp_stores.database.parent,
+        [brain],
+        tools=tools,
+        extensions=[LedgerExtension(SQLiteLedgerStore(tmp_stores.database))],
+        validator=JsonSchemaValidator(),
+    ).start("t", "test", "task")
     result = brain.folded[0][0]
     assert len(tools.calls) == expected_calls
     keys = {ctx.idempotency_key for _, ctx in tools.calls}
@@ -137,7 +150,10 @@ async def test_U9_third_invalid_argument_strike_is_permanent(tmp_path):
         [[call(effect_id=f"tool:{i}.0")] for i in range(3)], tools=[spec()]
     )
     await host(
-        tmp_path, [brain], tools=Tools(ToolFailure("invalid_args", "bad"))
+        tmp_path,
+        [brain],
+        tools=Tools(ToolFailure("invalid_args", "bad")),
+        validator=JsonSchemaValidator(),
     ).start("t", "test", "task")
     assert [r[0].error_kind for r in brain.folded] == [
         "invalid_args",
@@ -156,7 +172,13 @@ async def test_U33_idempotency_key_is_scoped_stable_sha256(tmp_path):
 
     tools = Tools()
     brain = ScriptBrain([[call()]], tools=[spec(risk="write", idempotent=True)])
-    h = host(tmp_path, [brain], tools=tools)
+    h = host(
+        tmp_path,
+        [brain],
+        tools=tools,
+        extensions=[LedgerExtension(SQLiteLedgerStore(tmp_path / "harness.sqlite"))],
+        validator=JsonSchemaValidator(),
+    )
     first = await h.start("thread", "test", "task")
     second = await h.start("thread", "test", "task")
     assert first.run_id != second.run_id
@@ -168,3 +190,32 @@ async def test_U33_idempotency_key_is_scoped_stable_sha256(tmp_path):
         ).encode()
         assert ctx.idempotency_key == hashlib.sha256(payload).hexdigest()
     assert len({ctx.idempotency_key for _, ctx in tools.calls}) == 2
+
+
+@pytest.mark.xfail(strict=True, reason="#4", raises=NotImplementedError)
+async def test_U33_retry_keeps_the_same_idempotency_key(tmp_path):
+    from tests.harness import host
+    from tests.support import ScriptBrain
+
+    def retry_then_succeed(call, ctx):
+        if len(tools.calls) == 1:
+            raise ToolFailure("retryable", "nothing sent", nothing_sent=True)
+        return "committed"
+
+    tools = Tools(retry_then_succeed)
+    brain = ScriptBrain(
+        [[call()]], tools=[spec(risk="write", idempotent=True, max_attempts=2)]
+    )
+    result = await host(
+        tmp_path,
+        [brain],
+        tools=tools,
+        extensions=[LedgerExtension(SQLiteLedgerStore(tmp_path / "harness.sqlite"))],
+        validator=JsonSchemaValidator(),
+    ).start("thread", "test", "task")
+    assert result.result.status == "done"
+    assert len(tools.calls) == 2
+    first, second = [ctx for _, ctx in tools.calls]
+    assert first.idempotency_key == second.idempotency_key
+    assert first.scope == second.scope
+    assert brain.folded[0][0].value == "committed"

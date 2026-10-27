@@ -4,6 +4,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from kernel.brain import Pins, SkillPin
+from kernel.pipeline import Stage
 
 
 class SkillError(ValueError):
@@ -27,7 +28,14 @@ class SkillLibrary:
 
 
 class SkillsExtension:
+    stage = Stage.TOOL
+    provides = frozenset({"skills"})
+
     def __init__(self, library: SkillLibrary):
+        raise NotImplementedError
+
+    def catalogue(self, pins: Pins) -> str:
+        """Pure level-one model-view text, labelled by trust; no file bodies."""
         raise NotImplementedError
 
 

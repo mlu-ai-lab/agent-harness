@@ -102,3 +102,106 @@ def test_stream_checker_rejects_incomplete_or_invalid_stream(stream_checker):
         stream_checker(valid + valid, finished=2)
     with pytest.raises(ValidationError):
         stream_checker([{"type": "INVALID"}], finished=0)
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("client.invoke({}); client.stream({})", 0),
+        ("from unrelated import Graph\ngraph=Graph().compile()\ngraph.invoke({})", 0),
+        (
+            "from langgraph.graph import StateGraph as SG\nbuilder=SG(dict)\ngraph=builder.compile()\ncopy=graph\ncopy.invoke({})",
+            1,
+        ),
+        (
+            "from langgraph.func import entrypoint\n@entrypoint()\ndef workflow(x): return x\nworkflow.astream({})",
+            1,
+        ),
+        (
+            "from langgraph.graph.state import CompiledStateGraph\ndef run(graph: CompiledStateGraph): graph.ainvoke({})",
+            1,
+        ),
+        (
+            "import langgraph.graph\ngraph=langgraph.graph.StateGraph(dict).compile()\ngraph.stream({})",
+            1,
+        ),
+        (
+            "from langgraph.graph import StateGraph\ndef build():\n return StateGraph(dict).compile()\ngraph=build()\ngraph.invoke({})",
+            1,
+        ),
+    ],
+)
+def test_langgraph_execution_detection_excludes_unrelated_clients(source, expected):
+    from tests.arch.test_boundaries import langgraph_execution_calls
+
+    assert len(langgraph_execution_calls(source)) == expected
+
+
+def test_host_helper_has_no_implicit_future_ticket_dependencies(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from tests import harness
+    from tests.support import ScriptBrain
+
+    made = []
+
+    def make(brain, *, max_steps, extensions):
+        made.append((max_steps, extensions))
+        return SimpleNamespace(brain=brain)
+
+    captured = {}
+
+    def plain(registry, **options):
+        captured.update(options)
+        captured["registry"] = registry
+        return captured
+
+    monkeypatch.setattr(harness, "make_agent", make)
+    monkeypatch.setattr(harness, "PlainHost", plain)
+    result = harness.host(tmp_path, [ScriptBrain()])
+    assert made == [(50, ())]
+    assert result["validator"] is result["attempts"] is result["pinner"] is None
+    assert set(result["registry"].agents) == {"test"}
+    assert result["registry"].run_step_budget == 500
+
+
+def test_tmp_stores_constructs_only_requested_stores(tmp_stores, monkeypatch):
+    from contract import sqlite
+
+    requested = []
+    for field, class_name in [
+        ("ledger", "SQLiteLedgerStore"),
+        ("approvals", "SQLiteApprovalStore"),
+        ("pins", "SQLitePinStore"),
+        ("attempts", "SQLiteAttemptStore"),
+        ("events", "SQLiteOutboxStore"),
+    ]:
+
+        def construct(path, field=field):
+            requested.append((field, path))
+            return path
+
+        monkeypatch.setattr(sqlite, class_name, construct)
+    assert requested == []
+    assert tmp_stores.checkpoints == tmp_stores.database
+    for field in ("ledger", "approvals", "pins", "attempts", "events"):
+        assert getattr(tmp_stores, field) == tmp_stores.database
+    assert requested == [
+        (field, tmp_stores.database)
+        for field in ("ledger", "approvals", "pins", "attempts", "events")
+    ]
+
+
+def test_langgraph_detection_keeps_local_bindings_separate():
+    from tests.arch.test_boundaries import langgraph_execution_calls
+
+    source = """
+from langgraph.graph import StateGraph
+graph = StateGraph(dict).compile()
+def unrelated(graph):
+    graph.invoke({})
+def durable():
+    graph.invoke({})
+"""
+    calls = langgraph_execution_calls(source)
+    assert len(calls) == 1 and calls[0].lineno == 7

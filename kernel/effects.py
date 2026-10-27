@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue, computed_field
 
 from kernel.ids import RunScope
 
@@ -57,13 +57,13 @@ class AgentResult(BaseModel):
 
 class ApprovalRequest(BaseModel):
     approval_id: str
-    scope: "RunScope"
+    scope: RunScope
     target_call_id: str
     tool: str
     args: dict[str, JsonValue]
     args_hash: str
     reason: str = ""
-    expires_at: float
+    expires_at: float | None = None
 
 
 class Decision(BaseModel):
@@ -96,10 +96,15 @@ type Effect = CallLLM | CallTool | AskHuman | RunAgent | Done
 
 class EffectResult(BaseModel):
     effect_id: str
-    status: Literal["ok", "error", "unknown"] = "ok"
     value: JsonValue = None
     error_kind: ErrorKind | None = None
     error: str | None = None
+
+    @computed_field
+    @property
+    def status(self) -> Literal["ok", "error", "unknown"]:
+        """Derived from error_kind; never accepted as independent state."""
+        raise NotImplementedError
 
 
 class ToolFailure(Exception):
@@ -113,6 +118,3 @@ class ModelFailure(Exception):
     def __init__(self, kind: Literal["retryable", "permanent"], message: str):
         super().__init__(message)
         self.kind = kind
-
-
-ApprovalRequest.model_rebuild()

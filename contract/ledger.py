@@ -3,6 +3,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel
 
 from kernel.effects import EffectResult
+from kernel.pipeline import Stage
 from kernel.ports import ToolPort
 
 
@@ -26,6 +27,9 @@ class LedgerStore(Protocol):
 
 
 class LedgerExtension:
+    stage = Stage.LEDGER
+    provides = frozenset({"ledger"})
+
     def __init__(self, store: LedgerStore):
         raise NotImplementedError
 

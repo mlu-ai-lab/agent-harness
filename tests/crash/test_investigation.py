@@ -151,7 +151,7 @@ def test_X6_events_written_before_checkpoint_are_seen_once(
     stream_checker(done["events"], finished=2, dangling=1)
 
 
-@pytest.mark.xfail(strict=True, reason="#8", raises=NotImplementedError)
+@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 def test_X9_run_id_persisted_before_first_effect(tmp_path, crash_runner, fake_service):
     crash_runner("init")
     assert crash_runner("start", crash="after_start")[0] == 9

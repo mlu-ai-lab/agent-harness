@@ -13,11 +13,18 @@ from pathlib import Path
 from agents.toolloop import ToolLoopBrain
 from contract.outbox import Outbox
 from contract.pinning import Pinner
-from contract.sqlite import SQLiteOutboxStore, SQLitePinStore
+from contract.sqlite import (
+    SQLiteApprovalStore,
+    SQLiteAttemptStore,
+    SQLiteLedgerStore,
+    SQLiteOutboxStore,
+    SQLitePinStore,
+)
 from features.skills import SkillLibrary, SkillSource
 from kernel.effects import Decision
 from kernel.ports import Paused
 from ports.agui import AgUiSink
+from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.support import (
     AutoHuman,
@@ -185,7 +192,6 @@ def build(root, runtime, *, observer=None):
     from agents.toolloop import delegate_spec
     from contract.approvals import ApprovalsExtension
     from contract.ledger import LedgerExtension
-    from contract.sqlite import SQLiteApprovalStore, SQLiteLedgerStore
     from features.skills import SkillsExtension
 
     root = Path(root)
@@ -240,11 +246,75 @@ def build(root, runtime, *, observer=None):
         pinner=Pinner(lib, SQLitePinStore(db)),
         observers=[observer or FileObserver(root)],
         extensions=extensions,
+        validator=JsonSchemaValidator(),
+        attempts=SQLiteAttemptStore(db),
     )
     return h, outbox
 
 
-async def step(root, mode, thread, runtime):
+def build_observer(root, runtime):
+    """#10 uses only #2–#6/#8: no skills, AG-UI adapter or tool-loop brain."""
+    from contract.approvals import ApprovalsExtension
+    from kernel.effects import CallLLM, RunAgent
+    from tests.support import ScriptBrain, call, spec
+
+    root = Path(root)
+    db = root / "harness.sqlite"
+    parent = ScriptBrain(
+        [
+            [CallLLM(effect_id="llm:0", messages=[])],
+            [
+                RunAgent(effect_id="agent:0.0", agent="analyst", task="analyse"),
+                RunAgent(effect_id="agent:0.1", agent="fixer", task="approve"),
+                call("data_quality", effect_id="tool:0.2"),
+            ],
+        ],
+        name="investigator",
+        tools=[spec("data_quality")],
+        delegates={"a": "analyst", "f": "fixer"},
+    )
+    analyst = ScriptBrain(
+        [
+            [CallLLM(effect_id="llm:0", messages=[])],
+            [call(effect_id="tool:0.0")],
+            [CallLLM(effect_id="llm:1", messages=[])],
+            [call("query_metrics", effect_id="tool:1.0", args={"by": "channel"})],
+            [CallLLM(effect_id="llm:2", messages=[])],
+            [call("query_metrics", effect_id="tool:2.0", args={"by": "country"})],
+        ],
+        name="analyst",
+        tools=[spec(), object_spec("query_metrics", {"by": {"type": "string"}})],
+    )
+    fixer = ScriptBrain(
+        [[CallLLM(effect_id="llm:0", messages=[])], [call()]],
+        name="fixer",
+        tools=[spec(requires_approval=True)],
+    )
+    log = ExecutionLog(root / "executions.log")
+    model = ScriptedModel(
+        {
+            ("llm:0",): response("root"),
+            ("agent:0.0", "llm:0"): response("a0"),
+            ("agent:0.0", "llm:1"): response("a1"),
+            ("agent:0.0", "llm:2"): response("a2"),
+            ("agent:0.1", "llm:0"): response("f0"),
+        },
+        log,
+    )
+    return host(
+        root,
+        [parent, analyst, fixer],
+        runtime=runtime,
+        model=model,
+        tools=Tools(log=log),
+        observers=[FileObserver(root)],
+        extensions=[ApprovalsExtension(SQLiteApprovalStore(db))],
+        attempts=SQLiteAttemptStore(db),
+        validator=JsonSchemaValidator(),
+    ), None
+
+
+async def step(root, mode, thread, runtime, scenario="investigation"):
     root.mkdir(parents=True, exist_ok=True)
     if mode == "init":
         write_skill(root, "v1")
@@ -253,7 +323,11 @@ async def step(root, mode, thread, runtime):
     if mode == "edit-skill":
         write_skill(root, "v2")
         return {"edited": True}
-    h, outbox = build(root, runtime)
+    h, outbox = (
+        build_observer(root, runtime)
+        if scenario == "observer"
+        else build(root, runtime)
+    )
     saved = root / (thread + ".status.json")
     if mode == "start":
         result = await h.start(thread, "investigator", TASK)
@@ -275,7 +349,7 @@ async def step(root, mode, thread, runtime):
     saved.write_text(result.model_dump_json())
     return {
         "status": result.model_dump(mode="json"),
-        "events": outbox.read(),
+        "events": outbox.read() if outbox is not None else [],
         "observer": [
             json.loads(line)
             for line in (root / "observer.jsonl").read_text().splitlines()

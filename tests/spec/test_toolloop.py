@@ -2,6 +2,9 @@ import pytest
 
 from agents.prompts import load_prompts
 from agents.toolloop import ToolLoopBrain
+from contract.approvals import ApprovalsExtension
+from contract.sqlite import SQLiteApprovalStore
+from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.scenario import ANSWER, GOLDEN_PATHS, TASK, build
 from tests.support import AutoHuman, ScriptedModel, Tools, response, spec
@@ -85,6 +88,12 @@ async def test_U23_final_answer_with_sibling_calls(tmp_path, outcome):
         model=model,
         tools=tools,
         human=AutoHuman(outcome != "denied"),
+        extensions=[
+            ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite"))
+        ]
+        if outcome == "denied"
+        else (),
+        validator=JsonSchemaValidator(),
     ).start("t", "test", "task")
     assert result.result.answer == ("early" if outcome == "ok" else "reconsidered")
     assert len(model.requests) == (1 if outcome == "ok" else 2)
@@ -102,3 +111,15 @@ async def test_A1_full_plain_investigation(
     assert result.result.status == "done" and result.result.answer == ANSWER
     assert len(fake_service.actions()) == len(fake_service.calls()) == 1
     stream_checker(outbox.read(), finished=1)
+
+
+@pytest.mark.xfail(strict=True, reason="#11", raises=NotImplementedError)
+def test_U21_prompt_hash_fixed_raw_byte_vector(tmp_path):
+    # Reverse creation order; hashing sorts the POSIX relative paths.
+    (tmp_path / "system.md").write_bytes(b"system\n")
+    (tmp_path / "nested").mkdir()
+    (tmp_path / "nested" / "é.md").write_bytes("héllo\r\n".encode())
+    assert (
+        load_prompts(tmp_path).hash
+        == "d37da83eb67864a65abe836fd4cf26c20c243f64085a1fa32c6a2bb01968e53d"
+    )

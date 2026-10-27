@@ -13,8 +13,13 @@ class PinStore(Protocol):
         raise NotImplementedError
 
 
+class SkillCatalogue(Protocol):
+    def snapshot(self, names: Sequence[str]) -> Pins:
+        raise NotImplementedError
+
+
 class Pinner:
-    def __init__(self, library, store: PinStore):
+    def __init__(self, library: SkillCatalogue, store: PinStore):
         raise NotImplementedError
 
     def pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:

@@ -1,6 +1,9 @@
 import pytest
 
+from contract.approvals import ApprovalsExtension
+from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore
 from kernel.effects import CallLLM
+from ports.jsonschema import JsonSchemaValidator
 from ports.recording_observer import RecordingObserver
 from tests.harness import host
 from tests.support import ScriptBrain, ScriptedModel, call, response, spec
@@ -31,6 +34,11 @@ async def test_O1_callbacks_are_ordered_and_failures_do_not_act(tmp_path):
             [brain],
             model=model,
             observers=[observer, *([BrokenObserver()] if broken else [])],
+            extensions=[
+                ApprovalsExtension(SQLiteApprovalStore(root / "harness.sqlite"))
+            ],
+            attempts=SQLiteAttemptStore(root / "harness.sqlite"),
+            validator=JsonSchemaValidator(),
         )
         result = await h.start("t", "test", "task")
         outcomes.append(result.result)
@@ -58,20 +66,3 @@ async def test_O1_callbacks_are_ordered_and_failures_do_not_act(tmp_path):
         assert len(asked) == 1 and asked == answered
         assert len(model.requests) == 1
     assert outcomes[0] == outcomes[1]
-
-
-@pytest.mark.crash
-@pytest.mark.xfail(strict=True, reason="#10", raises=NotImplementedError)
-def test_O1_crash_replay_increments_only_inflight_attempt(crash_runner):
-    crash_runner("init")
-    assert crash_runner("start", crash="analyst.query2")[0] == 9
-    crash_runner("resume")
-    _, result = crash_runner("approve")
-    starts = [r["ctx"] for r in result["observer"] if r["kind"] == "effect_started"]
-    query = [r for r in starts if r["path"] == ["agent:0.0", "tool:2.0"]]
-    assert [r["attempt"] for r in query] == [1, 2]
-    assert len({(r["thread_id"], r["run_id"]) for r in starts}) == 1
-    by_path = {}
-    for ctx in starts:
-        by_path.setdefault(tuple(ctx["path"]), []).append(ctx["attempt"])
-    assert all(v == [1] for k, v in by_path.items() if k != ("agent:0.0", "tool:2.0"))

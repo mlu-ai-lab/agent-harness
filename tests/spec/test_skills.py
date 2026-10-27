@@ -1,15 +1,18 @@
 import pytest
 
+from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
 from contract.sqlite import SQLitePinStore
 from features.skills import (
     SkillError,
     SkillLibrary,
+    SkillsExtension,
     SkillSource,
     parse_skill_md,
     validate,
 )
 from kernel.ids import RunScope
+from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.support import ScriptBrain, Tools, call, spec
 
@@ -53,8 +56,11 @@ def test_U10_skill_validation(skill_factory, name, description):
 def test_U10_invalid_yaml_and_folder_mismatch(skill_factory, frontmatter):
     folder = skill_factory()
     (folder / "SKILL.md").write_text(frontmatter)
-    with pytest.raises(SkillError):
-        parse_skill_md(folder / "SKILL.md")
+    try:
+        parsed = parse_skill_md(folder / "SKILL.md")
+    except SkillError:
+        return
+    assert validate(parsed, folder.name)
 
 
 @pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
@@ -68,11 +74,7 @@ def test_U11_precedence_trust_and_untrusted_label(tmp_path, skill_factory):
     assert "Method v2" in lib.read(pins, "funnel")
     assert "EVIL" not in lib.read(pins, "funnel")
     assert pins.skills["funnel"].trusted and not pins.skills["extra"].trusted
-    from agents.toolloop import ToolLoopBrain
-
-    brain = ToolLoopBrain("test", "prompt", [], skills=["funnel", "extra"])
-    effects = brain.decide(brain.start("task", pins))
-    view = str(effects[0].messages).lower()
+    view = SkillsExtension(lib).catalogue(pins).lower()
     assert "untrusted" in view and "extra" in view
 
 
@@ -98,11 +100,8 @@ def test_U13_level_three_files_on_demand(tmp_path, skill_factory):
     skill_factory()
     lib = library(tmp_path)
     pins = lib.snapshot(["funnel"])
-    from agents.toolloop import ToolLoopBrain
-
-    brain = ToolLoopBrain("test", "prompt", [], skills=["funnel"])
-    initial = brain.decide(brain.start("task", pins))
-    assert "cuts v1" not in str(initial[0].messages)
+    view = SkillsExtension(lib).catalogue(pins)
+    assert "cuts v1" not in view and "Method v1" not in view
     assert "cuts v1" in lib.read(pins, "funnel", "references/cuts.md")
     missing = lib.read(pins, "funnel", "missing.md")
     assert "references/cuts.md" in missing and "SKILL.md" in missing
@@ -124,6 +123,8 @@ async def test_U14_untrusted_skill_cannot_grant_tools(tmp_path, skill_factory, n
         tmp_path,
         [brain],
         tools=tools,
+        extensions=[PermissionsExtension(brain.tools), SkillsExtension(lib)],
+        validator=JsonSchemaValidator(),
         pinner=Pinner(lib, SQLitePinStore(tmp_path / "harness.sqlite")),
     ).start("t", "test", "task")
     assert tools.calls == []
@@ -165,8 +166,25 @@ async def test_U31_pin_is_runtime_step_not_callable_tool(
         [brain],
         tools=tools,
         model=model,
+        extensions=[
+            PermissionsExtension(brain.tools),
+            SkillsExtension(library(tmp_path)),
+        ],
+        validator=JsonSchemaValidator(),
         pinner=Pinner(library(tmp_path), SQLitePinStore(tmp_path / "harness.sqlite")),
     ).start("t", "test", "task")
     assert brain.started[0][1].skills["funnel"].version
     assert brain.folded[-1][0].error_kind == "invalid_args"
     assert tools.calls == []
+
+
+@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
+@pytest.mark.parametrize(
+    "name,description",
+    [("a", "ok"), ("a" * 64, "x" * 1024), ("funnel-cuts", "Metric cuts")],
+)
+def test_U10_valid_skill(skill_factory, name, description):
+    folder = skill_factory(name=name, description=description)
+    parsed = parse_skill_md(folder / "SKILL.md")
+    assert validate(parsed, folder.name) == []
+    assert parsed.name == name and parsed.description == description

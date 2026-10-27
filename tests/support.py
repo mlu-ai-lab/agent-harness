@@ -11,8 +11,8 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import ClassVar
 
 from ag_ui.core import Event
@@ -255,12 +255,54 @@ def write_skill(
     return folder
 
 
+@dataclass(frozen=True)
+class SQLiteTestStores:
+    """One WAL file; construct only the store a test explicitly requests."""
+
+    database: Path
+
+    @property
+    def ledger(self):
+        from contract.sqlite import SQLiteLedgerStore
+
+        return SQLiteLedgerStore(self.database)
+
+    @property
+    def approvals(self):
+        from contract.sqlite import SQLiteApprovalStore
+
+        return SQLiteApprovalStore(self.database)
+
+    @property
+    def pins(self):
+        from contract.sqlite import SQLitePinStore
+
+        return SQLitePinStore(self.database)
+
+    @property
+    def attempts(self):
+        from contract.sqlite import SQLiteAttemptStore
+
+        return SQLiteAttemptStore(self.database)
+
+    @property
+    def events(self):
+        from contract.sqlite import SQLiteOutboxStore
+
+        return SQLiteOutboxStore(self.database)
+
+    @property
+    def checkpoints(self):
+        # LangGraph owns the checkpoint store; the host receives this same file.
+        return self.database
+
+
 def stores(root):
     database = Path(root) / "harness.sqlite"
     with sqlite3.connect(database) as db:
         db.execute("pragma journal_mode=WAL")
         db.execute("pragma busy_timeout=5000")
-    return SimpleNamespace(database=database)
+    return SQLiteTestStores(database=database)
 
 
 def check_stream(events, *, finished, dangling=0):
@@ -299,13 +341,28 @@ def check_stream(events, *, finished, dangling=0):
 
 
 def run_process(
-    folder, mode, *, crash=None, thread="investigation", runtime="langgraph"
+    folder,
+    mode,
+    *,
+    crash=None,
+    thread="investigation",
+    runtime="langgraph",
+    scenario="investigation",
 ):
     env = {k: v for k, v in os.environ.items() if k != "CRASH_AT"}
     if crash:
         env["CRASH_AT"] = crash
     process = subprocess.run(
-        [sys.executable, "-m", "tests.scenario", str(folder), mode, thread, runtime],
+        [
+            sys.executable,
+            "-m",
+            "tests.scenario",
+            str(folder),
+            mode,
+            thread,
+            runtime,
+            scenario,
+        ],
         cwd=ROOT,
         env=env,
         capture_output=True,

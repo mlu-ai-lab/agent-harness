@@ -92,7 +92,16 @@ async def test_U17_invalid_args_precede_approval(tmp_path):
     brain = ScriptBrain(
         [[call(args={"value": 42})]], tools=[spec(requires_approval=True)]
     )
-    await host(tmp_path, [brain], tools=tools, human=human).start("t", "test", "task")
+    approval = ExtensionProbe(Stage.APPROVAL, [])
+    approval.provides = frozenset({"approvals"})
+    await host(
+        tmp_path,
+        [brain],
+        tools=tools,
+        human=human,
+        extensions=[approval],
+        validator=JsonSchemaValidator(),
+    ).start("t", "test", "task")
     assert human.requests == tools.calls == []
     assert brain.folded[0][0].error_kind == "invalid_args"
 

@@ -1,9 +1,13 @@
 import pytest
 from pydantic import BaseModel
 
+from contract.approvals import ApprovalsExtension
+from contract.ledger import LedgerExtension
+from contract.sqlite import SQLiteApprovalStore, SQLiteLedgerStore
 from kernel.agent import DelegationError, FailClosed, build_registry, make_agent
 from kernel.batch import StateNotSerialisable
 from kernel.effects import CallLLM, ModelFailure, RunAgent
+from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.support import ScriptBrain, Tools, call, spec
 
@@ -53,9 +57,15 @@ async def test_U18_child_isolation_paths_and_partial_outcome(
         if tool_outcome == "done"
         else ToolFailure("unknown_outcome", "sent, no receipt")
     )
-    await host(tmp_path, [parent, child], tools=tools, model=model, max_steps=3).start(
-        "t", "test", "parent-private-transcript"
-    )
+    await host(
+        tmp_path,
+        [parent, child],
+        tools=tools,
+        model=model,
+        max_steps=3,
+        extensions=[LedgerExtension(SQLiteLedgerStore(tmp_path / "harness.sqlite"))],
+        validator=JsonSchemaValidator(),
+    ).start("t", "test", "parent-private-transcript")
     assert child.started[0][0] == "small task"
     result = parent.folded[0][0]
     assert result.error_kind == "permanent"
@@ -72,7 +82,9 @@ async def test_U19_max_steps_and_run_wide_budget(tmp_path):
     brain = ScriptBrain(
         [[call(effect_id=f"tool:{i}.0")] for i in range(20)], tools=[spec()]
     )
-    result = await host(tmp_path, [brain], max_steps=2).start("t", "test", "task")
+    result = await host(
+        tmp_path, [brain], max_steps=2, validator=JsonSchemaValidator()
+    ).start("t", "test", "task")
     assert result.result.status == "stopped" and result.result.steps == 2
     chain = [
         ScriptBrain(
@@ -91,22 +103,36 @@ async def test_U19_max_steps_and_run_wide_budget(tmp_path):
 
 @pytest.mark.xfail(strict=True, reason="#2", raises=NotImplementedError)
 async def test_U20_json_state_and_sequential_upgrades(tmp_path):
-    upgrades = []
+    from tests.support import ScriptedModel, response
+
+    upgrades, received = [], []
 
     class V3(BaseModel):
         v: int = 3
         turn: int = 0
         task: str = ""
         results: list = []
-        transcript: dict = {"not_messages": 42}
+        transcript: dict = {"not_messages": [42]}
 
     class OldBrain(ScriptBrain):
         State = V3
 
         def start(self, task, pins):
             return V3.model_construct(
-                v=1, turn=0, task=task, results=[], transcript={"not_messages": 42}
+                v=1, turn=0, task=task, results=[], transcript={"not_messages": (42,)}
             )
+
+        def decide(self, state):
+            received.append(state)
+            assert isinstance(state, V3) and state.v == 3
+            assert state.transcript == {"not_messages": [42]}
+            assert state.model_dump(mode="json")["transcript"] == {"not_messages": [42]}
+            return super().decide(state)
+
+        def fold(self, state, effects, results):
+            received.append(state)
+            assert state.transcript == {"not_messages": [42]}
+            return super().fold(state, effects, results)
 
     def upgrade(v):
         def apply(state):
@@ -115,14 +141,13 @@ async def test_U20_json_state_and_sequential_upgrades(tmp_path):
 
         return apply
 
-    brain = OldBrain([[call()]], tools=[spec()])
+    brain = OldBrain([[CallLLM(effect_id="llm:0", messages=[])]])
     brain.upgrades = {1: upgrade(1), 2: upgrade(2)}
-    done = await host(tmp_path, [brain]).start("t", "test", "task")
-    assert done.result.status == "done"
-    assert upgrades == [1, 2]
-    state = brain.State(v=3)
-    assert brain.State.model_validate_json(state.model_dump_json()) == state
-    assert state.transcript == {"not_messages": 42}
+    model = ScriptedModel({("llm:0",): response("ok")})
+    done = await host(tmp_path, [brain], model=model).start("t", "test", "task")
+    assert done.result.status == "done" and upgrades == [1, 2]
+    assert len(received) == 3  # decide, fold, decide
+    assert all(state.transcript == {"not_messages": [42]} for state in received)
 
 
 @pytest.mark.xfail(strict=True, reason="#2", raises=NotImplementedError)
@@ -151,7 +176,15 @@ def test_U29_registry_rejects_missing_target_and_cycle(cycle):
 @pytest.mark.xfail(strict=True, reason="#8", raises=NotImplementedError)
 async def test_U30_start_refuses_paused_thread(tmp_path):
     brain = ScriptBrain([[call()]], tools=[spec(requires_approval=True)])
-    h = host(tmp_path, [brain], runtime="langgraph")
+    h = host(
+        tmp_path,
+        [brain],
+        runtime="langgraph",
+        extensions=[
+            ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite"))
+        ],
+        validator=JsonSchemaValidator(),
+    )
     paused = await h.start("t", "test", "one")
     from kernel.ports import Paused
 
@@ -196,3 +229,23 @@ async def test_U1_effect_ids_are_positional_and_defaults_are_safe():
         and tool.max_attempts == 1
         and tool.approval_ttl_s == 3600
     )
+
+
+@pytest.mark.xfail(strict=True, reason="#2", raises=NotImplementedError)
+@pytest.mark.parametrize(
+    "kind,status",
+    [
+        (None, "ok"),
+        ("invalid_args", "error"),
+        ("retryable", "error"),
+        ("permanent", "error"),
+        ("unknown_outcome", "unknown"),
+    ],
+)
+def test_U1_effect_result_status_is_derived(kind, status):
+    from kernel.effects import EffectResult
+
+    result = EffectResult(effect_id="tool:0.0", error_kind=kind)
+    assert "status" not in EffectResult.model_fields
+    assert result.status == status
+    assert result.model_dump(mode="json")["status"] == status

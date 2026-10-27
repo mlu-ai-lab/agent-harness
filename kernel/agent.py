@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from kernel.brain import Brain
 from kernel.pipeline import Extension
@@ -18,6 +19,7 @@ class Agent:
     extensions: Sequence[Extension]
 
 
+@dataclass
 class Registry:
     agents: dict[str, Agent]
     run_step_budget: int
