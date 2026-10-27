@@ -46,7 +46,7 @@ section.step{background:var(--panel);border:1px solid var(--line);border-radius:
 .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px} .box b{display:block;margin-bottom:4px;font-size:15px}
 footer{margin-top:36px;font-size:14px;color:var(--muted)}
 </style></head><body><main>
-<p style="background:#fbefdc;color:#7a4500;border-radius:8px;padding:8px 12px"><b>Roles changed 26 Oct 2026:</b> Pi implements, Claude Code reviews every PR and coordinates, Codex writes T0. Where this page says otherwise, <code>AGENTS.md</code> and <code>docs/prompts/</code> win.</p>
+<p style="background:#fbefdc;color:#7a4500;border-radius:8px;padding:8px 12px"><b>Roles changed 26–27 Oct 2026:</b> Pi implements (Orca's default agent; <code>gpt-6-luna</code> by default, <code>gpt-6.1-sol</code> for kernel/contract tickets), Claude Code grills, writes tickets, reviews every PR and coordinates, Codex writes T0. Doppler uses <code>incubator/dev</code>. For exact steps follow <code>docs/RUNBOOK.md</code>; where this page says otherwise, <code>docs/RUNBOOK.md</code>, <code>AGENTS.md</code> and <code>docs/prompts/</code> win.</p>
 <span class="pill">Build workflow · 25 Oct 2026 · Orca v1.4.219 + Claude Code (+ Codex, Pi) + Matt Pocock's skills</span>
 <h1>Building the harness: the end-to-end workflow</h1>
 
@@ -223,7 +223,7 @@ jobs:
 <tr><td><b>Pi</b></td><td>Spikes and small, tightly scoped tickets</td><td>No sub-agents or plan mode, and no permission prompts. Keep it off kernel tickets; use a container if unattended</td></tr>
 </tbody></table></div>
 <p>Rules: one agent per ticket and worktree; the PR says which agent wrote it; the crash suite gates every merge. All agents read <code>AGENTS.md</code>; <code>CLAUDE.md</code> just imports it.</p>
-<div class="cmd"><div class="clabel">Pocock's skills for Codex or Pi (editable copies; check npx skills --help for agent names)</div><pre><code>npx skills@latest add mattpocock/skills -a &lt;agent&gt;</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+<div class="cmd"><div class="clabel">Pocock's skills for Codex or Pi (editable copies; check npx skills --help for agent names)</div><pre><code>npx skills@latest add mattpocock/skills -g -a pi -a codex</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
 <div class="cmd"><div class="clabel">Cross-review prompt for Codex after a kernel ticket</div><pre><code>Review this PR&#x27;s diff against prd.md section 4 invariants and the ticket&#x27;s acceptance tests. Report findings by severity only; don&#x27;t edit anything.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
 <p class="muted">Some skills run sub-agents (<code>/code-review</code>, <code>/implement-spec</code>), so they may behave differently in Pi, which has none.</p>
 
@@ -250,19 +250,19 @@ orca skills get orchestration --full        # the current guide and flags for yo
 <section class="step">
   <div class="shead"><span class="n">Orch 2</span><h3>Start a coordinator</h3><span class="who w-you">You</span><span class="who w-cc">Claude Code</span></div>
   <p>Open Claude Code in the <b>main</b> worktree and give it this prompt (edit the milestone):</p>
-  <div class="cmd"><div class="clabel">Coordinator prompt</div><pre><code>You are the coordinator for milestone M1. Don&#x27;t write or edit code yourself.
-1. Run `orca skills get orchestration --full` and follow it for exact flags.
-2. Create a Run: objective &quot;M1 · Postgres, model port, tracing&quot;.
-3. Source of truth: open GitHub issues labelled M1 (`gh issue list --label M1`). A ticket is ready only when every issue it&#x27;s blocked by is closed. Never invent dependencies.
-4. For each ready ticket without a task (max 3 workers running at once):
+  <div class="cmd"><div class="clabel">Coordinator prompt (current copy: docs/prompts/coordinator.md)</div><pre><code>First run `orca skills get orchestration --full` and use its command names; they change between Orca versions.
+You are the coordinator for milestone M1. Don&#x27;t write or edit code yourself.
+1. Create a Run: objective &quot;M1 · Postgres, model port, tracing&quot;.
+2. Source of truth: open GitHub issues labelled M1 (`gh issue list --label M1`). A ticket is ready only when every issue it&#x27;s blocked by is closed. Never invent dependencies.
+3. For each ready ticket without a task (max 3 workers running at once):
    - task-create with spec: &quot;Implement GitHub issue #&lt;n&gt; (spec IDs …). Follow AGENTS.md: test first, own test DB, crash suite green, open a PR, say which agent wrote it, don&#x27;t merge.&quot;
-   - worker-start in a new child worktree named issue-&lt;n&gt;-&lt;slug&gt;, with --setup run and Claude Code as the agent.
-5. Loop on `check --wait --types worker_done,escalation,question --timeout-ms 900000 --json`; ack each delivery after handling it.
+   - worker-start in a new child worktree named issue-&lt;n&gt;-&lt;slug&gt;, with --setup run and Pi as the agent.
+4. Loop on `check --wait --types worker_done,escalation,question --timeout-ms 900000 --json`; ack each delivery after handling it.
    - question: answer only if prd.md clearly settles it (quote the section); otherwise create a gate and tell me.
    - worker_done succeeded: create a review-only task for Codex in the current worktree: &quot;Review PR #&lt;n&gt; with `gh pr diff &lt;n&gt;` against prd.md section 4 invariants and the ticket&#x27;s acceptance tests. Report findings by severity; don&#x27;t edit.&quot; Post the findings as a PR comment.
    - worker_done failed: read its output with worker-read, then retry once with --retry-of, or open a gate for me.
    - release finished workers with worker-release.
-6. Never merge, never reset orchestration state. When no tickets are ready or running, summarise: PRs waiting for me, gates open, failures.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
+5. Never merge, never reset orchestration state. When no tickets are ready or running, summarise: PRs waiting for me, gates open, failures.</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
 </section>
 <section class="step">
   <div class="shead"><span class="n">Orch 3</span><h3>While it runs</h3><span class="who w-you">You</span><span class="who w-orca">Orca</span></div>

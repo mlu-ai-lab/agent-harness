@@ -31,8 +31,16 @@ The spec is `prd.md`. Read sections 0–5 before any task. Each GitHub ticket na
 
 Prompts for each role are in `docs/prompts/`.
 
+## Models
+- **Pi**: `gpt-6-luna`, medium effort, by default. Use `gpt-6.1-sol` for kernel and contract tickets and for any ticket that fails review twice; the ticket says which (kernel and contract tickets carry the line `Model: gpt-6.1-sol`).
+- **Claude Code**: Opus (`--model opus`) for grilling, tickets and reviews.
+- **Codex**: its strongest coding model, for T0.
+
 ## Working in Orca
 - One GitHub issue = one Orca worktree, named `issue-<n>-<slug>`. Create it from the issue.
+- Orca's default agent is Pi: a worktree created without `--agent` starts Pi. Grilling, tickets and reviews must pick Claude explicitly.
+- Keep Orca on one version during a milestone; update only between milestones.
+- Pocock's skills are installed globally (`-g`) for Pi, Codex and Claude Code only.
 - Every new worktree runs `scripts.setup` from `orca.yaml`: `uv sync` and `doppler setup` (reads `doppler.yaml`); from M1 also `./scripts/worktree-db.sh`, which writes `TEST_DATABASE_URL` to `.env.test`.
 - Secrets come only from Doppler: run anything that needs keys as `doppler run -- <command>`. Never write keys to files. M0 needs none (scripted models).
 - GitHub issues are the only dependency graph. Start a ticket only when every issue blocking it is closed.
