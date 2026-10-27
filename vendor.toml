@@ -10,3 +10,21 @@
 # version   = "pydantic-ai-harness 0.61.0"
 # commit    = "<sha>"
 # licence   = "MIT"
+
+[[file]]
+path = "tests/support.py"
+mode = "adapted"
+source = "https://github.com/mlu-ai/agent-harness"
+upstream = "reference/prototype/step8/impl/world.py"
+version = "step8"
+commit = "83fab9e"
+licence = "NOASSERTION (repository-owned reference)"
+
+[[file]]
+path = "tests/scenario.py"
+mode = "adapted"
+source = "https://github.com/mlu-ai/agent-harness"
+upstream = "reference/prototype/step8/acceptance.py"
+version = "step8"
+commit = "83fab9e"
+licence = "NOASSERTION (repository-owned reference)"

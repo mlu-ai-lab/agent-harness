@@ -21,6 +21,8 @@ dev = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+pythonpath = ["."]
+addopts = "--strict-markers"
 testpaths = ["tests"]
 markers = [
     "spec: protected spec tests",

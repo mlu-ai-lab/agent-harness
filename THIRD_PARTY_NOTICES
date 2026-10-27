@@ -1,0 +1,8 @@
+T0 test fixture provenance
+
+The test doubles and investigation scenario in tests/support.py and
+tests/scenario.py adapt the design of this repository's own
+reference/prototype/step8 at commit 83fab9e. They are rewritten against the
+M0 ports and do not import reference code. No external third-party source
+was copied. The repository does not declare a source licence; this notice
+does not grant or infer one. Dependencies retain their own licences.
