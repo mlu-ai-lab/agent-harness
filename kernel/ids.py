@@ -8,20 +8,20 @@ class RunScope(BaseModel):
 
 
 def llm_id(turn: int) -> str:
-    raise NotImplementedError
+    return f"llm:{turn}"
 
 
 def tool_id(turn: int, index: int) -> str:
-    raise NotImplementedError
+    return f"tool:{turn}.{index}"
 
 
 def agent_id(turn: int, index: int) -> str:
-    raise NotImplementedError
+    return f"agent:{turn}.{index}"
 
 
 def ask_id(tool_effect_id: str, number: int) -> str:
-    raise NotImplementedError
+    return f"{tool_effect_id}/ask:{number}"
 
 
 def child_path(parent: tuple[str, ...], effect_id: str) -> tuple[str, ...]:
-    raise NotImplementedError
+    return (*parent, effect_id)

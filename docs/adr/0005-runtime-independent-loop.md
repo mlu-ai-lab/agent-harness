@@ -1,0 +1,3 @@
+# 0005 · Runtime-independent loop and joined batches
+
+The kernel owns the decide → batch → fold loop and state upgrades; hosts supply a `Runtime`, so durable adapters can reuse the loop without importing an engine into the kernel. Batches validate before dispatch and join every registered sibling before propagating an error or pause, because cancelling siblings on the first exception could leave their outcomes unobserved. Plain execution rejects unwired extension guarantees and requires an injected argument validator before calling a tool; subsequent tickets replace those explicit gaps rather than silently bypassing safeguards.

@@ -242,7 +242,6 @@ async def test_U28_expired_answer_stale_but_recorded_decision_survives(
     assert isinstance(done, Finished)
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
 async def test_U24_non_json_effect_result_is_rejected():
     from kernel.batch import BrainError, run_batch
     from kernel.effects import EffectResult
