@@ -1,7 +1,7 @@
 """One journey variant in one fresh process, through the harness's public API.
 
 Run by verify.py as:
-    uv run --no-sync python .claude/skills/verify-agent-harness/scripts/drive.py <journey> <variant> <scratch-dir>
+    uv run --no-sync python .claude/skills/verify-agent-harness/scripts/drive.py <journey> <variant> <scratch-dir> [step]
 with the repo root as cwd and on PYTHONPATH. Prints one JSON object on its last stdout line.
 A public component that is still a T0 stub prints {"stub": "NotImplementedError", ...},
 the same convention as tests/scenario.py.
@@ -27,15 +27,17 @@ from kernel.effects import (
     ToolFailure,
     ToolSpec,
 )
-from kernel.ids import RunScope
+from kernel.ids import RunScope, idempotency_key
 from runtimes.plain import PlainHost
 from tests.support import (
     AutoHuman,
     ExecutionLog,
+    FakeService,
     ScriptBrain,
     ScriptedModel,
     Tools,
     call,
+    crash_at,
     response,
 )
 
@@ -261,6 +263,66 @@ async def fail_closed(variant, scratch):
     return {"make_agent": out}
 
 
+# ---- ledger -----------------------------------------------------------------
+
+
+class CampaignTools:
+    """The external campaign API behind ToolPort; logs every call that reaches it."""
+
+    def __init__(self, scratch):
+        self.service = FakeService(scratch / "service.sqlite")
+        self.log = ExecutionLog(scratch / "tool-calls.jsonl")
+
+    async def run(self, call, ctx):
+        self.log.append(
+            json.dumps({"key": ctx.idempotency_key, "attempt": ctx.attempt})
+        )
+        result = self.service.commit(ctx.idempotency_key, call.args["campaign"])
+        crash_at("ledger.after_commit")
+        return result
+
+
+async def ledger(variant, scratch, step):
+    """One entry into a write tool's durable step; `run` first, then `resume`.
+
+    Plays the durable runtime until LangGraphHost (#8) lands: the run id is saved
+    before any effect and read back on resume, the step counts its attempt first,
+    and the tool runs in `ToolStep`, the step body every host calls (ADR 0009).
+    """
+    from contract.ledger import LedgerExtension
+    from contract.sqlite import SQLiteAttemptStore, SQLiteLedgerStore
+    from kernel.steps import ToolStep
+
+    risk, idempotent = {
+        "irreversible": ("irreversible", False),
+        "idempotent": ("write", True),
+    }[variant]
+    pause = tool("pause_campaign", risk=risk, idempotent=idempotent)
+    effect = call("pause_campaign", args={"campaign": "spring_promo"})
+    database = scratch / "harness.sqlite"
+    store = SQLiteLedgerStore(database)
+    agent = make_agent(
+        ScriptBrain([[effect]], name="fixer", tools=[pause]),
+        extensions=[LedgerExtension(store)],
+    )
+    run_file = scratch / "run.json"
+    if step == "run":
+        run_file.write_text(json.dumps({"run_id": "run-1"}))
+    run_id = json.loads(run_file.read_text())["run_id"]
+    scope = RunScope(thread_id=THREAD, run_id=run_id, path=("tool:0.0",))
+    attempt = SQLiteAttemptStore(database).increment(scope)
+    result = await ToolStep(CampaignTools(scratch), agent.extensions).run(
+        effect, scope, pause, attempt
+    )
+    entry = store.get(idempotency_key(scope))
+    return {
+        "result": result.model_dump(mode="json"),
+        "attempt": attempt,
+        "key": idempotency_key(scope),
+        "ledger": None if entry is None else entry.model_dump(mode="json"),
+    }
+
+
 # ---- probe (doctor) ---------------------------------------------------------
 
 
@@ -325,20 +387,21 @@ JOURNEYS = {
     "human": human,
     "tools": tools,
     "fail-closed": fail_closed,
+    "ledger": ledger,
     "probe": probe,
 }
 
 
-def main(journey, variant, scratch):
+def main(journey, variant, scratch, *step):
     scratch = Path(scratch)
     scratch.mkdir(parents=True, exist_ok=True)
-    result = JOURNEYS[journey](variant, scratch)
+    result = JOURNEYS[journey](variant, scratch, *step)
     return asyncio.run(result) if asyncio.iscoroutine(result) else result
 
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main(*sys.argv[1:4])))
+        print(json.dumps(main(*sys.argv[1:])))
     except NotImplementedError as error:
         frame = traceback.extract_tb(error.__traceback__)[-1]
         where = f"{Path(frame.filename).resolve().relative_to(Path.cwd())}:{frame.name}"

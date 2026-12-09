@@ -411,6 +411,77 @@ def investigation(run_id, variant, opts):
     return r.finish({"answer_expected": answer})
 
 
+def ledger(run_id, variant, opts):
+    """Kill a write tool after its side effect, resume in a fresh process (C1, inv 6)."""
+    r = Run(run_id, f"ledger.{variant}")
+
+    def step(mode, env=None):
+        return r.step(
+            mode, py(str(DRIVE), "ledger", variant, str(r.scratch), mode), env
+        )
+
+    code, _ = step("run", {"CRASH_AT": "ledger.after_commit"})
+    if r.stub or not r.check("run killed after the commit (exit 9)", code == 9, code):
+        return r.finish()
+    first = service_calls(r.scratch)
+    r.check("the service committed once before the kill", len(first) == 1, first)
+    r.check(
+        "ledger holds the key as started",
+        ledger_rows(r.scratch) == [(k, "started") for k in first],
+        ledger_rows(r.scratch),
+    )
+    code, res = step("resume")
+    if r.stub or not r.check("resume exit 0", code == 0, code) or res is None:
+        return r.finish()
+    key, result = res["key"], res["result"]
+    calls, actions = service_calls(r.scratch), service_actions(r.scratch)
+    r.check("resume is the step's attempt 2", res["attempt"] == 2, res["attempt"])
+    r.check("one campaign action", actions == [(key, "spring_promo")], actions)
+    if variant == "idempotent":
+        r.check(
+            "rerun with the same key (the service deduped)",
+            calls == [key, key],
+            calls,
+        )
+        r.check(
+            "result is the tool's value",
+            result.get("value") == "paused spring_promo",
+            result,
+        )
+        r.check(
+            "ledger done", (res["ledger"] or {}).get("status") == "done", res["ledger"]
+        )
+    else:
+        r.check("tool not run again", calls == [key], calls)
+        r.check(
+            "result is unknown_outcome",
+            result.get("error_kind") == "unknown_outcome",
+            result,
+        )
+        r.check(
+            "ledger still started",
+            (res["ledger"] or {}).get("status") == "started",
+            res["ledger"],
+        )
+    return r.finish()
+
+
+def ledger_rows(scratch):
+    db = scratch / "harness.sqlite"
+    if not db.exists():
+        return []
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        return conn.execute("select key, status from ledger order by key").fetchall()
+
+
+def service_calls(scratch):
+    db = scratch / "service.sqlite"
+    if not db.exists():
+        return []
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        return [row[0] for row in conn.execute("select key from calls order by rowid")]
+
+
 def service_actions(scratch):
     db = scratch / "service.sqlite"
     if not db.exists():
@@ -427,6 +498,7 @@ JOURNEYS = {
         ["make-agent", "registry"],
         simple("fail-closed", check_fail_closed),
     ),
+    "ledger": (["irreversible", "idempotent"], ledger),
     "investigation": (["approve"], investigation),
 }
 

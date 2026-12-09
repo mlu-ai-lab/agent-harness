@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -20,9 +21,22 @@ class SQLiteApprovalStore(ApprovalStore):
 
 def _connect(path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(path, timeout=30, isolation_level=None)
-    db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA busy_timeout=30000")
-    return db
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            return db
+        except sqlite3.OperationalError as error:
+            # Two first opens of a new file can both hold the read lock while each
+            # wants the write lock to switch to WAL; SQLite then returns BUSY at once
+            # instead of waiting (its deadlock rule), so rerun it once ours is dropped.
+            if error.sqlite_errorcode != sqlite3.SQLITE_BUSY or (
+                time.monotonic() > deadline
+            ):
+                db.close()
+                raise
+            time.sleep(0.01)
 
 
 def _scope_key(scope: RunScope) -> tuple[str, str, str]:
