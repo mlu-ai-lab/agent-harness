@@ -15,9 +15,12 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest>=8",
-    "pytest-asyncio>=0.24",
-    "hypothesis>=6",
+    # Exact pins: lint, format and type results must not drift between machines and CI.
+    "pytest==9.1.1",
+    "pytest-asyncio==1.4.1",
+    "hypothesis==6.170.11",
+    "ruff==0.17.6",
+    "ty==1.3.0",
 ]
 
 [tool.pytest.ini_options]
@@ -36,3 +39,18 @@ markers = [
 
 [tool.uv]
 package = false
+
+[tool.ruff]
+target-version = "py314"
+# reference/ is read-only prototype code (AGENTS.md); never linted or reformatted.
+extend-exclude = ["reference"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+# E501: the formatter owns line length; long strings and comments are left alone.
+ignore = ["E501"]
+# The spec prose uses en dashes for ranges ("sections 0–5").
+allowed-confusables = ["–"]
+
+[tool.ty.src]
+exclude = ["reference"]
