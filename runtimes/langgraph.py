@@ -27,6 +27,7 @@ Three things LangGraph doesn't give on its own, and how this module adds them:
 
 import asyncio
 import fcntl
+import json
 import os
 import re
 import time
@@ -140,8 +141,11 @@ class LangGraphHost(Host):
         )
         self.fence = _Fence(database)
         self.segments = _Segments(database)
+        self.answers = _Answers(database)
         # Questions asked in the invocation running each thread (one, by the fence).
         self.asked: dict[str, dict[str, Interrupt]] = {}
+        # When each delivered answer arrived, by approval id, for that invocation.
+        self.received: dict[str, dict[str, float]] = {}
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         """Start a new run; refused while the thread's run is paused or was killed.
@@ -175,7 +179,10 @@ class LangGraphHost(Host):
         """Continue a paused or killed run; answers apply by interrupt id.
 
         An answer for an id that isn't open is ignored, so sending the same
-        answers twice is harmless. Unanswered questions are asked again.
+        answers twice is harmless. Unanswered questions are asked again. Typed
+        answers are saved with their arrival time before the run continues, so
+        a kill while they are being recorded loses none of them, and expiry is
+        judged by when they arrived, not when a replay reads them (C2).
         """
         with self.fence.hold(thread_id), self._saver() as saver:
             graph = self._graph(saver)
@@ -183,12 +190,20 @@ class LangGraphHost(Host):
             if not state.next:
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
             ids = {_request(i).approval_id: i.id for i in state.interrupts}
-            resume = {
-                ids[key]: _wire(value) for key, value in answers.items() if key in ids
-            }
-            return await self._invoke(
-                graph, thread_id, Command(resume=resume), self.segments.next(thread_id)
-            )
+            given = {key: value for key, value in answers.items() if key in ids}
+            saved = self.answers.deliver(thread_id, ids, given, time.time())
+            resume = {ids[key]: _wire(value) for key, value in given.items()}
+            resume |= {ids[key]: answer for key, (answer, _) in saved.items()}
+            self.received[thread_id] = {key: at for key, (_, at) in saved.items()}
+            try:
+                return await self._invoke(
+                    graph,
+                    thread_id,
+                    Command(resume=resume),
+                    self.segments.next(thread_id),
+                )
+            finally:
+                del self.received[thread_id]
 
     async def _invoke(
         self, graph: Pregel, thread_id: str, input: object, segment: int
@@ -323,6 +338,7 @@ class _Runtime:
     def _ask(self, effect: AskHuman) -> Awaitable[EffectResult]:
         scope = self._scope(effect.effect_id)
         asked = self.host.asked[scope.thread_id]
+        received = self.host.received.get(scope.thread_id, {})
 
         async def stamp() -> JsonValue:
             return self.desk.stamp(effect, time.time()).model_dump(mode="json")
@@ -335,7 +351,10 @@ class _Runtime:
             request = emitted.request.model_dump(mode="json")
             answer: Decision | None = None
             # The store answers first; an untyped answer leaves the question open.
-            while (result := self.desk.settle(emitted, answer, time.time())) is None:
+            arrived = received.get(emitted.request.approval_id)
+            while (
+                result := self.desk.settle(emitted, answer, arrived or time.time())
+            ) is None:
                 try:
                     answer = interrupt(request, response_schema=_Answer)
                 except GraphInterrupt as pause:
@@ -457,6 +476,63 @@ class _Segments:
                 (thread_id,),
             ).fetchone()
         return segment
+
+
+class _Answers:
+    """Typed answers delivered to a thread's open questions, with their arrival time.
+
+    Saved before the run continues and replayed by every later resume until
+    their question closes; LangGraph keeps a resume value only in memory.
+    """
+
+    def __init__(self, database: Path):
+        self.database = database
+        with closing(_connect(database)) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS langgraph_answers (thread_id TEXT NOT NULL,"
+                " approval_id TEXT NOT NULL, answer TEXT NOT NULL, received_at REAL"
+                " NOT NULL, PRIMARY KEY (thread_id, approval_id))"
+            )
+
+    def deliver(
+        self,
+        thread_id: str,
+        open_ids: Mapping[str, str],
+        given: Mapping[str, object],
+        now: float,
+    ) -> dict[str, tuple[JsonValue, float]]:
+        """Save `given`'s typed answers; every saved answer to a question still open."""
+        typed = []
+        for approval_id, answer in given.items():
+            try:
+                decision = _Answer.model_validate(_wire(answer))
+            except ValidationError:
+                continue  # sent on as is, for the response schema to reject
+            typed.append((thread_id, approval_id, decision.model_dump_json(), now))
+        with closing(_connect(self.database)) as db:
+            db.isolation_level = "DEFERRED"  # one transaction
+            with db:
+                db.executemany(
+                    "INSERT INTO langgraph_answers VALUES (?, ?, ?, ?) ON CONFLICT"
+                    " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
+                    " received_at = excluded.received_at",
+                    typed,
+                )
+                rows = db.execute(
+                    "SELECT approval_id, answer, received_at FROM langgraph_answers"
+                    " WHERE thread_id = ?",
+                    (thread_id,),
+                ).fetchall()
+                closed = [(thread_id, a) for a, _, _ in rows if a not in open_ids]
+                db.executemany(
+                    "DELETE FROM langgraph_answers WHERE thread_id = ? AND approval_id = ?",
+                    closed,
+                )
+        return {
+            approval_id: (json.loads(answer), at)
+            for approval_id, answer, at in rows
+            if approval_id in open_ids
+        }
 
 
 def _task(path: tuple[str, ...], body: Callable[[], Awaitable[JsonValue]]):

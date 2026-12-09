@@ -86,6 +86,20 @@ class Answering(ScriptBrain):
         return [Done(answer=answers)]
 
 
+class CrashAfterRecord:
+    """The approval store, killed right after it records its first decision."""
+
+    def __init__(self, store):
+        self.store = store
+
+    def get(self, scope):
+        return self.store.get(scope)
+
+    def put(self, scope, decision):
+        self.store.put(scope, decision)
+        crash_at("recorded")
+
+
 class RunIdPinner:
     """The first step of every run: records the run id it was given, then may be killed."""
 
@@ -113,7 +127,7 @@ def build(folder: Path, scenario: str) -> LangGraphHost:
     db = stores(folder).database
     log = ExecutionLog(folder / "executions.log")
     ledger = LedgerExtension(SQLiteLedgerStore(db))
-    approvals = ApprovalsExtension(SQLiteApprovalStore(db))
+    approvals = ApprovalsExtension(CrashAfterRecord(SQLiteApprovalStore(db)))
     commit = spec("commit", risk="write", idempotent=True)
     gated = spec("commit", risk="write", idempotent=True, requires_approval=True)
     pinner, waits = None, {}

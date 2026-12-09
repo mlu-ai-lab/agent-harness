@@ -423,6 +423,22 @@ def test_parallel_children_pause_once_and_join_after_a_kill(tmp_path):
 
 
 @pytest.mark.crash
+def test_answers_delivered_before_a_kill_are_not_lost(tmp_path):
+    paused = drive(tmp_path, "parallel_approvals", "start")
+    both = approvals(paused)
+    # Killed right after the first of the two answers is recorded.
+    assert (
+        drive(tmp_path, "parallel_approvals", "resume", both, crash="recorded") is None
+    )
+    done = drive(tmp_path, "parallel_approvals", "resume")
+    assert done["status"]["result"]["answer"] == [
+        ["left via /agent:0.0/tool:0.0"],
+        ["right via /agent:0.1/tool:0.0"],
+    ]
+    assert done["status"]["run_id"] == paused["status"]["run_id"]
+
+
+@pytest.mark.crash
 def test_a_kill_before_any_effect_keeps_the_run_id(tmp_path):
     assert drive(tmp_path, "first_step", "start", crash="pin") is None
     done = drive(tmp_path, "first_step", "resume")
