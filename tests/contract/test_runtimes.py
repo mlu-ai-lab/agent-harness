@@ -45,7 +45,7 @@ def normalise_events(events):
     return [walk(e) for e in filtered]
 
 
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
+@pytest.mark.xfail(strict=True, reason="#12")
 def test_R1_plain_and_durable_runtime_contract(tmp_path, stream_checker):
     outputs = []
     for runtime in ("plain", "langgraph"):

@@ -107,8 +107,12 @@ class SkillsExtension:
     def __init__(self, library: SkillLibrary):
         self.library = library
 
-    def catalogue(self, pins: Pins) -> str:
-        """Pure level-one model-view text, labelled by trust; no file bodies."""
+    @staticmethod
+    def catalogue(pins: Pins) -> str:
+        """Pure level-one model-view text, labelled by trust; no file bodies.
+
+        Static, so a brain builds it from its pins without the extension.
+        """
         if not pins.skills:
             return ""
         lines = ["<skills>"]

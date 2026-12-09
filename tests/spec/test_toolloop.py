@@ -10,7 +10,6 @@ from tests.scenario import ANSWER, GOLDEN_PATHS, TASK, build
 from tests.support import AutoHuman, ScriptedModel, Tools, response, spec
 
 
-@pytest.mark.xfail(strict=True, reason="#11", raises=NotImplementedError)
 def test_U21_prompt_files_and_hash(tmp_path):
     folder = tmp_path / "prompts"
     folder.mkdir()
@@ -35,7 +34,6 @@ def test_U21_prompt_files_and_hash(tmp_path):
     assert load_prompts(folder).hash != first.hash
 
 
-@pytest.mark.xfail(strict=True, reason="#11", raises=NotImplementedError)
 async def test_U22_golden_effect_paths(tmp_path, skill_factory):
     from ports.recording_observer import RecordingObserver
 
@@ -57,7 +55,6 @@ async def test_U22_golden_effect_paths(tmp_path, skill_factory):
         ]
 
 
-@pytest.mark.xfail(strict=True, reason="#11", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "outcome",
     ["ok", "denied", "invalid_args", "retryable", "permanent", "unknown_outcome"],
@@ -100,7 +97,6 @@ async def test_U23_final_answer_with_sibling_calls(tmp_path, outcome):
     assert len(tools.calls) == (0 if outcome == "denied" else 1)
 
 
-@pytest.mark.xfail(strict=True, reason="#11", raises=NotImplementedError)
 async def test_A1_full_plain_investigation(
     tmp_path, skill_factory, fake_service, stream_checker
 ):
@@ -113,7 +109,6 @@ async def test_A1_full_plain_investigation(
     stream_checker(outbox.read(), finished=1)
 
 
-@pytest.mark.xfail(strict=True, reason="#11", raises=NotImplementedError)
 def test_U21_prompt_hash_fixed_raw_byte_vector(tmp_path):
     # Reverse creation order; hashing sorts the POSIX relative paths.
     (tmp_path / "system.md").write_bytes(b"system\n")

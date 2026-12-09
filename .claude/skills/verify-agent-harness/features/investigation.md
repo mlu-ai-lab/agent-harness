@@ -30,8 +30,8 @@ Preconditions:
 
 ## Gotchas
 
-- At 997250f every variant is `PENDING` at `start`: `build()` constructs stubbed components (`ToolLoopBrain`, the SQLite stores, `Outbox`, `SkillLibrary`, `LangGraphHost`). The scenario's stub message is empty, so read doctor's probe for the list. It turns green only when #4–#12 have all landed.
-- `init` succeeds even at 997250f: it only writes the trusted `v1` and untrusted `EVIL` skills. Don't count it as progress.
+- Since #11 (`ToolLoopBrain`) every variant passes: `investigation.langgraph`, `investigation.plain` and both `--crash` variants above. Before #11, `start` was `PENDING` on the stubbed brain.
+- `init` only writes the trusted `v1` and untrusted `EVIL` skills. Don't count it as progress.
 - The exact per-crash counts (only the in-flight query repeats, events seen once, run id never regenerated) are the crash suite's assertions (`uv run pytest -m crash`, X0–X9). This journey proves the user-visible outcome and keeps the evidence. Run both for kernel, contract or runtime changes.
 - Skill pinning across an edit (X5) is driven by hand: `--crash after_llm:/agent:0.0/llm:0`, then `uv run --no-sync python -m tests.scenario <scratch> edit-skill investigation langgraph` before resuming. `verify.py` has no variant for it yet.
 - `approve-tampered` (stale args hash, X2) is also only reachable through the scenario CLI by hand for now.
