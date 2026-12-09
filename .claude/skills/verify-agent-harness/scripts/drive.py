@@ -323,6 +323,98 @@ async def ledger(variant, scratch, step):
     }
 
 
+# ---- subagents ----------------------------------------------------------------
+
+
+class SiblingTools(Tools):
+    """The first-listed child's call waits until the second child's call has run."""
+
+    def __init__(self):
+        super().__init__()
+        self.order, self.second_ran = [], asyncio.Event()
+
+    async def run(self, call, ctx):
+        if ctx.scope.path[0] == "agent:0.0":
+            await self.second_ran.wait()
+        self.calls.append((call, ctx))
+        self.order.append(list(ctx.scope.path))
+        if ctx.scope.path[0] == "agent:0.1":
+            self.second_ran.set()
+        return "result from " + ctx.scope.path[0]
+
+
+async def subagents(variant, scratch):
+    """A parent fans out to sub-agents through build_registry and PlainHost (K4)."""
+    from contract.ledger import LedgerExtension
+    from contract.sqlite import SQLiteLedgerStore
+    from kernel.agent import build_registry
+    from kernel.effects import RunAgent
+    from ports.jsonschema import JsonSchemaValidator
+
+    def delegate(effect_id, agent, task):
+        return RunAgent(effect_id=effect_id, agent=agent, task=task)
+
+    if variant == "parallel":
+        parent = ScriptBrain(
+            [
+                [
+                    delegate("agent:0.0", "analyst", "analyse"),
+                    delegate("agent:0.1", "checker", "check"),
+                ]
+            ],
+            name="investigator",
+            delegates={"a": "analyst", "c": "checker"},
+        )
+        children = [
+            ScriptBrain(
+                [[call("lookup")]], name=name, tools=[tool("lookup")], finish=name
+            )
+            for name in ("analyst", "checker")
+        ]
+        tools, extensions = SiblingTools(), []
+    else:
+        parent = ScriptBrain(
+            [[delegate("agent:0.0", "fixer", "pause spring_promo")]],
+            name="investigator",
+            delegates={"f": "fixer"},
+        )
+        children = [
+            ScriptBrain(
+                [
+                    [call("pause_campaign")],
+                    [call("pause_campaign", effect_id="tool:1.0")],
+                ],
+                name="fixer",
+                tools=[tool("pause_campaign", risk="irreversible")],
+            )
+        ]
+        tools = Tools("paused")
+        extensions = [LedgerExtension(SQLiteLedgerStore(scratch / "harness.sqlite"))]
+    agents = [make_agent(parent)] + [
+        # The stopped variant's fixer has one step for its two batches.
+        make_agent(
+            c, max_steps=2 if variant == "parallel" else 1, extensions=extensions
+        )
+        for c in children
+    ]
+    host = PlainHost(
+        build_registry(agents, run_step_budget=20),
+        model=ScriptedModel({}),
+        tools=tools,
+        validator=JsonSchemaValidator(),
+    )
+    outcome = await host.start(THREAD, "investigator", "the parent's own task")
+    return {
+        "status": finished(outcome),
+        "parent_folded": [
+            [r.model_dump(mode="json") for r in results] for results in parent.folded
+        ],
+        "child_tasks": {c.name: [task for task, _ in c.started] for c in children},
+        "tool_paths": [list(ctx.scope.path) for _, ctx in tools.calls],
+        "finish_order": getattr(tools, "order", []),
+    }
+
+
 # ---- probe (doctor) ---------------------------------------------------------
 
 
@@ -388,6 +480,7 @@ JOURNEYS = {
     "tools": tools,
     "fail-closed": fail_closed,
     "ledger": ledger,
+    "subagents": subagents,
     "probe": probe,
 }
 

@@ -21,7 +21,6 @@ def test_U16_required_guarantees_fail_closed(options):
         make_agent(ScriptBrain(tools=[spec(**options)]))
 
 
-@pytest.mark.xfail(strict=True, reason="#6", raises=NotImplementedError)
 @pytest.mark.parametrize("status", ["stopped", "failed"])
 @pytest.mark.parametrize("tool_outcome", ["done", "unknown_outcome"])
 async def test_U18_child_isolation_paths_and_partial_outcome(
@@ -76,7 +75,6 @@ async def test_U18_child_isolation_paths_and_partial_outcome(
     assert all(s["path"][0] == "agent:0.0" for s in result.value["side_effects"])
 
 
-@pytest.mark.xfail(strict=True, reason="#6", raises=NotImplementedError)
 async def test_U19_max_steps_and_run_wide_budget(tmp_path):
     brain = ScriptBrain(
         [[call(effect_id=f"tool:{i}.0")] for i in range(20)], tools=[spec()]
@@ -159,7 +157,6 @@ async def test_U20_non_json_state_is_a_brain_bug(tmp_path):
         await host(tmp_path, [BadBrain()]).start("t", "test", "task")
 
 
-@pytest.mark.xfail(strict=True, reason="#6", raises=NotImplementedError)
 @pytest.mark.parametrize("cycle", [False, True])
 def test_U29_registry_rejects_missing_target_and_cycle(cycle):
     a = make_agent(ScriptBrain(name="a", delegates={"d": "b"}))
@@ -202,7 +199,6 @@ async def test_U32_model_failure_has_no_kernel_retry(tmp_path, scripted_model, k
     assert len(model.requests) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="#6", raises=NotImplementedError)
 def test_U29_valid_acyclic_registry():
     parent = make_agent(ScriptBrain(name="parent", delegates={"d": "child"}))
     child = make_agent(ScriptBrain(name="child"))

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
-from contract.ledger import LedgerEntry, LedgerStore
+from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
 from kernel.brain import Pins
@@ -79,8 +79,12 @@ class SQLiteOutboxStore(OutboxStore):
         raise NotImplementedError
 
 
-class SQLiteLedgerStore(LedgerStore):
-    """One row per idempotency key; `result` is the EffectResult JSON once done."""
+class SQLiteLedgerStore(LedgerStore, LedgerIndex):
+    """One row per idempotency key; `result` is the EffectResult JSON once done.
+
+    `ledger_scopes` remembers the run scope and tool behind each key, so `under`
+    can list a run's entries by path prefix; the key itself stays the C1 hash.
+    """
 
     def __init__(self, path: Path):
         self.path = path
@@ -90,6 +94,15 @@ class SQLiteLedgerStore(LedgerStore):
                 " status TEXT NOT NULL, result TEXT,"
                 " CHECK ((status = 'started' AND result IS NULL)"
                 " OR (status = 'done' AND result IS NOT NULL)))"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS ledger_scopes (key TEXT PRIMARY KEY,"
+                " thread_id TEXT NOT NULL, run_id TEXT NOT NULL, path TEXT NOT NULL,"
+                " tool TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS ledger_scopes_run"
+                " ON ledger_scopes (thread_id, run_id)"
             )
 
     def get(self, key: str) -> LedgerEntry | None:
@@ -119,6 +132,40 @@ class SQLiteLedgerStore(LedgerStore):
     def clear(self, key: str) -> None:
         with closing(_connect(self.path)) as db:
             db.execute("DELETE FROM ledger WHERE key=? AND status='started'", (key,))
+
+    def record(self, key: str, scope: RunScope, tool: str) -> None:
+        with closing(_connect(self.path)) as db:
+            db.execute(
+                "INSERT OR IGNORE INTO ledger_scopes VALUES (?, ?, ?, ?, ?)",
+                (key, *_scope_key(scope), tool),
+            )
+
+    def under(self, scope: RunScope) -> list[LedgerRecord]:
+        with closing(_connect(self.path)) as db:
+            rows = db.execute(
+                "SELECT s.path, s.tool, l.status, l.result FROM ledger_scopes s"
+                " JOIN ledger l ON l.key = s.key WHERE s.thread_id=? AND s.run_id=?",
+                (scope.thread_id, scope.run_id),
+            ).fetchall()
+        records = []
+        for path, tool, status, result in rows:
+            entry_path = tuple(json.loads(path))
+            # A path prefix, element by element: agent:0.1 never matches agent:0.10.
+            if entry_path[: len(scope.path)] != scope.path:
+                continue
+            records.append(
+                LedgerRecord(
+                    path=entry_path,
+                    tool=tool,
+                    entry=LedgerEntry(
+                        status=status,
+                        result=None
+                        if result is None
+                        else EffectResult.model_validate_json(result),
+                    ),
+                )
+            )
+        return sorted(records, key=lambda record: record.path)
 
 
 class SQLiteAttemptStore(AttemptStore):

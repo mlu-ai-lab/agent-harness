@@ -34,6 +34,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Run a task](./run-a-task.md) | `loop` | yes | — |
 | [Human input on the plain host](./human-input.md) | `human` | yes | — |
 | [Tool calls through the pipeline](./tool-calls.md) | `tools` | pending | #3 |
-| [Fail closed at build time](./fail-closed.md) | `fail-closed` | agent checks yes, registry pending | #6 for the registry |
+| [Fail closed at build time](./fail-closed.md) | `fail-closed` | agent checks yes, registry pending (passes after #6) | — |
 | [Write tools across a crash (ledger)](./ledger.md) | `ledger` | — (added after; passes at e60f80f) | — |
+| [Sub-agents](./subagents.md) | `subagents` | — (added in #6) | — |
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending | #4–#12 |

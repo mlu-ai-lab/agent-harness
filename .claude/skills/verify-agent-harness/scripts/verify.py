@@ -466,6 +466,61 @@ def ledger(run_id, variant, opts):
     return r.finish()
 
 
+def check_subagents(variant, r, res):
+    s, folded = res["status"]["result"], res["parent_folded"]
+    r.check("parent run done", s["status"] == "done", s)
+    r.check("parent folded one batch", len(folded) == 1, len(folded))
+    if not folded:
+        return
+    results = folded[0]
+    if variant == "parallel":
+        r.check(
+            "children got only their task",
+            res["child_tasks"] == {"analyst": ["analyse"], "checker": ["check"]},
+            res["child_tasks"],
+        )
+        r.check(
+            "the second-listed child finished first",
+            [p[0] for p in res["finish_order"]] == ["agent:0.1", "agent:0.0"],
+            res["finish_order"],
+        )
+        r.check(
+            "results joined in listed order",
+            [x["effect_id"] for x in results] == ["agent:0.0", "agent:0.1"],
+            [x["effect_id"] for x in results],
+        )
+        r.check(
+            "each child's answer in its own slot (no swap)",
+            [x["value"]["answer"] for x in results] == ["analyst", "checker"]
+            and all(x["error_kind"] is None for x in results),
+            results,
+        )
+        r.check(
+            "each child's tool call carries its own path",
+            sorted(res["tool_paths"])
+            == [["agent:0.0", "tool:0.0"], ["agent:0.1", "tool:0.0"]],
+            res["tool_paths"],
+        )
+        return
+    child = results[0]
+    r.check("stopped child is permanent", child["error_kind"] == "permanent", child)
+    r.check(
+        "child status stopped", child["value"]["status"] == "stopped", child["value"]
+    )
+    r.check(
+        "side effects from the ledger under the child's path",
+        child["value"]["side_effects"]
+        == [
+            {
+                "path": ["agent:0.0", "tool:0.0"],
+                "tool": "pause_campaign",
+                "status": "done",
+            }
+        ],
+        child["value"]["side_effects"],
+    )
+
+
 def ledger_rows(scratch):
     db = scratch / "harness.sqlite"
     if not db.exists():
@@ -499,6 +554,7 @@ JOURNEYS = {
         simple("fail-closed", check_fail_closed),
     ),
     "ledger": (["irreversible", "idempotent"], ledger),
+    "subagents": (["parallel", "stopped"], simple("subagents", check_subagents)),
     "investigation": (["approve"], investigation),
 }
 
