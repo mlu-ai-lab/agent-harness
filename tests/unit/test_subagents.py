@@ -308,7 +308,7 @@ async def test_a_run_agent_that_bypassed_the_gate_never_runs(tmp_path):
     )
     scope = RunScope(thread_id="t", run_id="r", path=("agent:0.0",))
     with pytest.raises(FailClosed, match="gate"):
-        await step.run(delegate("agent:0.0", "child"), scope)
+        await step.run(delegate("agent:0.0", "child"), scope, 1)
     assert not child.started
 
 
@@ -656,7 +656,7 @@ class DurableRuntime:
             return self._step(
                 key,
                 effect.effect_id,
-                lambda at: self.host.subagents.run(effect, at),
+                lambda at: self.host.subagents.run(effect, at, 1),
                 EffectResult,
             )
         index, self.agent_calls = self.agent_calls, self.agent_calls + 1
@@ -669,7 +669,7 @@ class DurableRuntime:
         at = self.scope.model_copy(
             update={"path": child_path(self.scope.path, effect.effect_id)}
         )
-        result = await self.host.subagents.run(effect, at)
+        result = await self.host.subagents.run(effect, at, 1)
         finished.append(result.model_dump_json())  # in the order children finish
         return result
 

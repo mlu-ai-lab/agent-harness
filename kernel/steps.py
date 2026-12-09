@@ -1,10 +1,12 @@
-"""The bodies of durable steps, shared by every host (ADR 0009, ADR 0010).
+"""The bodies of durable steps, shared by every host (ADR 0009, ADR 0010, ADR 0013).
 
 A host counts the step's attempt as its first action, then calls `ToolStep.run`
 inside the step it saves: ledger → tool through the pipeline's port wrappers,
 with timeouts, classification and the only retry loop (invariant 13) at the tool.
-A sub-agent is one step of its own (invariant 5): the host calls `AgentStep.run`
-inside it, and `AgentStep.start` for the root agent.
+A model call is `ModelStep.run`. A sub-agent is one step of its own (invariant
+5): the host calls `AgentStep.run` inside it, and `AgentStep.start` for the root
+agent. Each body reports its effect to the observers as it starts and finishes,
+so a replayed finished step reports nothing (invariant 18).
 """
 
 import asyncio
@@ -17,27 +19,85 @@ from kernel.agent import Agent, DelegationError, FailClosed, Registry, run_agent
 from kernel.brain import Pins
 from kernel.effects import (
     AgentResult,
+    AskHuman,
+    CallLLM,
     CallTool,
+    Decision,
     EffectResult,
+    ModelFailure,
     RunAgent,
     ToolCall,
     ToolFailure,
     ToolSpec,
 )
 from kernel.ids import RunScope, child_path, idempotency_key
+from kernel.observer import EffectContext, Observers
 from kernel.pipeline import Extension, compose
-from kernel.ports import ArgsValidator, Runtime, ToolContext, ToolPort
+from kernel.ports import (
+    ArgsValidator,
+    ModelPort,
+    ModelRequest,
+    ModelResult,
+    Runtime,
+    ToolContext,
+    ToolPort,
+)
 from kernel.subagents import Delegation, outcome
 
 
+class ModelStep:
+    """A model call through the pipeline's model wrappers; raises `ModelFailure`."""
+
+    def __init__(
+        self,
+        model: ModelPort,
+        extensions: Sequence[Extension],
+        observers: Observers | None = None,
+    ):
+        self.model = compose(list(extensions)).wrap_model(model)
+        self.observers = observers or Observers()
+
+    async def run(self, effect: CallLLM, scope: RunScope, attempt: int) -> ModelResult:
+        watch = EffectContext.at(scope, attempt)
+        self.observers.effect_started(watch, effect)
+        request = ModelRequest(
+            path=scope.path,
+            messages=effect.messages,
+            tools=effect.tools,
+            settings=effect.settings,
+        )
+        try:
+            result = await self.model.complete(request)
+        except ModelFailure as failure:
+            failed = EffectResult(
+                effect_id=effect.effect_id, error_kind=failure.kind, error=str(failure)
+            )
+            self.observers.effect_finished(watch, effect, failed, {})
+            raise
+        # The value the brain folds (kernel/batch.py), so observers see the same.
+        value = EffectResult(
+            effect_id=effect.effect_id, value=result.model_dump(mode="json")
+        )
+        self.observers.effect_finished(watch, effect, value, result.usage)
+        return result
+
+
 class ToolStep:
-    def __init__(self, tools: ToolPort, extensions: Sequence[Extension]):
+    def __init__(
+        self,
+        tools: ToolPort,
+        extensions: Sequence[Extension],
+        observers: Observers | None = None,
+    ):
         self.tools = compose(list(extensions)).wrap_tools(_Boundary(tools))
+        self.observers = observers or Observers()
 
     async def run(
         self, effect: CallTool, scope: RunScope, spec: ToolSpec, attempt: int
     ) -> EffectResult:
         """`attempt` is the step's durable attempt number (AttemptStore.increment)."""
+        watch = EffectContext.at(scope, attempt)
+        self.observers.effect_started(watch, effect)
         ctx = ToolContext(
             scope=scope,
             idempotency_key=idempotency_key(scope),
@@ -47,10 +107,13 @@ class ToolStep:
         try:
             value = await self.tools.run(effect.call, ctx)
         except ToolFailure as failure:
-            return EffectResult(
+            result = EffectResult(
                 effect_id=effect.effect_id, error_kind=failure.kind, error=str(failure)
             )
-        return EffectResult(effect_id=effect.effect_id, value=value)
+        else:
+            result = EffectResult(effect_id=effect.effect_id, value=value)
+        self.observers.effect_finished(watch, effect, result, {})
+        return result
 
 
 class _Boundary(ToolPort):
@@ -109,9 +172,11 @@ class AgentStep:
         runtime: Callable[[Agent, RunScope], Runtime],
         pin: Callable[[RunScope, Sequence[str]], Awaitable[Pins]],
         validator: ArgsValidator | None = None,
+        observers: Observers | None = None,
     ):
         self.registry, self.runtime, self.pin = registry, runtime, pin
         self.validator = validator
+        self.observers = observers or Observers()
         unique = {id(e): e for a in registry.agents.values() for e in a.extensions}
         self.ledgers = compose(list(unique.values()))
 
@@ -133,8 +198,12 @@ class AgentStep:
             scope=scope,
         )
 
-    async def run(self, effect: RunAgent, scope: RunScope) -> EffectResult:
+    async def run(
+        self, effect: RunAgent, scope: RunScope, attempt: int
+    ) -> EffectResult:
         """The sub-agent step at `scope` (the parent's path plus the effect id)."""
+        watch = EffectContext.at(scope, attempt)
+        self.observers.effect_started(watch, effect)
         if not isinstance(effect, Delegation):
             raise FailClosed("A RunAgent reaches a host only through the kernel's gate")
         if scope.path[-1:] != (effect.effect_id,):
@@ -149,4 +218,20 @@ class AgentStep:
         else:
             result = await self.start(agent, effect.task, scope, effect.budget)
         listed = [] if result.status == "done" else self.ledgers.side_effects(scope)
-        return outcome(effect.effect_id, result, listed)
+        reported = outcome(effect.effect_id, result, listed)
+        self.observers.effect_finished(watch, effect, reported, {})
+        return reported
+
+
+def report_settled(
+    observers: Observers, watch: EffectContext, effect: AskHuman, result: EffectResult
+) -> None:
+    """A host's ask step settled `effect`: the decision, if any, then the result.
+
+    Hosts call this inside the ask step with the request as the human saw it.
+    A stale or expired answer has no decision, so only its result is reported.
+    """
+    if result.error_kind is None:
+        decision = Decision.model_validate(result.value)
+        observers.human_resolved(watch, effect.request, decision)
+    observers.effect_finished(watch, effect, result, {})

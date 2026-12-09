@@ -193,11 +193,9 @@ async def test_a_run_that_raised_is_over_and_a_new_start_runs(tmp_path):
     assert isinstance(await h.start("t", "test", "two"), Finished)
 
 
-async def test_events_and_observers_belong_to_later_tickets(tmp_path):
+async def test_events_belong_to_a_later_ticket(tmp_path):
     with pytest.raises(NotImplementedError):
         make_host(tmp_path, [ScriptBrain()], sink=object())
-    with pytest.raises(NotImplementedError):
-        make_host(tmp_path, [ScriptBrain()], observers=[object()])
 
 
 # Pause and resume.

@@ -77,8 +77,7 @@ from kernel.effects import (
     RunAgent,
 )
 from kernel.ids import RunScope, child_path
-from kernel.observer import Observer
-from kernel.pipeline import compose
+from kernel.observer import EffectContext, Observer, Observers, RunInfo
 from kernel.ports import (
     ArgsValidator,
     EventSink,
@@ -86,13 +85,12 @@ from kernel.ports import (
     Host,
     HumanPort,
     ModelPort,
-    ModelRequest,
     ModelResult,
     Paused,
     RunStatus,
     ToolPort,
 )
-from kernel.steps import AgentStep, ToolStep
+from kernel.steps import AgentStep, ModelStep, ToolStep, report_settled
 
 
 class ThreadBusy(RuntimeError):
@@ -124,8 +122,8 @@ class LangGraphHost(Host):
         observers: Sequence[Observer] = (),
         database: Path | None = None,
     ):
-        if sink is not None or observers:
-            raise NotImplementedError("Events and observers belong to later tickets")
+        if sink is not None:
+            raise NotImplementedError("Events belong to a later ticket")
         if database is None:
             raise ValueError("LangGraphHost needs the SQLite database for checkpoints")
         if pinner is None and any(
@@ -138,8 +136,13 @@ class LangGraphHost(Host):
         self.pinner = pinner
         self.attempts = attempts
         self.database = database = database.resolve()  # one lock path per file
+        self.observers = Observers(observers)
         self.agents = AgentStep(
-            registry, runtime=self._runtime, pin=self._pin, validator=validator
+            registry,
+            runtime=self._runtime,
+            pin=self._pin,
+            validator=validator,
+            observers=self.observers,
         )
         self.fence = _Fence(database)
         self.segments = _Segments(database)
@@ -148,6 +151,8 @@ class LangGraphHost(Host):
         self.asked: dict[str, dict[str, Interrupt]] = {}
         # When each delivered answer arrived, by approval id, for that invocation.
         self.received: dict[str, dict[str, float]] = {}
+        # The run each thread's invocation replays, as its entrypoint read it.
+        self.runs: dict[str, RunInfo] = {}
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         """Start a new run; refused while the thread's run is paused or was killed.
@@ -219,21 +224,28 @@ class LangGraphHost(Host):
     async def _invoke(
         self, graph: Pregel, thread_id: str, input: object, segment: int
     ) -> RunStatus:
+        """One segment: observers see it start and end with its status."""
         config = _config(thread_id)
         self.asked[thread_id] = {}
         try:
             output = await graph.ainvoke(input, config, durability="sync")
+            state = await graph.aget_state(config)
+            status: RunStatus
+            if state.interrupts:
+                requests = [_request(i) for i in state.interrupts]
+                status = Paused(
+                    run_id=requests[0].scope.run_id, segment=segment, requests=requests
+                )
+            else:
+                status = Finished(
+                    run_id=output["run_id"],
+                    result=AgentResult.model_validate(output["result"]),
+                )
+            self.observers.run_finished(self.runs[thread_id], status)
+            return status
         finally:
             del self.asked[thread_id]
-        state = await graph.aget_state(config)
-        if state.interrupts:
-            requests = [_request(i) for i in state.interrupts]
-            return Paused(
-                run_id=requests[0].scope.run_id, segment=segment, requests=requests
-            )
-        return Finished(
-            run_id=output["run_id"], result=AgentResult.model_validate(output["result"])
-        )
+            self.runs.pop(thread_id, None)
 
     @contextmanager
     def _saver(self) -> Generator[SqliteSaver]:
@@ -250,6 +262,11 @@ class LangGraphHost(Host):
                 thread_id=start["thread_id"], run_id=start["run_id"], path=()
             )
             agent = self.registry.agents[start["agent"]]
+            run = RunInfo(
+                thread_id=scope.thread_id, run_id=scope.run_id, agent=start["agent"]
+            )
+            self.runs[scope.thread_id] = run
+            self.observers.run_started(run)  # once per segment, as RUN_STARTED
             try:
                 result = await self.agents.start(
                     agent, start["task"], scope, self.registry.run_step_budget
@@ -297,8 +314,8 @@ class _Runtime:
     def __init__(self, host: LangGraphHost, agent: Agent, scope: RunScope):
         self.host, self.scope = host, scope
         self.specs = {tool.name: tool for tool in agent.brain.tools}
-        self.model = compose(list(agent.extensions)).wrap_model(host.model)
-        self.tools = ToolStep(host.tools, agent.extensions)
+        self.model = ModelStep(host.model, agent.extensions, host.observers)
+        self.tools = ToolStep(host.tools, agent.extensions, host.observers)
         self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)
 
     def _scope(self, effect_id: str) -> RunScope:
@@ -311,14 +328,7 @@ class _Runtime:
 
         async def body(attempt: int) -> JsonValue:
             try:
-                result = await self.model.complete(
-                    ModelRequest(
-                        path=scope.path,
-                        messages=effect.messages,
-                        tools=effect.tools,
-                        settings=effect.settings,
-                    )
-                )
+                result = await self.model.run(effect, scope, attempt)
             except ModelFailure as failure:
                 # Saved like any result, so a replay hands the kernel the same
                 # failure without calling the model again (K5).
@@ -342,7 +352,7 @@ class _Runtime:
         scope = self._scope(effect.effect_id)
 
         async def body(attempt: int) -> JsonValue:
-            result = await self.host.agents.run(effect, scope)
+            result = await self.host.agents.run(effect, scope, attempt)
             return result.model_dump(mode="json")
 
         return _parsed(EffectResult, self.host.step(scope, body))
@@ -355,11 +365,14 @@ class _Runtime:
         scope = self._scope(effect.effect_id)
         asked = self.host.asked[scope.thread_id]
         received = self.host.received.get(scope.thread_id, {})
+        observers = self.host.observers
 
         async def stamp() -> JsonValue:
             return self.desk.stamp(effect, time.time()).model_dump(mode="json")
 
         async def body(attempt: int) -> JsonValue:
+            watch = EffectContext.at(scope, attempt)
+            observers.effect_started(watch, effect)
             # A saved nested task, so `expires_at` is stamped once, at first emission.
             emitted = AskHuman.model_validate(
                 await _task((*scope.path, "stamp"), stamp)
@@ -375,11 +388,13 @@ class _Runtime:
                     answer = interrupt(request, response_schema=_Answer)
                 except GraphInterrupt as pause:
                     asked.update((i.id, i) for i in pause.args[0])
+                    observers.human_requested(watch, emitted.request)
                     raise
                 except ValidationError as error:
                     if not is_invalid_resume(error):
                         raise
                     answer = None  # rejected; asked again under the same id
+            report_settled(observers, watch, emitted, result)
             return result.model_dump(mode="json")
 
         return _parsed(EffectResult, self.host.step(scope, body))
