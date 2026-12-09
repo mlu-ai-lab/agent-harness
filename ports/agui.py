@@ -105,38 +105,28 @@ def to_interrupt(request: ApprovalRequest) -> dict[str, JsonValue]:
     return interrupt.model_dump(mode="json", by_alias=True)
 
 
-def decision_from_resume(
-    entry: dict[str, JsonValue], *, request: ApprovalRequest | None = None
-) -> Decision:
+def decision_from_resume(entry: dict[str, JsonValue]) -> Decision:
     """An AG-UI `ResumeEntry` as our `Decision` (C2).
 
     `resolved` needs the payload of a typed `Decision` (`approved`, `args_hash`,
-    `approver`, optional `message`), validated strictly; anything else raises
-    `ValueError`. `cancelled` is a denial whatever the payload says. A denial must
-    carry the request's hash to count as one (otherwise it is stale and asked
-    again), so given the open `request`, a cancel without a hash takes the
-    request's: a denial can't authorise anything. An approval's hash is only ever
-    the one the UI echoed. With `request`, the entry must answer its interrupt.
+    `approver`, optional `message`), validated strictly; anything else raises.
+    `cancelled` is a denial whatever the payload says. A denial still counts only
+    with the hash the human saw (invariant 7), so a cancel whose payload has none
+    is stale and asked again: a UI echoes `metadata.args_hash` from the interrupt.
     """
     resume = ResumeEntry.model_validate(entry)
-    if request is not None and resume.interrupt_id != request.approval_id:
-        raise ValueError(
-            f"Resume entry answers {resume.interrupt_id!r}, not {request.approval_id!r}"
-        )
     payload = resume.payload if isinstance(resume.payload, dict) else {}
     if resume.status == "resolved":
         fields = ("approved", "args_hash", "approver", "message")
         return Decision.model_validate(
             {k: payload[k] for k in fields if k in payload}, strict=True
         )
-    args_hash = payload.get("args_hash")
-    if not isinstance(args_hash, str):
-        args_hash = "" if request is None else request.args_hash
-    approver = payload.get("approver")
-    message = payload.get("message")
+    args_hash, approver, message = (
+        payload.get(k) for k in ("args_hash", "approver", "message")
+    )
     return Decision(
         approved=False,
-        args_hash=args_hash,
+        args_hash=args_hash if isinstance(args_hash, str) else "",
         approver=approver if isinstance(approver, str) else "cancelled",
         message=message if isinstance(message, str) else "cancelled",
     )

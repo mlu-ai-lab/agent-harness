@@ -93,22 +93,13 @@ def test_a_cancel_is_a_denial_whatever_the_payload_says():
     assert not decision.approved and review(shown, decision) == "denied"
 
 
-def test_a_bare_cancel_denies_the_open_request_it_answers():
+def test_a_bare_cancel_is_a_denial_that_needs_the_hash_to_count():
+    # A cancel with no payload still decides "no", but its hash is unknown, so
+    # C2 reads it as stale and asks again (fail closed): a UI echoes the hash.
     shown = request()
-    bare = decision_from_resume(entry("cancelled"), request=shown)
-    assert review(shown, bare) == "denied" and bare.message == "cancelled"
-    # Without the request its hash is unknown: stale, so asked again (fail closed).
-    assert review(shown, decision_from_resume(entry("cancelled"))) == "stale"
-
-
-def test_an_entry_for_another_interrupt_is_refused():
-    with pytest.raises(ValueError, match="answers"):
-        decision_from_resume(entry("cancelled"), request=request(approval_id="other"))
-
-
-def test_an_approval_never_takes_its_hash_from_the_request():
-    with pytest.raises(ValidationError):
-        decision_from_resume(entry(approved=True, approver="Mi"), request=request())
+    bare = decision_from_resume(entry("cancelled"))
+    assert not bare.approved and bare.message == "cancelled"
+    assert review(shown, bare) == "stale"
 
 
 # Facts to events.
