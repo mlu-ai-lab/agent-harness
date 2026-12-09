@@ -28,5 +28,5 @@ Preconditions:
 
 ## Gotchas
 
-- At 997250f the registry variant is `PENDING` (`kernel/agent.py:build_registry` is a stub, ticket #6).
+- At 997250f the registry variant is `PENDING` (`kernel/agent.py:build_registry` was a stub). It passes from #6, which also rejects duplicate names, self-delegation and a budget under 1.
 - Fail-closed with real extensions present (an agent that does build once a ledger extension is supplied) needs `LedgerExtension` / `ApprovalsExtension` (#4, #5). Today their constructors are stubs, so this journey proves only the refusal side plus a read-only agent.
