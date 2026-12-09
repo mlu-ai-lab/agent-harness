@@ -18,7 +18,7 @@ from contract.ledger import LedgerExtension
 from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore, SQLiteLedgerStore
 from kernel.agent import Registry, make_agent
 from kernel.brain import Pins
-from kernel.effects import CallLLM, Done, RunAgent
+from kernel.effects import CallLLM, Done, ModelFailure, RunAgent
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from tests.support import (
@@ -185,6 +185,15 @@ def build(folder: Path, scenario: str) -> LangGraphHost:
                 for name in names
             ),
         ]
+    elif scenario == "model_failure":
+        # The tool waits until its sibling model call has failed and been saved.
+        waits = {"/tool:0.1": "llm /llm:0"}
+        brains = [
+            Answering(
+                [[*llm(0), call("commit", effect_id="tool:0.1", args={"value": "a"})]],
+                tools=[commit],
+            )
+        ]
     elif scenario == "first_step":
         brains = [Answering([llm(0)])]
         pinner = RunIdPinner(log)
@@ -192,17 +201,17 @@ def build(folder: Path, scenario: str) -> LangGraphHost:
         brains = [Answering([[call("block")]], tools=[spec("block")])]
     else:
         raise ValueError(scenario)
-    model = ScriptedModel(
-        {
-            path: response(text="/".join(path))
-            for path in [
-                ("llm:0",),
-                ("llm:2",),
-                *((f"agent:0.{i}", f"llm:{n}") for i in range(2) for n in (0, 2)),
-            ]
-        },
-        log,
-    )
+    script = {
+        path: response(text="/".join(path))
+        for path in [
+            ("llm:0",),
+            ("llm:2",),
+            *((f"agent:0.{i}", f"llm:{n}") for i in range(2) for n in (0, 2)),
+        ]
+    }
+    if scenario == "model_failure":
+        script[("llm:0",)] = ModelFailure("permanent", "provider down")
+    model = ScriptedModel(script, log)
     agents = [make_agent(b, extensions=[ledger, approvals]) for b in brains]
     return LangGraphHost(
         Registry(agents={a.brain.name: a for a in agents}, run_step_budget=50),

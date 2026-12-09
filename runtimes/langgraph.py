@@ -35,11 +35,12 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Coroutine,
     Generator,
     Mapping,
     Sequence,
 )
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Literal
@@ -72,6 +73,7 @@ from kernel.effects import (
     CallTool,
     Decision,
     EffectResult,
+    ModelFailure,
     RunAgent,
 )
 from kernel.ids import RunScope, child_path
@@ -135,7 +137,7 @@ class LangGraphHost(Host):
         self.tools = tools
         self.pinner = pinner
         self.attempts = attempts
-        self.database = database
+        self.database = database = database.resolve()  # one lock path per file
         self.agents = AgentStep(
             registry, runtime=self._runtime, pin=self._pin, validator=validator
         )
@@ -153,6 +155,22 @@ class LangGraphHost(Host):
         A killed run may have side effects in flight under its run id, so it is
         resumed, never silently replaced. A run that raised is over (K2).
         """
+        return await _drained(self._start(thread_id, agent, task))
+
+    async def resume(
+        self, thread_id: str, answers: Mapping[str, Decision]
+    ) -> RunStatus:
+        """Continue a paused or killed run; answers apply by interrupt id.
+
+        An answer for an id that isn't open is ignored, so sending the same
+        answers twice is harmless. Unanswered questions are asked again. Typed
+        answers are saved with their arrival time before the run continues, so
+        a kill while they are being recorded loses none of them, and expiry is
+        judged by when they arrived, not when a replay reads them (C2).
+        """
+        return await _drained(self._resume(thread_id, answers))
+
+    async def _start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved
         with self.fence.hold(thread_id), self._saver() as saver:
             graph = self._graph(saver)
@@ -173,21 +191,14 @@ class LangGraphHost(Host):
                 graph, thread_id, run, self.segments.first(thread_id)
             )
 
-    async def resume(
+    async def _resume(
         self, thread_id: str, answers: Mapping[str, Decision]
     ) -> RunStatus:
-        """Continue a paused or killed run; answers apply by interrupt id.
-
-        An answer for an id that isn't open is ignored, so sending the same
-        answers twice is harmless. Unanswered questions are asked again. Typed
-        answers are saved with their arrival time before the run continues, so
-        a kill while they are being recorded loses none of them, and expiry is
-        judged by when they arrived, not when a replay reads them (C2).
-        """
         with self.fence.hold(thread_id), self._saver() as saver:
             graph = self._graph(saver)
             state = await graph.aget_state(_config(thread_id))
-            if not state.next:
+            if not state.next or any(t.error for t in state.tasks):
+                # Nothing left, or a run that raised: replaying won't fix it (K2).
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
             ids = {_request(i).approval_id: i.id for i in state.interrupts}
             given = {key: value for key, value in answers.items() if key in ids}
@@ -299,17 +310,22 @@ class _Runtime:
         scope = self._scope(effect.effect_id)
 
         async def body(attempt: int) -> JsonValue:
-            result = await self.model.complete(
-                ModelRequest(
-                    path=scope.path,
-                    messages=effect.messages,
-                    tools=effect.tools,
-                    settings=effect.settings,
+            try:
+                result = await self.model.complete(
+                    ModelRequest(
+                        path=scope.path,
+                        messages=effect.messages,
+                        tools=effect.tools,
+                        settings=effect.settings,
+                    )
                 )
-            )
+            except ModelFailure as failure:
+                # Saved like any result, so a replay hands the kernel the same
+                # failure without calling the model again (K5).
+                return {"failure": failure.kind, "message": str(failure)}
             return result.model_dump(mode="json")
 
-        return _parsed(ModelResult, self.host.step(scope, body))
+        return _model_result(self.host.step(scope, body))
 
     def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
         scope = self._scope(effect.effect_id)
@@ -535,6 +551,25 @@ class _Answers:
         }
 
 
+async def _drained[T](work: Coroutine[Any, Any, T]) -> T:
+    """Run `work` to its end even if the caller is cancelled, then re-raise.
+
+    Cancelling can't stop a step whose work runs in a thread, so the thread's
+    lock stays held, and the run goes on, until every step has stopped (K10
+    brings real cancellation in M2).
+    """
+    run = asyncio.ensure_future(work)
+    try:
+        return await asyncio.shield(run)
+    except asyncio.CancelledError:
+        while not run.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.shield(run)
+        if not run.cancelled():
+            run.exception()  # retrieved: the caller asked for cancellation instead
+        raise
+
+
 def _task(path: tuple[str, ...], body: Callable[[], Awaitable[JsonValue]]):
     """Call `body` as a task named by its effect path, now, in the caller's order.
 
@@ -545,6 +580,13 @@ def _task(path: tuple[str, ...], body: Callable[[], Awaitable[JsonValue]]):
     # `:` and `|` separate LangGraph's namespaces, so they can't be in a name.
     name = "/".join(path).replace(":", "@").replace("|", "!")
     return task(name=name)(body)()
+
+
+async def _model_result(pending: Awaitable[Any]) -> ModelResult:
+    value = await pending
+    if "failure" in value:
+        raise ModelFailure(value["failure"], value["message"])
+    return ModelResult.model_validate(value)
 
 
 async def _parsed[M: BaseModel](model: type[M], pending: Awaitable[Any]) -> M:

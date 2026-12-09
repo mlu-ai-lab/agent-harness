@@ -11,6 +11,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter
 
@@ -187,6 +188,8 @@ async def test_a_run_that_raised_is_over_and_a_new_start_runs(tmp_path):
     h = make_host(tmp_path, [FailsOnce()])
     with pytest.raises(BrainError):
         await h.start("t", "test", "one")
+    with pytest.raises(RuntimeError, match="no run to resume"):
+        await h.resume("t", {})  # replaying won't fix it (K2)
     assert isinstance(await h.start("t", "test", "two"), Finished)
 
 
@@ -301,6 +304,36 @@ async def test_a_second_call_on_a_running_thread_is_refused_and_never_overlaps(
     release.set()
     assert isinstance(await first, Finished)
     assert most == Counter({"t": 1, "u": 1})
+
+
+async def test_a_cancelled_caller_keeps_the_thread_until_its_steps_stop(tmp_path):
+    entered, release, done = threading.Event(), threading.Event(), threading.Event()
+
+    class InThread(Tools):
+        """A step whose work runs in a thread, which cancelling can't stop."""
+
+        async def run(self, call, ctx):
+            def work():
+                entered.set()
+                release.wait(30)
+                done.set()
+
+            await asyncio.to_thread(work)
+            return "ok"
+
+    brain = ScriptBrain([[call()]], tools=[spec()])
+    h = make_host(tmp_path, [brain], tools=InThread())
+    first = asyncio.create_task(h.start("t", "test", "task"))
+    await asyncio.to_thread(entered.wait, 30)
+    first.cancel()
+    await asyncio.sleep(0.1)
+    with pytest.raises(ThreadBusy):  # the step still runs, so nobody may replay it
+        await h.resume("t", {})
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert done.is_set()
+    assert isinstance(await h.start("t", "test", "again"), Finished)
 
 
 # Fresh processes and real kills.
@@ -436,6 +469,18 @@ def test_answers_delivered_before_a_kill_are_not_lost(tmp_path):
         ["right via /agent:0.1/tool:0.0"],
     ]
     assert done["status"]["run_id"] == paused["status"]["run_id"]
+
+
+@pytest.mark.crash
+def test_a_failed_model_call_is_saved_like_any_finished_step(tmp_path):
+    assert (
+        drive(tmp_path, "model_failure", "start", crash="before_tool:/tool:0.1") is None
+    )
+    done = drive(tmp_path, "model_failure", "resume")
+    assert done["status"]["result"]["status"] == "failed"
+    assert "provider down" in done["status"]["result"]["error"]
+    assert log(tmp_path)["llm /llm:0"] == 1  # the saved failure, not a second call
+    assert log(tmp_path)["tool /tool:0.1"] == 2
 
 
 @pytest.mark.crash
