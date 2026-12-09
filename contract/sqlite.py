@@ -10,13 +10,54 @@ from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
 from kernel.brain import Pins
-from kernel.effects import EffectResult
+from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
 
 
 class SQLiteApprovalStore(ApprovalStore):
+    """One decision per run scope; the first one recorded is kept and never rewritten.
+
+    The scope is the whole key, so a decision from another thread, run or effect
+    path is never found; `args_hash` is kept so a reader can check the arguments.
+    """
+
     def __init__(self, path: Path):
-        raise NotImplementedError
+        self.path = path
+        with closing(_connect(path)) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS approvals (thread_id TEXT NOT NULL,"
+                " run_id TEXT NOT NULL, path TEXT NOT NULL,"
+                " args_hash TEXT NOT NULL,"
+                " approved INTEGER NOT NULL CHECK (approved IN (0, 1)),"
+                " approver TEXT NOT NULL, message TEXT,"
+                " PRIMARY KEY (thread_id, run_id, path))"
+            )
+
+    def get(self, scope: RunScope) -> Decision | None:
+        with closing(_connect(self.path)) as db:
+            row = db.execute(
+                "SELECT args_hash, approved, approver, message FROM approvals"
+                " WHERE thread_id=? AND run_id=? AND path=?",
+                _scope_key(scope),
+            ).fetchone()
+        if row is None:
+            return None
+        return Decision(
+            args_hash=row[0], approved=bool(row[1]), approver=row[2], message=row[3]
+        )
+
+    def put(self, scope: RunScope, decision: Decision) -> None:
+        with closing(_connect(self.path)) as db:
+            db.execute(
+                "INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    *_scope_key(scope),
+                    decision.args_hash,
+                    int(decision.approved),
+                    decision.approver,
+                    decision.message,
+                ),
+            )
 
 
 def _connect(path: Path) -> sqlite3.Connection:

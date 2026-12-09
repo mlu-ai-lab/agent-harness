@@ -32,7 +32,6 @@ def decision(req, **changes):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "approved,stale", [(True, False), (False, False), (True, True)]
 )
@@ -48,7 +47,6 @@ def test_U6_approval_exact_arguments(approved, stale):
     assert result == ("stale" if stale else "approved" if approved else "denied")
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
 def test_U6_canonical_hash_fixed_vector():
     assert (
         args_hash("echo", {"b": 2, "a": "é"})
@@ -59,7 +57,6 @@ def test_U6_canonical_hash_fixed_vector():
     )
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
 @pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
 def test_U6_non_finite_arguments(number):
     with pytest.raises(ToolFailure) as error:
@@ -112,7 +109,6 @@ async def test_U24_non_json_side_effect_is_never_repeated(tmp_path):
     assert len(tools.calls) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
 @pytest.mark.parametrize("name,gated", [("echo", True), ("secret", False)])
 async def test_U25_custom_brain_cannot_bypass_pipeline(tmp_path, name, gated):
     tools = Tools()
@@ -141,7 +137,6 @@ async def test_U25_custom_brain_cannot_bypass_pipeline(tmp_path, name, gated):
         assert brain.folded[0][0].error_kind == "invalid_args"
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
 async def test_U26_repeated_provider_call_id_is_not_effect_identity(tmp_path):
     tools, human = Tools(), AutoHuman()
     brain = ScriptBrain(

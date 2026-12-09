@@ -1,9 +1,11 @@
 """In-process execution with no checkpoints and inline human answers."""
 
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from uuid import uuid4
 
+from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
 from kernel.agent import Agent, FailClosed, Registry
@@ -113,6 +115,7 @@ class _PlainRuntime:
         self.tools = ToolStep(tools, agent.extensions)
         self.human = human
         self.attempts = attempts
+        self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)
 
     def _begin(self, effect_id: str) -> tuple[RunScope, int]:
         """The step's scope and attempt; without a store every step is attempt 1."""
@@ -143,18 +146,38 @@ class _PlainRuntime:
         return await self.agents.run(effect, scope)
 
     async def ask(self, effects: list[AskHuman]) -> list[EffectResult]:
+        """Questions answered inline, never a pause (R2); C2 rules via the desk.
+
+        A question the human leaves unanswered (or answers with something that
+        isn't a typed Decision) is asked again in the next round, as a pausing
+        host would ask it in its next pause.
+        """
         if self.human is None:
             raise FailClosed("PlainHost requires a HumanPort for AskHuman")
         for effect in effects:
             self._begin(effect.effect_id)
-        answers = await self.human.ask([effect.request for effect in effects])
-        return [
-            EffectResult(
-                effect_id=effect.effect_id,
-                value=answers[effect.request.approval_id].model_dump(mode="json"),
-            )
-            for effect in effects
-        ]
+        now = time.time()
+        open_ = [self.desk.stamp(effect, now) for effect in effects]
+        results: dict[str, EffectResult] = {}
+        answers: Mapping[str, object] = {}
+        asked = False
+        while True:
+            now = time.time()
+            waiting = []
+            for effect in open_:
+                answer = answers.get(effect.request.approval_id)
+                result = self.desk.settle(effect, answer, now)
+                if result is None:
+                    waiting.append(effect)
+                else:
+                    results[effect.effect_id] = result
+            if not waiting:
+                return [results[effect.effect_id] for effect in effects]
+            if asked and len(waiting) == len(open_):
+                ids = [effect.request.approval_id for effect in waiting]
+                raise FailClosed(f"HumanPort left approvals unanswered: {ids}")
+            open_, asked = waiting, True
+            answers = await self.human.ask([effect.request for effect in open_])
 
     def is_control_flow(self, exc: BaseException) -> bool:
         return False

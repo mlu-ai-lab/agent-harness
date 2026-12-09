@@ -3,23 +3,27 @@ from collections import Counter
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, JsonValue, ValidationError
 
-from kernel.batch import BrainError, StateNotSerialisable, run_batch
+from kernel.approval import args_hash, review
+from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
 from kernel.brain import Brain, Pins
 from kernel.effects import (
     AgentResult,
+    ApprovalRequest,
     AskHuman,
     CallLLM,
     CallTool,
+    Decision,
     Done,
     Effect,
     EffectResult,
     ErrorKind,
     ModelFailure,
     RunAgent,
+    ToolFailure,
 )
-from kernel.ids import child_path
+from kernel.ids import RunScope, ask_id, child_path
 from kernel.pipeline import (
     Block,
     CheckContext,
@@ -160,9 +164,14 @@ class _Gate(Runtime):
         agent: Agent,
         rt: Runtime,
         validator: ArgsValidator | None,
-        path: tuple[str, ...],
+        scope: RunScope,
     ):
-        self.configured, self.rt, self.validator, self.path = agent, rt, validator, path
+        self.configured, self.rt, self.validator, self.scope = (
+            agent,
+            rt,
+            validator,
+            scope,
+        )
         self.specs = {tool.name: tool for tool in agent.brain.tools}
         self.extensions = compose(list(agent.extensions))
         self.allowlist = compose(
@@ -171,7 +180,7 @@ class _Gate(Runtime):
         self.policy = compose(
             [e for e in agent.extensions if e.stage != Stage.ALLOWLIST]
         )
-        self.calls: Counter[str] = Counter()  # dispatched calls per tool this run
+        self.calls: Counter[str] = Counter()  # calls per tool that passed the checks
         self.strikes: Counter[str] = Counter()  # invalid_args results per tool
         self.delegates = frozenset(agent.brain.delegates.values())
         self.shares: dict[str, int] = {}  # this batch's budget share per delegation
@@ -182,11 +191,7 @@ class _Gate(Runtime):
         return self.rt.llm(effect.model_copy(update={"messages": view}))
 
     def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
-        rejected = self._screen(effect)
-        if rejected is not None:
-            return _ready(rejected)
-        self.calls[effect.call.name] += 1
-        return self.rt.tool(effect)
+        return self.rt.tool(effect)  # reached only by calls that passed `_screen`
 
     def plan(self, effects: Sequence[Effect], remaining: int) -> None:
         """Give this batch's delegations their shares of `remaining`, in listed order."""
@@ -226,8 +231,86 @@ class _Gate(Runtime):
     def is_control_flow(self, exc: BaseException) -> bool:
         return self.rt.is_control_flow(exc)
 
-    def _screen(self, effect: CallTool) -> EffectResult | None:
-        """Allowlist → validate → guardrails and checks; a result here means rejected."""
+    async def run(self, effects: Sequence[Effect]) -> list[EffectResult]:
+        """One brain batch: siblings, then one ask, then the approved calls (C2).
+
+        A gated call becomes a kernel-issued AskHuman that joins the batch's
+        other questions in one ask, after its siblings finish. A stale answer is
+        asked again under the next ask number, which depends only on the
+        runtime's saved answers, so replay numbers it the same. Approved calls
+        run together once every question of the batch is settled.
+        """
+        effect_ids = check_batch(effects)
+        results: dict[str, EffectResult] = {}
+        held: dict[str, tuple[CallTool, int, ApprovalRequest]] = {}
+        first: list[Effect] = []
+        for effect in effects:
+            if isinstance(effect, CallTool):
+                outcome = self._screen(effect)
+                if isinstance(outcome, EffectResult):
+                    results[effect.effect_id] = outcome
+                    continue
+                self.calls[effect.call.name] += 1
+                if isinstance(outcome, ApprovalRequest):
+                    held[effect.effect_id] = (effect, 0, outcome)
+                    effect = _ask(effect, 0, outcome)
+            elif isinstance(effect, AskHuman):  # the run scope is the kernel's
+                scope = self.scope.model_copy(
+                    update={"path": child_path(self.scope.path, effect.effect_id)}
+                )
+                request = effect.request.model_copy(update={"scope": scope})
+                effect = effect.model_copy(update={"request": request})
+            first.append(effect)
+        interrupts = [e.request.approval_id for e in first if isinstance(e, AskHuman)]
+        if len(set(interrupts)) != len(interrupts):  # answers apply by interrupt id
+            raise BrainError(f"Duplicate interrupt ids in one batch: {interrupts}")
+        answers = {r.effect_id: r for r in await run_batch(first, self)}
+        approved: list[CallTool] = []
+        while held:
+            stale: dict[str, tuple[CallTool, int, ApprovalRequest]] = {}
+            for effect_id, (effect, number, request) in held.items():
+                answer = answers.pop(ask_id(effect.effect_id, number))
+                decision = _decision(answer)
+                verdict = "stale" if decision is None else review(request, decision)
+                if verdict == "approved":
+                    approved.append(effect)
+                elif verdict == "denied" and decision is not None:
+                    results[effect_id] = _denial(effect, decision)
+                else:
+                    asked = self._request(effect, number + 1, request.reason)
+                    stale[effect_id] = (effect, number + 1, asked)
+            held = stale
+            if held:
+                asks = [_ask(*question) for question in held.values()]
+                answers |= {r.effect_id: r for r in await run_batch(asks, self)}
+        if approved:
+            answers |= {r.effect_id: r for r in await run_batch(approved, self)}
+        merged = answers | results
+        return [merged[effect_id] for effect_id in effect_ids]
+
+    def _request(self, effect: CallTool, number: int, reason: str) -> ApprovalRequest:
+        """The question for one exact call, bound to its arguments and run scope.
+
+        The interrupt id is `<tool effect path>/ask:<n>`: `<tool effect id>/ask:<n>`
+        for the root agent (K7), and unique across parallel sub-agents.
+        """
+        call = effect.call
+        path = child_path(self.scope.path, effect.effect_id)
+        return ApprovalRequest(
+            approval_id=ask_id("/".join(path), number),
+            scope=self.scope.model_copy(update={"path": path}),
+            target_call_id=call.id,
+            tool=call.name,
+            args=call.args,
+            args_hash=args_hash(call.name, call.args),
+            reason=reason,
+        )
+
+    def _screen(self, effect: CallTool) -> EffectResult | ApprovalRequest | None:
+        """Allowlist → validate → guardrails and checks → approval (invariant 8).
+
+        A result means rejected; a request means the call waits for a human.
+        """
         call = effect.call
 
         def reject(kind: ErrorKind, error: str) -> EffectResult:
@@ -241,7 +324,7 @@ class _Gate(Runtime):
         ctx = CheckContext(
             spec=spec,
             agent=self.configured.brain.name,
-            path=child_path(self.path, effect.effect_id),
+            path=child_path(self.scope.path, effect.effect_id),
             call_counts=dict(self.calls),
         )
         allowed = self.allowlist.check(effect, ctx)
@@ -252,11 +335,19 @@ class _Gate(Runtime):
         errors = self.validator.validate(spec.input_schema, call.args)
         if errors:
             return reject("invalid_args", "; ".join(errors))
+        try:  # NaN, infinity or non-JSON values have no canonical JSON (C2)
+            args_hash(call.name, call.args)
+        except ToolFailure as failure:
+            return reject(failure.kind, str(failure))
         verdict = most_restrictive([allowed, self.policy.check(effect, ctx)])
         if isinstance(verdict, Block):
             return reject("permanent", verdict.reason)
         if isinstance(verdict, NeedsApproval):
-            raise NotImplementedError("Kernel-issued approvals belong to ticket #5")
+            if "approvals" not in self.extensions.provides:
+                raise FailClosed(
+                    f"{call.name!r} needs approval but approvals aren't loaded"
+                )
+            return self._request(effect, 0, verdict.reason)
         return None
 
     def settle(
@@ -282,6 +373,29 @@ async def _ready(result: EffectResult) -> EffectResult:
     return result
 
 
+def _ask(effect: CallTool, number: int, request: ApprovalRequest) -> AskHuman:
+    """The kernel-issued question for a gated call; its effect id is positional."""
+    return AskHuman(effect_id=ask_id(effect.effect_id, number), request=request)
+
+
+def _decision(answer: EffectResult) -> Decision | None:
+    """The typed Decision in an ask's result; anything else is a stale answer."""
+    if answer.error_kind is not None:
+        return None
+    try:
+        return Decision.model_validate(answer.value, strict=True)
+    except ValidationError:
+        return None
+
+
+def _denial(effect: CallTool, decision: Decision) -> EffectResult:
+    """A denial reaches the model as a permanent tool error; the run goes on."""
+    error = f"Denied by {decision.approver}"
+    if decision.message:
+        error += f": {decision.message}"
+    return EffectResult(effect_id=effect.effect_id, error_kind="permanent", error=error)
+
+
 async def run_agent(
     agent: Agent,
     task: str,
@@ -290,15 +404,16 @@ async def run_agent(
     *,
     budget: int,
     validator: ArgsValidator | None = None,
-    path: tuple[str, ...] = (),
+    scope: RunScope,
 ) -> AgentResult:
-    """Run one agent's loop. `budget` caps the steps of this run and its sub-agents.
+    """Run one agent's loop at `scope` (its run scope: thread, run id, own path).
 
-    `AgentResult.steps` is what the run charged the run-wide budget: its own steps
-    plus every step its sub-agents charged (ADR 0010).
+    `budget` caps the steps of this run and its sub-agents. `AgentResult.steps` is
+    what the run charged the run-wide budget: its own steps plus every step its
+    sub-agents charged (ADR 0010).
     """
     brain = agent.brain
-    gate = _Gate(agent, rt, validator, path)
+    gate = _Gate(agent, rt, validator, scope)
     state = _state(brain, brain.start(task, pins))
     steps = used = 0  # own steps (max_steps); steps charged incl. sub-agents (budget)
     while steps < agent.max_steps and used < budget:
@@ -311,7 +426,7 @@ async def run_agent(
             return AgentResult(status="done", answer=effects[0].answer, steps=used)
         gate.plan(effects, budget - used - 1)  # this step itself costs one
         try:
-            results = gate.settle(effects, await run_batch(effects, gate))
+            results = gate.settle(effects, await gate.run(effects))
         except ModelFailure as exc:
             # The failed step dispatched work, and its joined children's charges
             # are final: both count, or a failed child could overspend its share.
