@@ -10,7 +10,6 @@ from tests.harness import host
 from tests.support import ScriptBrain, call, spec
 
 
-@pytest.mark.xfail(strict=True, reason="#9", raises=NotImplementedError)
 @pytest.mark.parametrize("cancelled", [False, True])
 def test_U15_interrupt_resume_round_trip(cancelled):
     request = ApprovalRequest(
