@@ -5,3 +5,4 @@ __pycache__/
 .env.test
 .pytest_cache/
 spikes/
+.harness/
