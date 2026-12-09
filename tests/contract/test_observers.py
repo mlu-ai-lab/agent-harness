@@ -1,5 +1,3 @@
-import pytest
-
 from contract.approvals import ApprovalsExtension
 from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore
 from kernel.effects import CallLLM
@@ -17,7 +15,6 @@ class BrokenObserver:
         return fail
 
 
-@pytest.mark.xfail(strict=True, reason="#10", raises=NotImplementedError)
 async def test_O1_callbacks_are_ordered_and_failures_do_not_act(tmp_path):
     outcomes = []
     for broken in (False, True):

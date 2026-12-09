@@ -1,0 +1,12 @@
+# 0013 · Observers: watched inside each step, copies in, nothing out
+
+Status: proposed for Mi's review in #10, 2026-12-09
+
+- `Observers` in `kernel/observer.py` is the kernel's fan-out, and hosts call only it. It hands each observer its own deep copy of the arguments, drops any `Exception` a callback raises (logged as a warning) and returns nothing. Reason: invariant 18 has to hold even for an observer that mutates what it receives, and one observer can't affect the next.
+- Effect callbacks fire in the shared step bodies in `kernel/steps.py`: `ModelStep` (new), `ToolStep` and `AgentStep.run`, which now takes the step's attempt. Each fires after the host counts the attempt (ADR 0009) and before the step returns. Reason: a replayed finished step runs no body, so it fires nothing, and a step re-entered after a kill reports its next attempt on both hosts.
+- `EffectContext.at(scope, attempt)` builds the context from the step's scope. Reason: the path and attempt come from the same values the ledger and attempt store use.
+- A model step reports the value the brain folds (the `ModelResult` dump) with `ModelResult.usage`. A `ModelFailure` is reported as an error result, then raised. Reason: observers see the step's real outcome, the same as on a replay.
+- A step that pauses, raises or is killed reports `effect_started` without `effect_finished`. Reason: every physical attempt gets its own start, and only a finished one has a result.
+- Each host's ask step fires `human_requested` each time a question is actually put to a human (each `HumanPort` round on PlainHost, each interrupt that pauses on LangGraphHost) and `human_resolved` only when a typed decision settles it (`report_settled`). A stale or expired answer reports only its `retryable` result. Reason: the kernel asks again under a new approval id, so each pair shares one id.
+- `run_started` and `run_finished` bracket one segment (one `start` or `resume` call), as AG-UI's `RUN_STARTED` does (ADR 0012). The outcome is `Paused` or `Finished`. A killed or raising segment has no `run_finished`. LangGraphHost fires `run_started` from the entrypoint, which reads the saved run. Reason: `RunStatus` includes `Paused`, and a resume knows the agent only from the saved input.
+- Observers are a separate port from the event sink (#9). Reason: invariant 14 events are durable output with unique keys; observers are best-effort watchers whose failures change nothing.

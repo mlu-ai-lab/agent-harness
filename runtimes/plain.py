@@ -19,8 +19,7 @@ from kernel.effects import (
     RunAgent,
 )
 from kernel.ids import RunScope, child_path
-from kernel.observer import Observer
-from kernel.pipeline import compose
+from kernel.observer import EffectContext, Observer, Observers, RunInfo
 from kernel.ports import (
     ArgsValidator,
     EventSink,
@@ -28,12 +27,11 @@ from kernel.ports import (
     Host,
     HumanPort,
     ModelPort,
-    ModelRequest,
     ModelResult,
     RunStatus,
     ToolPort,
 )
-from kernel.steps import AgentStep, ToolStep
+from kernel.steps import AgentStep, ModelStep, ToolStep, report_settled
 
 
 class PlainHost(Host):
@@ -51,8 +49,8 @@ class PlainHost(Host):
         observers: Sequence[Observer] = (),
         database: Path | None = None,
     ):
-        if sink is not None or observers:
-            raise NotImplementedError("Events and observers belong to later tickets")
+        if sink is not None:
+            raise NotImplementedError("Events belong to a later ticket")
         if pinner is None and any(
             agent.brain.skills for agent in registry.agents.values()
         ):
@@ -63,21 +61,37 @@ class PlainHost(Host):
         self.tools = tools
         self.human = human
         self.attempts = attempts
+        self.observers = Observers(observers)
         self.agents = AgentStep(
-            registry, runtime=self._runtime, pin=self._pin, validator=validator
+            registry,
+            runtime=self._runtime,
+            pin=self._pin,
+            validator=validator,
+            observers=self.observers,
         )
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         run_id = str(uuid4())
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
+        run = RunInfo(thread_id=thread_id, run_id=run_id, agent=agent)
+        self.observers.run_started(run)
         result = await self.agents.start(
             self.registry.agents[agent], task, scope, self.registry.run_step_budget
         )
-        return Finished(run_id=run_id, result=result)
+        status = Finished(run_id=run_id, result=result)
+        self.observers.run_finished(run, status)
+        return status
 
     def _runtime(self, agent: Agent, scope: RunScope) -> _PlainRuntime:
         return _PlainRuntime(
-            agent, scope, self.model, self.tools, self.human, self.attempts, self.agents
+            agent,
+            scope,
+            self.model,
+            self.tools,
+            self.human,
+            self.attempts,
+            self.agents,
+            self.observers,
         )
 
     async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
@@ -107,14 +121,16 @@ class _PlainRuntime:
         human: HumanPort | None,
         attempts: AttemptStore | None,
         agents: AgentStep,
+        observers: Observers,
     ):
         self.specs = {tool.name: tool for tool in agent.brain.tools}
         self.agents = agents
         self.scope = scope
-        self.model = compose(list(agent.extensions)).wrap_model(model)
-        self.tools = ToolStep(tools, agent.extensions)
+        self.model = ModelStep(model, agent.extensions, observers)
+        self.tools = ToolStep(tools, agent.extensions, observers)
         self.human = human
         self.attempts = attempts
+        self.observers = observers
         self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)
 
     def _begin(self, effect_id: str) -> tuple[RunScope, int]:
@@ -126,15 +142,8 @@ class _PlainRuntime:
         return scope, attempt
 
     async def llm(self, effect: CallLLM) -> ModelResult:
-        scope, _ = self._begin(effect.effect_id)
-        return await self.model.complete(
-            ModelRequest(
-                path=scope.path,
-                messages=effect.messages,
-                tools=effect.tools,
-                settings=effect.settings,
-            )
-        )
+        scope, attempt = self._begin(effect.effect_id)
+        return await self.model.run(effect, scope, attempt)
 
     async def tool(self, effect: CallTool) -> EffectResult:
         scope, attempt = self._begin(effect.effect_id)
@@ -142,8 +151,8 @@ class _PlainRuntime:
         return await self.tools.run(effect, scope, spec, attempt)
 
     async def agent(self, effect: RunAgent) -> EffectResult:
-        scope, _ = self._begin(effect.effect_id)
-        return await self.agents.run(effect, scope)
+        scope, attempt = self._begin(effect.effect_id)
+        return await self.agents.run(effect, scope, attempt)
 
     async def ask(self, effects: list[AskHuman]) -> list[EffectResult]:
         """Questions answered inline, never a pause (R2); C2 rules via the desk.
@@ -154,8 +163,10 @@ class _PlainRuntime:
         """
         if self.human is None:
             raise FailClosed("PlainHost requires a HumanPort for AskHuman")
+        watch = {}
         for effect in effects:
-            self._begin(effect.effect_id)
+            watch[effect.effect_id] = EffectContext.at(*self._begin(effect.effect_id))
+            self.observers.effect_started(watch[effect.effect_id], effect)
         now = time.time()
         open_ = [self.desk.stamp(effect, now) for effect in effects]
         results: dict[str, EffectResult] = {}
@@ -171,12 +182,17 @@ class _PlainRuntime:
                     waiting.append(effect)
                 else:
                     results[effect.effect_id] = result
+                    report_settled(
+                        self.observers, watch[effect.effect_id], effect, result
+                    )
             if not waiting:
                 return [results[effect.effect_id] for effect in effects]
             if asked and len(waiting) == len(open_):
                 ids = [effect.request.approval_id for effect in waiting]
                 raise FailClosed(f"HumanPort left approvals unanswered: {ids}")
             open_, asked = waiting, True
+            for effect in open_:
+                self.observers.human_requested(watch[effect.effect_id], effect.request)
             answers = await self.human.ask([effect.request for effect in open_])
 
     def is_control_flow(self, exc: BaseException) -> bool:
