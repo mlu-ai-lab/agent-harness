@@ -42,7 +42,6 @@ def test_U15_interrupt_resume_round_trip(cancelled):
     assert answer.args_hash == request.args_hash
 
 
-@pytest.mark.xfail(strict=True, reason="#9", raises=NotImplementedError)
 async def test_U34_outbox_run_scopes_and_segments(tmp_path):
     from contract.outbox import Outbox
     from contract.sqlite import SQLiteOutboxStore
