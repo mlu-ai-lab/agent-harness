@@ -1,0 +1,325 @@
+"""Install TLC and check the formal models in this skill (`just formal`).
+
+    formal.py install              download the pinned JRE and tla2tools.jar (once)
+    formal.py check                every check and mutant in models/checks.toml
+    formal.py tlc CHECK [PROP...]  TLC on one check, full output with traces
+    formal.py export CHECK DIR     write the spec and a .cfg for CHECK to DIR
+    formal.py stale                covered files changed since the sync commit
+
+Tools go to $FORMAL_HOME (default ~/.cache/agent-harness/formal), outside every
+worktree. `check` exits 0 only when every result matches models/checks.toml.
+"""
+
+import hashlib
+import itertools
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import urllib.request
+from pathlib import Path
+
+SKILL = Path(__file__).resolve().parent.parent
+MODELS = SKILL / "models"
+REPO = SKILL.parents[2]
+HOME = Path(
+    os.environ.get("FORMAL_HOME", Path.home() / ".cache" / "agent-harness" / "formal")
+)
+
+TLA_JAR = (
+    "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar",
+    "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b",
+)
+JRE = "jdk-21.0.13.1+2"  # Eclipse Temurin 21 JRE
+JRE_URL = (
+    "https://github.com/adoptium/temurin21-binaries/releases/download/"
+    "jdk-21.0.13.1%2B2/OpenJDK21U-jre_{arch}_{os}_hotspot_21.0.13.1_2.tar.gz"
+)
+JRE_SHA256 = {
+    (
+        "linux",
+        "x64",
+    ): "18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0",
+    (
+        "linux",
+        "aarch64",
+    ): "52bc58323d9266538a6361a3cf8365fc1186dd9510d7f33f623681c4aabb7e72",
+    ("mac", "x64"): "10cee6ba4cd83fd4613a3f0bb3ef9dddd68c68d5f3ccfcc7e456707c9e1eafe0",
+    (
+        "mac",
+        "aarch64",
+    ): "848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260",
+}
+
+
+def _download(url: str, sha256: str, dest: Path) -> None:
+    print(f"downloading {url}", file=sys.stderr)
+    with urllib.request.urlopen(url) as response, dest.open("wb") as out:
+        shutil.copyfileobj(response, out)
+    digest = hashlib.sha256(dest.read_bytes()).hexdigest()
+    if digest != sha256:
+        sys.exit(f"sha256 mismatch for {url}: got {digest}, pinned {sha256}")
+
+
+def install() -> tuple[Path, Path]:
+    """The pinned java and tla2tools.jar, each downloaded the first time."""
+    system = {"Linux": "linux", "Darwin": "mac"}.get(platform.system())
+    arch = {"x86_64": "x64", "amd64": "x64", "arm64": "aarch64", "aarch64": "aarch64"}
+    machine = arch.get(platform.machine().lower())
+    if system is None or machine is None:
+        sys.exit(f"no pinned JRE for {platform.system()} {platform.machine()}")
+    HOME.mkdir(parents=True, exist_ok=True)
+    jar = HOME / "tla2tools-1.8.0.jar"
+    if not jar.exists():
+        with tempfile.TemporaryDirectory(dir=HOME) as tmp:
+            part = Path(tmp) / jar.name
+            _download(*TLA_JAR, part)
+            part.rename(jar)
+    jre = HOME / f"{JRE}-jre-{system}-{machine}"
+    if not jre.exists():
+        with tempfile.TemporaryDirectory(dir=HOME) as tmp:
+            archive = Path(tmp) / "jre.tar.gz"
+            url = JRE_URL.format(arch=machine, os=system)
+            _download(url, JRE_SHA256[system, machine], archive)
+            with tarfile.open(archive) as tar:
+                tar.extractall(tmp, filter="data")
+            (Path(tmp) / f"{JRE}-jre").rename(jre)
+    java = jre / ("Contents/Home/bin/java" if system == "mac" else "bin/java")
+    return java, jar
+
+
+def _config(check: dict, temporal: list[str], props: list[str]) -> str:
+    def value(v: object) -> str:
+        return ("TRUE" if v else "FALSE") if isinstance(v, bool) else str(v)
+
+    lines = ["CONSTANTS"]
+    lines += [f"    {k} = {value(v)}" for k, v in check["constants"].items()]
+    lines.append("SPECIFICATION Spec")
+    lines += [f"INVARIANT {p}" for p in props if p not in temporal]
+    lines += [f"PROPERTY {p}" for p in props if p in temporal]
+    return "\n".join(lines) + "\n"
+
+
+def _write(check: dict, temporal: list[str], props: list[str], out: Path, spec: str):
+    out.mkdir(parents=True, exist_ok=True)
+    name = check["spec"]
+    (out / f"{name}.tla").write_text(spec)
+    cfg = out / f"{name}.cfg"
+    cfg.write_text(_config(check, temporal, props))
+    return out / f"{name}.tla", cfg
+
+
+def tlc(check: dict, temporal: list[str], props: list[str], spec: str) -> str:
+    """TLC's full output for `props` on `check`, with `spec` as the module text."""
+    java, jar = install()
+    with tempfile.TemporaryDirectory() as tmp:
+        tla, cfg = _write(check, temporal, props, Path(tmp), spec)
+        run = subprocess.run(
+            [
+                *(str(java), "-XX:+UseParallelGC", "-cp", str(jar), "tlc2.TLC"),
+                *("-workers", "1", "-cleanup", "-config", cfg.name, tla.name),
+            ],
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    return run.stdout + run.stderr
+
+
+def verdict(output: str) -> tuple[str, str]:
+    """("holds", states) | ("breaks", property) | ("error", output)."""
+    if "Model checking completed. No error has been found." in output:
+        found = re.search(r"([\d,]+) distinct states found", output)
+        return "holds", found.group(1) if found else "?"
+    broken = re.search(
+        r"Error: (?:Invariant|Action property|Temporal property) (\w+) is violated",
+        output,
+    )
+    if broken:
+        return "breaks", broken.group(1)
+    return "error", output
+
+
+def _states(output: str) -> list[tuple[str, dict[str, str]]]:
+    """TLC's trace as (action, {variable: value text}) per state."""
+    trace = []
+    for block in re.split(r"^State \d+: ", output, flags=re.M)[1:]:
+        action = re.match(r"<(\w+(?:\(\d+\))?)", block)
+        values: dict[str, str] = {}
+        name = None
+        for line in block.splitlines()[1:]:
+            if not line.strip():
+                break
+            if found := re.match(r"/\\ (\w+) = (.*)", line):
+                name, values[found[1]] = found[1], found[2]
+            elif name:
+                values[name] += " " + line.strip()
+        trace.append((action[1] if action else "?", values))
+    return trace
+
+
+def path(output: str) -> str:
+    """The counterexample as its actions, each tool call with what it returned."""
+    trace = _states(output)
+    steps = []
+    for (_, before), (action, after) in itertools.pairwise(trace):
+        send = re.fullmatch(r"Send\((\d+)\)", action)
+        if send and "pc" in after and "sent" in after:
+            e = int(send[1]) - 1
+            pcs = re.findall(r'"(\w+)"', after["pc"])
+            kinds = re.findall(r'kind \|-> "(\w+)"', after["pending"])
+            reached = "reached" if after["sent"] != before["sent"] else "not reached"
+            got = "retried" if pcs[e] == "send" else kinds[e]
+            action += f"[{reached}, {got}]"
+        steps.append(action)
+    return " → ".join(steps)
+
+
+def _load() -> dict:
+    return tomllib.loads((MODELS / "checks.toml").read_text())
+
+
+def _spec(name: str) -> str:
+    return (MODELS / f"{name}.tla").read_text()
+
+
+def _mutate(spec: str, mutant: dict) -> str | None:
+    """The spec with the mutant's edits, or None when an edit's old text isn't there once."""
+    for old, new in mutant["edits"]:
+        if spec.count(old) != 1:
+            return None
+        spec = spec.replace(old, new)
+    return spec
+
+
+def stale() -> list[str]:
+    """Covered files that differ from the sync commit (committed or not)."""
+    cov = _load()["coverage"]
+    out = subprocess.run(
+        ["git", "diff", "--name-only", cov["sync_commit"], "--", *cov["files"]],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return out.stdout.split()
+
+
+def check() -> int:
+    config = _load()
+    checks = {c["name"]: c for c in config["check"]}
+    temporal = config.get("temporal", {})
+    failures = 0
+
+    def report(ok: bool, label: str, detail: str) -> None:
+        nonlocal failures
+        failures += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} {label}: {detail}")
+
+    for c in config["check"]:
+        tmp = temporal.get(c["spec"], [])
+        out = tlc(c, tmp, c["holds"], _spec(c["spec"]))
+        state, info = verdict(out)
+        if state == "holds":
+            report(True, c["name"], f"{', '.join(c['holds'])} hold ({info} states)")
+        elif state == "breaks":
+            report(False, c["name"], f"{info} breaks: {path(out)}")
+            print(f"     full trace: just formal tlc {c['name']} {info}")
+        else:
+            report(False, c["name"], f"TLC did not finish:\n{info}")
+        for prop in c.get("breaks", []):
+            out = tlc(c, tmp, [prop], _spec(c["spec"]))
+            state, info = verdict(out)
+            ok = state == "breaks" and info == prop
+            detail = (
+                f"{prop} breaks (open finding): {path(out)}"
+                if ok
+                else (
+                    f"{prop} was expected to break; got {state} {info[:2000]}. "
+                    "If the code was fixed, move it to `holds` and update SKILL.md, Findings."
+                )
+            )
+            report(ok, c["name"], detail)
+        if c.get("finding"):
+            print(f"     {c['finding']}")
+
+    for m in config.get("mutant", []):
+        c = checks[m["check"]]
+        mutated = _mutate(_spec(c["spec"]), m)
+        if mutated is None:
+            report(
+                False,
+                f"mutant {m['name']}",
+                "an edit's old text is not in the spec once; rewrite the mutant for the new code",
+            )
+            continue
+        out = tlc(c, temporal.get(c["spec"], []), [m["breaks"]], mutated)
+        state, info = verdict(out)
+        ok = state == "breaks" and info == m["breaks"]
+        detail = (
+            f"caught, {m['breaks']} breaks: {path(out)}"
+            if ok
+            else (
+                f"NOT caught: expected {m['breaks']} to break, got {state} {info[:2000]}"
+            )
+        )
+        report(ok, f"mutant {m['name']}", detail)
+
+    changed = stale()
+    if changed:
+        print(
+            f"\nWARNING covered code changed since sync commit "
+            f"{config['coverage']['sync_commit'][:12]}: {', '.join(changed)}\n"
+            "        A pass says nothing about those changes until the model is "
+            "checked against them (SKILL.md, Keep it in step)."
+        )
+    print(
+        f"\n{'all results match checks.toml' if not failures else f'{failures} result(s) differ'}"
+    )
+    return 1 if failures else 0
+
+
+def main(argv: list[str]) -> int:
+    cmd = argv[0] if argv else "check"
+    if cmd == "install":
+        java, jar = install()
+        print(f"java: {java}\njar:  {jar}")
+        return 0
+    if cmd == "check":
+        return check()
+    if cmd == "stale":
+        changed = stale()
+        print("\n".join(changed) or "covered code matches the sync commit")
+        return 1 if changed else 0
+    if cmd in ("tlc", "export") and len(argv) >= 2:
+        config = _load()
+        c = next((c for c in config["check"] if c["name"] == argv[1]), None)
+        if c is None:
+            sys.exit(f"no check named {argv[1]}")
+        tmp = config.get("temporal", {}).get(c["spec"], [])
+        if cmd == "export":
+            if len(argv) != 3:
+                sys.exit("usage: formal.py export CHECK DIR")
+            props = c["holds"] + c.get("breaks", [])
+            written = list(_write(c, tmp, props, Path(argv[2]), _spec(c["spec"])))
+            view = MODELS / f"{c['spec']}.view.mjs"
+            if view.exists():
+                written.append(Path(shutil.copy(view, argv[2])))
+            print("\n".join(map(str, written)))
+            return 0
+        props = argv[2:] or c["holds"] + c.get("breaks", [])
+        out = tlc(c, tmp, props, _spec(c["spec"]))
+        print(out)
+        return 0 if verdict(out)[0] == "holds" else 1
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

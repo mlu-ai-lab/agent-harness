@@ -1,0 +1,123 @@
+---
+name: formal-verify
+description: Model-check the harness's side-effect promises with TLA+ (TLC) through `just formal`. Today it covers the idempotency ledger: no write or irreversible tool call takes effect twice, whichever step a crash or retry hits. Use when a change touches contract/ledger.py, the ledger in contract/sqlite.py, kernel/steps.py (ToolStep, _Boundary), idempotency keys, or how a runtime replays a durable step. Also use to add the next property (approvals, sub-agents).
+---
+
+# Formal verification of the ledger
+
+Tests check the crash points someone thought to write. This skill checks every order of steps in a small TLA+ model of one tool call. The model covers a crash between any two store operations, every outcome the tool can return, and every `max_attempts` up to 3. It checks both idempotent and non-idempotent tools. TLC, the TLA+ model checker, explores all of those orders and reports the shortest path to any broken promise.
+
+All commands run from the repo root.
+
+## The promises
+
+Each property is a definition in `models/Ledger.tla`. "Breaks" means a user is harmed in the way the last column says.
+
+| Property | In one sentence | Harm when it breaks |
+|---|---|---|
+| `AtMostOnce` | No `write` or `irreversible` side effect happens twice for one idempotency key. | A customer gets two emails, or is charged twice. |
+| `RetryableMeansNothingSent` | When the brain is told `retryable`, no request with that key reached the service. | The brain retries as a new effect with a new key, which no service can dedupe, so the effect happens twice. |
+| `BrainSeesLedger` | An `ok`, `invalid_args` or `permanent` result the brain folds is the result the ledger keeps. | The brain acts on an outcome that differs from the record that every later replay returns. |
+| `DoneIsFinal` | A `done` ledger row is never overwritten or cleared. | A replay sends again, or returns a different result. |
+
+These come from prd.md invariant 6, C1 and K5, and from ADR 0009.
+
+## Does your change touch the verified code?
+
+The model describes the functions below. If your diff changes any of them, or changes how a runtime saves or replays a step, rerun the check and read the "Keep it in step" section. `just formal stale` lists the covered files that changed since the sync commit. The sync commit is `sync_commit` in `models/checks.toml`.
+
+| Code | What it does | Model action in `Ledger.tla` |
+|---|---|---|
+| `kernel/steps.py` `ToolStep.run` | builds the context and key, and turns a `ToolFailure` into the step's `EffectResult` | `Get` to `Save` as a whole |
+| `contract/ledger.py` `_LedgeredTools._claim` | `store.get`, then `store.start` if there is no row, looping on `KeyError` | `Get`, `Start` |
+| `contract/ledger.py` `_LedgeredTools.run` | returns a stored `done` result, returns `unknown_outcome` for a started non-idempotent call, and records the outcome | `Get` (the checks), `Send` (the `except`/`else` branches) |
+| `kernel/steps.py` `_Boundary.run`, `_Boundary._once` | timeouts, classification, the only retry loop | `Outcomes`, `Send` |
+| `contract/sqlite.py` `SQLiteLedgerStore.get/start/finish/clear` | one autocommit statement each. `finish` and `clear` touch only `started` rows | `Get`, `Start`, `Finish`, `Clear` |
+| `kernel/ids.py` `idempotency_key` | the same scope gives the same key on every replay | one key per model |
+| `runtimes/plain.py` `_PlainRuntime.tool` | calls `ToolStep.run` for each tool effect | `StepStarts` |
+
+One model action is one atomic thing in the code: one SQLite statement, one tool call, or the runtime saving the step result. Python between two of them touches no shared state, so the model folds it into the action before it.
+
+## Run the check
+
+```sh
+just formal
+```
+
+On the first run, the script downloads a pinned Eclipse Temurin 21 JRE and `tla2tools.jar` v1.8.0. It checks both against sha256 sums in `scripts/formal.py` and keeps them in `~/.cache/agent-harness/formal` (set `FORMAL_HOME` to move them). The first run needs the network. Every later run works offline and takes about 15 seconds. Java does not need to be installed. Supported platforms are Linux and macOS on x64 and arm64.
+
+Other commands:
+
+```sh
+just formal install                  # download the tools; prints the java and jar paths
+just formal tlc ledger               # TLC's full output for one check, with the trace
+just formal tlc ledger AtMostOnce    # one property only
+just formal export ledger-overlap DIR  # the spec, a .cfg and the chart view, for /statechart
+just formal stale                    # covered files changed since the sync commit
+uv run python .claude/skills/formal-verify/scripts/replay_findings.py  # replay the findings on the real code
+```
+
+`just formal` runs every check and every broken variant in `models/checks.toml`. It exits 0 only when every result matches that file:
+
+- Each `ok` line under a check name is a set of properties that hold, or a known finding that still breaks.
+- Each `ok mutant` line is a broken variant of the code that the check caught.
+- A `FAIL` line is a result that differs from `checks.toml`. Read it as the start of the next section.
+- A `WARNING covered code changed` line means the pass does not yet speak for that diff.
+
+Each counterexample is printed as its actions, such as `Send(1)[reached, ok]`. The `(1)` is the execution of the step. The bracket says whether the request reached the service and what the boundary returned.
+
+## Read every result with /statechart
+
+Read each result with the `/statechart` skill. For a broken property, it shows the shortest path in plain words. For a passing check, it draws how the call moves between states. Give it the files from `just formal export <check> <scratch dir>`, with `Ledger.view.mjs` as the view. Keep the scratch dir outside the repo. `/statechart` installs its own TLC. If its install fails, its error message says how to point it at a TLC, and `just formal install` prints the paths of the one this skill uses. The `ledger` check has more states than a full chart can show. Lower `MaxAttempts` and `Executions` in the exported `.cfg` to see the whole graph.
+
+## Real bug or modeling error?
+
+A new `FAIL` that says a property breaks is a bug in the code until you show the model is wrong:
+
+1. Write the path in code terms: which execution called which store method or tool, and what each one returned.
+2. Replay it on the real code, one step for each action. Copy a scenario in `scripts/replay_findings.py`. Two `ToolStep.run` calls with one scope and a real `SQLiteLedgerStore` stand for two executions of one step. Fake tools wait on events so that the store calls happen in the model's order.
+3. If the replay breaks the promise, it is a finding. Report it with the path. Do not weaken the property or the model until it passes.
+4. If the replay cannot follow the path, find the action that does something the code cannot do. Fix that action, and give the reason in a comment that cites the code.
+
+A `FAIL` on a mutant that is no longer caught means the model stopped checking that code. Treat it the same way. Find which action lost the behaviour.
+
+## Keep it in step
+
+When you change covered code on purpose:
+
+1. Change the matching action in `Ledger.tla` so it does what the new code does. Keep one action per atomic step, and cite the code in a comment.
+2. If you removed a check that a mutant in `checks.toml` breaks, the mutant's `edits` no longer match and the script says so. Rewrite the mutant to break the new code's check.
+3. Add a mutant for any new guard. A guard that no mutant breaks is a guard the check has never been seen to need.
+4. Run `just formal` and the replay script.
+5. Move `sync_commit` in `models/checks.toml` to the new commit only after you have confirmed that every model action still matches its code there.
+
+## What a pass covers
+
+These bounds and assumptions hold for every check:
+
+- **One key.** It is one tool call in one run scope. Keys of different effects never share a row, because `idempotency_key` hashes the whole scope.
+- **Bounds.** The `ledger` check uses up to 3 executions of the step (2 crash replays) and `max_attempts` 1 to 3. The `ledger-overlap` check uses 2 executions and `max_attempts` 1 to 2. Each tool call may return any of these outcomes: a value, a non-JSON value, a timeout, another exception, or a `ToolFailure` of any kind, with or without `nothing_sent`.
+- **Trusted.** A port that sets `nothing_sent` sent nothing (K5). An idempotent service dedupes by key and answers every success with one value (C1). Each SQLite statement is atomic.
+- **The durable runtime.** It reruns a step after a crash with the same scope, and it keeps the first saved result of a step. LangGraphHost (#8) does not exist yet, so this is the contract from prd.md section 3, not code. A store call that raises, such as `_connect` giving up after 30 s, ends the step like a crash at that point.
+- **Not modeled.** These are not modeled: `read` tools (they pass through the ledger), approvals, the batch runner, sub-agents, events, the attempt counter (it changes no ledger decision), and extensions at `Stage.TOOL` (invariant 13 forbids retries there). Reconciliation after `unknown_outcome` is also out. So is liveness: a non-idempotent call whose claim crashed stays `unknown_outcome` forever, which is safe and by design.
+
+## Findings
+
+Two promises break when two executions of one step run at the same time. That happens when a worker that was presumed dead keeps running while a replay starts. M0 never does this, because PlainHost runs each step once. LangGraphHost (#8) and the server workers must not let it happen. `just formal` keeps both findings visible as expected breaks of the `ledger-overlap` check. `replay_findings.py` reproduces both on the real code at the sync commit.
+
+1. **`RetryableMeansNothingSent` breaks.** Take an idempotent tool. Execution 1's `_claim` starts the row. Its tool call fails with `retryable` and `nothing_sent=True`. Execution 2's `get` then reads `started`, and the tool is idempotent, so execution 2 calls the tool too. Execution 1 has `entry is None`, so it calls `clear` and returns `retryable`, and the runtime saves that result. Execution 2's request then reaches the service. The brain is told nothing happened, but the service received one request, and the ledger has no row. A non-idempotent tool breaks in the same way: execution 2 reads the ledger after the `clear`, claims the key and sends.
+2. **`BrainSeesLedger` breaks.** Take an idempotent tool. Execution 1 claims the key and sends, and the service says ok. Execution 2 reads `started` and sends too. Execution 1's `finish` stores `done ok`, and then execution 1 dies before the runtime saves its result. Execution 2's call fails with `permanent`, for example a 409 for a duplicate that is in flight. Its `finish` changes nothing because the row is `done`. Execution 2 returns `permanent`, and the runtime saves that. The brain is told the call failed, while the ledger, and every later replay, says it succeeded.
+
+`AtMostOnce` and `DoneIsFinal` still hold in that scenario. The `KeyError` loop in `_claim` and the `WHERE status='started'` guards in `SQLiteLedgerStore` are what keep them true, and the `start-overwrites` and `finish-overwrites-done` mutants show it.
+
+## Broken variants it catches
+
+`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, and `finish` overwriting a `done` row.
+
+## Next properties
+
+Add each one as its own module next to `Ledger.tla`, with `[[check]]` and `[[mutant]]` entries in `checks.toml` and its files in `[coverage]`. Model each one only after its code has merged:
+
+- **Approvals (#5).** An approval authorises only its exact call, once. It is bound to the arguments' hash and the run scope, and it is recorded before the resume (invariant 7). The approval stage runs before the ledger in the same step, so the first step of the model is to add an approval check in front of `Get`.
+- **Parallel sub-agents (#6).** Parallel sub-agent results never swap after a kill. A batch joins results by effect id in listed order (invariant 4), and each sub-agent has its own durable namespace (invariant 5). Model the siblings, a kill at any point, and the resume.
+- **One live execution per step.** After #8 and the server workers exist, model their lease or fence. Check that it makes both findings above unreachable. Then move those properties to `holds` in `ledger-overlap`.

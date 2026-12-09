@@ -38,3 +38,7 @@ verify *args:
 
 # Everything CI runs
 check: lint fmt-check typecheck test crash
+
+# Model-check the ledger's side-effect promises with TLC (formal-verify skill; first run downloads a pinned JRE and TLC)
+formal *args:
+    uv run python .claude/skills/formal-verify/scripts/formal.py {{args}}

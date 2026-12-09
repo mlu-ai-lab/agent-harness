@@ -1,0 +1,113 @@
+# What `just formal` checks and what it expects. scripts/formal.py reads this file.
+# A run passes only when every result matches: each `holds` property holds, each
+# `breaks` property breaks (an open finding), and each mutant breaks its property.
+
+# The code the models describe. Move sync_commit forward only after you have
+# confirmed that every model still describes the covered code at the new commit.
+[coverage]
+sync_commit = "5fcda0eb9d374c05db785a120d8f4bdb9c72bda8"
+files = [
+    "contract/ledger.py",
+    "contract/sqlite.py",
+    "kernel/steps.py",
+    "kernel/effects.py",
+    "kernel/ids.py",
+    "runtimes/plain.py",
+]
+
+# Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
+[temporal]
+Ledger = ["DoneIsFinal"]
+
+[[check]]
+name = "ledger"
+spec = "Ledger"
+about = "crash and replay, one live execution of the step at a time"
+constants = { MaxAttempts = 3, Executions = 3, Overlap = false }
+holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal"]
+
+[[check]]
+name = "ledger-overlap"
+spec = "Ledger"
+about = "a replay starts while an earlier execution of the same step still runs"
+constants = { MaxAttempts = 2, Executions = 2, Overlap = true }
+holds = ["TypeOK", "AtMostOnce", "DoneIsFinal"]
+breaks = ["RetryableMeansNothingSent", "BrainSeesLedger"]
+finding = "Open finding: two live executions of one step can tell the brain `retryable` after a send, or a result the ledger doesn't keep. The durable runtime must never run two executions of one step at once. See SKILL.md, Findings."
+
+# Broken variants of the real code. Each one rewrites the model the way the code
+# change would, and must make `breaks` fail on its check. `edits` are exact
+# [old, new] string replacements in models/<spec>.tla; a missing old string is an error.
+
+[[mutant]]
+name = "clear-a-replays-claim"
+code = "contract/ledger.py _LedgeredTools.run: drop `and entry is None`, so a replay clears a key an earlier attempt claimed"
+check = "ledger"
+breaks = "RetryableMeansNothingSent"
+edits = [['o.kind = "retryable" /\ o.ns /\ entry[e] = "claimed" ->', 'o.kind = "retryable" /\ o.ns ->']]
+
+[[mutant]]
+name = "clear-after-a-send"
+code = "contract/ledger.py _LedgeredTools.run: drop `failure.nothing_sent`, so any retryable clears the key"
+check = "ledger"
+breaks = "RetryableMeansNothingSent"
+edits = [['o.kind = "retryable" /\ o.ns /\ entry[e] = "claimed" ->', 'o.kind = "retryable" /\ entry[e] = "claimed" ->']]
+
+[[mutant]]
+name = "rerun-started-non-idempotent"
+code = "contract/ledger.py _LedgeredTools.run: drop the `not ctx.spec.idempotent` check, so a started call runs again"
+check = "ledger"
+breaks = "AtMostOnce"
+edits = [
+    ['[] ledger.status = "started" /\ ~idempotent ->', '[] FALSE ->'],
+    ['[] ledger.status = "started" /\ idempotent ->', '[] ledger.status = "started" ->'],
+]
+
+[[mutant]]
+name = "forget-terminal-errors"
+code = "contract/ledger.py _LedgeredTools.run: clear the key on invalid_args/permanent (e.g. non-JSON after the send) instead of storing them done"
+check = "ledger"
+breaks = "AtMostOnce"
+edits = [
+    ['CASE o.kind \in {"ok", "invalid_args", "permanent"} ->', 'CASE o.kind = "ok" ->'],
+    ['[] o.kind = "retryable" /\ o.ns /\ entry[e] = "claimed" ->', '[] (o.kind \in {"invalid_args", "permanent"} \/ (o.kind = "retryable" /\ o.ns)) /\ entry[e] = "claimed" ->'],
+]
+
+[[mutant]]
+name = "send-before-claim"
+code = "contract/ledger.py _LedgeredTools.run: call the tool first and write the row only when recording the result"
+check = "ledger"
+breaks = "AtMostOnce"
+edits = [
+    ['''ledger.status = "absent" ->
+              /\ pc' = [pc EXCEPT ![e] = "start"]''', '''ledger.status = "absent" ->
+              /\ pc' = [pc EXCEPT ![e] = "send"]'''],
+    ['''/\ ledger' = IF ledger.status = "started"
+                   THEN [status |-> "done", result |-> pending[e]]''', '''/\ ledger' = IF ledger.status # "done"
+                   THEN [status |-> "done", result |-> pending[e]]'''],
+]
+
+[[mutant]]
+name = "retry-after-a-send"
+code = "kernel/steps.py _Boundary.run: retry every retryable on a write, not only `nothing_sent` ones"
+check = "ledger"
+breaks = "AtMostOnce"
+edits = [['IF o.kind = "retryable" /\ o.ns /\ tries[e] + 1 < maxAttempts', 'IF o.kind = "retryable" /\ tries[e] + 1 < maxAttempts']]
+
+[[mutant]]
+name = "start-overwrites"
+code = "contract/sqlite.py SQLiteLedgerStore.start: INSERT OR REPLACE, so start never raises KeyError and two workers both claim"
+check = "ledger-overlap"
+breaks = "AtMostOnce"
+edits = [['''/\ IF ledger.status = "absent"
+         THEN /\ ledger' = [status |-> "started", result |-> NoResult]''', '''/\ IF TRUE
+         THEN /\ ledger' = [status |-> "started", result |-> NoResult]''']]
+
+[[mutant]]
+name = "finish-overwrites-done"
+code = "contract/sqlite.py SQLiteLedgerStore.finish: drop `AND status='started'`, so a late finish overwrites a done row"
+check = "ledger-overlap"
+breaks = "DoneIsFinal"
+edits = [['''/\ ledger' = IF ledger.status = "started"
+                   THEN [status |-> "done", result |-> pending[e]]''', '''/\ ledger' = IF TRUE
+                   THEN [status |-> "done", result |-> pending[e]]''']]
