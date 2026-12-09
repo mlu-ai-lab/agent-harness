@@ -5,7 +5,7 @@ description: Run the agent harness (mlu-ai/agent-harness) for real through its p
 
 # Verify the agent harness
 
-The harness is a Python library. Its user is an agent developer who builds brains, wraps them with `make_agent`, and calls `Host.start(thread, agent, task)` / `Host.resume(thread, answers)` on a runtime (`PlainHost`, `LangGraphHost`). This skill drives exactly that surface. Each step runs in a fresh process, as the crash suite does. Only the external systems are faked (model, tools, human, campaign service), behind the ports the harness already defines, using the repo's own test kit (`tests/support.py`, `tests/scenario.py`).
+The harness is a Python library. Its user is an agent developer who builds brains, wraps them with `make_agent`, and calls `Host.start(thread, agent, task)` / `Host.resume(thread, answers)` on a runtime (`PlainHost`, `LangGraphHost`). This skill drives exactly that surface. The simple path (`Harness`, markdown agent files and `@tool`, ADR 0018) is sugar over that surface; the `simple` journey drives it through `examples/counter`. Each step runs in a fresh process, as the crash suite does. Only the external systems are faked (model, tools, human, campaign service), behind the ports the harness already defines, using the repo's own test kit (`tests/support.py`, `tests/scenario.py`).
 
 There is no server, port or UI in M0. The threads/runs API (S1) arrives in M2. Add a journey for it when it lands.
 
@@ -58,7 +58,7 @@ $VERIFY_ROOT/<run-id>/evidence/<variant>/   proof (kept)
 
 Proof standards:
 
-- Drive the public path (`make_agent`, `Host.start`/`resume`, the scenario CLI), never internal setters or kernel internals.
+- Drive the public path (`make_agent`, `Host.start`/`resume`, `Harness`, the scenario CLI), never internal setters or kernel internals.
 - Capture the action and the resulting state. The step files hold what was asked and returned. The verdict holds the checked values.
 - Verify side effects alongside the answer: `service.sqlite.json` (campaign actions committed), `executions.log` (each model and tool execution), `tool-calls.jsonl` (what reached the tool layer, with key length and path), `observer.jsonl`.
 - Fakes stand only where a port already isolates an external system (`ModelPort`, `ToolPort`, `HumanPort`, the campaign service). Never fake a kernel, contract or runtime component to get a journey green.

@@ -503,6 +503,34 @@ async def subagents(variant, scratch, step="start"):
     }
 
 
+# ---- simple path (#33) -------------------------------------------------------
+
+
+async def simple_path(variant, scratch):
+    """examples/counter through Harness.from_dir: a Python and a markdown counter."""
+    from agents.harness import Harness
+    from examples.counter.demo import (
+        AGENTS,
+        RuleCounter,
+        ScriptedModel,
+        count_words,
+        run,
+    )
+
+    runs = {}
+    for label, counter in (("RuleCounter", RuleCounter()), ("counter.md", None)):
+        answer, paths = await run(counter, variant, scratch)
+        runs[label] = {"answer": answer, "paths": paths}
+    harness = Harness.from_dir(
+        AGENTS,
+        model=ScriptedModel(),
+        tools=[count_words],
+        runtime=variant,
+        home=scratch,
+    )
+    return {"runs": runs, "explain": harness.explain()}
+
+
 # ---- probe (doctor) ---------------------------------------------------------
 
 
@@ -518,6 +546,7 @@ def probe(variant, scratch):
         except Exception as error:  # a real implementation rejecting probe input
             return "implemented (" + type(error).__name__ + ")"
 
+    from agents.harness import Harness
     from agents.prompts import load_prompts
     from agents.toolloop import ToolLoopBrain, delegate_spec
     from contract import approvals, sqlite
@@ -559,6 +588,7 @@ def probe(variant, scratch):
             "ToolLoopBrain": attempt(lambda: ToolLoopBrain("p", "p", [])),
             "delegate_spec": attempt(lambda: delegate_spec("d", "d")),
             "load_prompts": attempt(lambda: load_prompts(Path(tmp))),
+            "Harness": attempt(lambda: Harness([], model=None, home=tmp)),
         }
 
 
@@ -569,6 +599,7 @@ JOURNEYS = {
     "fail-closed": fail_closed,
     "ledger": ledger,
     "subagents": subagents,
+    "simple": simple_path,
     "probe": probe,
 }
 
