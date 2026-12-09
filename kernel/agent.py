@@ -23,6 +23,7 @@ from kernel.effects import (
     RunAgent,
     ToolFailure,
 )
+from kernel.events import Events
 from kernel.ids import RunScope, ask_id, child_path
 from kernel.pipeline import (
     Block,
@@ -157,6 +158,13 @@ class _Gate(Runtime):
     """The pipeline's pure stages, run in the loop for every CallTool (K7, ADR 0002).
 
     Counts live here, not in brain state: they are rebuilt identically on replay.
+
+    The gate also writes the UI events only it can (C5): it announces every call
+    and delegation it screens (a no-op when the model step already showed it), and
+    the result of every call it settles itself, a rejection or a denial, which no
+    tool step will. It runs inside the agent's own durable step (a sub-agent's
+    step, or the run), whose body re-runs until it completes; the events' keys
+    make a re-run write nothing new.
     """
 
     def __init__(
@@ -165,6 +173,7 @@ class _Gate(Runtime):
         rt: Runtime,
         validator: ArgsValidator | None,
         scope: RunScope,
+        events: Events,
     ):
         self.configured, self.rt, self.validator, self.scope = (
             agent,
@@ -185,6 +194,15 @@ class _Gate(Runtime):
         self.delegates = frozenset(agent.brain.delegates.values())
         self.shares: dict[str, int] = {}  # this batch's budget share per delegation
         self.charged = 0  # steps this batch's children used, summed as they finish
+        self.events = events
+
+    def _path(self, effect_id: str) -> tuple[str, ...]:
+        return child_path(self.scope.path, effect_id)
+
+    def _settled(self, effect: CallTool | RunAgent, result: EffectResult) -> None:
+        """A result the kernel decided itself reaches the UI on the call it answers."""
+        call_id = effect.call.id if isinstance(effect, CallTool) else None
+        self.events.result(self.scope, self._path(effect.effect_id), call_id, result)
 
     def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
         view = self.extensions.model_view(effect.messages)
@@ -204,14 +222,14 @@ class _Gate(Runtime):
 
     def agent(self, effect: RunAgent) -> Awaitable[EffectResult]:
         if effect.agent not in self.delegates:  # like a tool it wasn't given
-            return _ready(
-                EffectResult(
-                    effect_id=effect.effect_id,
-                    error_kind="invalid_args",
-                    error=f"{effect.agent!r} is not a delegate of"
-                    f" {self.configured.brain.name!r}",
-                )
+            rejected = EffectResult(
+                effect_id=effect.effect_id,
+                error_kind="invalid_args",
+                error=f"{effect.agent!r} is not a delegate of"
+                f" {self.configured.brain.name!r}",
             )
+            self._settled(effect, rejected)
+            return _ready(rejected)
         delegation = Delegation(
             effect_id=effect.effect_id,
             agent=effect.agent,
@@ -241,6 +259,11 @@ class _Gate(Runtime):
         run together once every question of the batch is settled.
         """
         effect_ids = check_batch(effects)
+        for effect in effects:
+            if isinstance(effect, (CallTool, RunAgent)):
+                self.events.announce_effect(
+                    self.scope, self._path(effect.effect_id), effect
+                )
         results: dict[str, EffectResult] = {}
         held: dict[str, tuple[CallTool, int, ApprovalRequest]] = {}
         first: list[Effect] = []
@@ -249,6 +272,7 @@ class _Gate(Runtime):
                 outcome = self._screen(effect)
                 if isinstance(outcome, EffectResult):
                     results[effect.effect_id] = outcome
+                    self._settled(effect, outcome)
                     continue
                 self.calls[effect.call.name] += 1
                 if isinstance(outcome, ApprovalRequest):
@@ -276,6 +300,7 @@ class _Gate(Runtime):
                     approved.append(effect)
                 elif verdict == "denied" and decision is not None:
                     results[effect_id] = _denial(effect, decision)
+                    self._settled(effect, results[effect_id])
                 else:
                     asked = self._request(effect, number + 1, request.reason)
                     stale[effect_id] = (effect, number + 1, asked)
@@ -405,15 +430,17 @@ async def run_agent(
     budget: int,
     validator: ArgsValidator | None = None,
     scope: RunScope,
+    events: Events | None = None,
 ) -> AgentResult:
     """Run one agent's loop at `scope` (its run scope: thread, run id, own path).
 
     `budget` caps the steps of this run and its sub-agents. `AgentResult.steps` is
     what the run charged the run-wide budget: its own steps plus every step its
-    sub-agents charged (ADR 0010).
+    sub-agents charged (ADR 0010). `events` receives the UI events the loop
+    writes itself (C5); without it, none.
     """
     brain = agent.brain
-    gate = _Gate(agent, rt, validator, scope)
+    gate = _Gate(agent, rt, validator, scope, events or Events(None))
     state = _state(brain, brain.start(task, pins))
     steps = used = 0  # own steps (max_steps); steps charged incl. sub-agents (budget)
     while steps < agent.max_steps and used < budget:
