@@ -1,8 +1,10 @@
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, JsonValue
 
-from kernel.effects import EffectResult, ToolCall, ToolFailure
+from kernel.agent import FailClosed
+from kernel.effects import EffectResult, SideEffect, ToolCall, ToolFailure
+from kernel.ids import RunScope
 from kernel.pipeline import Stage
 from kernel.ports import ToolContext, ToolPort
 
@@ -10,6 +12,14 @@ from kernel.ports import ToolContext, ToolPort
 class LedgerEntry(BaseModel):
     status: Literal["started", "done"]
     result: EffectResult | None = None
+
+
+class LedgerRecord(BaseModel):
+    """An entry with the effect path and tool it was claimed for."""
+
+    path: tuple[str, ...]
+    tool: str
+    entry: LedgerEntry
 
 
 class LedgerStore(Protocol):
@@ -29,15 +39,56 @@ class LedgerStore(Protocol):
         raise NotImplementedError
 
 
+@runtime_checkable
+class LedgerIndex(Protocol):
+    """Optional: the run scope and tool behind each key, so a run can list by path."""
+
+    def record(self, key: str, scope: RunScope, tool: str) -> None:
+        """Remember what `key` was derived from; recording twice changes nothing."""
+        raise NotImplementedError
+
+    def under(self, scope: RunScope) -> list[LedgerRecord]:
+        """Entries of scope's thread and run whose path starts with `scope.path`.
+
+        Ordered by path. Only keys that were recorded and have an entry are listed.
+        """
+        raise NotImplementedError
+
+
 class LedgerExtension:
     stage = Stage.LEDGER
     provides = frozenset({"ledger"})
 
     def __init__(self, store: LedgerStore):
         self.store = store
+        self.index = store if isinstance(store, LedgerIndex) else None
 
     def wrap_tools(self, tools: ToolPort) -> ToolPort:
-        return _LedgeredTools(self.store, tools)
+        return _LedgeredTools(self.store, self.index, tools)
+
+    def side_effects(self, scope: RunScope) -> list[SideEffect]:
+        """What ran or may have run under `scope.path` (K4), from the ledger alone.
+
+        Started is `unknown_outcome`. Done is `done`, except a stored `permanent`
+        error, which is `unknown_outcome`: the ledger can't tell a refusal from a
+        failure after the side effect (a non-JSON result). A stored `invalid_args`
+        never reached the service and isn't listed.
+        """
+        if self.index is None:  # an empty list would read as "nothing ran"
+            raise FailClosed("This ledger store can't list side effects by path")
+        listed = []
+        for record in self.index.under(scope):
+            result = record.entry.result
+            if record.entry.status == "started":
+                status = "unknown_outcome"
+            elif result is None or result.error_kind is None:
+                status = "done"
+            elif result.error_kind == "invalid_args":
+                continue
+            else:
+                status = "unknown_outcome"
+            listed.append(SideEffect(path=record.path, tool=record.tool, status=status))
+        return listed
 
 
 class _LedgeredTools(ToolPort):
@@ -48,13 +99,17 @@ class _LedgeredTools(ToolPort):
     this layer decides whether a failure may have happened.
     """
 
-    def __init__(self, store: LedgerStore, tools: ToolPort):
-        self.store, self.tools = store, tools
+    def __init__(self, store: LedgerStore, index: LedgerIndex | None, tools: ToolPort):
+        self.store, self.index, self.tools = store, index, tools
 
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         if ctx.spec.risk == "read":  # no side effect to protect
             return await self.tools.run(call, ctx)
         key = ctx.idempotency_key
+        if self.index is not None:
+            # Before the claim: a crash between the two leaves an index row with no
+            # entry, which lists nothing; the other order could hide a started call.
+            self.index.record(key, ctx.scope, call.name)
         entry = self._claim(key)
         if entry is not None and entry.status == "done" and entry.result is not None:
             if entry.result.error_kind is not None:

@@ -68,6 +68,8 @@ StepStarts(e) ==
     /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, entry, tries, pending, saved>>
 
 \* _claim: store.get(key), then the checks at the top of run().
+\* LedgerIndex.record (#6) runs just before, but only writes `ledger_scopes`,
+\* which no ledger decision reads, so it is folded into StepStarts.
 Get(e) ==
     /\ pc[e] = "get"
     /\ CASE ledger.status = "absent" ->
