@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
-from kernel.agent import Agent, FailClosed, Registry, run_agent
+from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins
 from kernel.effects import (
     AskHuman,
@@ -31,7 +31,7 @@ from kernel.ports import (
     RunStatus,
     ToolPort,
 )
-from kernel.steps import ToolStep
+from kernel.steps import AgentStep, ToolStep
 
 
 class PlainHost(Host):
@@ -60,34 +60,29 @@ class PlainHost(Host):
         self.model = model
         self.tools = tools
         self.human = human
-        self.validator = validator
         self.attempts = attempts
+        self.agents = AgentStep(
+            registry, runtime=self._runtime, pin=self._pin, validator=validator
+        )
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
-        configured = self.registry.agents[agent]
         run_id = str(uuid4())
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
-        rt = _PlainRuntime(
-            configured, scope, self.model, self.tools, self.human, self.attempts
-        )
-        result = await run_agent(
-            configured,
-            task,
-            self._pin(configured, scope),
-            rt,
-            budget=self.registry.run_step_budget,
-            validator=self.validator,
+        result = await self.agents.start(
+            self.registry.agents[agent], task, scope, self.registry.run_step_budget
         )
         return Finished(run_id=run_id, result=result)
 
-    def _pin(self, agent: Agent, scope: RunScope) -> Pins:
-        """The pin step at `<agent path>/pin`, before `brain.start` (C3)."""
+    def _runtime(self, agent: Agent, scope: RunScope) -> _PlainRuntime:
+        return _PlainRuntime(
+            agent, scope, self.model, self.tools, self.human, self.attempts, self.agents
+        )
+
+    async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
+        """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3)."""
         if self.pinner is None:
             return Pins()
-        return self.pinner.pin(
-            scope.model_copy(update={"path": child_path(scope.path, "pin")}),
-            agent.brain.skills,
-        )
+        return self.pinner.pin(scope, skills)
 
     async def resume(
         self, thread_id: str, answers: Mapping[str, Decision]
@@ -109,8 +104,10 @@ class _PlainRuntime:
         tools: ToolPort,
         human: HumanPort | None,
         attempts: AttemptStore | None,
+        agents: AgentStep,
     ):
         self.specs = {tool.name: tool for tool in agent.brain.tools}
+        self.agents = agents
         self.scope = scope
         self.model = compose(list(agent.extensions)).wrap_model(model)
         self.tools = ToolStep(tools, agent.extensions)
@@ -142,7 +139,8 @@ class _PlainRuntime:
         return await self.tools.run(effect, scope, spec, attempt)
 
     async def agent(self, effect: RunAgent) -> EffectResult:
-        raise NotImplementedError("Sub-agents belong to ticket #6")
+        scope, _ = self._begin(effect.effect_id)
+        return await self.agents.run(effect, scope)
 
     async def ask(self, effects: list[AskHuman]) -> list[EffectResult]:
         if self.human is None:

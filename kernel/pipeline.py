@@ -3,8 +3,10 @@ from typing import Protocol
 
 from pydantic import BaseModel, JsonValue
 
-from kernel.effects import CallTool, ToolSpec
+from kernel.effects import CallTool, SideEffect, ToolSpec
+from kernel.ids import RunScope
 from kernel.ports import ModelPort, ToolPort
+from kernel.subagents import merge
 
 
 class Stage(IntEnum):
@@ -53,6 +55,10 @@ class Extension(Protocol):
     def check(self, call: CallTool, ctx: CheckContext) -> Allow | Block | NeedsApproval:
         raise NotImplementedError
 
+    def side_effects(self, scope: RunScope) -> list[SideEffect]:
+        """Side effects that ran or are unknown under `scope.path` in its run (K4)."""
+        raise NotImplementedError
+
 
 type Verdict = Allow | Block | NeedsApproval
 _RANK: dict[type[Verdict], int] = {Allow: 0, NeedsApproval: 1, Block: 2}
@@ -75,6 +81,9 @@ class Pipeline:
 
     def check(self, call: CallTool, ctx: CheckContext) -> Verdict:
         return most_restrictive([check(call, ctx) for check in self._hooks("check")])
+
+    def side_effects(self, scope: RunScope) -> list[SideEffect]:
+        return merge([listing(scope) for listing in self._hooks("side_effects")])
 
     def model_view(self, messages: list[JsonValue]) -> list[JsonValue]:
         for view in self._hooks("model_view"):

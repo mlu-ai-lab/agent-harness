@@ -34,6 +34,14 @@ class StateNotSerialisable(BrainError):
     pass
 
 
+class EffectIdMismatch(BrainError):
+    """A runtime answered an effect with another effect's result.
+
+    A runtime bug, not a brain bug, but handled the same way: replaying won't fix
+    it, so the run fails rather than fold a sibling's result in the wrong slot.
+    """
+
+
 async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult]:
     seen: set[str] = set()
     effect_ids: list[str] = []
@@ -56,10 +64,11 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
         )
 
     pending: list[Awaitable[EffectResult]] = []
+    started: list[str] = []  # the effect id each pending awaitable was started for
     humans: list[AskHuman] = []
     registration_error = None
     try:
-        for effect in effects:
+        for effect_id, effect in zip(effect_ids, effects, strict=True):
             match effect:
                 case CallLLM():
                     pending.append(model_result(effect, rt.llm(effect)))
@@ -69,6 +78,8 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
                     pending.append(rt.agent(effect))
                 case AskHuman():
                     humans.append(effect)
+                    continue
+            started.append(effect_id)
     except BaseException as exc:
         registration_error = exc
 
@@ -76,14 +87,21 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
     outcomes = await asyncio.gather(*pending, return_exceptions=True)
     if registration_error is not None:
         raise registration_error
-    results: dict[str, EffectResult] = {}
     for outcome in outcomes:
         if isinstance(outcome, BaseException):
             raise outcome
-        results[outcome.effect_id] = outcome
+    results = {
+        effect_id: _checked(effect_id, outcome)
+        for effect_id, outcome in zip(started, outcomes, strict=True)
+    }
     if humans:
-        for result in await rt.ask(humans):
-            results[result.effect_id] = result
+        # One call answers them all: join by id, but every id exactly once.
+        answers = await rt.ask(humans)
+        asked = sorted(effect.effect_id for effect in humans)
+        got = sorted(getattr(result, "effect_id", None) or "" for result in answers)
+        if got != asked or not all(isinstance(r, EffectResult) for r in answers):
+            raise EffectIdMismatch(f"Runtime answered {got} when asked {asked}")
+        results.update((result.effect_id, result) for result in answers)
     try:
         ordered = [results[effect_id] for effect_id in effect_ids]
         for result in ordered:
@@ -93,3 +111,14 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
             "Runtime returned an invalid or non-JSON effect result"
         ) from exc
     return ordered
+
+
+def _checked(effect_id: str, result: object) -> EffectResult:
+    """Join by the effect each result was started for, never by what it claims."""
+    if not isinstance(result, EffectResult):
+        raise BrainError(f"Runtime returned {type(result).__name__} for {effect_id}")
+    if result.effect_id != effect_id:
+        raise EffectIdMismatch(
+            f"Runtime answered {effect_id} with the result of {result.effect_id}"
+        )
+    return result
