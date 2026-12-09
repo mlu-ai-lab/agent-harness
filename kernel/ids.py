@@ -1,3 +1,6 @@
+import json
+from hashlib import sha256
+
 from pydantic import BaseModel
 
 
@@ -5,6 +8,16 @@ class RunScope(BaseModel):
     thread_id: str
     run_id: str
     path: tuple[str, ...]
+
+
+def idempotency_key(scope: RunScope) -> str:
+    """sha256 of compact UTF-8 JSON `[thread_id, run_id, [effect ids]]` (C1, ADR 0004).
+
+    Every stored key depends on this encoding: never change it.
+    """
+    payload = [scope.thread_id, scope.run_id, list(scope.path)]
+    encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    return sha256(encoded.encode()).hexdigest()
 
 
 def llm_id(turn: int) -> str:
