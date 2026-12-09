@@ -280,6 +280,25 @@ def test_events_written_before_a_kill_are_seen_once_after_the_replay(tmp_path):
 
 
 @pytest.mark.crash
+def test_a_re_run_step_folds_and_shows_its_first_answer(tmp_path):
+    # Killed after the child's model step wrote its text and its call's start;
+    # run again, the model answers with other text and another call id. The
+    # stream and the brain both keep the first answer, so the call's events
+    # all carry one id.
+    crash = "after_TOOL_CALL_START:/agent:1.0/llm:0"
+    assert drive(tmp_path, "langgraph", "start", crash=crash) is None
+    paused = drive(tmp_path, "langgraph", "resume")
+    [request] = paused["status"]["requests"]
+    assert (request["target_call_id"], request["args"]) == ("call_0", {"value": "x"})
+    done = drive(tmp_path, "langgraph", "approve")
+    counts = ExecutionLog(tmp_path / "executions.log").counts()
+    assert counts["llm /agent:1.0/llm:0"] == 2  # the step re-ran
+    by = check_stream(done["events"], finished=2, dangling=1)
+    assert "pausing" in ids(by, "TEXT_MESSAGE_CONTENT", "delta")
+    assert not [i for i in ids(by, "TOOL_CALL_START") if i.endswith("call_7")]
+
+
+@pytest.mark.crash
 def test_a_replayed_step_whose_result_was_saved_emits_nothing(tmp_path):
     drive(tmp_path, "langgraph", "start")
     # Killed in the root's last tool step, after every model step was saved.
@@ -315,3 +334,33 @@ def test_run_started_is_written_only_once_the_run_id_is_saved(tmp_path):
     assert done["status"]["run_id"] == run_id
     by = check_stream(done["events"], finished=2, dangling=1)
     assert ids(by, "RUN_STARTED", "runId") == [f"{run_id}.{n}" for n in range(3)]
+
+
+# What a re-run step folds.
+
+
+async def test_a_tool_step_returns_the_ledger_outcome_never_a_kept_one(tmp_path):
+    # Keeping an earlier `retryable` after a replay claimed and sent would tell
+    # the brain nothing was sent (formal-verify RetryableMeansNothingSent), so a
+    # tool step's result comes from the ledger, whatever the host has kept.
+    from contract.ledger import LedgerExtension
+    from contract.sqlite import SQLiteLedgerStore
+    from kernel.effects import EffectResult
+    from kernel.events import Events
+    from kernel.ids import RunScope
+    from kernel.steps import ToolStep
+
+    async def stale(scope, outcome):
+        return EffectResult(
+            effect_id="tool:0.0", error_kind="retryable", error="earlier"
+        ).model_dump(mode="json")
+
+    db = stores(tmp_path).database
+    step = ToolStep(
+        Tools("sent"),
+        [LedgerExtension(SQLiteLedgerStore(db))],
+        events=Events(MemorySink(), keep=stale),
+    )
+    scope = RunScope(thread_id="t", run_id="r", path=("tool:0.0",))
+    result = await step.run(call("write"), scope, spec("write", risk="write"), 1)
+    assert result.error_kind is None and result.value == "sent"

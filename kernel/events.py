@@ -32,7 +32,7 @@ Where each event is written (the step is durable on LangGraphHost):
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from pydantic import BaseModel, Field, JsonValue
 
@@ -76,11 +76,28 @@ def event_key(path: Sequence[str], kind: str, *qualifiers: JsonValue) -> str:
     )
 
 
-class Events:
-    """Writes the kernel's UI facts to an optional sink; with none, does nothing."""
+type Keep = Callable[[RunScope, JsonValue], Awaitable[JsonValue]]
 
-    def __init__(self, sink: EventSink | None):
-        self.sink = sink
+
+class Events:
+    """Writes the kernel's UI facts to an optional sink; with none, does nothing.
+
+    `keep` is a durable host's way to save a model step's outcome before any event
+    about it is written, returning the outcome saved first. A model step killed
+    after writing events runs again and a live model may answer differently;
+    keeping the first means the stream and the brain both see the one the stream
+    already shows. Tool steps don't use it: the ledger decides a replay's outcome.
+    """
+
+    def __init__(self, sink: EventSink | None, keep: Keep | None = None):
+        self.sink, self.keep = sink, keep
+
+    async def kept[M: BaseModel](self, scope: RunScope, outcome: M) -> M:
+        """The step's outcome as first saved, before events about it are written."""
+        if self.sink is None or self.keep is None:
+            return outcome
+        saved = await self.keep(scope, outcome.model_dump(mode="json"))
+        return type(outcome).model_validate(saved)
 
     def _emit(
         self,
@@ -217,6 +234,9 @@ class Events:
     # A pin step: `scope` is the pin step's scope (`<agent path>/pin`).
 
     def pinned(self, scope: RunScope, pins: Pins) -> None:
+        """`CUSTOM` `skills_pinned` with each pinned skill's version; none if empty."""
+        if not pins.skills:
+            return
         versions: dict[str, JsonValue] = {
             name: {"version": pin.version, "trusted": pin.trusted}
             for name, pin in pins.skills.items()

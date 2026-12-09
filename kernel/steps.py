@@ -1,4 +1,4 @@
-"""The bodies of durable steps, shared by every host (ADR 0009, ADR 0010, ADR 0013).
+"""The bodies of durable steps, shared by every host (ADR 0009, ADR 0010, ADR 0013, ADR 0014).
 
 A host counts the step's attempt as its first action, then calls `ToolStep.run`
 inside the step it saves: ledger → tool through the pipeline's port wrappers,
@@ -86,6 +86,7 @@ class ModelStep:
             )
             self.observers.effect_finished(watch, effect, failed, {})
             raise
+        result = await self.events.kept(scope, result)
         if self.brain is not None:
             self.events.model_said(scope, self.brain, result.message)
         # The value the brain folds (kernel/batch.py), so observers see the same.
@@ -128,7 +129,9 @@ class ToolStep:
             )
         else:
             result = EffectResult(effect_id=effect.effect_id, value=value)
-        # The events stage: after ledger, tool and redaction, inside the step.
+        # The events stage: after ledger, tool and redaction, inside the step. No
+        # `kept` here: the ledger decides a replay's outcome, and keeping an earlier
+        # `retryable` after a replay sent would break RetryableMeansNothingSent.
         self.events.result(scope, scope.path, effect.call.id, result)
         self.observers.effect_finished(watch, effect, result, {})
         return result

@@ -144,7 +144,7 @@ class LangGraphHost(Host):
         self.attempts = attempts
         self.database = database = database.resolve()  # one lock path per file
         self.observers = Observers(observers)
-        self.events = Events(sink)
+        self.events = Events(sink, keep=_kept)
         self.agents = AgentStep(
             registry,
             runtime=self._runtime,
@@ -636,6 +636,19 @@ def _task(path: tuple[str, ...], body: Callable[[], Awaitable[JsonValue]]):
     # `:` and `|` separate LangGraph's namespaces, so they can't be in a name.
     name = "/".join(path).replace(":", "@").replace("|", "!")
     return task(name=name)(body)()
+
+
+async def _kept(scope: RunScope, outcome: JsonValue) -> JsonValue:
+    """Save a model step's outcome in a nested task before events about it are written.
+
+    A model step killed after writing events runs again; this task then returns
+    the outcome saved first, so the brain folds what the stream already shows (C5).
+    """
+
+    async def first() -> JsonValue:
+        return outcome
+
+    return await _task((*scope.path, "outcome"), first)
 
 
 async def _model_result(pending: Awaitable[Any]) -> ModelResult:

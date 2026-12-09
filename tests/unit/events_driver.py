@@ -5,7 +5,9 @@ python -m tests.unit.events_driver <folder> <plain|langgraph> <start|resume|appr
 Prints one JSON line: the run status and the outbox. `CRASH_AT=<label>` kills the
 process (exit 9) where a double calls `crash_at(label)`: `after_emit:/<path>`
 right after the step at `<path>` wrote an event, `after_start` right after a
-segment's RUN_STARTED. Every emit call, written or deduped, is logged to
+segment's RUN_STARTED, `after_<TYPE>:/<path>` right after the step at `<path>`
+wrote an event of that type. The child's first model call answers differently
+when it runs again, as a live model may. Every emit call, written or deduped, is logged to
 `emits.log` as `<pid> <step path> <type>`, so a test can tell a step that
 re-emitted from one that never ran again.
 """
@@ -89,11 +91,28 @@ def brains(*, showing=True, gated=True):
         delegates={"delegate_child": "child"},
     )
     child = cls(
-        [llm(0), [call("pause", effect_id="tool:1.0", args={"value": "x"})]],
+        [llm(0), lambda state: [follow(state.results[-1])]],
         name="child",
         tools=[pause],
     )
     return [root, child]
+
+
+def follow(folded):
+    """The child's call, as the model step it folded asked for it."""
+    [asked] = folded["value"]["message"]["tool_calls"]
+    return call("pause", effect_id="tool:1.0", call_id=asked["id"], args=asked["args"])
+
+
+def child_answer(log):
+    """A live model may answer differently when a step runs again after a kill."""
+
+    def answer(request):
+        if log is None or log.counts()["llm /agent:1.0/llm:0"] == 1:
+            return response("pausing", calls=[("call_0", "pause", {"value": "x"})])
+        return response("changed", calls=[("call_7", "pause", {"value": "y"})])
+
+    return answer
 
 
 def script(log=None):
@@ -107,9 +126,7 @@ def script(log=None):
             ),
             ("llm:2",): response(calls=[("call_0", "echo", {"value": "b"})]),
             ("llm:4",): response("all done"),
-            ("agent:1.0", "llm:0"): response(
-                "pausing", calls=[("call_0", "pause", {"value": "x"})]
-            ),
+            ("agent:1.0", "llm:0"): child_answer(log),
         },
         log,
     )
@@ -126,6 +143,7 @@ class LoggingSink(CrashSink):
         self.inner.emit(scope, key, event)
         self.log.append(f"{os.getpid()} /{'/'.join(scope.path)} {event['type']}")
         crash_at("after_emit:/" + "/".join(scope.path))
+        crash_at(f"after_{event['type']}:/" + "/".join(scope.path))
         if event["type"] == "RUN_STARTED":
             crash_at("after_start")
 
