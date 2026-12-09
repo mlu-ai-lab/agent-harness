@@ -27,7 +27,6 @@ def library(root):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "name,description",
     [
@@ -48,7 +47,6 @@ def test_U10_skill_validation(skill_factory, name, description):
     assert validate(parsed, folder.name)
 
 
-@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "frontmatter",
     ["---\nname: [\n---\nbad", "---\nname: different\ndescription: ok\n---\nbody"],
@@ -63,7 +61,6 @@ def test_U10_invalid_yaml_and_folder_mismatch(skill_factory, frontmatter):
     assert validate(parsed, folder.name)
 
 
-@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
 def test_U11_precedence_trust_and_untrusted_label(tmp_path, skill_factory):
     skill_factory("v1")
     skill_factory("v2", source="later")
@@ -78,7 +75,6 @@ def test_U11_precedence_trust_and_untrusted_label(tmp_path, skill_factory):
     assert "untrusted" in view and "extra" in view
 
 
-@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
 def test_U12_pins_keep_old_content_and_new_runs_repin(
     tmp_path, skill_factory, tmp_stores
 ):
@@ -95,7 +91,6 @@ def test_U12_pins_keep_old_content_and_new_runs_repin(
     assert newer.skills["funnel"].version != pins.skills["funnel"].version
 
 
-@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
 def test_U13_level_three_files_on_demand(tmp_path, skill_factory):
     skill_factory()
     lib = library(tmp_path)
@@ -177,7 +172,6 @@ async def test_U31_pin_is_runtime_step_not_callable_tool(
     assert tools.calls == []
 
 
-@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "name,description",
     [("a", "ok"), ("a" * 64, "x" * 1024), ("funnel-cuts", "Metric cuts")],
