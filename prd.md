@@ -412,7 +412,7 @@ We build what needs knowledge of the run; Braintrust runs the evals (`pydantic-e
 
 ## 10. Stack (pin; verify on install)
 
-Python 3.13 · `pydantic` 2.13 · `langgraph` 1.2.17 + Postgres checkpointer · `jsonschema` 4.26.0 · `pydantic-ai-slim` 2.61.0 · `pydantic-ai-harness` 0.61.0 · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` + OTLP/HTTP exporter → Langfuse · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres + pgvector · Ollama (local models) · Doppler (secrets) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
+Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + Postgres checkpointer · `jsonschema` 4.26.0 · `pydantic-ai-slim` 2.61.0 · `pydantic-ai-harness` 0.61.0 · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` + OTLP/HTTP exporter → Langfuse · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres + pgvector · Ollama (local models) · Doppler (secrets) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
 
 ## 11. Decisions already made
 
