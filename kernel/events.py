@@ -63,6 +63,7 @@ class Shown(BaseModel):
     message its model step returned (`effect_id` is that step's id). Each call it
     lists must become the effect it names, so its result lands on the call a UI
     saw; a call that becomes nothing (a final answer) belongs in `text` instead.
+    A call to one of the brain's `delegates` is shown as the delegation it starts.
     """
 
     text: str = ""
