@@ -54,7 +54,7 @@ from kernel.agent import (
     make_agent,
 )
 from kernel.brain import Brain
-from kernel.effects import ApprovalRequest, Decision
+from kernel.effects import ApprovalRequest, Decision, ToolSpec
 from kernel.observer import Observer
 from kernel.pipeline import Extension
 from kernel.ports import Host, HumanPort, ModelPort, Paused, RunStatus
@@ -281,7 +281,7 @@ def _markdown_brain(
     described: Mapping[str, str | None],
 ) -> Brain:
     """The brain an agent file names, with its tools and delegate tools."""
-    specs: list[FunctionTool | Any] = []
+    specs: list[ToolSpec] = []
     for ref in file.tools:
         spec = resolve(ref) if ":" in ref else pool.get(ref)
         if not isinstance(spec, FunctionTool):
