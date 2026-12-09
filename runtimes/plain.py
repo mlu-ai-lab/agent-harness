@@ -13,6 +13,7 @@ from kernel.brain import Pins
 from kernel.effects import AskHuman, CallLLM, CallTool, Decision, EffectResult, RunAgent, ToolFailure
 from kernel.ids import RunScope, child_path
 from kernel.observer import Observer
+from kernel.pipeline import compose
 from kernel.ports import (
     ArgsValidator, EventSink, Finished, Host, HumanPort, ModelPort, ModelRequest,
     ModelResult, RunStatus, ToolContext, ToolPort,
@@ -44,14 +45,13 @@ class PlainHost(Host):
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         configured = self.registry.agents[agent]
-        if configured.extensions:
-            raise NotImplementedError("Extension execution belongs to the pipeline ticket")
         run_id = str(uuid4())
         rt = _PlainRuntime(
             configured, RunScope(thread_id=thread_id, run_id=run_id, path=()),
-            self.model, self.tools, self.human, self.validator,
+            self.model, self.tools, self.human,
         )
-        result = await run_agent(configured, task, Pins(), rt, budget=self.registry.run_step_budget)
+        result = await run_agent(configured, task, Pins(), rt, budget=self.registry.run_step_budget,
+                                 validator=self.validator)
         return Finished(run_id=run_id, result=result)
 
     async def resume(self, thread_id: str, answers: Mapping[str, Decision]) -> RunStatus:
@@ -59,14 +59,16 @@ class PlainHost(Host):
 
 
 class _PlainRuntime:
+    """Runs effects the kernel's gate already screened, through the wrapped ports."""
+
     def __init__(self, agent: Agent, scope: RunScope, model: ModelPort, tools: ToolPort,
-                 human: HumanPort | None, validator: ArgsValidator | None):
-        self.configured = agent
+                 human: HumanPort | None):
+        pipeline = compose(list(agent.extensions))
+        self.specs = {tool.name: tool for tool in agent.brain.tools}
         self.scope = scope
-        self.model = model
-        self.tools = tools
+        self.model = pipeline.wrap_model(model)
+        self.tools = pipeline.wrap_tools(tools)
         self.human = human
-        self.validator = validator
 
     async def llm(self, effect: CallLLM) -> ModelResult:
         return await self.model.complete(ModelRequest(
@@ -75,16 +77,7 @@ class _PlainRuntime:
         ))
 
     async def tool(self, effect: CallTool) -> EffectResult:
-        spec = next((tool for tool in self.configured.brain.tools if tool.name == effect.call.name), None)
-        if spec is None:
-            return EffectResult(effect_id=effect.effect_id, error_kind="invalid_args", error="Unknown tool")
-        if spec.risk != "read" or spec.requires_approval:
-            raise FailClosed("Tool guarantees are not yet wired into PlainHost")
-        if self.validator is None:
-            raise FailClosed("Tool calls require an ArgsValidator")
-        errors = self.validator.validate(spec.input_schema, effect.call.args)
-        if errors:
-            return EffectResult(effect_id=effect.effect_id, error_kind="invalid_args", error="; ".join(errors))
+        spec = self.specs[effect.call.name]
         scope = self.scope.model_copy(update={"path": child_path(self.scope.path, effect.effect_id)})
         key = sha256(json.dumps([scope.thread_id, scope.run_id, list(scope.path)],
                                separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()

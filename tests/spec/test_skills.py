@@ -131,7 +131,6 @@ async def test_U14_untrusted_skill_cannot_grant_tools(tmp_path, skill_factory, n
     assert brain.folded[0][0].error_kind == "invalid_args"
 
 
-@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
 def test_U14_native_tools_require_explicit_read_only_allowlist():
     from contract.permissions import PermissionsExtension
     from kernel.agent import FailClosed

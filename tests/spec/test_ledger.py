@@ -141,7 +141,6 @@ async def test_U9_retry_only_when_nothing_sent(
     assert (store.get(next(iter(keys))) is None) == nothing_sent
 
 
-@pytest.mark.xfail(strict=True, reason="#4", raises=NotImplementedError)
 async def test_U9_third_invalid_argument_strike_is_permanent(tmp_path):
     from tests.harness import host
     from tests.support import ScriptBrain

@@ -54,5 +54,44 @@ class Extension(Protocol):
         raise NotImplementedError
 
 
+type Verdict = Allow | Block | NeedsApproval
+_RANK = {Allow: 0, NeedsApproval: 1, Block: 2}
+
+
+def most_restrictive(verdicts: list[Verdict]) -> Verdict:
+    """Block > NeedsApproval > Allow; on a tie the earliest stage's reason wins."""
+    return max(verdicts, key=lambda verdict: _RANK[type(verdict)], default=Allow())
+
+
+class Pipeline:
+    """Extensions in stage order. Ties keep registration order; checks are order-free."""
+
+    def __init__(self, extensions: list[Extension]):
+        self.extensions = sorted(extensions, key=lambda extension: extension.stage)
+        self.provides = frozenset().union(*(e.provides for e in self.extensions))
+
+    def _hooks(self, name: str) -> list:
+        return [getattr(e, name) for e in self.extensions if hasattr(e, name)]
+
+    def check(self, call: CallTool, ctx: CheckContext) -> Verdict:
+        return most_restrictive([check(call, ctx) for check in self._hooks("check")])
+
+    def model_view(self, messages: list[JsonValue]) -> list[JsonValue]:
+        for view in self._hooks("model_view"):
+            messages = view(messages)
+        return messages
+
+    # Wrap from the last stage inwards so the earliest stage sees each call first.
+    def wrap_tools(self, tools: ToolPort) -> ToolPort:
+        for wrap in reversed(self._hooks("wrap_tools")):
+            tools = wrap(tools)
+        return tools
+
+    def wrap_model(self, model: ModelPort) -> ModelPort:
+        for wrap in reversed(self._hooks("wrap_model")):
+            model = wrap(model)
+        return model
+
+
 def compose(extensions: list[Extension]) -> Extension:
-    raise NotImplementedError
+    return Pipeline(extensions)
