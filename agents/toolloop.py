@@ -13,6 +13,60 @@ The run ends with a `final_answer` call or a reply with no tool calls. A final
 answer that comes with other calls waits for them: if every one is ok, the next
 decision is `Done` with that answer and no model call; otherwise the answer is
 discarded and the model sees every result.
+
+Override points (ADR 0017). Subclass and override a method to change one loop
+decision without forking the loop. Each one must stay pure (invariant 2) and give
+the same output for the same input, because `decide`, `fold` and `show` call it
+again on every replay. Call `super()` for the default.
+
+- `model_view(state) -> list[Msg]`: what the next model call is sent. The stored
+  transcript doesn't change. Keep the task and the last two messages:
+
+      class KeepRecent(ToolLoopBrain):
+          def model_view(self, state):
+              system, task, *rest = super().model_view(state)
+              return [system, task, *rest[-2:]]
+
+- `plan_call(turn, index, call) -> Planned`: what one tool call, other than
+  `final_answer`, becomes: an effect, or a reply the brain gives itself. Keep ids
+  positional (`tool_id(turn, index)`, `agent_id(turn, index)`). Answer `clock`
+  without a tool:
+
+      class AnswersClock(ToolLoopBrain):
+          def plan_call(self, turn, index, call):
+              if call.name == "clock":
+                  return Planned(call, reply="12:00")
+              return super().plan_call(turn, index, call)
+
+- `render_result(effect, result) -> str`: the tool message one result becomes.
+  Cut long results:
+
+      class Truncated(ToolLoopBrain):
+          def render_result(self, effect, result):
+              return super().render_result(effect, result)[:2000]
+
+- `on_text_reply(state, reply) -> ToolLoopState`: a reply with no tool calls,
+  already in the transcript. By default it ends the run with its text. Ask for
+  `final_answer` instead:
+
+      class InsistOnFinalAnswer(ToolLoopBrain):
+          def on_text_reply(self, state, reply):
+              nudge = Msg(role="user", content="Call final_answer to finish.")
+              return state.model_copy(update={"messages": [*state.messages, nudge]})
+
+- `stop(state) -> Done | None`: checked first by every `decide`. A `Done` ends the
+  run there, pending calls unrun. By default it returns the state's answer. Stop
+  after three model calls:
+
+      class MaxTurns(ToolLoopBrain):
+          def stop(self, state):
+              if state.answer is None and state.turn >= 3:
+                  return Done(answer="Out of turns.")
+              return super().stop(state)
+
+`final_answer` and the join that accepts or discards it stay private (A1). For
+other semantics, override `decide` and `fold`, or write any `Brain`: the kernel
+runs it as a parent or a sub-agent next to ToolLoopBrain agents.
 """
 
 import json
@@ -76,8 +130,13 @@ class ToolLoopState(BaseModel):
 
 
 @dataclass(frozen=True)
-class _Planned:
-    """One tool call of a model turn: the effect it becomes, or the brain's reply."""
+class Planned:
+    """One tool call of a model turn: the effect it becomes, or the brain's reply.
+
+    `plan_call` returns one with either `effect`, or `reply` (the tool message the
+    brain answers with; `failed=True` counts it as a failed call, which discards a
+    final answer in the same turn). `answer` is set only for `final_answer`.
+    """
 
     call: ToolCall
     effect: CallTool | RunAgent | None = None
@@ -118,17 +177,16 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         )
 
     def decide(self, state: ToolLoopState) -> list[Effect]:
-        if state.answer is not None:
-            return [Done(answer=state.answer)]
+        done = self.stop(state)
+        if done is not None:
+            return [done]
         last = state.messages[-1]
         if last.role == "assistant":  # its calls are pending (fold answered the rest)
             return [p.effect for p in self._plan(state.turn - 1, last) if p.effect]
-        system = "\n\n".join(part for part in (self.prompt, state.catalogue) if part)
-        view = [Msg(role="system", content=system), *state.messages]
         return [
             CallLLM(
                 effect_id=llm_id(state.turn),
-                messages=[m.model_dump(mode="json") for m in view],
+                messages=[m.model_dump(mode="json") for m in self.model_view(state)],
                 tools=self.model_tools,
             )
         ]
@@ -146,14 +204,14 @@ class ToolLoopBrain(Brain[ToolLoopState]):
                 update={"turn": state.turn + 1, "messages": [*state.messages, reply]}
             )
             if not reply.tool_calls:
-                return state.model_copy(update={"answer": reply.content})
+                return self.on_text_reply(state, reply)
             plan = self._plan(state.turn - 1, reply)
             if any(p.effect for p in plan):
                 return state  # decide emits the batch
-            return _settled(state, plan, {})
+            return self._settled(state, plan, {})
         last = state.messages[-1]
         plan = self._plan(state.turn - 1, last)
-        return _settled(state, plan, {r.effect_id: r for r in results})
+        return self._settled(state, plan, {r.effect_id: r for r in results})
 
     def show(self, effect_id: str, message: JsonValue) -> Shown:
         """The message a model step returned, as a UI shows it (ADR 0014)."""
@@ -169,62 +227,89 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             ],
         )
 
-    def _plan(self, turn: int, reply: Msg) -> list[_Planned]:
-        planned: list[_Planned] = []
+    # Override points (ADR 0017). Each is pure and is called again on replay.
+
+    def stop(self, state: ToolLoopState) -> Done | None:
+        """The `Done` that ends the run now, or None to go on: by default, the answer."""
+        return Done(answer=state.answer) if state.answer is not None else None
+
+    def model_view(self, state: ToolLoopState) -> list[Msg]:
+        """The next model call's messages: the prompt and catalogue, then the transcript."""
+        system = "\n\n".join(part for part in (self.prompt, state.catalogue) if part)
+        return [Msg(role="system", content=system), *state.messages]
+
+    def plan_call(self, turn: int, index: int, call: ToolCall) -> Planned:
+        """What one tool call, other than `final_answer`, becomes.
+
+        A delegate call becomes `RunAgent`, or an `invalid_args` reply without a task
+        string; any other call becomes `CallTool`.
+        """
+        if call.name in self.delegates:
+            task = call.args.get("task")
+            if not isinstance(task, str):
+                error = f"{call.name} needs a task: a string"
+                return Planned(call, reply=_error(error), failed=True)
+            effect = RunAgent(
+                effect_id=agent_id(turn, index),
+                agent=self.delegates[call.name],
+                task=task,
+            )
+            return Planned(call, effect=effect)
+        return Planned(call, effect=CallTool(effect_id=tool_id(turn, index), call=call))
+
+    def render_result(self, effect: CallTool | RunAgent, result: EffectResult) -> str:
+        """The tool message the model sees for one effect's result."""
+        return _content(effect, result)
+
+    def on_text_reply(self, state: ToolLoopState, reply: Msg) -> ToolLoopState:
+        """A model reply with no tool calls, already in the transcript: ends the run."""
+        return state.model_copy(update={"answer": reply.content})
+
+    def _plan(self, turn: int, reply: Msg) -> list[Planned]:
+        planned: list[Planned] = []
         has_answer = False
         for index, call in enumerate(reply.tool_calls):
             if call.name == FINAL_ANSWER:
                 answer = call.args.get("answer")
                 if set(call.args) != {"answer"} or not isinstance(answer, str):
                     error = f"{FINAL_ANSWER} takes one argument, answer: a string"
-                    planned.append(_Planned(call, reply=_error(error), failed=True))
+                    planned.append(Planned(call, reply=_error(error), failed=True))
                 elif has_answer:
-                    planned.append(_Planned(call, reply="Ignored: one final answer."))
+                    planned.append(Planned(call, reply="Ignored: one final answer."))
                 else:
                     has_answer = True
-                    planned.append(_Planned(call, answer=answer))
-            elif call.name in self.delegates:
-                task = call.args.get("task")
-                if not isinstance(task, str):
-                    error = f"{call.name} needs a task: a string"
-                    planned.append(_Planned(call, reply=_error(error), failed=True))
-                    continue
-                effect = RunAgent(
-                    effect_id=agent_id(turn, index),
-                    agent=self.delegates[call.name],
-                    task=task,
-                )
-                planned.append(_Planned(call, effect=effect))
+                    planned.append(Planned(call, answer=answer))
             else:
-                effect = CallTool(effect_id=tool_id(turn, index), call=call)
-                planned.append(_Planned(call, effect=effect))
+                planned.append(self.plan_call(turn, index, call))
         return planned
 
-
-def _settled(
-    state: ToolLoopState, plan: list[_Planned], results: Mapping[str, EffectResult]
-) -> ToolLoopState:
-    """Answer every call of the turn in call order; keep the final answer if all ok."""
-    failed = any(
-        p.failed or (p.effect and results[p.effect.effect_id].status != "ok")
-        for p in plan
-    )
-    answer = next((p.answer for p in plan if p.answer is not None), None)
-    replies = []
-    for p in plan:
-        if p.effect:
-            content = _content(p.effect, results[p.effect.effect_id])
-        elif p.answer is not None:
-            content = DISCARDED if failed else ACCEPTED
-        else:
-            content = p.reply
-        replies.append(Msg(role="tool", content=content, tool_call_id=p.call.id))
-    return state.model_copy(
-        update={
-            "messages": [*state.messages, *replies],
-            "answer": None if failed else answer,
-        }
-    )
+    def _settled(
+        self,
+        state: ToolLoopState,
+        plan: list[Planned],
+        results: Mapping[str, EffectResult],
+    ) -> ToolLoopState:
+        """Answer every call of the turn in call order; keep the final answer if all ok."""
+        failed = any(
+            p.failed or (p.effect and results[p.effect.effect_id].status != "ok")
+            for p in plan
+        )
+        answer = next((p.answer for p in plan if p.answer is not None), None)
+        replies = []
+        for p in plan:
+            if p.effect:
+                content = self.render_result(p.effect, results[p.effect.effect_id])
+            elif p.answer is not None:
+                content = DISCARDED if failed else ACCEPTED
+            else:
+                content = p.reply
+            replies.append(Msg(role="tool", content=content, tool_call_id=p.call.id))
+        return state.model_copy(
+            update={
+                "messages": [*state.messages, *replies],
+                "answer": None if failed else answer,
+            }
+        )
 
 
 def _content(effect: CallTool | RunAgent, result: EffectResult) -> str:
