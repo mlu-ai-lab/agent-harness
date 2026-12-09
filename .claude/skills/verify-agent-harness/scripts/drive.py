@@ -343,7 +343,93 @@ class SiblingTools(Tools):
         return "result from " + ctx.scope.path[0]
 
 
-async def subagents(variant, scratch):
+class Echo(ScriptBrain):
+    """Finishes with its last result's value: a child's tool text, or each child's answer."""
+
+    def __init__(self, batches, **options):
+        super().__init__(batches, **options)
+        self.width = len(batches[-1])  # how many results the last batch folded
+
+    def decide(self, state):
+        if state.turn < len(self.batches):
+            return self.batches[state.turn]
+        last = [r["value"] for r in state.results[-self.width :]]
+        answers = [v["answer"] if isinstance(v, dict) else v for v in last]
+        return [Done(answer=answers if len(answers) > 1 else answers[0])]
+
+
+class LoggedTools:
+    """Logs each tool step. The analyst's first call waits until the checker is done.
+
+    So the original run registers the checker's second call before the analyst's,
+    and a replay registers them the other way round: a host that matched saved
+    results by call order alone would hand the analyst the checker's result.
+    """
+
+    def __init__(self, log):
+        self.log = log
+
+    async def run(self, call, ctx):
+        where = "/".join(ctx.scope.path)
+        if where == "agent:0.0/tool:0.0":
+            while "tool agent:0.1/tool:1.0" not in self.log.counts():
+                await asyncio.sleep(0.02)
+            await asyncio.sleep(0.3)  # the checker's task returns and is saved
+        self.log.append("tool " + where)
+        if where == "agent:0.0/tool:1.0":
+            crash_at("subagents.analyst.tool:1.0")
+        return "result from " + where
+
+
+async def subagents_crash(scratch, step):
+    """Two parallel children on LangGraphHost; a kill inside the analyst's second step."""
+    from contract.sqlite import SQLiteAttemptStore
+    from kernel.agent import build_registry
+    from kernel.effects import RunAgent
+    from ports.jsonschema import JsonSchemaValidator
+    from runtimes.langgraph import LangGraphHost
+
+    names = ("analyst", "checker")
+    parent = Echo(
+        [
+            [
+                RunAgent(effect_id=f"agent:0.{i}", agent=n, task=n)
+                for i, n in enumerate(names)
+            ]
+        ],
+        name="investigator",
+        delegates={n: n for n in names},
+    )
+    children = [
+        Echo(
+            [[call("lookup")], [call("lookup", effect_id="tool:1.0")]],
+            name=name,
+            tools=[tool("lookup")],
+        )
+        for name in names
+    ]
+    db = scratch / "harness.sqlite"
+    host = LangGraphHost(
+        build_registry(
+            [make_agent(b) for b in (parent, *children)], run_step_budget=20
+        ),
+        model=ScriptedModel({}),
+        tools=LoggedTools(ExecutionLog(scratch / "executions.log")),
+        validator=JsonSchemaValidator(),
+        attempts=SQLiteAttemptStore(db),
+        database=db,
+    )
+    try:
+        if step == "start":
+            outcome = await host.start(THREAD, "investigator", "the parent's own task")
+        else:
+            outcome = await host.resume(THREAD, {})
+    except RuntimeError as error:
+        return {"error": type(error).__name__, "message": str(error)}
+    return {"status": finished(outcome)}
+
+
+async def subagents(variant, scratch, step="start"):
     """A parent fans out to sub-agents through build_registry and PlainHost (K4)."""
     from contract.ledger import LedgerExtension
     from contract.sqlite import SQLiteLedgerStore
@@ -354,6 +440,8 @@ async def subagents(variant, scratch):
     def delegate(effect_id, agent, task):
         return RunAgent(effect_id=effect_id, agent=agent, task=task)
 
+    if variant == "crash":
+        return await subagents_crash(scratch, step)
     if variant == "parallel":
         parent = ScriptBrain(
             [
