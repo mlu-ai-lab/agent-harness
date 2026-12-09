@@ -102,7 +102,6 @@ def test_U13_level_three_files_on_demand(tmp_path, skill_factory):
     assert "references/cuts.md" in missing and "SKILL.md" in missing
 
 
-@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
 @pytest.mark.parametrize("name", ["secret", "skills_snapshot", "pause_campaign"])
 async def test_U14_untrusted_skill_cannot_grant_tools(tmp_path, skill_factory, name):
     skill_factory(
@@ -136,7 +135,6 @@ def test_U14_native_tools_require_explicit_read_only_allowlist():
     assert allowed is not None
 
 
-@pytest.mark.xfail(strict=True, reason="#7", raises=NotImplementedError)
 async def test_U31_pin_is_runtime_step_not_callable_tool(
     tmp_path, skill_factory, exec_log
 ):

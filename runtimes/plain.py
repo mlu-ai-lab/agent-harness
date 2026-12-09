@@ -52,11 +52,14 @@ class PlainHost(Host):
         observers: Sequence[Observer] = (),
         database: Path | None = None,
     ):
-        if sink is not None or pinner is not None or attempts is not None or observers:
-            raise NotImplementedError(
-                "Events, pinning and observers belong to later tickets"
-            )
+        if sink is not None or attempts is not None or observers:
+            raise NotImplementedError("Events and observers belong to later tickets")
+        if pinner is None and any(
+            agent.brain.skills for agent in registry.agents.values()
+        ):
+            raise FailClosed("Agents with skills need a Pinner (invariant 10)")
         self.registry = registry
+        self.pinner = pinner
         self.model = model
         self.tools = tools
         self.human = human
@@ -65,22 +68,26 @@ class PlainHost(Host):
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         configured = self.registry.agents[agent]
         run_id = str(uuid4())
-        rt = _PlainRuntime(
-            configured,
-            RunScope(thread_id=thread_id, run_id=run_id, path=()),
-            self.model,
-            self.tools,
-            self.human,
-        )
+        scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
+        rt = _PlainRuntime(configured, scope, self.model, self.tools, self.human)
         result = await run_agent(
             configured,
             task,
-            Pins(),
+            self._pin(configured, scope),
             rt,
             budget=self.registry.run_step_budget,
             validator=self.validator,
         )
         return Finished(run_id=run_id, result=result)
+
+    def _pin(self, agent: Agent, scope: RunScope) -> Pins:
+        """The pin step at `<agent path>/pin`, before `brain.start` (C3)."""
+        if self.pinner is None:
+            return Pins()
+        return self.pinner.pin(
+            scope.model_copy(update={"path": child_path(scope.path, "pin")}),
+            agent.brain.skills,
+        )
 
     async def resume(
         self, thread_id: str, answers: Mapping[str, Decision]
