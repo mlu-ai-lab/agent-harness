@@ -1,11 +1,11 @@
 ---
 name: formal-verify
-description: Model-check the harness's side-effect promises with TLA+ (TLC) through `just formal`. Today it covers the idempotency ledger: no write or irreversible tool call takes effect twice, whichever step a crash or retry hits. Use when a change touches contract/ledger.py, the ledger in contract/sqlite.py, kernel/steps.py (ToolStep, _Boundary), idempotency keys, or how a runtime replays a durable step. Also use to add the next property (approvals, sub-agents).
+description: Model-check the harness's side-effect promises with TLA+ (TLC) through `just formal`. Today it covers the idempotency ledger (no write or irreversible tool call takes effect twice, whichever step a crash or retry hits) and the AG-UI outbox (a UI tailing it gets each event once, across kills, segments and runs on one thread). Use when a change touches contract/ledger.py, contract/outbox.py, the ledger or outbox in contract/sqlite.py, kernel/steps.py (ToolStep, _Boundary), kernel/events.py (event keys), idempotency keys, segments, or how a runtime replays a durable step. Also use to add the next property (approvals, sub-agents).
 ---
 
-# Formal verification of the ledger
+# Formal verification of the ledger and the outbox
 
-Tests check the crash points someone thought to write. This skill checks every order of steps in a small TLA+ model of one tool call. The model covers a crash between any two store operations, every outcome the tool can return, and every `max_attempts` up to 3. It checks both idempotent and non-idempotent tools. TLC, the TLA+ model checker, explores all of those orders and reports the shortest path to any broken promise.
+Tests check the crash points someone thought to write. This skill checks every order of steps in a small TLA+ model of one tool call. The model covers a crash between any two store operations, every outcome the tool can return, and every `max_attempts` up to 3. It checks both idempotent and non-idempotent tools. A second model, `models/Outbox.tla`, covers the AG-UI outbox of one thread: two runs, segments from pauses and kills, steps that write events concurrently, and a UI that tails the outbox. TLC, the TLA+ model checker, explores all of those orders and reports the shortest path to any broken promise.
 
 All commands run from the repo root.
 
@@ -23,13 +23,27 @@ Each property is a definition in `models/Ledger.tla`. "Breaks" means a user is h
 
 These come from prd.md invariant 6, C1 and K5, from ADR 0009, and from ADR 0012 (the thread lock).
 
+The outbox promises are definitions in `models/Outbox.tla`:
+
+| Property | In one sentence | Harm when it breaks |
+|---|---|---|
+| `StoredOnce` | Each event is one row, whatever re-ran. | The stream holds the same tool result or run start twice. |
+| `DeliveredOnce` | A UI tailing with `read(cursor)` receives each event at most once. | The UI shows a message, call or result twice. |
+| `NoneMissed` | The UI never skips an event below the furthest one it has received. | An event never reaches the UI, e.g. a tool result or an approval request. |
+| `EveryEventArrives` | Once every run has finished and the UI has caught up, it has every step's event of every run on the thread. | A second run's events dedupe against the first's (U34). |
+| `InsideStartedSegment` | A step's event comes after the `RUN_STARTED` of the segment that wrote it. | The UI receives events for an AG-UI run that never started. |
+| `KilledStaysOpen` | A segment a kill ended never gets a `RUN_FINISHED`. | The UI shows a killed segment as finished (X3, X6 expect it open). |
+| `FirstWins` | A committed event is never changed or removed. | The UI's copy differs from the outbox, or it receives the event again. |
+
+These come from prd.md C5 and invariant 14, and from ADR 0014.
+
 ## Does your change touch the verified code?
 
 The model describes the functions below. If your diff changes any of them, or changes how a runtime saves or replays a step, rerun the check and read the "Keep it in step" section. `just formal stale` lists the covered files that changed since the sync commit. The sync commit is `sync_commit` in `models/checks.toml`.
 
 | Code | What it does | Model action in `Ledger.tla` |
 |---|---|---|
-| `kernel/steps.py` `ToolStep.run` | builds the context and key, and turns a `ToolFailure` into the step's `EffectResult` | `Get` to `Save` as a whole |
+| `kernel/steps.py` `ToolStep.run` | builds the context and key, and turns a `ToolFailure` into the step's `EffectResult`. Its observer callbacks and its `TOOL_CALL_RESULT` write touch no ledger state; a sink write that raises ends the step like a crash | `Get` to `Save` as a whole |
 | `contract/ledger.py` `_LedgeredTools._claim` | `store.get`, then `store.start` if there is no row, looping on `KeyError` | `Get`, `Start` |
 | `contract/ledger.py` `_LedgeredTools.run` | returns a stored `done` result, returns `unknown_outcome` for a started non-idempotent call, and records the outcome | `Get` (the checks), `Send` (the `except`/`else` branches) |
 | `kernel/steps.py` `_Boundary.run`, `_Boundary._once` | timeouts, classification, the only retry loop | `Outcomes`, `Send` |
@@ -41,6 +55,15 @@ The model describes the functions below. If your diff changes any of them, or ch
 | `runtimes/langgraph.py` `_Runtime.tool`, `LangGraphHost.step` | one `@task` per tool effect; its result is saved before the caller sees it | `StepStarts`, `Save` |
 
 One model action is one atomic thing in the code: one SQLite statement, one tool call, or the runtime saving the step result. Python between two of them touches no shared state, so the model folds it into the action before it.
+
+| Code | What it does | Model action in `Outbox.tla` |
+|---|---|---|
+| `contract/sqlite.py` `SQLiteOutboxStore.append` | `BEGIN IMMEDIATE`, `SELECT` the key, `INSERT` only a new key (AUTOINCREMENT), `COMMIT`; a kill rolls back the row and its number | `Alloc`, `Commit`, `Crash` |
+| `contract/sqlite.py` `SQLiteOutboxStore.read` | one `SELECT` of rows numbered above `after`, in order; events come back without their numbers, so a reader's cursor is a count | `Read` |
+| `contract/outbox.py` `outbox_key`, `kernel/events.py` `event_key` | the stored key: thread, run id, subject path, kind, and the segment for per-segment kinds only | `Key` |
+| `runtimes/langgraph.py` `_Segments`, `LangGraphHost._start/_resume` | each call takes its segment before anything runs; one call per thread at a time (the `flock`) | `Begin` |
+| `runtimes/langgraph.py` the entrypoint, `runtimes/plain.py` `PlainHost.start` | `RUN_STARTED` before any step, `RUN_FINISHED` with the result or the pause | `Begin`, `End`, `Return` |
+| `kernel/steps.py` `ToolStep`, `ModelStep`, `AgentStep.run` | write their events inside the step, before the runtime saves it; a saved step never runs again | `StepRuns`, `Save` |
 
 ## Run the check
 
@@ -104,7 +127,13 @@ These bounds and assumptions hold for every check:
 - **Trusted.** A port that sets `nothing_sent` sent nothing (K5). An idempotent service dedupes by key and answers every success with one value (C1). Each SQLite statement is atomic.
 - **The durable runtime.** It reruns a step after a crash with the same scope, and it keeps the first saved result of a step. LangGraphHost does both: one `@task` per step, saved before the caller sees the result (ADR 0012). It holds the thread's `flock` for the whole of `start`/`resume`. The model's `Fence` is that lock, at the granularity of the one step it models. A store call that raises, such as `_connect` giving up after 30 s, ends the step like a crash at that point.
 - **The lock.** `flock` is released by the OS when the process exits, and SQLite needs a local disk, so every process that can open the database sees the same lock. A lock that can be lost while its holder runs, such as a Postgres session the server drops (M1) or an expiring lease (M2), is the `lock-released-while-running` mutant and needs an epoch check on every fenced write first.
-- **Not modeled.** These are not modeled: `read` tools (they pass through the ledger), approvals, the batch runner, sub-agents, events, the attempt counter (it changes no ledger decision), and extensions at `Stage.TOOL` (invariant 13 forbids retries there). Reconciliation after `unknown_outcome` is also out. So is liveness: a non-idempotent call whose claim crashed stays `unknown_outcome` forever, which is safe and by design.
+- **Not modeled.** These are not modeled: `read` tools (they pass through the ledger), approvals, the batch runner, sub-agents, events (the outbox model covers them), the attempt counter (it changes no ledger decision), and extensions at `Stage.TOOL` (invariant 13 forbids retries there). Reconciliation after `unknown_outcome` is also out. So is liveness: a non-idempotent call whose claim crashed stays `unknown_outcome` forever, which is safe and by design.
+
+For the outbox model:
+
+- **Bounds.** The `outbox` check uses 2 runs on one thread, 2 steps per run that write concurrently, and 2 calls per run, so segments come from a pause, a kill, or both. A kill can happen between any two actions, including inside an `append`.
+- **Abstracted.** One event per step stands for all its events: a step's events share the step's subject path, so they dedupe and roll back the same way. `SUBAGENT_STARTED` and the suspended `SUBAGENT_FINISHED` carry the segment like `RUN_STARTED`. The model step's nested outcome save (ADR 0014) is not modeled: it changes what an event says, not whether it is stored once.
+- **Trusted.** SQLite has one writer at a time and readers see only committed rows (WAL). `append-without-write-lock` is what breaks when that stops holding, as with a Postgres sequence and concurrent writers (M1).
 
 ## Findings
 
@@ -117,7 +146,7 @@ Two promises break when two executions of one step run at the same time. That ha
 
 ## Broken variants it catches
 
-`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, `finish` overwriting a `done` row, a thread lock released while its holder still runs, and a resume that doesn't take the lock.
+`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, `finish` overwriting a `done` row, a thread lock released while its holder still runs, and a resume that doesn't take the lock. For the outbox: an append that takes its number outside one write transaction, a duplicate that consumes a number, a duplicate that replaces the stored event, a once-per-run event keyed by segment, a per-segment event keyed without it, a key without the run id, and a segment counter advanced when a call returns instead of when it begins.
 
 ## Next properties
 
@@ -126,3 +155,4 @@ Add each one as its own module next to `Ledger.tla`, with `[[check]]` and `[[mut
 - **Approvals (#5).** An approval authorises only its exact call, once. It is bound to the arguments' hash and the run scope, and it is recorded before the resume (invariant 7). The approval stage runs before the ledger in the same step, so the first step of the model is to add an approval check in front of `Get`.
 - **Parallel sub-agents (#6).** Parallel sub-agent results never swap after a kill. A batch joins results by effect id in listed order (invariant 4), and each sub-agent has its own durable namespace (invariant 5). Model the siblings, a kill at any point, and the resume.
 - **One live execution per step, M1 and M2.** LangGraphHost's `flock` is modeled (`Fence`, `Release`). A Postgres advisory lock (M1) or a heartbeat lease (S7, M2) can be lost while its holder runs, which is the `lock-released-while-running` mutant. Model the epoch they need: a per-thread counter bumped on every acquire, checked by every write a step makes (checkpoint writes, ledger `start`/`finish`/`clear`, approval `put`). Check that `ledger-overlap` still holds with lock loss allowed.
+- **The outbox on Postgres, M1.** Postgres hands out sequence numbers before commit, so concurrent writers commit out of order: the `append-without-write-lock` mutant, which breaks `NoneMissed`. Before `ports/postgres.py` stores events, choose how numbers follow commit order (one writer lock per outbox, or a reader that waits for gaps), model it in `Outbox.tla`, and check that `outbox` still holds.
