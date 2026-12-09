@@ -23,6 +23,14 @@ Three things LangGraph doesn't give on its own, and how this module adds them:
   gets `ThreadBusy`. The kernel releases the lock only when the holder returns
   or its process is gone, so a process that looks dead but still runs is never
   overlapped by a replay.
+
+UI events (C5): each `start`/`resume` call is one segment, one AG-UI run
+`<run_id>.<segment>`. The entrypoint writes RUN_STARTED once the run id is saved
+(it is the saved input), and RUN_FINISHED with the result, or with every open
+interrupt when it pauses. A sub-agent's step writes SUBAGENT_STARTED in each
+segment it runs in and SUBAGENT_FINISHED (suspended) when it pauses there.
+Everything else is written by the kernel's step bodies; replayed saved steps
+write nothing, and a step that re-runs writes keys that are already stored.
 """
 
 import asyncio
@@ -76,6 +84,7 @@ from kernel.effects import (
     ModelFailure,
     RunAgent,
 )
+from kernel.events import Events
 from kernel.ids import RunScope, child_path
 from kernel.observer import EffectContext, Observer, Observers, RunInfo
 from kernel.ports import (
@@ -122,8 +131,6 @@ class LangGraphHost(Host):
         observers: Sequence[Observer] = (),
         database: Path | None = None,
     ):
-        if sink is not None:
-            raise NotImplementedError("Events belong to a later ticket")
         if database is None:
             raise ValueError("LangGraphHost needs the SQLite database for checkpoints")
         if pinner is None and any(
@@ -137,12 +144,14 @@ class LangGraphHost(Host):
         self.attempts = attempts
         self.database = database = database.resolve()  # one lock path per file
         self.observers = Observers(observers)
+        self.events = Events(sink, keep=_kept)
         self.agents = AgentStep(
             registry,
             runtime=self._runtime,
             pin=self._pin,
             validator=validator,
             observers=self.observers,
+            events=self.events,
         )
         self.fence = _Fence(database)
         self.segments = _Segments(database)
@@ -153,6 +162,8 @@ class LangGraphHost(Host):
         self.received: dict[str, dict[str, float]] = {}
         # The run each thread's invocation replays, as its entrypoint read it.
         self.runs: dict[str, RunInfo] = {}
+        # The segment the invocation running each thread is.
+        self.segment: dict[str, int] = {}
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         """Start a new run; refused while the thread's run is paused or was killed.
@@ -227,6 +238,7 @@ class LangGraphHost(Host):
         """One segment: observers see it start and end with its status."""
         config = _config(thread_id)
         self.asked[thread_id] = {}
+        self.segment[thread_id] = segment
         try:
             output = await graph.ainvoke(input, config, durability="sync")
             state = await graph.aget_state(config)
@@ -244,7 +256,7 @@ class LangGraphHost(Host):
             self.observers.run_finished(self.runs[thread_id], status)
             return status
         finally:
-            del self.asked[thread_id]
+            del self.asked[thread_id], self.segment[thread_id]
             self.runs.pop(thread_id, None)
 
     @contextmanager
@@ -267,6 +279,10 @@ class LangGraphHost(Host):
             )
             self.runs[scope.thread_id] = run
             self.observers.run_started(run)  # once per segment, as RUN_STARTED
+            segment = self.segment[scope.thread_id]
+            # The run id is saved by now (it is the saved input), so a kill from
+            # here on is resumed under the run id this event names (X9).
+            self.events.run_started(scope, segment)
             try:
                 result = await self.agents.start(
                     agent, start["task"], scope, self.registry.run_step_budget
@@ -274,10 +290,15 @@ class LangGraphHost(Host):
             except GraphInterrupt:
                 # Only this interrupt reaches the thread's state, so it carries
                 # every open question, parallel sub-agents' included (C2).
-                asked = self.asked[scope.thread_id].values()
-                raise GraphInterrupt(
-                    tuple(sorted(asked, key=lambda i: _order(_request(i))))
-                ) from None
+                asked = sorted(
+                    self.asked[scope.thread_id].values(),
+                    key=lambda i: _order(_request(i)),
+                )
+                if asked:  # the segment ends in a pause: one interrupt per question
+                    requests = [_request(i) for i in asked]
+                    self.events.run_paused(scope, segment, requests)
+                raise GraphInterrupt(tuple(asked)) from None
+            self.events.run_finished(scope, segment, result)
             return {"run_id": scope.run_id, "result": result.model_dump(mode="json")}
 
         return run
@@ -292,7 +313,9 @@ class LangGraphHost(Host):
             return Pins()  # nothing to read, so no step
 
         async def body(attempt: int) -> JsonValue:
-            return pinner.pin(scope, skills).model_dump(mode="json")
+            pins = pinner.pin(scope, skills)
+            self.events.pinned(scope, pins)
+            return pins.model_dump(mode="json")
 
         return Pins.model_validate(await self.step(scope, body))
 
@@ -314,8 +337,10 @@ class _Runtime:
     def __init__(self, host: LangGraphHost, agent: Agent, scope: RunScope):
         self.host, self.scope = host, scope
         self.specs = {tool.name: tool for tool in agent.brain.tools}
-        self.model = ModelStep(host.model, agent.extensions, host.observers)
-        self.tools = ToolStep(host.tools, agent.extensions, host.observers)
+        self.model = ModelStep(
+            host.model, agent.extensions, host.observers, host.events, agent.brain
+        )
+        self.tools = ToolStep(host.tools, agent.extensions, host.observers, host.events)
         self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)
 
     def _scope(self, effect_id: str) -> RunScope:
@@ -352,7 +377,23 @@ class _Runtime:
         scope = self._scope(effect.effect_id)
 
         async def body(attempt: int) -> JsonValue:
-            result = await self.host.agents.run(effect, scope, attempt)
+            segment = self.host.segment[scope.thread_id]
+            try:
+                result = await self.host.agents.run(
+                    effect, scope, attempt, segment=segment
+                )
+            except GraphInterrupt:
+                # The step ends this segment suspended. Its own questions are
+                # those asked by its own steps; a pause below it owns none.
+                asked = self.host.asked[scope.thread_id].values()
+                own = [
+                    _request(i)
+                    for i in asked
+                    if _request(i).scope.path[:-1] == scope.path
+                ]
+                ids = [r.approval_id for r in sorted(own, key=_order)]
+                self.host.events.subagent_suspended(scope, segment, ids)
+                raise
             return result.model_dump(mode="json")
 
         return _parsed(EffectResult, self.host.step(scope, body))
@@ -595,6 +636,19 @@ def _task(path: tuple[str, ...], body: Callable[[], Awaitable[JsonValue]]):
     # `:` and `|` separate LangGraph's namespaces, so they can't be in a name.
     name = "/".join(path).replace(":", "@").replace("|", "!")
     return task(name=name)(body)()
+
+
+async def _kept(scope: RunScope, outcome: JsonValue) -> JsonValue:
+    """Save a model step's outcome in a nested task before events about it are written.
+
+    A model step killed after writing events runs again; this task then returns
+    the outcome saved first, so the brain folds what the stream already shows (C5).
+    """
+
+    async def first() -> JsonValue:
+        return outcome
+
+    return await _task((*scope.path, "outcome"), first)
 
 
 async def _model_result(pending: Awaitable[Any]) -> ModelResult:

@@ -1,4 +1,8 @@
-"""In-process execution with no checkpoints and inline human answers."""
+"""In-process execution with no checkpoints and inline human answers.
+
+The whole run is one segment (R2 never pauses), so its AG-UI run is `<run_id>.0`:
+RUN_STARTED when it starts, RUN_FINISHED when it ends (C5).
+"""
 
 import time
 from collections.abc import Mapping, Sequence
@@ -18,6 +22,7 @@ from kernel.effects import (
     EffectResult,
     RunAgent,
 )
+from kernel.events import Events
 from kernel.ids import RunScope, child_path
 from kernel.observer import EffectContext, Observer, Observers, RunInfo
 from kernel.ports import (
@@ -49,8 +54,6 @@ class PlainHost(Host):
         observers: Sequence[Observer] = (),
         database: Path | None = None,
     ):
-        if sink is not None:
-            raise NotImplementedError("Events belong to a later ticket")
         if pinner is None and any(
             agent.brain.skills for agent in registry.agents.values()
         ):
@@ -62,22 +65,27 @@ class PlainHost(Host):
         self.human = human
         self.attempts = attempts
         self.observers = Observers(observers)
+        self.events = Events(sink)
         self.agents = AgentStep(
             registry,
             runtime=self._runtime,
             pin=self._pin,
             validator=validator,
             observers=self.observers,
+            events=self.events,
         )
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
+        configured = self.registry.agents[agent]
         run_id = str(uuid4())
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
         run = RunInfo(thread_id=thread_id, run_id=run_id, agent=agent)
         self.observers.run_started(run)
+        self.events.run_started(scope, 0)
         result = await self.agents.start(
-            self.registry.agents[agent], task, scope, self.registry.run_step_budget
+            configured, task, scope, self.registry.run_step_budget
         )
+        self.events.run_finished(scope, 0, result)
         status = Finished(run_id=run_id, result=result)
         self.observers.run_finished(run, status)
         return status
@@ -92,13 +100,16 @@ class PlainHost(Host):
             self.attempts,
             self.agents,
             self.observers,
+            self.events,
         )
 
     async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
         """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3)."""
         if self.pinner is None:
             return Pins()
-        return self.pinner.pin(scope, skills)
+        pins = self.pinner.pin(scope, skills)
+        self.events.pinned(scope, pins)
+        return pins
 
     async def resume(
         self, thread_id: str, answers: Mapping[str, Decision]
@@ -122,12 +133,13 @@ class _PlainRuntime:
         attempts: AttemptStore | None,
         agents: AgentStep,
         observers: Observers,
+        events: Events,
     ):
         self.specs = {tool.name: tool for tool in agent.brain.tools}
         self.agents = agents
         self.scope = scope
-        self.model = ModelStep(model, agent.extensions, observers)
-        self.tools = ToolStep(tools, agent.extensions, observers)
+        self.model = ModelStep(model, agent.extensions, observers, events, agent.brain)
+        self.tools = ToolStep(tools, agent.extensions, observers, events)
         self.human = human
         self.attempts = attempts
         self.observers = observers

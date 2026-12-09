@@ -124,7 +124,6 @@ def test_U17_argument_validator_honours_schema(schema):
     assert validator.validate(schema, {})
 
 
-@pytest.mark.xfail(strict=True, reason="#3", raises=NotImplementedError)
 @pytest.mark.parametrize("reverse", [False, True])
 async def test_U17_full_tool_execution_order(tmp_path, reverse):
     from contract.approvals import ApprovalsExtension

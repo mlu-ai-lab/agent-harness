@@ -1,4 +1,4 @@
-"""The bodies of durable steps, shared by every host (ADR 0009, ADR 0010, ADR 0013).
+"""The bodies of durable steps, shared by every host (ADR 0009, ADR 0010, ADR 0013, ADR 0014).
 
 A host counts the step's attempt as its first action, then calls `ToolStep.run`
 inside the step it saves: ledger → tool through the pipeline's port wrappers,
@@ -6,7 +6,10 @@ with timeouts, classification and the only retry loop (invariant 13) at the tool
 A model call is `ModelStep.run`. A sub-agent is one step of its own (invariant
 5): the host calls `AgentStep.run` inside it, and `AgentStep.start` for the root
 agent. Each body reports its effect to the observers as it starts and finishes,
-so a replayed finished step reports nothing (invariant 18).
+so a replayed finished step reports nothing (invariant 18). Each also writes its
+effect's UI events inside the step (C5, invariant 14): a model's text and calls,
+a tool's result after the whole tool pipeline (events come last, invariant 8), a
+sub-agent's start and end.
 """
 
 import asyncio
@@ -16,7 +19,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from pydantic import JsonValue
 
 from kernel.agent import Agent, DelegationError, FailClosed, Registry, run_agent
-from kernel.brain import Pins
+from kernel.brain import Brain, Pins
 from kernel.effects import (
     AgentResult,
     AskHuman,
@@ -30,6 +33,7 @@ from kernel.effects import (
     ToolFailure,
     ToolSpec,
 )
+from kernel.events import Events
 from kernel.ids import RunScope, child_path, idempotency_key
 from kernel.observer import EffectContext, Observers
 from kernel.pipeline import Extension, compose
@@ -46,16 +50,24 @@ from kernel.subagents import Delegation, outcome
 
 
 class ModelStep:
-    """A model call through the pipeline's model wrappers; raises `ModelFailure`."""
+    """A model call through the pipeline's model wrappers; raises `ModelFailure`.
+
+    `brain` shows the message as a UI sees it (its optional `show`), so the kernel
+    never reads the message itself (invariant 15).
+    """
 
     def __init__(
         self,
         model: ModelPort,
         extensions: Sequence[Extension],
         observers: Observers | None = None,
+        events: Events | None = None,
+        brain: Brain | None = None,
     ):
         self.model = compose(list(extensions)).wrap_model(model)
         self.observers = observers or Observers()
+        self.events = events or Events(None)
+        self.brain = brain
 
     async def run(self, effect: CallLLM, scope: RunScope, attempt: int) -> ModelResult:
         watch = EffectContext.at(scope, attempt)
@@ -74,6 +86,9 @@ class ModelStep:
             )
             self.observers.effect_finished(watch, effect, failed, {})
             raise
+        result = await self.events.kept(scope, result)
+        if self.brain is not None:
+            self.events.model_said(scope, self.brain, result.message)
         # The value the brain folds (kernel/batch.py), so observers see the same.
         value = EffectResult(
             effect_id=effect.effect_id, value=result.model_dump(mode="json")
@@ -88,9 +103,11 @@ class ToolStep:
         tools: ToolPort,
         extensions: Sequence[Extension],
         observers: Observers | None = None,
+        events: Events | None = None,
     ):
         self.tools = compose(list(extensions)).wrap_tools(_Boundary(tools))
         self.observers = observers or Observers()
+        self.events = events or Events(None)
 
     async def run(
         self, effect: CallTool, scope: RunScope, spec: ToolSpec, attempt: int
@@ -112,6 +129,10 @@ class ToolStep:
             )
         else:
             result = EffectResult(effect_id=effect.effect_id, value=value)
+        # The events stage: after ledger, tool and redaction, inside the step. No
+        # `kept` here: the ledger decides a replay's outcome, and keeping an earlier
+        # `retryable` after a replay sent would break RetryableMeansNothingSent.
+        self.events.result(scope, scope.path, effect.call.id, result)
         self.observers.effect_finished(watch, effect, result, {})
         return result
 
@@ -173,10 +194,12 @@ class AgentStep:
         pin: Callable[[RunScope, Sequence[str]], Awaitable[Pins]],
         validator: ArgsValidator | None = None,
         observers: Observers | None = None,
+        events: Events | None = None,
     ):
         self.registry, self.runtime, self.pin = registry, runtime, pin
         self.validator = validator
         self.observers = observers or Observers()
+        self.events = events or Events(None)
         unique = {id(e): e for a in registry.agents.values() for e in a.extensions}
         self.ledgers = compose(list(unique.values()))
 
@@ -196,12 +219,18 @@ class AgentStep:
             budget=budget,
             validator=self.validator,
             scope=scope,
+            events=self.events,
         )
 
     async def run(
-        self, effect: RunAgent, scope: RunScope, attempt: int
+        self, effect: RunAgent, scope: RunScope, attempt: int, *, segment: int = 0
     ) -> EffectResult:
-        """The sub-agent step at `scope` (the parent's path plus the effect id)."""
+        """The sub-agent step at `scope` (the parent's path plus the effect id).
+
+        `segment` is the run's current segment: the step announces the sub-agent
+        once per segment it runs in, and its end once (C5). A host whose step is
+        paused announces the suspension itself; only it can tell a pause.
+        """
         watch = EffectContext.at(scope, attempt)
         self.observers.effect_started(watch, effect)
         if not isinstance(effect, Delegation):
@@ -211,6 +240,7 @@ class AgentStep:
         agent = self.registry.agents.get(effect.agent)
         if agent is None:
             raise DelegationError(f"{effect.agent!r} is not registered")
+        self.events.subagent_started(scope, effect, segment)
         if effect.budget < 1:
             result = AgentResult(
                 status="stopped", answer=None, steps=0, error="run step budget spent"
@@ -219,6 +249,7 @@ class AgentStep:
             result = await self.start(agent, effect.task, scope, effect.budget)
         listed = [] if result.status == "done" else self.ledgers.side_effects(scope)
         reported = outcome(effect.effect_id, result, listed)
+        self.events.subagent_ended(scope, reported)
         self.observers.effect_finished(watch, effect, reported, {})
         return reported
 
