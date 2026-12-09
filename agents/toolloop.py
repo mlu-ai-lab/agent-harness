@@ -156,8 +156,14 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         *,
         skills: Sequence[str] = (),
         delegates: Mapping[str, str] | None = None,
+        settings: Mapping[str, JsonValue] | None = None,
+        description: str = "",
     ):
-        self.name, self.prompt = name, prompt
+        """`settings` go with every model call (`CallLLM.settings`, e.g. `model`);
+        `description` describes this agent to a parent (its delegate tool, ADR 0018).
+        """
+        self.name, self.prompt, self.description = name, prompt, description
+        self.settings = dict(settings or {})
         self.skills = tuple(skills)
         self.delegates = dict(delegates or {})
         self.upgrades = {}  # state v1 is the first version
@@ -188,6 +194,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
                 effect_id=llm_id(state.turn),
                 messages=[m.model_dump(mode="json") for m in self.model_view(state)],
                 tools=self.model_tools,
+                settings=self.settings,
             )
         ]
 

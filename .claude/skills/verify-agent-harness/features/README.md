@@ -13,7 +13,7 @@ This directory is the maintained source for verifying what an agent developer se
 
 - Run from the repo root. Treat every command as literal.
 - One step = one fresh process. State carries between steps only through the data dir (SQLite files, logs), as it does after a real crash.
-- Drive public seams only: `make_agent`, `Host.start` / `Host.resume`, `build_registry`, and the `tests.scenario` CLI.
+- Drive public seams only: `make_agent`, `Host.start` / `Host.resume`, `build_registry`, `Harness` (the simple path), and the `tests.scenario` CLI.
 - Fakes only behind existing ports: `ScriptedModel` (ModelPort), tool fakes (ToolPort), `AutoHuman` (HumanPort), `FakeService` (the external campaign API).
 
 ## Proof and skip reporting
@@ -37,4 +37,5 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Fail closed at build time](./fail-closed.md) | `fail-closed` | agent checks yes, registry pending (passes after #6) | — |
 | [Write tools across a crash (ledger)](./ledger.md) | `ledger` | — (added after; passes at e60f80f) | — |
 | [Sub-agents](./subagents.md) | `subagents` | — (added in #6; `crash` added in #8) | — |
+| [The simple path: agent files, `@tool`, `Harness`](./simple-path.md) | `simple` | — (added in #33) | — |
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending (LangGraphHost lands in #8; the scenario still needs #9–#11) | #9–#12 |

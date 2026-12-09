@@ -185,17 +185,29 @@ def validate(skill: SkillPin, folder: str) -> list[str]:
 
 
 def _split(text: str) -> tuple[dict, str]:
+    try:
+        return split_frontmatter(text, document="SKILL.md")
+    except ValueError as exc:
+        raise SkillError(str(exc)) from exc
+
+
+def split_frontmatter(text: str, *, document: str = "Markdown") -> tuple[dict, str]:
+    """`--- yaml ---` frontmatter as a mapping, and the body after it, verbatim.
+
+    Public so markdown agent files (agents/agentfile.py) parse the same way without
+    a second yaml import (invariant 1). Raises ValueError naming `document`.
+    """
     match = FRONTMATTER.match(text)
     if match is None:
-        raise SkillError("SKILL.md must start with --- frontmatter ---")
+        raise ValueError(f"{document} must start with --- frontmatter ---")
     try:
         meta = yaml.safe_load(match[1])
     except yaml.YAMLError as exc:
-        raise SkillError(
-            f"Invalid YAML frontmatter: {str(exc).splitlines()[0]}"
+        raise ValueError(
+            f"{document}: invalid YAML frontmatter: {str(exc).splitlines()[0]}"
         ) from exc
     if not isinstance(meta, dict):
-        raise SkillError("Frontmatter must be a mapping")
+        raise ValueError(f"{document}: frontmatter must be a mapping")
     return meta, match[2]
 
 

@@ -6,7 +6,7 @@ length (ADR 0004). A file `tools/<tool name>.md` overrides that tool's descripti
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -40,6 +40,11 @@ def load_prompts(folder: Path) -> Prompts:
             raise ValueError(f"Prompt file {name} is a symlink")
         if path.is_file():
             raw[name] = path.read_bytes()
+    return prompts_of(raw)
+
+
+def prompts_of(raw: Mapping[str, bytes]) -> Prompts:
+    """Prompt files by POSIX relative path, hashed as `load_prompts` hashes a folder."""
     digest = hashlib.sha256()
     files = {}
     for name in sorted(raw):

@@ -521,6 +521,53 @@ def check_subagents(variant, r, res):
     )
 
 
+def check_simple(variant, r, res):
+    lead = ["llm:0", "llm:1"]
+    expected = {
+        "RuleCounter": (
+            "Counter said: [rule-based counter] 4 words",
+            sorted([*lead, "agent:0.0", "agent:0.0/tool:0.0"]),
+        ),
+        "counter.md": (
+            "Counter said: [LLM counter] 4 words",
+            sorted(
+                [
+                    *lead,
+                    "agent:0.0",
+                    "agent:0.0/llm:0",
+                    "agent:0.0/llm:1",
+                    "agent:0.0/tool:0.0",
+                ]
+            ),
+        ),
+    }
+    for counter, (answer, paths) in expected.items():
+        got = res["runs"][counter]
+        r.check(f"{counter}: answer", got["answer"] == answer, got["answer"])
+        r.check(f"{counter}: effect paths", got["paths"] == paths, got["paths"])
+    explained = res["explain"]
+    r.check("host runtime", explained["runtime"] == variant, explained["runtime"])
+    lead_entry = explained["agents"]["lead"]
+    r.check(
+        "lead got a generated ask_counter tool described by counter.md",
+        [(t["name"], t["description"]) for t in lead_entry["tools"]]
+        == [("ask_counter", "Count words in a text")],
+        lead_entry["tools"],
+    )
+    counter_entry = explained["agents"]["counter"]
+    r.check(
+        "the layer added the counter's permissions",
+        [(e["type"], e["added_by"]) for e in counter_entry["extensions"]]
+        == [("PermissionsExtension", "harness")],
+        counter_entry["extensions"],
+    )
+    r.check(
+        "count_words is the tool port's one function",
+        explained["tool_port"] == {"count_words": "examples.counter.demo.count_words"},
+        explained["tool_port"],
+    )
+
+
 def subagents(run_id, variant, opts):
     """parallel/stopped on PlainHost; crash kills one child on LangGraphHost (inv 5)."""
     if variant != "crash":
@@ -613,6 +660,7 @@ JOURNEYS = {
     ),
     "ledger": (["irreversible", "idempotent"], ledger),
     "subagents": (["parallel", "stopped", "crash"], subagents),
+    "simple": (["plain", "langgraph"], simple("simple", check_simple)),
     "investigation": (["approve"], investigation),
 }
 
