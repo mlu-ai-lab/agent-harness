@@ -84,7 +84,6 @@ def test_U17_block_beats_allow_in_either_registration_order(reverse):
     assert isinstance(result, Block) and result.reason == "blocked"
 
 
-@pytest.mark.xfail(strict=True, reason="#3", raises=NotImplementedError)
 async def test_U17_invalid_args_precede_approval(tmp_path):
     tools, human = Tools(), AutoHuman()
     brain = ScriptBrain(
@@ -104,7 +103,6 @@ async def test_U17_invalid_args_precede_approval(tmp_path):
     assert brain.folded[0][0].error_kind == "invalid_args"
 
 
-@pytest.mark.xfail(strict=True, reason="#3", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "schema",
     [
