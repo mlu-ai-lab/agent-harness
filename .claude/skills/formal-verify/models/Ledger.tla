@@ -8,6 +8,7 @@
 (*   contract/ledger.py   _LedgeredTools.run, _LedgeredTools._claim        *)
 (*   contract/sqlite.py   SQLiteLedgerStore.get/start/finish/clear         *)
 (*   kernel/steps.py      ToolStep.run, _Boundary.run, _Boundary._once     *)
+(*   runtimes/langgraph.py _Fence.hold, LangGraphHost.start/resume         *)
 (*   prd.md               "Durable step" (section 3), C1, K5               *)
 (*                                                                         *)
 (* One action = one atomic thing in the code: one SQLite autocommit        *)
@@ -20,7 +21,8 @@ EXTENDS Naturals
 CONSTANTS
     MaxAttempts,  \* largest ToolSpec.max_attempts checked; every value 1..MaxAttempts is tried
     Executions,   \* how many times the durable step may start: 1 + crash replays
-    Overlap       \* TRUE: a replay may start while an earlier execution still runs
+    Overlap,      \* TRUE: a replay is tried while an earlier execution still runs
+    Fence         \* TRUE: a step starts only under the thread's lock (LangGraphHost)
 
 VARIABLES
     idempotent,   \* ToolSpec.idempotent
@@ -32,9 +34,10 @@ VARIABLES
     entry,        \* what _claim returned: "claimed" (None in code) or "started"
     tries,        \* _Boundary attempts made by this execution
     pending,      \* the EffectResult this execution will return
-    saved         \* the step result the durable runtime saved; the brain folds it
+    saved,        \* the step result the durable runtime saved; the brain folds it
+    holder        \* the execution holding the thread's lock, or 0 when it is free
 
-vars == <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries, pending, saved>>
+vars == <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries, pending, saved, holder>>
 
 Exec == 1..Executions
 NoResult == [kind |-> "none", call |-> 0]
@@ -56,15 +59,22 @@ Init ==
     /\ tries = [e \in Exec |-> 0]
     /\ pending = [e \in Exec |-> NoResult]
     /\ saved = NoResult
+    /\ holder = 0
 
 \* The runtime (re)starts the step: the first run, or a replay after a crash
 \* before the step result was saved. Same scope, so same idempotency key.
+\* With Overlap, a replay is tried while an earlier execution still runs: a
+\* worker presumed dead that is slow or stopped. With Fence, LangGraphHost's
+\* start/resume first takes the thread's lock (_Fence.hold, a non-blocking
+\* flock); a caller that can't take it gets ThreadBusy and runs nothing.
 StepStarts(e) ==
     /\ pc[e] = "idle"
     /\ saved = NoResult
     /\ \A d \in 1..(e - 1) : pc[d] # "idle"     \* executions start in order
     /\ Overlap \/ \A d \in Exec \ {e} : pc[d] \in {"idle", "crashed"}
+    /\ Fence => holder = 0
     /\ pc' = [pc EXCEPT ![e] = "get"]
+    /\ holder' = IF Fence THEN e ELSE holder
     /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, entry, tries, pending, saved>>
 
 \* _claim: store.get(key), then the checks at the top of run().
@@ -87,7 +97,7 @@ Get(e) ==
               /\ pc' = [pc EXCEPT ![e] = "send"]
               /\ entry' = [entry EXCEPT ![e] = "started"]
               /\ UNCHANGED pending
-    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, tries, saved>>
+    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, tries, saved, holder>>
 
 \* _claim: store.start(key), an INSERT that raises KeyError if the row exists.
 Start(e) ==
@@ -98,7 +108,7 @@ Start(e) ==
               /\ pc' = [pc EXCEPT ![e] = "send"]
          ELSE /\ pc' = [pc EXCEPT ![e] = "get"]     \* KeyError: loop to get
               /\ UNCHANGED <<ledger, entry>>
-    /\ UNCHANGED <<idempotent, maxAttempts, sent, calls, tries, pending, saved>>
+    /\ UNCHANGED <<idempotent, maxAttempts, sent, calls, tries, pending, saved, holder>>
 
 \* What one call of the tool can do, as _Boundary._once sees it. `reached`:
 \* the request got to the service. A port that sets nothing_sent tells the
@@ -138,7 +148,7 @@ Send(e) ==
                     [] OTHER ->                       \* it may have happened: stays started
                          /\ pc' = [pc EXCEPT ![e] = "return"]
                          /\ pending' = [pending EXCEPT ![e] = Result("unknown_outcome", 0)]
-    /\ UNCHANGED <<idempotent, maxAttempts, ledger, entry, saved>>
+    /\ UNCHANGED <<idempotent, maxAttempts, ledger, entry, saved, holder>>
 
 \* store.finish(key, result): UPDATE ... WHERE status='started'.
 Finish(e) ==
@@ -147,14 +157,14 @@ Finish(e) ==
                    THEN [status |-> "done", result |-> pending[e]]
                    ELSE ledger
     /\ pc' = [pc EXCEPT ![e] = "return"]
-    /\ UNCHANGED <<idempotent, maxAttempts, sent, calls, entry, tries, pending, saved>>
+    /\ UNCHANGED <<idempotent, maxAttempts, sent, calls, entry, tries, pending, saved, holder>>
 
 \* store.clear(key): DELETE ... WHERE status='started'.
 Clear(e) ==
     /\ pc[e] = "clear"
     /\ ledger' = IF ledger.status = "started" THEN Absent ELSE ledger
     /\ pc' = [pc EXCEPT ![e] = "return"]
-    /\ UNCHANGED <<idempotent, maxAttempts, sent, calls, entry, tries, pending, saved>>
+    /\ UNCHANGED <<idempotent, maxAttempts, sent, calls, entry, tries, pending, saved, holder>>
 
 \* ToolStep.run returned; the runtime saves the step result. The first save
 \* wins: a saved step is reused, never redone ("Durable step", prd.md).
@@ -162,7 +172,7 @@ Save(e) ==
     /\ pc[e] = "return"
     /\ saved' = IF saved = NoResult THEN pending[e] ELSE saved
     /\ pc' = [pc EXCEPT ![e] = "done"]
-    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, entry, tries, pending>>
+    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, entry, tries, pending, holder>>
 
 \* The process dies. Covers a crash before the claim, between claim and send,
 \* between send and record (unknown outcome), and after the record but
@@ -170,7 +180,17 @@ Save(e) ==
 Crash(e) ==
     /\ pc[e] \notin {"idle", "done", "crashed"}
     /\ pc' = [pc EXCEPT ![e] = "crashed"]
-    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, entry, tries, pending, saved>>
+    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, entry, tries, pending, saved, holder>>
+
+\* The thread's lock is released: the holder's start/resume returned, which is
+\* after LangGraph joined every task it started, or its process is gone and
+\* the OS dropped the flock. Nothing releases it while the holder still runs:
+\* no timeout, no lease.
+Release(e) ==
+    /\ holder = e
+    /\ pc[e] \in {"done", "crashed"}
+    /\ holder' = 0
+    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries, pending, saved>>
 
 \* Nothing left to run.
 Settled ==
@@ -180,7 +200,7 @@ Settled ==
 Next ==
     \/ \E e \in Exec :
          StepStarts(e) \/ Get(e) \/ Start(e) \/ Send(e)
-           \/ Finish(e) \/ Clear(e) \/ Save(e) \/ Crash(e)
+           \/ Finish(e) \/ Clear(e) \/ Save(e) \/ Crash(e) \/ Release(e)
     \/ Settled
 
 Spec == Init /\ [][Next]_vars
@@ -201,6 +221,11 @@ BrainSeesLedger ==
     saved.kind \in {"ok", "invalid_args", "permanent"} =>
         ledger = [status |-> "done", result |-> saved]
 
+\* At most one live execution of the step at a time: the promise LangGraphHost
+\* makes so that the two findings in SKILL.md can't happen.
+Live(e) == pc[e] \notin {"idle", "done", "crashed"}
+SingleLiveExecution == \A d, e \in Exec : d # e => ~(Live(d) /\ Live(e))
+
 \* A done entry is never overwritten or cleared.
 DoneIsFinal == [][ledger.status = "done" => ledger' = ledger]_vars
 
@@ -210,4 +235,5 @@ TypeOK ==
     /\ pc \in [Exec -> {"idle", "get", "start", "send", "finish", "clear",
                         "return", "done", "crashed"}]
     /\ entry \in [Exec -> {"none", "claimed", "started"}]
+    /\ holder \in 0..Executions
 =============================================================================
