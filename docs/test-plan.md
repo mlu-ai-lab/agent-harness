@@ -115,7 +115,7 @@ Tests import the public interface agreed in the M0 grilling session: `prd.md` se
 
 | ID | Suite | Applies to | Milestone |
 |---|---|---|---|
-| R1 | A1 and X0 behaviour identical on every runtime adapter, including parallel sub-agents: same effect paths, answer, side effects and AG-UI event sequence; pause boundaries are not compared; the parallel sub-agent case passes on SQLite | plain, LangGraph (and any future engine) | M0 |
+| R1 | A1 and X0 behaviour identical on every runtime adapter, including parallel sub-agents: same effect paths, answer, side effects, the same multiset of AG-UI events (nothing missing or duplicated) and each agent's own events in the same order; the interleaving of sibling sub-agents and the order of one batch's results are not compared (invariant 4, ADR 0016); pause boundaries are not compared; the parallel sub-agent case passes on SQLite | plain, LangGraph (and any future engine) | M0 |
 | R2 | Full crash catalogue passes | every durable runtime | M0 / M1 |
 | P1 | Conformance per borrowed piece: same input → same kind of output and error | model port, tool schemas, MCP, tracing | M1 |
 | V1 | Upstream tracking: every vendored file has a header and a `vendor.toml` entry; the upstream-diff job flags a changed source path | `vendor.toml`, T5 job | M1 |
