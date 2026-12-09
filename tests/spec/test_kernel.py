@@ -167,7 +167,6 @@ def test_U29_registry_rejects_missing_target_and_cycle(cycle):
         build_registry(agents)
 
 
-@pytest.mark.xfail(strict=True, reason="#8", raises=NotImplementedError)
 async def test_U30_start_refuses_paused_thread(tmp_path):
     brain = ScriptBrain([[call()]], tools=[spec(requires_approval=True)])
     h = host(
