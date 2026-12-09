@@ -1,0 +1,372 @@
+"""The simple agent API (ADR 0018): sugar over make_agent, build_registry and a host.
+
+    harness = Harness.from_dir("agents", model=model, tools=[count_words])
+    status = await harness.run("lead", "How many words in 'the quick brown fox'?")
+
+`Harness` is a composition root. It loads markdown agent files, builds each agent
+with `make_agent` and `build_registry`, and builds one host with SQLite stores
+under `home`. The only choices it makes are which extensions each agent gets and
+which stores and host to build. Everything it builds is public (`registry`,
+`tool_port`, `host`, `outbox`, `database`), and `explain()` prints it.
+
+For an agent it builds (a markdown file or a bare Brain), the layer adds each of
+these unless your own extensions for that agent already provide the capability:
+- `LedgerExtension` when a tool isn't `read` (invariants 6 and 9). It also lists
+  side effects, which a delegate with such tools needs (K4).
+- `ApprovalsExtension` when a tool requires approval (invariants 7 and 9).
+- `SkillsExtension` when the agent has skills (C3). The host then gets a Pinner,
+  and `skills=` must name the sources: the layer never invents one.
+- `PermissionsExtension` with the brain's tools, always (C4).
+
+An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
+(`FailClosed`, `DelegationError`) still fires for it. That, or building a host
+from `harness.registry` yourself, is the escape hatch.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+from uuid import uuid4
+
+from agents.agentfile import AgentFile, load_agent_file, resolve
+from agents.toolloop import ToolLoopBrain, delegate_spec
+from agents.tools import FunctionTool, FunctionTools
+from contract.approvals import ApprovalsExtension
+from contract.ledger import LedgerExtension
+from contract.outbox import Outbox
+from contract.permissions import PermissionsExtension
+from contract.pinning import Pinner
+from contract.sqlite import (
+    SQLiteApprovalStore,
+    SQLiteAttemptStore,
+    SQLiteLedgerStore,
+    SQLiteOutboxStore,
+    SQLitePinStore,
+)
+from features.skills import READ_SKILL, SkillLibrary, SkillsExtension, SkillSource
+from kernel.agent import (
+    Agent,
+    DelegationError,
+    FailClosed,
+    Registry,
+    build_registry,
+    make_agent,
+)
+from kernel.brain import Brain
+from kernel.effects import ApprovalRequest, Decision
+from kernel.observer import Observer
+from kernel.pipeline import Extension
+from kernel.ports import Host, HumanPort, ModelPort, Paused, RunStatus
+from ports.agui import AgUiSink
+from ports.jsonschema import JsonSchemaValidator
+
+type AgentSource = Path | str | Brain | Agent
+
+
+def delegate_tool(agent: str) -> str:
+    """The tool a markdown agent calls to run `agent`."""
+    return f"ask_{agent}"
+
+
+@dataclass
+class _Built:
+    source: str  # where the agent came from, for explain()
+    added: list[Any] = field(default_factory=list)  # extensions the layer added
+    file: AgentFile | None = None
+
+
+class Harness:
+    def __init__(
+        self,
+        agents: Sequence[AgentSource],
+        *,
+        model: ModelPort,
+        tools: Sequence[FunctionTool] = (),
+        runtime: Literal["plain", "langgraph"] = "plain",
+        home: Path | str = Path(".harness"),
+        extensions: Mapping[str, Sequence[Extension]] | None = None,
+        skills: Sequence[SkillSource] = (),
+        human: HumanPort | None = None,
+        observers: Sequence[Observer] = (),
+        run_step_budget: int = 500,
+    ):
+        """`agents`: agent files, Brains and `make_agent` Agents, as parents or
+        children. `tools`: the @tool functions agent files name. `extensions`:
+        your own extensions per agent the layer builds, by name.
+        """
+        home = Path(home)
+        home.mkdir(parents=True, exist_ok=True)
+        self.runtime, self.database = runtime, home / "harness.sqlite"
+        library = SkillLibrary(skills) if skills else None
+        self._ledger = LedgerExtension(SQLiteLedgerStore(self.database))
+        self._approvals = ApprovalsExtension(SQLiteApprovalStore(self.database))
+        self._skills = SkillsExtension(library) if library else None
+
+        loaded = [
+            load_agent_file(Path(a)) if isinstance(a, (Path, str)) else a
+            for a in agents
+        ]
+        extensions = dict(extensions or {})
+        unknown = extensions.keys() - {_name(a) for a in loaded}
+        if unknown:
+            raise ValueError(f"Extensions for agents not registered: {sorted(unknown)}")
+        described = {_name(a): _description(a) for a in loaded}
+        pool = {spec.name: spec for spec in tools}
+        built: list[Agent] = []
+        self._built: dict[str, _Built] = {}
+        for item in loaded:
+            name = _name(item)
+            if isinstance(item, Agent):
+                if name in extensions:
+                    raise ValueError(
+                        f"{name!r} is an explicit Agent: give make_agent its extensions"
+                    )
+                built.append(item)
+                self._built[name] = _Built("explicit Agent (make_agent)")
+                continue
+            info, max_steps = _Built(f"python brain {_qualname(type(item))}"), 50
+            if isinstance(item, AgentFile):
+                info, max_steps = _Built(str(item.path), file=item), item.max_steps
+                item = _markdown_brain(item, pool, described)
+            given = list(extensions.get(name, ()))
+            info.added = self._required(item, given)
+            built.append(
+                make_agent(item, max_steps=max_steps, extensions=[*info.added, *given])
+            )
+            self._built[name] = info
+        self.registry: Registry = build_registry(built, run_step_budget=run_step_budget)
+
+        self.tool_port = FunctionTools(
+            [
+                *tools,
+                *(
+                    spec
+                    for agent in self.registry.agents.values()
+                    for spec in agent.brain.tools
+                    if isinstance(spec, FunctionTool)
+                ),
+            ]
+        )
+        for agent in self.registry.agents.values():
+            _check_bindings(agent.brain, self.tool_port)
+
+        self.outbox = Outbox(SQLiteOutboxStore(self.database))
+        if runtime == "plain":
+            from runtimes.plain import PlainHost as host_class
+        elif runtime == "langgraph":
+            from runtimes.langgraph import LangGraphHost as host_class
+        else:
+            raise ValueError(f"Unknown runtime {runtime!r}: plain or langgraph")
+        self.host: Host = host_class(
+            self.registry,
+            model=model,
+            tools=self.tool_port,
+            human=human,
+            sink=AgUiSink(self.outbox),
+            validator=JsonSchemaValidator(),
+            pinner=Pinner(library, SQLitePinStore(self.database)) if library else None,
+            attempts=SQLiteAttemptStore(self.database),
+            observers=observers,
+            database=self.database,
+        )
+
+    @classmethod
+    def from_dir(
+        cls,
+        folder: Path | str,
+        *,
+        agents: Sequence[AgentSource] = (),
+        **options: Any,
+    ) -> Harness:
+        """Every `*.md` in `folder`, then `agents`, which replace files of their name."""
+        named = {_name(a) for a in agents}
+        files = [p for p in sorted(Path(folder).glob("*.md")) if p.stem not in named]
+        return cls([*files, *agents], **options)
+
+    async def run(
+        self, agent: str, task: str, *, thread: str | None = None
+    ) -> RunStatus:
+        """Start `agent` on `task` in `thread`, a fresh one when None."""
+        return await self.host.start(thread or str(uuid4()), agent, task)
+
+    async def resume(
+        self, run: Paused | str, answers: Mapping[str, Decision]
+    ) -> RunStatus:
+        """Continue a paused run (LangGraph), given its `Paused` status or its thread.
+
+        A new Harness on the same `home` resumes it too, in another process.
+        """
+        thread = run.requests[0].scope.thread_id if isinstance(run, Paused) else run
+        return await self.host.resume(thread, answers)
+
+    @staticmethod
+    def approve(
+        request: ApprovalRequest,
+        approver: str,
+        *,
+        approved: bool = True,
+        message: str | None = None,
+    ) -> Decision:
+        """The decision for one paused request, bound to its arguments' hash (C2)."""
+        return Decision(
+            approved=approved,
+            args_hash=request.args_hash,
+            approver=approver,
+            message=message,
+        )
+
+    def _required(self, brain: Brain, given: Sequence[Extension]) -> list[Any]:
+        """The extensions `brain` needs that `given` doesn't provide."""
+        have = {capability for e in given for capability in e.provides}
+        added: list[Any] = []
+        if "ledger" not in have and any(t.risk != "read" for t in brain.tools):
+            added.append(self._ledger)
+        if "approvals" not in have and any(t.requires_approval for t in brain.tools):
+            added.append(self._approvals)
+        if "skills" not in have and brain.skills:
+            if self._skills is None:
+                raise ValueError(
+                    f"{brain.name!r} has skills: pass Harness(skills=[SkillSource(...)])"
+                )
+            added.append(self._skills)
+        if "permissions" not in have:
+            added.append(PermissionsExtension(brain.tools))
+        return added
+
+    def explain(self) -> dict[str, Any]:
+        """What each agent runs with, as JSON: everything the layer generated."""
+        agents = {}
+        for name, agent in self.registry.agents.items():
+            info, brain = self._built[name], agent.brain
+            model_tools = getattr(brain, "model_tools", None)
+            settings = getattr(brain, "settings", None) or {}
+            agents[name] = {
+                "source": info.source,
+                "brain": _qualname(type(brain)),
+                "description": _description(brain),
+                "max_steps": agent.max_steps,
+                "extensions": [
+                    {
+                        "type": type(e).__name__,
+                        "provides": sorted(e.provides),
+                        "added_by": "harness"
+                        if any(e is a for a in info.added)
+                        else "you",
+                    }
+                    for e in agent.extensions
+                ],
+                "tools": [t.model_dump(mode="json") for t in brain.tools],
+                "model_tools": None
+                if model_tools is None
+                else [t.model_dump(mode="json") for t in model_tools],
+                "delegates": dict(brain.delegates),
+                "skills": list(brain.skills),
+                "prompt": getattr(brain, "prompt", None),
+                "prompt_hash": info.file.prompts.hash if info.file else None,
+                "model": settings.get("model") or (info.file and info.file.model),
+            }
+        return {
+            "runtime": self.runtime,
+            "database": str(self.database),
+            "run_step_budget": self.registry.run_step_budget,
+            "tool_port": {n: _qualname(t.fn) for n, t in self.tool_port.tools.items()},
+            "agents": agents,
+        }
+
+
+def _markdown_brain(
+    file: AgentFile,
+    pool: Mapping[str, FunctionTool],
+    described: Mapping[str, str | None],
+) -> Brain:
+    """The brain an agent file names, with its tools and delegate tools."""
+    specs: list[FunctionTool | Any] = []
+    for ref in file.tools:
+        spec = resolve(ref) if ":" in ref else pool.get(ref)
+        if not isinstance(spec, FunctionTool):
+            raise ValueError(
+                f"{file.path}: tool {ref!r} is not a @tool given to the Harness"
+            )
+        specs.append(spec)
+    for target in file.delegates:
+        if target not in described:
+            raise DelegationError(
+                f"{file.name!r} delegates to {target!r}, which is not registered"
+            )
+        text = described[target]
+        if not text:
+            raise ValueError(f"Delegate {target!r} needs a description for its tool")
+        specs.append(delegate_spec(delegate_tool(target), text))
+    named: Any = resolve(file.brain) if file.brain else ToolLoopBrain
+    if _is_brain(named):  # a prebuilt instance carries its own tools and settings
+        carried = [
+            k for k in ("tools", "delegates", "skills", "model") if getattr(file, k)
+        ]
+        if carried:
+            raise ValueError(
+                f"{file.path}: {file.brain} is a Brain instance; it has its own {carried}"
+            )
+        brain = named
+    else:  # a class or factory taking ToolLoopBrain's keywords
+        brain = named(
+            name=file.name,
+            prompt=file.prompt,
+            tools=specs,
+            skills=file.skills,
+            delegates={delegate_tool(t): t for t in file.delegates},
+            settings={"model": file.model} if file.model else {},
+            description=file.description,
+        )
+    if brain.name != file.name:
+        raise ValueError(f"{file.path}: its brain is named {brain.name!r}")
+    return brain
+
+
+def _check_bindings(brain: Brain, port: FunctionTools) -> None:
+    """Every tool the brain lists runs a function whose spec matches its own.
+
+    A plain ToolSpec may stand for a FunctionTool of its name when the two differ
+    at most in description; delegate tools and `read_skill` run no function.
+    """
+    names = [spec.name for spec in brain.tools]
+    twice = {n for n in names if names.count(n) > 1} | (
+        brain.delegates.keys() & port.tools.keys()
+    )
+    if twice:
+        raise ValueError(f"{brain.name!r}: tool names used twice: {sorted(twice)}")
+    for spec in brain.tools:
+        if spec.name in brain.delegates or (brain.skills and spec == READ_SKILL):
+            continue
+        function = port.tools.get(spec.name)
+        if function is None or _binding(function) != _binding(spec):
+            raise FailClosed(
+                f"{brain.name!r}: tool {spec.name!r} has no @tool function with its spec"
+            )
+
+
+def _binding(spec: Any) -> dict[str, Any]:
+    return spec.model_dump(exclude={"description"})
+
+
+def _is_brain(obj: object) -> bool:
+    """An instance with the Brain methods (a class has them too, unbound)."""
+    return not isinstance(obj, type) and all(
+        callable(getattr(obj, m, None)) for m in ("start", "decide", "fold")
+    )
+
+
+def _name(item: AgentSource | AgentFile) -> str:
+    if isinstance(item, (Path, str)):
+        return Path(item).stem
+    return item.brain.name if isinstance(item, Agent) else item.name
+
+
+def _description(item: Brain | Agent | AgentFile) -> str | None:
+    if isinstance(item, AgentFile):
+        return item.description
+    return getattr(item.brain if isinstance(item, Agent) else item, "description", None)
+
+
+def _qualname(obj: object) -> str:
+    return f"{getattr(obj, '__module__', '?')}.{getattr(obj, '__qualname__', obj)}"
