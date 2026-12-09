@@ -154,7 +154,8 @@ class SQLiteOutboxStore(OutboxStore):
                     ).fetchone()
                 db.execute("COMMIT")
             except BaseException:
-                db.execute("ROLLBACK")
+                if db.in_transaction:  # a failed COMMIT may have rolled back already
+                    db.execute("ROLLBACK")
                 raise
         return row[0]
 
