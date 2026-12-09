@@ -19,8 +19,9 @@ Each property is a definition in `models/Ledger.tla`. "Breaks" means a user is h
 | `RetryableMeansNothingSent` | When the brain is told `retryable`, no request with that key reached the service. | The brain retries as a new effect with a new key, which no service can dedupe, so the effect happens twice. |
 | `BrainSeesLedger` | An `ok`, `invalid_args` or `permanent` result the brain folds is the result the ledger keeps. | The brain acts on an outcome that differs from the record that every later replay returns. |
 | `DoneIsFinal` | A `done` ledger row is never overwritten or cleared. | A replay sends again, or returns a different result. |
+| `SingleLiveExecution` | At most one execution of the step runs at a time, even when a replay is tried while a worker presumed dead still runs. | The two findings below: the brain is told `retryable` after a send, or a result the ledger doesn't keep. |
 
-These come from prd.md invariant 6, C1 and K5, and from ADR 0009.
+These come from prd.md invariant 6, C1 and K5, from ADR 0009, and from ADR 0012 (the thread lock).
 
 ## Does your change touch the verified code?
 
@@ -35,6 +36,9 @@ The model describes the functions below. If your diff changes any of them, or ch
 | `contract/sqlite.py` `SQLiteLedgerStore.get/start/finish/clear` | one autocommit statement each. `finish` and `clear` touch only `started` rows | `Get`, `Start`, `Finish`, `Clear` |
 | `kernel/ids.py` `idempotency_key` | the same scope gives the same key on every replay | one key per model |
 | `runtimes/plain.py` `_PlainRuntime.tool` | calls `ToolStep.run` for each tool effect | `StepStarts` |
+| `runtimes/langgraph.py` `_Fence.hold`, `LangGraphHost.start/resume` | take the thread's non-blocking `flock` before reading the thread's state; a caller that can't gets `ThreadBusy` and runs nothing | `StepStarts` (the `Fence` guard) |
+| `runtimes/langgraph.py` `_Fence.hold` (`os.close`), process death | the lock drops only when `start`/`resume` returns or the process is gone; no timeout or lease releases it | `Release` |
+| `runtimes/langgraph.py` `_Runtime.tool`, `LangGraphHost.step` | one `@task` per tool effect; its result is saved before the caller sees it | `StepStarts`, `Save` |
 
 One model action is one atomic thing in the code: one SQLite statement, one tool call, or the runtime saving the step result. Python between two of them touches no shared state, so the model folds it into the action before it.
 
@@ -96,14 +100,15 @@ When you change covered code on purpose:
 These bounds and assumptions hold for every check:
 
 - **One key.** It is one tool call in one run scope. Keys of different effects never share a row, because `idempotency_key` hashes the whole scope.
-- **Bounds.** The `ledger` check uses up to 3 executions of the step (2 crash replays) and `max_attempts` 1 to 3. The `ledger-overlap` check uses 2 executions and `max_attempts` 1 to 2. Each tool call may return any of these outcomes: a value, a non-JSON value, a timeout, another exception, or a `ToolFailure` of any kind, with or without `nothing_sent`.
+- **Bounds.** The `ledger` check uses up to 3 executions of the step (2 crash replays) and `max_attempts` 1 to 3. The `ledger-overlap` check uses 3 executions and `max_attempts` 1 to 2. `ledger-unfenced` uses 2 executions and `max_attempts` 1 to 2. Each tool call may return any of these outcomes: a value, a non-JSON value, a timeout, another exception, or a `ToolFailure` of any kind, with or without `nothing_sent`.
 - **Trusted.** A port that sets `nothing_sent` sent nothing (K5). An idempotent service dedupes by key and answers every success with one value (C1). Each SQLite statement is atomic.
-- **The durable runtime.** It reruns a step after a crash with the same scope, and it keeps the first saved result of a step. LangGraphHost (#8) does not exist yet, so this is the contract from prd.md section 3, not code. A store call that raises, such as `_connect` giving up after 30 s, ends the step like a crash at that point.
+- **The durable runtime.** It reruns a step after a crash with the same scope, and it keeps the first saved result of a step. LangGraphHost does both: one `@task` per step, saved before the caller sees the result (ADR 0012). It holds the thread's `flock` for the whole of `start`/`resume`. The model's `Fence` is that lock, at the granularity of the one step it models. A store call that raises, such as `_connect` giving up after 30 s, ends the step like a crash at that point.
+- **The lock.** `flock` is released by the OS when the process exits, and SQLite needs a local disk, so every process that can open the database sees the same lock. A lock that can be lost while its holder runs, such as a Postgres session the server drops (M1) or an expiring lease (M2), is the `lock-released-while-running` mutant and needs an epoch check on every fenced write first.
 - **Not modeled.** These are not modeled: `read` tools (they pass through the ledger), approvals, the batch runner, sub-agents, events, the attempt counter (it changes no ledger decision), and extensions at `Stage.TOOL` (invariant 13 forbids retries there). Reconciliation after `unknown_outcome` is also out. So is liveness: a non-idempotent call whose claim crashed stays `unknown_outcome` forever, which is safe and by design.
 
 ## Findings
 
-Two promises break when two executions of one step run at the same time. That happens when a worker that was presumed dead keeps running while a replay starts. M0 never does this, because PlainHost runs each step once. LangGraphHost (#8) and the server workers must not let it happen. `just formal` keeps both findings visible as expected breaks of the `ledger-overlap` check. `replay_findings.py` reproduces both on the real code at the sync commit.
+Two promises break when two executions of one step run at the same time. That happens when a worker that was presumed dead keeps running while a replay starts. PlainHost runs each step once. LangGraphHost prevents it with the thread lock, so the `ledger-overlap` check, where a replay is tried while an earlier execution still runs, now holds every property. `just formal` keeps both findings visible as expected breaks of the `ledger-unfenced` check, the same model without the lock. `replay_findings.py` reproduces both on the bare `ToolStep` at the sync commit. The server workers (M2) must keep the same promise.
 
 1. **`RetryableMeansNothingSent` breaks.** Take an idempotent tool. Execution 1's `_claim` starts the row. Its tool call fails with `retryable` and `nothing_sent=True`. Execution 2's `get` then reads `started`, and the tool is idempotent, so execution 2 calls the tool too. Execution 1 has `entry is None`, so it calls `clear` and returns `retryable`, and the runtime saves that result. Execution 2's request then reaches the service. The brain is told nothing happened, but the service received one request, and the ledger has no row. A non-idempotent tool breaks in the same way: execution 2 reads the ledger after the `clear`, claims the key and sends.
 2. **`BrainSeesLedger` breaks.** Take an idempotent tool. Execution 1 claims the key and sends, and the service says ok. Execution 2 reads `started` and sends too. Execution 1's `finish` stores `done ok`, and then execution 1 dies before the runtime saves its result. Execution 2's call fails with `permanent`, for example a 409 for a duplicate that is in flight. Its `finish` changes nothing because the row is `done`. Execution 2 returns `permanent`, and the runtime saves that. The brain is told the call failed, while the ledger, and every later replay, says it succeeded.
@@ -112,7 +117,7 @@ Two promises break when two executions of one step run at the same time. That ha
 
 ## Broken variants it catches
 
-`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, and `finish` overwriting a `done` row.
+`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, `finish` overwriting a `done` row, a thread lock released while its holder still runs, and a resume that doesn't take the lock.
 
 ## Next properties
 
@@ -120,4 +125,4 @@ Add each one as its own module next to `Ledger.tla`, with `[[check]]` and `[[mut
 
 - **Approvals (#5).** An approval authorises only its exact call, once. It is bound to the arguments' hash and the run scope, and it is recorded before the resume (invariant 7). The approval stage runs before the ledger in the same step, so the first step of the model is to add an approval check in front of `Get`.
 - **Parallel sub-agents (#6).** Parallel sub-agent results never swap after a kill. A batch joins results by effect id in listed order (invariant 4), and each sub-agent has its own durable namespace (invariant 5). Model the siblings, a kill at any point, and the resume.
-- **One live execution per step.** After #8 and the server workers exist, model their lease or fence. Check that it makes both findings above unreachable. Then move those properties to `holds` in `ledger-overlap`.
+- **One live execution per step, M1 and M2.** LangGraphHost's `flock` is modeled (`Fence`, `Release`). A Postgres advisory lock (M1) or a heartbeat lease (S7, M2) can be lost while its holder runs, which is the `lock-released-while-running` mutant. Model the epoch they need: a per-thread counter bumped on every acquire, checked by every write a step makes (checkpoint writes, ledger `start`/`finish`/`clear`, approval `put`). Check that `ledger-overlap` still holds with lock loss allowed.

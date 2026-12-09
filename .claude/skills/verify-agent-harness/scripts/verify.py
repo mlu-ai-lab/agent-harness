@@ -521,6 +521,64 @@ def check_subagents(variant, r, res):
     )
 
 
+def subagents(run_id, variant, opts):
+    """parallel/stopped on PlainHost; crash kills one child on LangGraphHost (inv 5)."""
+    if variant != "crash":
+        return simple("subagents", check_subagents)(run_id, variant, opts)
+    r = Run(run_id, "subagents.crash")
+
+    def step(mode, env=None):
+        return r.step(
+            mode, py(str(DRIVE), "subagents", "crash", str(r.scratch), mode), env
+        )
+
+    label = "subagents.analyst.tool:1.0"
+    code, _ = step("start", {"CRASH_AT": label})
+    if r.stub or not r.check(
+        "start killed inside the analyst's 2nd step (exit 9)", code == 9, code
+    ):
+        return r.finish()
+    log = r.scratch / "executions.log"
+    before = Counter(log.read_text().splitlines())
+    r.check(
+        "before the kill the checker finished and the analyst is in its 2nd step",
+        before
+        == Counter(
+            [
+                "tool agent:0.0/tool:0.0",
+                "tool agent:0.0/tool:1.0",
+                "tool agent:0.1/tool:0.0",
+                "tool agent:0.1/tool:1.0",
+            ]
+        ),
+        dict(before),
+    )
+    code, res = step("resume")
+    if r.stub or not r.check("resume exit 0", code == 0, code) or res is None:
+        return r.finish()
+    s = (res.get("status") or {}).get("result") or {}
+    r.check("parent run done", s.get("status") == "done", res)
+    r.check(
+        "each child's own last result in its own slot (no swap)",
+        s.get("answer")
+        == ["result from agent:0.0/tool:1.0", "result from agent:0.1/tool:1.0"],
+        s.get("answer"),
+    )
+    after = Counter(log.read_text().splitlines())
+    r.check(
+        "only the in-flight step repeated",
+        after == before + Counter(["tool agent:0.0/tool:1.0"]),
+        dict(after),
+    )
+    code, again = step("resume")
+    r.check(
+        "the finished run can't be resumed again",
+        code == 0 and (again or {}).get("error") == "RuntimeError",
+        again,
+    )
+    return r.finish()
+
+
 def ledger_rows(scratch):
     db = scratch / "harness.sqlite"
     if not db.exists():
@@ -554,7 +612,7 @@ JOURNEYS = {
         simple("fail-closed", check_fail_closed),
     ),
     "ledger": (["irreversible", "idempotent"], ledger),
-    "subagents": (["parallel", "stopped"], simple("subagents", check_subagents)),
+    "subagents": (["parallel", "stopped", "crash"], subagents),
     "investigation": (["approve"], investigation),
 }
 

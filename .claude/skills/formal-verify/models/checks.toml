@@ -13,6 +13,7 @@ files = [
     "kernel/effects.py",
     "kernel/ids.py",
     "runtimes/plain.py",
+    "runtimes/langgraph.py",
 ]
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
@@ -22,18 +23,25 @@ Ledger = ["DoneIsFinal"]
 [[check]]
 name = "ledger"
 spec = "Ledger"
-about = "crash and replay, one live execution of the step at a time"
-constants = { MaxAttempts = 3, Executions = 3, Overlap = false }
-holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal"]
+about = "crash and replay under LangGraphHost's thread lock"
+constants = { MaxAttempts = 3, Executions = 3, Overlap = false, Fence = true }
+holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "SingleLiveExecution"]
 
 [[check]]
 name = "ledger-overlap"
 spec = "Ledger"
-about = "a replay starts while an earlier execution of the same step still runs"
-constants = { MaxAttempts = 2, Executions = 2, Overlap = true }
+about = "a replay is tried while an earlier execution still runs (a worker presumed dead); the thread lock refuses it"
+constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true }
+holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "SingleLiveExecution"]
+
+[[check]]
+name = "ledger-unfenced"
+spec = "Ledger"
+about = "the same, with no thread lock: why LangGraphHost needs one"
+constants = { MaxAttempts = 2, Executions = 2, Overlap = true, Fence = false }
 holds = ["TypeOK", "AtMostOnce", "DoneIsFinal"]
-breaks = ["RetryableMeansNothingSent", "BrainSeesLedger"]
-finding = "Open finding: two live executions of one step can tell the brain `retryable` after a send, or a result the ledger doesn't keep. The durable runtime must never run two executions of one step at once. See SKILL.md, Findings."
+breaks = ["RetryableMeansNothingSent", "BrainSeesLedger", "SingleLiveExecution"]
+finding = "Without a thread lock, two live executions of one step can tell the brain `retryable` after a send, or a result the ledger doesn't keep. LangGraphHost's _Fence closes this; see SKILL.md, Findings."
 
 # Broken variants of the real code. Each one rewrites the model the way the code
 # change would, and must make `breaks` fail on its check. `edits` are exact
@@ -97,7 +105,7 @@ edits = [['IF o.kind = "retryable" /\ o.ns /\ tries[e] + 1 < maxAttempts', 'IF o
 [[mutant]]
 name = "start-overwrites"
 code = "contract/sqlite.py SQLiteLedgerStore.start: INSERT OR REPLACE, so start never raises KeyError and two workers both claim"
-check = "ledger-overlap"
+check = "ledger-unfenced"
 breaks = "AtMostOnce"
 edits = [['''/\ IF ledger.status = "absent"
          THEN /\ ledger' = [status |-> "started", result |-> NoResult]''', '''/\ IF TRUE
@@ -106,8 +114,24 @@ edits = [['''/\ IF ledger.status = "absent"
 [[mutant]]
 name = "finish-overwrites-done"
 code = "contract/sqlite.py SQLiteLedgerStore.finish: drop `AND status='started'`, so a late finish overwrites a done row"
-check = "ledger-overlap"
+check = "ledger-unfenced"
 breaks = "DoneIsFinal"
 edits = [['''/\ ledger' = IF ledger.status = "started"
                    THEN [status |-> "done", result |-> pending[e]]''', '''/\ ledger' = IF TRUE
                    THEN [status |-> "done", result |-> pending[e]]''']]
+
+[[mutant]]
+name = "lock-released-while-running"
+code = "runtimes/langgraph.py _Fence: a lock or lease that a timeout releases while its holder still runs (e.g. a heartbeat lease with no epoch check)"
+check = "ledger-overlap"
+breaks = "RetryableMeansNothingSent"
+edits = [['''    /\ holder = e
+    /\ pc[e] \in {"done", "crashed"}''', '''    /\ holder = e
+    /\ pc[e] # "idle"''']]
+
+[[mutant]]
+name = "lock-not-checked"
+code = "runtimes/langgraph.py LangGraphHost.resume: read the thread's state and invoke without taking the thread's lock"
+check = "ledger-overlap"
+breaks = "SingleLiveExecution"
+edits = [['''    /\ Fence => holder = 0''', '''    /\ TRUE''']]

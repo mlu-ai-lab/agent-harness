@@ -1,20 +1,112 @@
-from collections.abc import Mapping, Sequence
-from pathlib import Path
+"""The kernel loop run durably on LangGraph's functional API with SQLite (R1).
 
+The only module that imports LangGraph (invariant 1). The run is one entrypoint
+whose input (thread, run id, agent, task) is the first checkpoint. Every step is
+its own `@task`, named by its effect path and called in the kernel's listed
+order: model and tool calls, sub-agents (invariant 5), each question, and each
+agent's pin step at `<agent path>/pin` (C3). A task's first action counts its
+attempt (ADR 0009). No task has a retry policy (invariant 13), and every invoke
+passes `durability="sync"`.
+
+Three things LangGraph doesn't give on its own, and how this module adds them:
+
+- Saves before the next step. LangGraph hands each finished task's writes, and
+  the input checkpoint, to a background task, so a kill right after a step can
+  lose its result, and a kill in the first step can lose the run id. The saver
+  here writes inside those calls, which LangGraph starts eagerly, so a step's
+  result is on disk before its caller sees it.
+- One pause for every open question. Only the entrypoint's own interrupt
+  reaches the thread's state, so the entrypoint re-raises one interrupt that
+  carries every question asked in this invocation, sub-agents' included (C2).
+- One live execution per thread. An exclusive `flock` per thread, held for the
+  whole of `start` or `resume`; a second caller, in this process or another,
+  gets `ThreadBusy`. The kernel releases the lock only when the holder returns
+  or its process is gone, so a process that looks dead but still runs is never
+  overlapped by a replay.
+"""
+
+import asyncio
+import fcntl
+import json
+import os
+import re
+import time
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Coroutine,
+    Generator,
+    Mapping,
+    Sequence,
+)
+from contextlib import closing, contextmanager, suppress
+from hashlib import sha256
+from pathlib import Path
+from typing import Any, Literal
+from uuid import uuid4
+
+from langgraph.checkpoint.base import (
+    ChannelVersions,
+    Checkpoint,
+    CheckpointMetadata,
+    CheckpointTuple,
+)
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.errors import GraphBubbleUp, GraphInterrupt, is_invalid_resume
+from langgraph.func import entrypoint, task
+from langgraph.pregel import Pregel
+from langgraph.types import Command, Interrupt, interrupt
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+
+from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
-from kernel.agent import Registry
-from kernel.effects import Decision
+from contract.sqlite import _connect
+from kernel.agent import Agent, FailClosed, Registry
+from kernel.brain import Pins
+from kernel.effects import (
+    AgentResult,
+    ApprovalRequest,
+    AskHuman,
+    CallLLM,
+    CallTool,
+    Decision,
+    EffectResult,
+    ModelFailure,
+    RunAgent,
+)
+from kernel.ids import RunScope, child_path
 from kernel.observer import Observer
+from kernel.pipeline import compose
 from kernel.ports import (
     ArgsValidator,
     EventSink,
+    Finished,
     Host,
     HumanPort,
     ModelPort,
+    ModelRequest,
+    ModelResult,
+    Paused,
     RunStatus,
     ToolPort,
 )
+from kernel.steps import AgentStep, ToolStep
+
+
+class ThreadBusy(RuntimeError):
+    """Another `start` or `resume` is running this thread, here or in another process."""
+
+
+class _Answer(Decision):
+    """The interrupt's response schema: our `Decision`, validated strictly.
+
+    The kernel reads a decision strictly (ADR 0011); LangGraph's default lax
+    validation would turn `"approved": "yes"` into an approval.
+    """
+
+    model_config = ConfigDict(strict=True, title="Decision")
 
 
 class LangGraphHost(Host):
@@ -24,7 +116,7 @@ class LangGraphHost(Host):
         *,
         model: ModelPort,
         tools: ToolPort,
-        human: HumanPort | None = None,
+        human: HumanPort | None = None,  # unused: this host pauses instead
         sink: EventSink | None = None,
         validator: ArgsValidator | None = None,
         pinner: Pinner | None = None,
@@ -32,12 +124,500 @@ class LangGraphHost(Host):
         observers: Sequence[Observer] = (),
         database: Path | None = None,
     ):
-        raise NotImplementedError
+        if sink is not None or observers:
+            raise NotImplementedError("Events and observers belong to later tickets")
+        if database is None:
+            raise ValueError("LangGraphHost needs the SQLite database for checkpoints")
+        if pinner is None and any(
+            agent.brain.skills for agent in registry.agents.values()
+        ):
+            raise FailClosed("Agents with skills need a Pinner (invariant 10)")
+        self.registry = registry
+        self.model = model
+        self.tools = tools
+        self.pinner = pinner
+        self.attempts = attempts
+        self.database = database = database.resolve()  # one lock path per file
+        self.agents = AgentStep(
+            registry, runtime=self._runtime, pin=self._pin, validator=validator
+        )
+        self.fence = _Fence(database)
+        self.segments = _Segments(database)
+        self.answers = _Answers(database)
+        # Questions asked in the invocation running each thread (one, by the fence).
+        self.asked: dict[str, dict[str, Interrupt]] = {}
+        # When each delivered answer arrived, by approval id, for that invocation.
+        self.received: dict[str, dict[str, float]] = {}
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
-        raise NotImplementedError
+        """Start a new run; refused while the thread's run is paused or was killed.
+
+        A killed run may have side effects in flight under its run id, so it is
+        resumed, never silently replaced. A run that raised is over (K2).
+        """
+        return await _drained(self._start(thread_id, agent, task))
 
     async def resume(
         self, thread_id: str, answers: Mapping[str, Decision]
     ) -> RunStatus:
-        raise NotImplementedError
+        """Continue a paused or killed run; answers apply by interrupt id.
+
+        An answer for an id that isn't open is ignored, so sending the same
+        answers twice is harmless. Unanswered questions are asked again. Typed
+        answers are saved with their arrival time before the run continues, so
+        a kill while they are being recorded loses none of them, and expiry is
+        judged by when they arrived, not when a replay reads them (C2).
+        """
+        return await _drained(self._resume(thread_id, answers))
+
+    async def _start(self, thread_id: str, agent: str, task: str) -> RunStatus:
+        self.registry.agents[agent]  # an unknown agent fails before anything is saved
+        with self.fence.hold(thread_id), self._saver() as saver:
+            graph = self._graph(saver)
+            state = await graph.aget_state(_config(thread_id))
+            if state.interrupts:
+                raise RuntimeError(f"Thread {thread_id!r} has a paused run: resume it")
+            if state.next and not any(t.error for t in state.tasks):
+                raise RuntimeError(
+                    f"Thread {thread_id!r} has an unfinished run: resume it"
+                )
+            run = {
+                "thread_id": thread_id,
+                "run_id": str(uuid4()),  # saved with the first checkpoint
+                "agent": agent,
+                "task": task,
+            }
+            return await self._invoke(
+                graph, thread_id, run, self.segments.first(thread_id)
+            )
+
+    async def _resume(
+        self, thread_id: str, answers: Mapping[str, Decision]
+    ) -> RunStatus:
+        with self.fence.hold(thread_id), self._saver() as saver:
+            graph = self._graph(saver)
+            state = await graph.aget_state(_config(thread_id))
+            if not state.next or any(t.error for t in state.tasks):
+                # Nothing left, or a run that raised: replaying won't fix it (K2).
+                raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
+            ids = {_request(i).approval_id: i.id for i in state.interrupts}
+            given = {key: value for key, value in answers.items() if key in ids}
+            saved = self.answers.deliver(thread_id, ids, given, time.time())
+            resume = {ids[key]: _wire(value) for key, value in given.items()}
+            resume |= {ids[key]: answer for key, (answer, _) in saved.items()}
+            self.received[thread_id] = {key: at for key, (_, at) in saved.items()}
+            try:
+                return await self._invoke(
+                    graph,
+                    thread_id,
+                    Command(resume=resume),
+                    self.segments.next(thread_id),
+                )
+            finally:
+                del self.received[thread_id]
+
+    async def _invoke(
+        self, graph: Pregel, thread_id: str, input: object, segment: int
+    ) -> RunStatus:
+        config = _config(thread_id)
+        self.asked[thread_id] = {}
+        try:
+            output = await graph.ainvoke(input, config, durability="sync")
+        finally:
+            del self.asked[thread_id]
+        state = await graph.aget_state(config)
+        if state.interrupts:
+            requests = [_request(i) for i in state.interrupts]
+            return Paused(
+                run_id=requests[0].scope.run_id, segment=segment, requests=requests
+            )
+        return Finished(
+            run_id=output["run_id"], result=AgentResult.model_validate(output["result"])
+        )
+
+    @contextmanager
+    def _saver(self) -> Generator[SqliteSaver]:
+        with closing(_connect(self.database)) as db:
+            db.isolation_level = "DEFERRED"  # each save is one transaction
+            yield _SyncSaver(db)
+
+    def _graph(self, saver: SqliteSaver) -> Pregel:
+        @entrypoint(checkpointer=saver)
+        async def run(start: dict[str, str]) -> dict[str, JsonValue]:
+            # Replayed from the saved input on every resume: the run id is read
+            # back, never regenerated.
+            scope = RunScope(
+                thread_id=start["thread_id"], run_id=start["run_id"], path=()
+            )
+            agent = self.registry.agents[start["agent"]]
+            try:
+                result = await self.agents.start(
+                    agent, start["task"], scope, self.registry.run_step_budget
+                )
+            except GraphInterrupt:
+                # Only this interrupt reaches the thread's state, so it carries
+                # every open question, parallel sub-agents' included (C2).
+                asked = self.asked[scope.thread_id].values()
+                raise GraphInterrupt(
+                    tuple(sorted(asked, key=lambda i: _order(_request(i))))
+                ) from None
+            return {"run_id": scope.run_id, "result": result.model_dump(mode="json")}
+
+        return run
+
+    def _runtime(self, agent: Agent, scope: RunScope) -> _Runtime:
+        return _Runtime(self, agent, scope)
+
+    async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
+        """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3)."""
+        pinner = self.pinner
+        if pinner is None:
+            return Pins()  # nothing to read, so no step
+
+        async def body(attempt: int) -> JsonValue:
+            return pinner.pin(scope, skills).model_dump(mode="json")
+
+        return Pins.model_validate(await self.step(scope, body))
+
+    def step(
+        self, scope: RunScope, body: Callable[[int], Awaitable[JsonValue]]
+    ) -> Awaitable[JsonValue]:
+        """One durable step at `scope`; its first action counts its attempt."""
+
+        async def counted() -> JsonValue:
+            attempt = 1 if self.attempts is None else self.attempts.increment(scope)
+            return await body(attempt)
+
+        return _task(scope.path, counted)
+
+
+class _Runtime:
+    """One agent's steps under `scope.path`, each its own task, registered in call order."""
+
+    def __init__(self, host: LangGraphHost, agent: Agent, scope: RunScope):
+        self.host, self.scope = host, scope
+        self.specs = {tool.name: tool for tool in agent.brain.tools}
+        self.model = compose(list(agent.extensions)).wrap_model(host.model)
+        self.tools = ToolStep(host.tools, agent.extensions)
+        self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)
+
+    def _scope(self, effect_id: str) -> RunScope:
+        return self.scope.model_copy(
+            update={"path": child_path(self.scope.path, effect_id)}
+        )
+
+    def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
+        scope = self._scope(effect.effect_id)
+
+        async def body(attempt: int) -> JsonValue:
+            try:
+                result = await self.model.complete(
+                    ModelRequest(
+                        path=scope.path,
+                        messages=effect.messages,
+                        tools=effect.tools,
+                        settings=effect.settings,
+                    )
+                )
+            except ModelFailure as failure:
+                # Saved like any result, so a replay hands the kernel the same
+                # failure without calling the model again (K5).
+                return {"failure": failure.kind, "message": str(failure)}
+            return result.model_dump(mode="json")
+
+        return _model_result(self.host.step(scope, body))
+
+    def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
+        scope = self._scope(effect.effect_id)
+        spec = self.specs[effect.call.name]
+
+        async def body(attempt: int) -> JsonValue:
+            result = await self.tools.run(effect, scope, spec, attempt)
+            return result.model_dump(mode="json")
+
+        return _parsed(EffectResult, self.host.step(scope, body))
+
+    def agent(self, effect: RunAgent) -> Awaitable[EffectResult]:
+        """The sub-agent's own task: its steps are nested tasks under its path."""
+        scope = self._scope(effect.effect_id)
+
+        async def body(attempt: int) -> JsonValue:
+            result = await self.host.agents.run(effect, scope)
+            return result.model_dump(mode="json")
+
+        return _parsed(EffectResult, self.host.step(scope, body))
+
+    def ask(self, effects: list[AskHuman]) -> Awaitable[list[EffectResult]]:
+        """One task per question, so each is its own interrupt with its own id."""
+        return _joined([self._ask(effect) for effect in effects])
+
+    def _ask(self, effect: AskHuman) -> Awaitable[EffectResult]:
+        scope = self._scope(effect.effect_id)
+        asked = self.host.asked[scope.thread_id]
+        received = self.host.received.get(scope.thread_id, {})
+
+        async def stamp() -> JsonValue:
+            return self.desk.stamp(effect, time.time()).model_dump(mode="json")
+
+        async def body(attempt: int) -> JsonValue:
+            # A saved nested task, so `expires_at` is stamped once, at first emission.
+            emitted = AskHuman.model_validate(
+                await _task((*scope.path, "stamp"), stamp)
+            )
+            request = emitted.request.model_dump(mode="json")
+            answer: Decision | None = None
+            # The store answers first; an untyped answer leaves the question open.
+            arrived = received.get(emitted.request.approval_id)
+            while (
+                result := self.desk.settle(emitted, answer, arrived or time.time())
+            ) is None:
+                try:
+                    answer = interrupt(request, response_schema=_Answer)
+                except GraphInterrupt as pause:
+                    asked.update((i.id, i) for i in pause.args[0])
+                    raise
+                except ValidationError as error:
+                    if not is_invalid_resume(error):
+                        raise
+                    answer = None  # rejected; asked again under the same id
+            return result.model_dump(mode="json")
+
+        return _parsed(EffectResult, self.host.step(scope, body))
+
+    def is_control_flow(self, exc: BaseException) -> bool:
+        return isinstance(exc, GraphBubbleUp)
+
+
+class _SyncSaver(SqliteSaver):
+    """LangGraph's SQLite saver, writing inside the async calls instead of awaiting.
+
+    LangGraph submits each save as a background task it starts eagerly, so with
+    this saver the row is committed before the submit returns: a finished
+    task's result before its caller resumes, the input checkpoint before the
+    entrypoint runs. SQLite writes here are small and local.
+    """
+
+    async def aget_tuple(self, config: Any) -> CheckpointTuple | None:
+        return self.get_tuple(config)
+
+    async def alist(
+        self,
+        config: Any,
+        *,
+        filter: dict[str, Any] | None = None,
+        before: Any = None,
+        limit: int | None = None,
+    ) -> AsyncIterator[CheckpointTuple]:
+        for item in self.list(config, filter=filter, before=before, limit=limit):
+            yield item
+
+    async def aput(
+        self,
+        config: Any,
+        checkpoint: Checkpoint,
+        metadata: CheckpointMetadata,
+        new_versions: ChannelVersions,
+    ) -> Any:
+        return self.put(config, checkpoint, metadata, new_versions)
+
+    async def aput_writes(
+        self,
+        config: Any,
+        writes: Sequence[tuple[str, Any]],
+        task_id: str,
+        task_path: str = "",
+    ) -> None:
+        self.put_writes(config, writes, task_id, task_path)
+
+    async def adelete_thread(self, thread_id: str) -> None:
+        self.delete_thread(thread_id)
+
+
+class _Fence:
+    """At most one live execution per thread: an exclusive `flock` per thread.
+
+    Held from before the thread's state is read until `start`/`resume` returns,
+    by which time LangGraph has joined every task it started. The OS drops the
+    lock only when its file is closed, which happens on return or when the
+    process is gone, never on a timeout, so no replay can overlap a process
+    that is slow or stopped but alive. SQLite needs a local disk, so every
+    process that can open the database can see these locks.
+    """
+
+    def __init__(self, database: Path):
+        self.folder = database.with_name(database.name + ".threads")
+
+    @contextmanager
+    def hold(self, thread_id: str) -> Generator[None]:
+        self.folder.mkdir(exist_ok=True)
+        name = sha256(thread_id.encode()).hexdigest() + ".lock"
+        # Each open is its own lock owner, so a second call in this process conflicts too.
+        fd = os.open(self.folder / name, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere") from None
+            yield
+        finally:
+            os.close(fd)  # releases the lock
+
+
+class _Segments:
+    """The segment a thread's current run is in: one per `start`/`resume` call.
+
+    A pause ends a segment, and so does a kill (the AG-UI run it streamed stays
+    open); either way the next call is the next segment.
+    """
+
+    def __init__(self, database: Path):
+        self.database = database
+        with closing(_connect(database)) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS langgraph_segments"
+                " (thread_id TEXT PRIMARY KEY, segment INTEGER NOT NULL)"
+            )
+
+    def first(self, thread_id: str) -> int:
+        return self._run(thread_id, "0")
+
+    def next(self, thread_id: str) -> int:
+        return self._run(thread_id, "segment + 1")
+
+    def _run(self, thread_id: str, update: Literal["0", "segment + 1"]) -> int:
+        with closing(_connect(self.database)) as db:
+            (segment,) = db.execute(
+                "INSERT INTO langgraph_segments VALUES (?, 0) ON CONFLICT (thread_id)"
+                " DO UPDATE SET segment = " + update + " RETURNING segment",
+                (thread_id,),
+            ).fetchone()
+        return segment
+
+
+class _Answers:
+    """Typed answers delivered to a thread's open questions, with their arrival time.
+
+    Saved before the run continues and replayed by every later resume until
+    their question closes; LangGraph keeps a resume value only in memory.
+    """
+
+    def __init__(self, database: Path):
+        self.database = database
+        with closing(_connect(database)) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS langgraph_answers (thread_id TEXT NOT NULL,"
+                " approval_id TEXT NOT NULL, answer TEXT NOT NULL, received_at REAL"
+                " NOT NULL, PRIMARY KEY (thread_id, approval_id))"
+            )
+
+    def deliver(
+        self,
+        thread_id: str,
+        open_ids: Mapping[str, str],
+        given: Mapping[str, object],
+        now: float,
+    ) -> dict[str, tuple[JsonValue, float]]:
+        """Save `given`'s typed answers; every saved answer to a question still open."""
+        typed = []
+        for approval_id, answer in given.items():
+            try:
+                decision = _Answer.model_validate(_wire(answer))
+            except ValidationError:
+                continue  # sent on as is, for the response schema to reject
+            typed.append((thread_id, approval_id, decision.model_dump_json(), now))
+        with closing(_connect(self.database)) as db:
+            db.isolation_level = "DEFERRED"  # one transaction
+            with db:
+                db.executemany(
+                    "INSERT INTO langgraph_answers VALUES (?, ?, ?, ?) ON CONFLICT"
+                    " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
+                    " received_at = excluded.received_at",
+                    typed,
+                )
+                rows = db.execute(
+                    "SELECT approval_id, answer, received_at FROM langgraph_answers"
+                    " WHERE thread_id = ?",
+                    (thread_id,),
+                ).fetchall()
+                closed = [(thread_id, a) for a, _, _ in rows if a not in open_ids]
+                db.executemany(
+                    "DELETE FROM langgraph_answers WHERE thread_id = ? AND approval_id = ?",
+                    closed,
+                )
+        return {
+            approval_id: (json.loads(answer), at)
+            for approval_id, answer, at in rows
+            if approval_id in open_ids
+        }
+
+
+async def _drained[T](work: Coroutine[Any, Any, T]) -> T:
+    """Run `work` to its end even if the caller is cancelled, then re-raise.
+
+    Cancelling can't stop a step whose work runs in a thread, so the thread's
+    lock stays held, and the run goes on, until every step has stopped (K10
+    brings real cancellation in M2).
+    """
+    run = asyncio.ensure_future(work)
+    try:
+        return await asyncio.shield(run)
+    except asyncio.CancelledError:
+        while not run.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.shield(run)
+        if not run.cancelled():
+            run.exception()  # retrieved: the caller asked for cancellation instead
+        raise
+
+
+def _task(path: tuple[str, ...], body: Callable[[], Awaitable[JsonValue]]):
+    """Call `body` as a task named by its effect path, now, in the caller's order.
+
+    LangGraph finds a saved result by the caller's task, the call's position
+    and its name; with the path in the name, a call that came out of order
+    runs again rather than receive another step's result.
+    """
+    # `:` and `|` separate LangGraph's namespaces, so they can't be in a name.
+    name = "/".join(path).replace(":", "@").replace("|", "!")
+    return task(name=name)(body)()
+
+
+async def _model_result(pending: Awaitable[Any]) -> ModelResult:
+    value = await pending
+    if "failure" in value:
+        raise ModelFailure(value["failure"], value["message"])
+    return ModelResult.model_validate(value)
+
+
+async def _parsed[M: BaseModel](model: type[M], pending: Awaitable[Any]) -> M:
+    return model.model_validate(await pending)
+
+
+async def _joined(pending: list[Awaitable[EffectResult]]) -> list[EffectResult]:
+    """Every question settles or pauses before any outcome propagates (C2)."""
+    outcomes = await asyncio.gather(*pending, return_exceptions=True)
+    failures = [o for o in outcomes if isinstance(o, BaseException)]
+    if failures:
+        raise next(
+            (f for f in failures if not isinstance(f, GraphBubbleUp)), failures[0]
+        )
+    return [o for o in outcomes if isinstance(o, EffectResult)]
+
+
+def _config(thread_id: str) -> Any:
+    return {"configurable": {"thread_id": thread_id}}
+
+
+def _request(pause: Interrupt) -> ApprovalRequest:
+    return ApprovalRequest.model_validate(pause.value)
+
+
+def _wire(answer: object) -> object:
+    """A typed answer as JSON for the checkpoint; anything else as sent, to be rejected."""
+    return answer.model_dump(mode="json") if isinstance(answer, BaseModel) else answer
+
+
+def _order(request: ApprovalRequest) -> list[str | int]:
+    """Positional order of interrupt ids: `tool:0.2` before `tool:0.10`."""
+    parts = re.split(r"(\d+)", request.approval_id)
+    return [int(part) if part.isdigit() else part for part in parts]

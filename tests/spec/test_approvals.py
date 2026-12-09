@@ -64,7 +64,6 @@ def test_U6_non_finite_arguments(number):
     assert error.value.kind == "invalid_args"
 
 
-@pytest.mark.xfail(strict=True, reason="#8", raises=NotImplementedError)
 async def test_U24_invalid_resume_answer_is_asked_again(tmp_path):
     brain = ScriptBrain([[call()]], tools=[spec(requires_approval=True)])
     h = host(
@@ -160,7 +159,6 @@ async def test_U26_repeated_provider_call_id_is_not_effect_identity(tmp_path):
     assert {r.target_call_id for r in human.requests} == {"call_0"}
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
 @pytest.mark.parametrize("parallel_children", [False, True])
 async def test_U27_one_pause_and_partial_answers(tmp_path, parallel_children):
     from kernel.effects import RunAgent
@@ -206,7 +204,6 @@ async def test_U27_one_pause_and_partial_answers(tmp_path, parallel_children):
     assert isinstance(done, Finished) and len(tools.calls) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
 async def test_U28_expired_answer_stale_but_recorded_decision_survives(
     tmp_path, monkeypatch
 ):
