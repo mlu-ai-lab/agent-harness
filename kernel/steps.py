@@ -130,7 +130,7 @@ class AgentStep:
             self.runtime(agent, scope),
             budget=budget,
             validator=self.validator,
-            path=scope.path,
+            scope=scope,
         )
 
     async def run(self, effect: RunAgent, scope: RunScope) -> EffectResult:

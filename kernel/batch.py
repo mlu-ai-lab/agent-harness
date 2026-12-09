@@ -42,7 +42,8 @@ class EffectIdMismatch(BrainError):
     """
 
 
-async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult]:
+def check_batch(effects: Sequence[Effect]) -> list[str]:
+    """The batch's effect ids; brain bugs raise before any effect starts (invariant 4)."""
     seen: set[str] = set()
     effect_ids: list[str] = []
     for effect in effects:
@@ -54,6 +55,11 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
             raise DuplicateEffectId(effect.effect_id)
         seen.add(effect.effect_id)
         effect_ids.append(effect.effect_id)
+    return effect_ids
+
+
+async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult]:
+    effect_ids = check_batch(effects)
 
     async def model_result(
         effect: CallLLM, pending: Awaitable[ModelResult]
@@ -87,16 +93,23 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
     outcomes = await asyncio.gather(*pending, return_exceptions=True)
     if registration_error is not None:
         raise registration_error
-    for outcome in outcomes:
-        if isinstance(outcome, BaseException):
-            raise outcome
+    failures = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
+    # A sibling's pause still lets this batch's questions join the same pause (C2):
+    # the runtime collects every open question before the pause propagates.
+    if failures and not (humans and all(rt.is_control_flow(f) for f in failures)):
+        raise failures[0]
     results = {
         effect_id: _checked(effect_id, outcome)
         for effect_id, outcome in zip(started, outcomes, strict=True)
+        if not isinstance(outcome, BaseException)
     }
     if humans:
-        # One call answers them all: join by id, but every id exactly once.
+        # A sibling's pause was recorded by its own step; if the ask pauses too,
+        # its pause is the one that carries this batch's questions to the host.
         answers = await rt.ask(humans)
+        if failures:
+            raise failures[0]
+        # One call answers them all: join by id, but every id exactly once.
         asked = sorted(effect.effect_id for effect in humans)
         got = sorted(getattr(result, "effect_id", None) or "" for result in answers)
         if got != asked or not all(isinstance(r, EffectResult) for r in answers):
