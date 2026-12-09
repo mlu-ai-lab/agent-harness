@@ -105,7 +105,9 @@ async def test_call_limit_applies_per_run_in_listed_order():
     brain = ScriptBrain([batch, *later], tools=[spec()])
     tools = Tools()
     await plain(
-        brain, tools=tools, extensions=[PermissionsExtension([spec()], limits={"echo": 2})]
+        brain,
+        tools=tools,
+        extensions=[PermissionsExtension([spec()], limits={"echo": 2})],
     ).start("t", "test", "task")
     assert [ctx.scope.path for _, ctx in tools.calls] == [("tool:0.0",), ("tool:0.1",)]
     # An allowlist-stage rejection is invalid_args, so the third one is permanent.
@@ -116,7 +118,10 @@ async def test_call_limit_applies_per_run_in_listed_order():
 async def test_guardrail_block_is_permanent_and_check_sees_no_brain_state():
     seen = []
     brain = ScriptBrain(
-        [[call(args={"value": "a"})], [call(effect_id="tool:1.0", args={"value": "b"})]],
+        [
+            [call(args={"value": "a"})],
+            [call(effect_id="tool:1.0", args={"value": "b"})],
+        ],
         tools=[spec()],
     )
     tools = Tools()

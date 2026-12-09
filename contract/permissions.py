@@ -24,7 +24,9 @@ class PermissionsExtension:
     ):
         side_effecting = [tool.name for tool in native_tools if tool.risk != "read"]
         if side_effecting:
-            raise FailClosed(f"Provider-native tools must be read-only: {side_effecting}")
+            raise FailClosed(
+                f"Provider-native tools must be read-only: {side_effecting}"
+            )
         self.allowed = frozenset(tool.name for tool in tools)
         self.limits = dict(limits or {})
         self.native_tools = tuple(native_tools)
@@ -35,5 +37,7 @@ class PermissionsExtension:
             return Block(reason=f"Tool {name!r} is not allowlisted for {ctx.agent!r}")
         limit = self.limits.get(name)
         if limit is not None and ctx.call_counts.get(name, 0) >= limit:
-            return Block(reason=f"Tool {name!r} reached its limit of {limit} calls this run")
+            return Block(
+                reason=f"Tool {name!r} reached its limit of {limit} calls this run"
+            )
         return Allow()

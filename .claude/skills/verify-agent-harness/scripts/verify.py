@@ -40,13 +40,18 @@ def scenario_answer():
     """ANSWER from tests/scenario.py, read without importing the harness."""
     tree = ast.parse((ROOT / "tests" / "scenario.py").read_text())
     for node in tree.body:
-        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "ANSWER":
+        if (
+            isinstance(node, ast.Assign)
+            and getattr(node.targets[0], "id", "") == "ANSWER"
+        ):
             return ast.literal_eval(node.value)
     raise SystemExit("ANSWER not found in tests/scenario.py")
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, capture_output=True, text=True
+    ).stdout.strip()
 
 
 def run_child(argv, env_extra=None):
@@ -55,8 +60,15 @@ def run_child(argv, env_extra=None):
     env["PYTHONPATH"] = str(ROOT)
     env.update(env_extra or {})
     started = time.time()
-    proc = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+    proc = subprocess.Popen(
+        argv,
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
     try:
         out, err = proc.communicate(timeout=STEP_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -87,9 +99,17 @@ class Run:
         if isinstance(result, dict) and result.get("stub"):
             where = result.get("message") or "a T0 stub; `verify.py doctor` lists which"
             self.stub = self.stub or f"{label}: NotImplementedError in {where}"
-        record = {"step": label, "argv": argv, "env": env_extra or {}, "cwd": str(ROOT),
-                  "exit_code": code, "seconds": seconds, "result": result,
-                  "stdout": out, "stderr": err}
+        record = {
+            "step": label,
+            "argv": argv,
+            "env": env_extra or {},
+            "cwd": str(ROOT),
+            "exit_code": code,
+            "seconds": seconds,
+            "result": result,
+            "stdout": out,
+            "stderr": err,
+        }
         self.steps += 1
         path = self.evidence / f"step-{self.steps:02d}-{label}.json"
         path.write_text(json.dumps(record, indent=2))
@@ -102,10 +122,18 @@ class Run:
     def finish(self, extra=None):
         snapshot_scratch(self.scratch, self.evidence / "scratch")
         failed = [c for c in self.checks if not c["ok"]]
-        outcome = PENDING if self.stub else (FAIL if failed or not self.checks else PASS)
-        verdict = {"variant": self.name, "outcome": outcome, "pending_reason": self.stub,
-                   "checks": self.checks, "git_head": git("rev-parse", "HEAD"),
-                   "git_dirty": bool(git("status", "--porcelain")), **(extra or {})}
+        outcome = (
+            PENDING if self.stub else (FAIL if failed or not self.checks else PASS)
+        )
+        verdict = {
+            "variant": self.name,
+            "outcome": outcome,
+            "pending_reason": self.stub,
+            "checks": self.checks,
+            "git_head": git("rev-parse", "HEAD"),
+            "git_dirty": bool(git("status", "--porcelain")),
+            **(extra or {}),
+        }
         (self.evidence / "verdict.json").write_text(json.dumps(verdict, indent=2))
         return verdict
 
@@ -120,7 +148,9 @@ def snapshot_scratch(scratch, target):
         out = target / rel
         out.parent.mkdir(parents=True, exist_ok=True)
         if path.suffix == ".sqlite":
-            out.with_suffix(".sqlite.json").write_text(json.dumps(dump_sqlite(path), indent=2))
+            out.with_suffix(".sqlite.json").write_text(
+                json.dumps(dump_sqlite(path), indent=2)
+            )
         else:
             shutil.copy2(path, out)
 
@@ -130,8 +160,14 @@ def dump_sqlite(path):
         return f"<{len(value)} bytes>" if isinstance(value, bytes) else value
 
     with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
-        tables = [r[0] for r in db.execute("select name from sqlite_master where type='table'")]
-        return {t: [[cell(v) for v in row] for row in db.execute(f'select * from "{t}"')] for t in tables}
+        tables = [
+            r[0]
+            for r in db.execute("select name from sqlite_master where type='table'")
+        ]
+        return {
+            t: [[cell(v) for v in row] for row in db.execute(f'select * from "{t}"')]
+            for t in tables
+        }
 
 
 def py(*args):
@@ -147,7 +183,11 @@ def simple(journey, check):
     def run(run_id, variant, opts):
         r = Run(run_id, f"{journey}.{variant}")
         code, result = r.step(variant, py(str(DRIVE), journey, variant, str(r.scratch)))
-        if r.check("exit code 0", code == 0, code) and not r.stub and result is not None:
+        if (
+            r.check("exit code 0", code == 0, code)
+            and not r.stub
+            and result is not None
+        ):
             check(variant, r, result)
         return r.finish()
 
@@ -158,25 +198,55 @@ def check_loop(variant, r, res):
     s = res["status"]["result"]
     if variant == "done":
         r.check("status done", s["status"] == "done", s)
-        r.check("answer is both model turns", s["answer"] == ["first", "second"], s["answer"])
+        r.check(
+            "answer is both model turns",
+            s["answer"] == ["first", "second"],
+            s["answer"],
+        )
         r.check("2 steps", s["steps"] == 2, s["steps"])
-        r.check("model called at llm:0 then llm:1", res["model_paths"] == [["llm:0"], ["llm:1"]], res["model_paths"])
-        r.check("each model call ran once", res["executions"] == {"llm /llm:0": 1, "llm /llm:1": 1}, res["executions"])
+        r.check(
+            "model called at llm:0 then llm:1",
+            res["model_paths"] == [["llm:0"], ["llm:1"]],
+            res["model_paths"],
+        )
+        r.check(
+            "each model call ran once",
+            res["executions"] == {"llm /llm:0": 1, "llm /llm:1": 1},
+            res["executions"],
+        )
     elif variant == "budget":
-        r.check("status stopped at max_steps=1", s["status"] == "stopped" and s["steps"] == 1, s)
-        r.check("second model call never made", res["model_paths"] == [["llm:0"]], res["model_paths"])
+        r.check(
+            "status stopped at max_steps=1",
+            s["status"] == "stopped" and s["steps"] == 1,
+            s,
+        )
+        r.check(
+            "second model call never made",
+            res["model_paths"] == [["llm:0"]],
+            res["model_paths"],
+        )
     elif variant == "model-failure":
         r.check("status failed", s["status"] == "failed", s)
-        r.check("error carries provider message", s["error"] == "provider down", s["error"])
-        r.check("no kernel retry", res["executions"] == {"llm /llm:0": 1}, res["executions"])
+        r.check(
+            "error carries provider message", s["error"] == "provider down", s["error"]
+        )
+        r.check(
+            "no kernel retry", res["executions"] == {"llm /llm:0": 1}, res["executions"]
+        )
 
 
 def check_human(variant, r, res):
     s = res["status"]["result"]
     approved = variant == "approve"
     r.check("status done", s["status"] == "done", s)
-    r.check(f"decision approved={approved}", s["answer"]["approved"] is approved, s["answer"])
-    r.check("human asked once by approval id", res["asked"] == ["approval-1"], res["asked"])
+    r.check(
+        f"decision approved={approved}",
+        s["answer"]["approved"] is approved,
+        s["answer"],
+    )
+    r.check(
+        "human asked once by approval id", res["asked"] == ["approval-1"], res["asked"]
+    )
     r.check("plain host refuses resume", "never pauses" in res["resume"], res["resume"])
 
 
@@ -186,46 +256,101 @@ def check_tools(variant, r, res):
     r.check("status done", s["status"] == "done", s)
     if variant == "strikes":
         kinds = [x["error_kind"] for x in s["answer"]]
-        r.check("strikes 1-2 invalid_args, strike 3 permanent", kinds == ["invalid_args", "invalid_args", "permanent"], kinds)
+        r.check(
+            "strikes 1-2 invalid_args, strike 3 permanent",
+            kinds == ["invalid_args", "invalid_args", "permanent"],
+            kinds,
+        )
         r.check("invalid calls never reach the tool layer", reached == [], reached)
         return
     by = {x["effect_id"]: x for x in s["answer"]}
-    r.check("results in listed order", list(by) == [f"tool:0.{i}" for i in range(5)], list(by))
-    r.check("valid lookup ok", by["tool:0.0"].get("value") == {"q": "signups", "rows": 3}, by["tool:0.0"])
-    r.check("unknown tool -> invalid_args", by["tool:0.1"]["error_kind"] == "invalid_args", by["tool:0.1"])
-    r.check("bad args -> invalid_args", by["tool:0.2"]["error_kind"] == "invalid_args", by["tool:0.2"])
-    r.check("ToolFailure kind kept", by["tool:0.3"]["error_kind"] == "permanent", by["tool:0.3"])
-    r.check("non-JSON result -> permanent", by["tool:0.4"]["error_kind"] == "permanent"
-            and "non-JSON" in (by["tool:0.4"]["error"] or ""), by["tool:0.4"])
+    r.check(
+        "results in listed order",
+        list(by) == [f"tool:0.{i}" for i in range(5)],
+        list(by),
+    )
+    r.check(
+        "valid lookup ok",
+        by["tool:0.0"].get("value") == {"q": "signups", "rows": 3},
+        by["tool:0.0"],
+    )
+    r.check(
+        "unknown tool -> invalid_args",
+        by["tool:0.1"]["error_kind"] == "invalid_args",
+        by["tool:0.1"],
+    )
+    r.check(
+        "bad args -> invalid_args",
+        by["tool:0.2"]["error_kind"] == "invalid_args",
+        by["tool:0.2"],
+    )
+    r.check(
+        "ToolFailure kind kept",
+        by["tool:0.3"]["error_kind"] == "permanent",
+        by["tool:0.3"],
+    )
+    r.check(
+        "non-JSON result -> permanent",
+        by["tool:0.4"]["error_kind"] == "permanent"
+        and "non-JSON" in (by["tool:0.4"]["error"] or ""),
+        by["tool:0.4"],
+    )
     names = [x["tool"] for x in reached]
-    r.check("tool layer saw lookup, broken, blob only", names == ["lookup", "broken", "blob"], names)
-    r.check("tool got a 64-char idempotency key", all(x["key_len"] == 64 for x in reached), reached)
+    r.check(
+        "tool layer saw lookup, broken, blob only",
+        names == ["lookup", "broken", "blob"],
+        names,
+    )
+    r.check(
+        "tool got a 64-char idempotency key",
+        all(x["key_len"] == 64 for x in reached),
+        reached,
+    )
 
 
 def check_fail_closed(variant, r, res):
     if variant == "registry":
         reg = res["registry"]
-        r.check("cycle rejected", reg["cycle"].startswith("DelegationError"), reg["cycle"])
-        r.check("missing delegate rejected", reg["missing"].startswith("DelegationError"), reg["missing"])
+        r.check(
+            "cycle rejected", reg["cycle"].startswith("DelegationError"), reg["cycle"]
+        )
+        r.check(
+            "missing delegate rejected",
+            reg["missing"].startswith("DelegationError"),
+            reg["missing"],
+        )
         return
     m = res["make_agent"]
     for label in ("write_no_ledger", "irreversible_no_ledger", "approval_no_approvals"):
-        r.check(f"{label} refuses to build", m[label].startswith("FailClosed"), m[label])
+        r.check(
+            f"{label} refuses to build", m[label].startswith("FailClosed"), m[label]
+        )
     r.check("read-only agent builds", m["read_only"] == "built", m["read_only"])
 
 
 def investigation(run_id, variant, opts):
     runtime, crash, crash_step = opts.runtime, opts.crash, opts.crash_step
     if crash and runtime == "plain":
-        print("--crash needs a durable runtime; the plain host has no checkpoints", file=sys.stderr)
+        print(
+            "--crash needs a durable runtime; the plain host has no checkpoints",
+            file=sys.stderr,
+        )
         raise SystemExit(3)
-    name = f"investigation.{runtime}" + (f".crash-{crash_step}-{crash.replace('/', '_').replace(':', '-')}" if crash else "")
+    name = f"investigation.{runtime}" + (
+        f".crash-{crash_step}-{crash.replace('/', '_').replace(':', '-')}"
+        if crash
+        else ""
+    )
     r = Run(run_id, name)
     answer = scenario_answer()
 
     def scenario(mode, crash_label=None):
         env = {"CRASH_AT": crash_label} if crash_label else None
-        return r.step(mode, py("-m", "tests.scenario", str(r.scratch), mode, "investigation", runtime), env)
+        return r.step(
+            mode,
+            py("-m", "tests.scenario", str(r.scratch), mode, "investigation", runtime),
+            env,
+        )
 
     plan = ["init", "start"] + (["approve"] if runtime == "langgraph" else [])
     code, res = None, None
@@ -241,21 +366,46 @@ def investigation(run_id, variant, opts):
             r.check("start pauses with one approval", len(reqs) == 1, res["status"])
             if reqs:
                 q = reqs[0]
-                r.check("approval is for pause_campaign by the fixer", q["tool"] == "pause_campaign"
-                        and q["scope"]["path"][:1] == ["agent:0.1"], q)
-                r.check("args hash is sha256", len(q["args_hash"]) == 64, q["args_hash"])
-            r.check("nothing paused before approval", service_actions(r.scratch) == [], service_actions(r.scratch))
+                r.check(
+                    "approval is for pause_campaign by the fixer",
+                    q["tool"] == "pause_campaign"
+                    and q["scope"]["path"][:1] == ["agent:0.1"],
+                    q,
+                )
+                r.check(
+                    "args hash is sha256", len(q["args_hash"]) == 64, q["args_hash"]
+                )
+            r.check(
+                "nothing paused before approval",
+                service_actions(r.scratch) == [],
+                service_actions(r.scratch),
+            )
     final = res["status"]["result"]
-    r.check("run done with the scenario answer", final["status"] == "done" and final["answer"] == answer, final)
+    r.check(
+        "run done with the scenario answer",
+        final["status"] == "done" and final["answer"] == answer,
+        final,
+    )
     actions = service_actions(r.scratch)
-    r.check("campaign paused exactly once", [a[1] for a in actions] == ["spring_promo"], actions)
+    r.check(
+        "campaign paused exactly once",
+        [a[1] for a in actions] == ["spring_promo"],
+        actions,
+    )
     counts = Counter((r.scratch / "executions.log").read_text().splitlines())
     if not crash:
-        r.check("every model and tool call ran once", all(n == 1 for n in counts.values()), dict(counts))
+        r.check(
+            "every model and tool call ran once",
+            all(n == 1 for n in counts.values()),
+            dict(counts),
+        )
     events = res.get("events") or []
     finishes = [e for e in events if e.get("type") == "RUN_FINISHED"]
-    r.check("AG-UI stream ends RUN_FINISHED success", bool(finishes) and finishes[-1]["outcome"]["type"] == "success",
-            [e.get("type") for e in events])
+    r.check(
+        "AG-UI stream ends RUN_FINISHED success",
+        bool(finishes) and finishes[-1]["outcome"]["type"] == "success",
+        [e.get("type") for e in events],
+    )
     run_ids = {o["ctx"]["run_id"] for o in res.get("observer", []) if "ctx" in o}
     r.check("observer saw one run id", len(run_ids) == 1, sorted(run_ids))
     return r.finish({"answer_expected": answer})
@@ -273,7 +423,10 @@ JOURNEYS = {
     "loop": (["done", "budget", "model-failure"], simple("loop", check_loop)),
     "human": (["approve", "deny"], simple("human", check_human)),
     "tools": (["mixed", "strikes"], simple("tools", check_tools)),
-    "fail-closed": (["make-agent", "registry"], simple("fail-closed", check_fail_closed)),
+    "fail-closed": (
+        ["make-agent", "registry"],
+        simple("fail-closed", check_fail_closed),
+    ),
     "investigation": (["approve"], investigation),
 }
 
@@ -287,22 +440,48 @@ def doctor(_):
     def add(label, ok, detail):
         checks.append({"check": label, "ok": bool(ok), "detail": detail})
 
-    add("repo root has prd.md and kernel/", (ROOT / "prd.md").exists() and (ROOT / "kernel").is_dir(), str(ROOT))
+    add(
+        "repo root has prd.md and kernel/",
+        (ROOT / "prd.md").exists() and (ROOT / "kernel").is_dir(),
+        str(ROOT),
+    )
     uv = shutil.which("uv")
     add("uv on PATH", uv, uv)
     if uv:
         code, out, err, _ = run_child(["uv", "sync", "--frozen", "--check"])
-        add("venv matches uv.lock (uv sync --frozen --check)", code == 0, (out + err).strip().splitlines()[-1:])
-        code, out, err, _ = run_child(py("-c", "import sys; print(sys.version.split()[0])"))
-        add("python 3.13", code == 0 and out.startswith("3.13"), out.strip() or err.strip())
+        add(
+            "venv matches uv.lock (uv sync --frozen --check)",
+            code == 0,
+            (out + err).strip().splitlines()[-1:],
+        )
+        code, out, err, _ = run_child(
+            py("-c", "import sys; print(sys.version.split()[0])")
+        )
+        add(
+            "python 3.13",
+            code == 0 and out.startswith("3.13"),
+            out.strip() or err.strip(),
+        )
         with tempfile.TemporaryDirectory() as tmp:
             code, out, err, _ = run_child(py(str(DRIVE), "probe", "-", tmp))
-        probe = json.loads(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
-        add("public API imports and probes", probe is not None, probe or err.strip()[-500:])
+        probe = (
+            json.loads(out.strip().splitlines()[-1])
+            if code == 0 and out.strip()
+            else None
+        )
+        add(
+            "public API imports and probes",
+            probe is not None,
+            probe or err.strip()[-500:],
+        )
     existing = next(p for p in (VERIFY_ROOT, *VERIFY_ROOT.parents) if p.exists())
     add("VERIFY_ROOT writable", os.access(existing, os.W_OK), str(VERIFY_ROOT))
-    report = {"git_branch": git("branch", "--show-current"), "git_head": git("rev-parse", "--short", "HEAD"),
-              "git_dirty": bool(git("status", "--porcelain")), "checks": checks}
+    report = {
+        "git_branch": git("branch", "--show-current"),
+        "git_head": git("rev-parse", "--short", "HEAD"),
+        "git_dirty": bool(git("status", "--porcelain")),
+        "checks": checks,
+    }
     print(json.dumps(report, indent=2))
     return 0 if all(c["ok"] for c in checks) else 3
 
@@ -324,7 +503,10 @@ def drive(opts):
         variants, run = JOURNEYS[name]
         for variant in [opts.variant] if opts.variant else variants:
             if variant not in variants:
-                print(f"unknown variant {variant!r} for {name}: {variants}", file=sys.stderr)
+                print(
+                    f"unknown variant {variant!r} for {name}: {variants}",
+                    file=sys.stderr,
+                )
                 return 3
             verdicts.append(run(run_id, variant, opts))
     for v in verdicts:
@@ -349,12 +531,16 @@ def cleanup(opts):
         return 3
     shutil.rmtree(base / "scratch", ignore_errors=True)
     verdicts = sorted((base / "evidence").rglob("verdict.json"))
-    print(f"removed {base / 'scratch'}\nevidence kept: {base / 'evidence'} ({len(verdicts)} verdicts)")
+    print(
+        f"removed {base / 'scratch'}\nevidence kept: {base / 'evidence'} ({len(verdicts)} verdicts)"
+    )
     return 0 if verdicts else 1
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor").set_defaults(fn=doctor)
     sub.add_parser("list").set_defaults(fn=list_journeys)
@@ -362,7 +548,9 @@ def main():
     d.add_argument("journey")
     d.add_argument("--variant")
     d.add_argument("--runtime", choices=["langgraph", "plain"], default="langgraph")
-    d.add_argument("--crash", help="CRASH_AT label from tests/support.py, e.g. analyst.query2")
+    d.add_argument(
+        "--crash", help="CRASH_AT label from tests/support.py, e.g. analyst.query2"
+    )
     d.add_argument("--crash-step", choices=["start", "approve"], default="start")
     d.add_argument("--run-id")
     d.set_defaults(fn=drive)

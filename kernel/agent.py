@@ -1,18 +1,35 @@
+import json
 from collections import Counter
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
 
-import json
 from pydantic import BaseModel
+
 from kernel.batch import BrainError, StateNotSerialisable, run_batch
 from kernel.brain import Brain, Pins
 from kernel.effects import (
-    AgentResult, AskHuman, CallLLM, CallTool, Done, Effect, EffectResult, ErrorKind,
-    ModelFailure, RunAgent,
+    AgentResult,
+    AskHuman,
+    CallLLM,
+    CallTool,
+    Done,
+    Effect,
+    EffectResult,
+    ErrorKind,
+    ModelFailure,
+    RunAgent,
 )
 from kernel.ids import child_path
+from kernel.pipeline import (
+    Block,
+    CheckContext,
+    Extension,
+    NeedsApproval,
+    Stage,
+    compose,
+    most_restrictive,
+)
 from kernel.ports import ArgsValidator, ModelResult, Runtime
-from kernel.pipeline import Block, CheckContext, Extension, NeedsApproval, Stage, compose, most_restrictive
 
 STRIKES = 3  # the third invalid_args per tool per agent run is permanent (K5)
 
@@ -41,7 +58,9 @@ class Registry:
 def make_agent(
     brain: Brain, *, max_steps: int = 50, extensions: Sequence[Extension] = ()
 ) -> Agent:
-    capabilities = {capability for extension in extensions for capability in extension.provides}
+    capabilities = {
+        capability for extension in extensions for capability in extension.provides
+    }
     for tool in brain.tools:
         if tool.risk != "read" and "ledger" not in capabilities:
             raise FailClosed(f"Tool {tool.name!r} requires a ledger")
@@ -59,7 +78,11 @@ def _state(brain: Brain, state: BaseModel) -> BaseModel:
         data = json.loads(json.dumps(state.model_dump(mode="json"), allow_nan=False))
         target = brain.State.model_fields["v"].default
         version = data["v"]
-        if type(version) is not int or type(target) is not int or not 1 <= version <= target:
+        if (
+            type(version) is not int
+            or type(target) is not int
+            or not 1 <= version <= target
+        ):
             raise ValueError("State must have a supported integer version")
         while version < target:
             data = brain.upgrades[version](data)
@@ -77,15 +100,24 @@ class _Gate(Runtime):
     Counts live here, not in brain state: they are rebuilt identically on replay.
     """
 
-    def __init__(self, agent: Agent, rt: Runtime, validator: ArgsValidator | None,
-                 path: tuple[str, ...]):
+    def __init__(
+        self,
+        agent: Agent,
+        rt: Runtime,
+        validator: ArgsValidator | None,
+        path: tuple[str, ...],
+    ):
         self.configured, self.rt, self.validator, self.path = agent, rt, validator, path
         self.specs = {tool.name: tool for tool in agent.brain.tools}
         self.extensions = compose(list(agent.extensions))
-        self.allowlist = compose([e for e in agent.extensions if e.stage == Stage.ALLOWLIST])
-        self.policy = compose([e for e in agent.extensions if e.stage != Stage.ALLOWLIST])
-        self.calls: Counter[str] = Counter()     # dispatched calls per tool this run
-        self.strikes: Counter[str] = Counter()   # invalid_args results per tool
+        self.allowlist = compose(
+            [e for e in agent.extensions if e.stage == Stage.ALLOWLIST]
+        )
+        self.policy = compose(
+            [e for e in agent.extensions if e.stage != Stage.ALLOWLIST]
+        )
+        self.calls: Counter[str] = Counter()  # dispatched calls per tool this run
+        self.strikes: Counter[str] = Counter()  # invalid_args results per tool
 
     def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
         view = self.extensions.model_view(effect.messages)
@@ -112,13 +144,19 @@ class _Gate(Runtime):
         call = effect.call
 
         def reject(kind: ErrorKind, error: str) -> EffectResult:
-            return EffectResult(effect_id=effect.effect_id, error_kind=kind, error=error)
+            return EffectResult(
+                effect_id=effect.effect_id, error_kind=kind, error=error
+            )
 
         spec = self.specs.get(call.name)
         if spec is None:
             return reject("invalid_args", f"Unknown tool {call.name!r}")
-        ctx = CheckContext(spec=spec, agent=self.configured.brain.name,
-                           path=child_path(self.path, effect.effect_id), call_counts=dict(self.calls))
+        ctx = CheckContext(
+            spec=spec,
+            agent=self.configured.brain.name,
+            path=child_path(self.path, effect.effect_id),
+            call_counts=dict(self.calls),
+        )
         allowed = self.allowlist.check(effect, ctx)
         if isinstance(allowed, Block):  # invariant 11: not given means invalid_args
             return reject("invalid_args", allowed.reason)
@@ -134,17 +172,21 @@ class _Gate(Runtime):
             raise NotImplementedError("Kernel-issued approvals belong to ticket #5")
         return None
 
-    def settle(self, effects: Sequence[Effect], results: list[EffectResult]) -> list[EffectResult]:
+    def settle(
+        self, effects: Sequence[Effect], results: list[EffectResult]
+    ) -> list[EffectResult]:
         """Count invalid_args strikes in listed order, so siblings' timing never matters."""
         settled = []
         for effect, result in zip(effects, results, strict=True):
             if isinstance(effect, CallTool) and result.error_kind == "invalid_args":
                 self.strikes[effect.call.name] += 1
                 if self.strikes[effect.call.name] >= STRIKES:
-                    result = result.model_copy(update={
-                        "error_kind": "permanent",
-                        "error": f"{result.error} (invalid_args strike {self.strikes[effect.call.name]})",
-                    })
+                    result = result.model_copy(
+                        update={
+                            "error_kind": "permanent",
+                            "error": f"{result.error} (invalid_args strike {self.strikes[effect.call.name]})",
+                        }
+                    )
             settled.append(result)
         return settled
 
@@ -153,8 +195,16 @@ async def _ready(result: EffectResult) -> EffectResult:
     return result
 
 
-async def run_agent(agent: Agent, task: str, pins: Pins, rt: Runtime, *, budget: int,
-                    validator: ArgsValidator | None = None, path: tuple[str, ...] = ()) -> AgentResult:
+async def run_agent(
+    agent: Agent,
+    task: str,
+    pins: Pins,
+    rt: Runtime,
+    *,
+    budget: int,
+    validator: ArgsValidator | None = None,
+    path: tuple[str, ...] = (),
+) -> AgentResult:
     brain = agent.brain
     gate = _Gate(agent, rt, validator, path)
     state = _state(brain, brain.start(task, pins))
@@ -170,7 +220,9 @@ async def run_agent(agent: Agent, task: str, pins: Pins, rt: Runtime, *, budget:
         try:
             results = gate.settle(effects, await run_batch(effects, gate))
         except ModelFailure as exc:
-            return AgentResult(status="failed", answer=None, steps=steps, error=str(exc))
+            return AgentResult(
+                status="failed", answer=None, steps=steps, error=str(exc)
+            )
         steps += 1
         state = _state(brain, brain.fold(state, effects, results))
     return AgentResult(status="stopped", answer=None, steps=steps)

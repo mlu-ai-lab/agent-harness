@@ -2,7 +2,15 @@ import asyncio
 import json
 from collections.abc import Awaitable, Sequence
 
-from kernel.effects import AskHuman, CallLLM, CallTool, Done, Effect, EffectResult, RunAgent
+from kernel.effects import (
+    AskHuman,
+    CallLLM,
+    CallTool,
+    Done,
+    Effect,
+    EffectResult,
+    RunAgent,
+)
 from kernel.ports import ModelResult, Runtime
 
 
@@ -39,9 +47,13 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
         seen.add(effect.effect_id)
         effect_ids.append(effect.effect_id)
 
-    async def model_result(effect: CallLLM, pending: Awaitable[ModelResult]) -> EffectResult:
+    async def model_result(
+        effect: CallLLM, pending: Awaitable[ModelResult]
+    ) -> EffectResult:
         result = await pending
-        return EffectResult(effect_id=effect.effect_id, value=result.model_dump(mode="json"))
+        return EffectResult(
+            effect_id=effect.effect_id, value=result.model_dump(mode="json")
+        )
 
     pending: list[Awaitable[EffectResult]] = []
     humans: list[AskHuman] = []
@@ -77,5 +89,7 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
         for result in ordered:
             json.dumps(result.model_dump(mode="json"), allow_nan=False)
     except (KeyError, TypeError, ValueError) as exc:
-        raise BrainError("Runtime returned an invalid or non-JSON effect result") from exc
+        raise BrainError(
+            "Runtime returned an invalid or non-JSON effect result"
+        ) from exc
     return ordered
