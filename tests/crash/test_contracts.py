@@ -6,7 +6,6 @@ pytestmark = pytest.mark.contract
 
 
 @pytest.mark.crash
-@pytest.mark.xfail(strict=True, reason="#10", raises=NotImplementedError)
 def test_O1_crash_replay_counts_physical_attempts(crash_runner):
     crash_runner("init", scenario="observer")
     assert crash_runner("start", crash="analyst.query2", scenario="observer")[0] == 9
