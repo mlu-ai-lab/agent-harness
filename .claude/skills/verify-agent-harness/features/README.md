@@ -1,0 +1,38 @@
+# Agent harness verification map
+
+This directory is the maintained source for verifying what an agent developer sees when running the harness. Read the index first, then use the matching feature file as the recipe. Every journey here runs through `.claude/skills/verify-agent-harness/scripts/verify.py` (called `$V` below).
+
+## Baseline preconditions
+
+- `uv sync --frozen` has run in this checkout. `$V doctor` exits 0.
+- Note doctor's component probe. A journey whose components show `stub` reports `PENDING`.
+- Each drive creates its own data dir under `$VERIFY_ROOT/<run-id>/scratch/`. Never point a journey at a data dir another run created.
+- No secrets, Doppler, Ollama or network. Models are scripted, keyed by effect path.
+
+## Driving conventions
+
+- Run from the repo root. Treat every command as literal.
+- One step = one fresh process. State carries between steps only through the data dir (SQLite files, logs), as it does after a real crash.
+- Drive public seams only: `make_agent`, `Host.start` / `Host.resume`, `build_registry`, and the `tests.scenario` CLI.
+- Fakes only behind existing ports: `ScriptedModel` (ModelPort), tool fakes (ToolPort), `AutoHuman` (HumanPort), `FakeService` (the external campaign API).
+
+## Proof and skip reporting
+
+- Proof is `$VERIFY_ROOT/<run-id>/evidence/<variant>/`: the step records, `verdict.json`, and the data-dir snapshot.
+- A mutation is proven by a second view: the dumped `service.sqlite.json` or `executions.log`, not the answer alone.
+- `PENDING` means a public component still raises T0's `NotImplementedError`. Report it as not working, naming the stub from the PENDING line.
+- Do not report a variant as verified through a different variant, or a crash recovery through the no-crash path.
+
+## Feature entry contract
+
+Each feature file starts with an H1 title and one paragraph describing the user-visible behaviour, then four H2 sections in this order: `Sub-features`, `How to get to it (user POV)`, `Driving it with verify.py`, `Gotchas`.
+
+## Features
+
+| Feature | Journey | Works at 997250f | Unblocked by |
+|---|---|---|---|
+| [Run a task](./run-a-task.md) | `loop` | yes | — |
+| [Human input on the plain host](./human-input.md) | `human` | yes | — |
+| [Tool calls through the pipeline](./tool-calls.md) | `tools` | pending | #3 |
+| [Fail closed at build time](./fail-closed.md) | `fail-closed` | agent checks yes, registry pending | #6 for the registry |
+| [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending | #4–#12 |
