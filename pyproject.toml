@@ -54,3 +54,18 @@ allowed-confusables = ["–"]
 
 [tool.ty.src]
 exclude = ["reference"]
+
+# Test doubles implement Protocols partially and patch attributes, T0 stubs are still
+# abstract, and tests index JsonValue results without narrowing. Protected tests can't be
+# edited (AGENTS.md), so these rules are off for the test kit and the verify skill;
+# production code stays strict.
+[[tool.ty.overrides]]
+include = ["tests/**", ".claude/skills/**"]
+
+[tool.ty.overrides.rules]
+abstract-class-instantiation = "ignore"
+invalid-argument-type = "ignore"
+invalid-assignment = "ignore"
+invalid-attribute-access = "ignore"
+missing-union-attribute = "ignore"
+not-subscriptable = "ignore"
