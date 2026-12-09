@@ -1,6 +1,12 @@
-"""Ticket #32: ToolLoopBrain's override points (ADR 0017)."""
+"""Ticket #32: ToolLoopBrain's override points, and custom brains mixed with it."""
+
+from typing import ClassVar
+
+import pytest
+from pydantic import BaseModel
 
 from agents.toolloop import FINAL_ANSWER, Msg, Planned, ToolLoopBrain, delegate_spec
+from kernel.agent import build_registry, make_agent
 from kernel.brain import Pins
 from kernel.effects import (
     AgentResult,
@@ -8,10 +14,14 @@ from kernel.effects import (
     CallTool,
     Done,
     EffectResult,
+    RunAgent,
     ToolCall,
 )
 from kernel.events import Shown
-from tests.support import response, spec
+from ports.jsonschema import JsonSchemaValidator
+from runtimes.langgraph import LangGraphHost
+from runtimes.plain import PlainHost
+from tests.support import ScriptedModel, Tools, response, spec, stores
 
 
 def model_turn(brain, state, text="", calls=()):
@@ -169,3 +179,119 @@ def test_stop_override_keeps_the_default_answer_before_the_limit():
     b = MaxTurns("a", "p", [spec("echo")])
     _, decision = model_turn(b, b.start("t", Pins()), text="done early")
     assert decision == [Done(answer="done early")]
+
+
+# Custom brains mixed with ToolLoopBrain ------------------------------------------
+
+
+class Relay(BaseModel):
+    v: int = 1
+    task: str = ""
+    answer: str | None = None
+
+
+class RelayBrain:
+    """A hand-written Brain, no model: passes its task to one tool or one sub-agent,
+    then answers with what came back."""
+
+    State = Relay
+    skills = ()
+    upgrades: ClassVar[dict] = {}
+
+    def __init__(self, name, *, tool=None, delegate=None):
+        self.name = name
+        self.tools = [spec(tool)] if tool else []
+        self.delegates = {"ask": delegate} if delegate else {}
+
+    def start(self, task, pins):
+        return Relay(task=task)
+
+    def decide(self, state):
+        if state.answer is not None:
+            return [Done(answer=state.answer)]
+        if self.delegates:
+            agent = self.delegates["ask"]
+            return [RunAgent(effect_id="agent:0.0", agent=agent, task=state.task)]
+        call = ToolCall(id="c0", name=self.tools[0].name, args={"value": state.task})
+        return [CallTool(effect_id="tool:0.0", call=call)]
+
+    def fold(self, state, effects, results):
+        [result] = results
+        value = result.value
+        if isinstance(effects[0], RunAgent):
+            value = AgentResult.model_validate(value).answer
+        return state.model_copy(update={"answer": f"{self.name} relayed: {value}"})
+
+
+def last_tool_message(request):
+    return [m for m in request.messages if m["role"] == "tool"][-1]["content"]
+
+
+def finish(prefix):
+    """A model turn that answers with `prefix` and the last tool message."""
+    return lambda request: response(
+        calls=[("cf", FINAL_ANSWER, {"answer": prefix + last_tool_message(request)})]
+    )
+
+
+SCRIPT = {
+    # lead (ToolLoopBrain) delegates to relay (custom), which calls echo.
+    ("llm:0",): response(calls=[("c0", "ask_relay", {"task": "ping"})]),
+    ("llm:1",): finish("lead heard: "),
+    # boss (custom) delegates to worker (ToolLoopBrain), which calls echo.
+    ("agent:0.0", "llm:0"): response(calls=[("c0", "echo", {"value": "x"})]),
+    ("agent:0.0", "llm:1"): finish("worker got "),
+}
+
+
+def mixed_host(tmp_path, runtime, model, tools):
+    """One registry: ToolLoopBrain and custom brains as parents and sub-agents."""
+    registry = build_registry(
+        [
+            make_agent(
+                ToolLoopBrain(
+                    "lead",
+                    "Delegate.",
+                    [delegate_spec("ask_relay", "Ask the relay")],
+                    delegates={"ask_relay": "relay"},
+                )
+            ),
+            make_agent(RelayBrain("relay", tool="echo")),
+            make_agent(RelayBrain("boss", delegate="worker")),
+            make_agent(ToolLoopBrain("worker", "Use echo.", [spec("echo")])),
+        ]
+    )
+    cls = PlainHost if runtime == "plain" else LangGraphHost
+    return cls(
+        registry,
+        model=model,
+        tools=tools,
+        validator=JsonSchemaValidator(),
+        database=stores(tmp_path).database,
+    )
+
+
+@pytest.mark.parametrize("runtime", ["plain", "langgraph"])
+async def test_custom_brain_sub_agent_under_a_tool_loop_parent(tmp_path, runtime):
+    model, tools = ScriptedModel(SCRIPT), Tools("pong")
+    status = await mixed_host(tmp_path, runtime, model, tools).start("t", "lead", "go")
+    assert status.result.status == "done"
+    assert status.result.answer == "lead heard: relay relayed: pong"
+    assert [(c.args, ctx.scope.path) for c, ctx in tools.calls] == [
+        ({"value": "ping"}, ("agent:0.0", "tool:0.0"))
+    ]
+    assert [r.path for r in model.requests] == [("llm:0",), ("llm:1",)]
+
+
+@pytest.mark.parametrize("runtime", ["plain", "langgraph"])
+async def test_tool_loop_sub_agent_under_a_custom_parent(tmp_path, runtime):
+    model, tools = ScriptedModel(SCRIPT), Tools("pong")
+    status = await mixed_host(tmp_path, runtime, model, tools).start("t", "boss", "go")
+    assert status.result.status == "done"
+    assert status.result.answer == "boss relayed: worker got pong"
+    assert [ctx.scope.path for _, ctx in tools.calls] == [("agent:0.0", "tool:0.0")]
+    assert [r.path for r in model.requests] == [
+        ("agent:0.0", "llm:0"),
+        ("agent:0.0", "llm:1"),
+    ]
+    assert model.requests[0].messages[1]["content"] == "go"
