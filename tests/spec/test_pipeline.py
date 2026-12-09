@@ -51,7 +51,6 @@ class ExtensionProbe:
         return WrappedModel()
 
 
-@pytest.mark.xfail(strict=True, reason="#3", raises=NotImplementedError)
 async def test_U17_fixed_stage_order_for_checks_wrappers_and_views():
     log = []
     probes = [ExtensionProbe(stage, log) for stage in Stage]
@@ -72,7 +71,6 @@ async def test_U17_fixed_stage_order_for_checks_wrappers_and_views():
             assert [stage for kind, stage in log if kind == action] == list(Stage)
 
 
-@pytest.mark.xfail(strict=True, reason="#3", raises=NotImplementedError)
 @pytest.mark.parametrize("reverse", [False, True])
 def test_U17_block_beats_allow_in_either_registration_order(reverse):
     extensions = [
