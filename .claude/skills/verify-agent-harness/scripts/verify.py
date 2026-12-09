@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""Drive the agent harness for real and keep the evidence. Stdlib only.
+
+    verify.py doctor
+    verify.py list
+    verify.py drive <journey|all> [--variant V] [--runtime langgraph|plain]
+                    [--crash LABEL [--crash-step start|approve]] [--run-id ID]
+    verify.py cleanup <run-id>
+
+Every step runs in its own fresh process (uv run --no-sync python ...) from the repo
+root. Scratch state goes to $VERIFY_ROOT/<run-id>/scratch/, proof to
+$VERIFY_ROOT/<run-id>/evidence/ (VERIFY_ROOT defaults to /tmp/verify-agent-harness).
+Exit codes: 0 pass, 1 fail, 2 pending (a public component is still a T0 stub), 3 usage.
+"""
+
+import argparse
+import ast
+import json
+import os
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+SKILL = Path(__file__).resolve().parents[1]
+ROOT = SKILL.parents[2]
+DRIVE = SKILL / "scripts" / "drive.py"
+VERIFY_ROOT = Path(os.environ.get("VERIFY_ROOT", "/tmp/verify-agent-harness"))
+STEP_TIMEOUT_S = 120
+PASS, FAIL, PENDING = "pass", "fail", "pending"
+EXIT = {PASS: 0, FAIL: 1, PENDING: 2}
+
+
+def scenario_answer():
+    """ANSWER from tests/scenario.py, read without importing the harness."""
+    tree = ast.parse((ROOT / "tests" / "scenario.py").read_text())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "ANSWER":
+            return ast.literal_eval(node.value)
+    raise SystemExit("ANSWER not found in tests/scenario.py")
+
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+
+
+def run_child(argv, env_extra=None):
+    """Start a fresh process group; on timeout kill exactly that group, nothing else."""
+    env = {k: v for k, v in os.environ.items() if k != "CRASH_AT"}
+    env["PYTHONPATH"] = str(ROOT)
+    env.update(env_extra or {})
+    started = time.time()
+    proc = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=STEP_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        out, err = proc.communicate()
+        err += f"\n[verify] killed after {STEP_TIMEOUT_S}s"
+    return proc.returncode, out, err, round(time.time() - started, 3)
+
+
+class Run:
+    """One variant's steps and checks; writes evidence as it goes."""
+
+    def __init__(self, run_id, name):
+        self.name = name
+        self.scratch = VERIFY_ROOT / run_id / "scratch" / name
+        self.evidence = VERIFY_ROOT / run_id / "evidence" / name
+        self.scratch.mkdir(parents=True, exist_ok=True)
+        self.evidence.mkdir(parents=True, exist_ok=True)
+        self.steps, self.checks, self.stub = 0, [], None
+
+    def step(self, label, argv, env_extra=None):
+        code, out, err, seconds = run_child(argv, env_extra)
+        lines = out.strip().splitlines()
+        try:
+            result = json.loads(lines[-1]) if lines else None
+        except json.JSONDecodeError:
+            result = None
+        if isinstance(result, dict) and result.get("stub"):
+            where = result.get("message") or "a T0 stub; `verify.py doctor` lists which"
+            self.stub = self.stub or f"{label}: NotImplementedError in {where}"
+        record = {"step": label, "argv": argv, "env": env_extra or {}, "cwd": str(ROOT),
+                  "exit_code": code, "seconds": seconds, "result": result,
+                  "stdout": out, "stderr": err}
+        self.steps += 1
+        path = self.evidence / f"step-{self.steps:02d}-{label}.json"
+        path.write_text(json.dumps(record, indent=2))
+        return code, result
+
+    def check(self, label, ok, detail=None):
+        self.checks.append({"check": label, "ok": bool(ok), "detail": detail})
+        return bool(ok)
+
+    def finish(self, extra=None):
+        snapshot_scratch(self.scratch, self.evidence / "scratch")
+        failed = [c for c in self.checks if not c["ok"]]
+        outcome = PENDING if self.stub else (FAIL if failed or not self.checks else PASS)
+        verdict = {"variant": self.name, "outcome": outcome, "pending_reason": self.stub,
+                   "checks": self.checks, "git_head": git("rev-parse", "HEAD"),
+                   "git_dirty": bool(git("status", "--porcelain")), **(extra or {})}
+        (self.evidence / "verdict.json").write_text(json.dumps(verdict, indent=2))
+        return verdict
+
+
+def snapshot_scratch(scratch, target):
+    """Copy text artifacts; dump every SQLite file as JSON so side effects survive cleanup."""
+    target.mkdir(parents=True, exist_ok=True)
+    for path in sorted(scratch.rglob("*")):
+        if not path.is_file() or path.suffix in (".sqlite-wal", ".sqlite-shm"):
+            continue
+        rel = path.relative_to(scratch)
+        out = target / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if path.suffix == ".sqlite":
+            out.with_suffix(".sqlite.json").write_text(json.dumps(dump_sqlite(path), indent=2))
+        else:
+            shutil.copy2(path, out)
+
+
+def dump_sqlite(path):
+    def cell(value):
+        return f"<{len(value)} bytes>" if isinstance(value, bytes) else value
+
+    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+        tables = [r[0] for r in db.execute("select name from sqlite_master where type='table'")]
+        return {t: [[cell(v) for v in row] for row in db.execute(f'select * from "{t}"')] for t in tables}
+
+
+def py(*args):
+    return ["uv", "run", "--no-sync", "python", *args]
+
+
+# ---- journeys: each returns a list of verdicts --------------------------------
+
+
+def simple(journey, check):
+    """A journey whose variants are one drive.py process each."""
+
+    def run(run_id, variant, opts):
+        r = Run(run_id, f"{journey}.{variant}")
+        code, result = r.step(variant, py(str(DRIVE), journey, variant, str(r.scratch)))
+        if r.check("exit code 0", code == 0, code) and not r.stub and result is not None:
+            check(variant, r, result)
+        return r.finish()
+
+    return run
+
+
+def check_loop(variant, r, res):
+    s = res["status"]["result"]
+    if variant == "done":
+        r.check("status done", s["status"] == "done", s)
+        r.check("answer is both model turns", s["answer"] == ["first", "second"], s["answer"])
+        r.check("2 steps", s["steps"] == 2, s["steps"])
+        r.check("model called at llm:0 then llm:1", res["model_paths"] == [["llm:0"], ["llm:1"]], res["model_paths"])
+        r.check("each model call ran once", res["executions"] == {"llm /llm:0": 1, "llm /llm:1": 1}, res["executions"])
+    elif variant == "budget":
+        r.check("status stopped at max_steps=1", s["status"] == "stopped" and s["steps"] == 1, s)
+        r.check("second model call never made", res["model_paths"] == [["llm:0"]], res["model_paths"])
+    elif variant == "model-failure":
+        r.check("status failed", s["status"] == "failed", s)
+        r.check("error carries provider message", s["error"] == "provider down", s["error"])
+        r.check("no kernel retry", res["executions"] == {"llm /llm:0": 1}, res["executions"])
+
+
+def check_human(variant, r, res):
+    s = res["status"]["result"]
+    approved = variant == "approve"
+    r.check("status done", s["status"] == "done", s)
+    r.check(f"decision approved={approved}", s["answer"]["approved"] is approved, s["answer"])
+    r.check("human asked once by approval id", res["asked"] == ["approval-1"], res["asked"])
+    r.check("plain host refuses resume", "never pauses" in res["resume"], res["resume"])
+
+
+def check_tools(variant, r, res):
+    s = res["status"]["result"]
+    reached = res["reached_tool_layer"]
+    r.check("status done", s["status"] == "done", s)
+    if variant == "strikes":
+        kinds = [x["error_kind"] for x in s["answer"]]
+        r.check("strikes 1-2 invalid_args, strike 3 permanent", kinds == ["invalid_args", "invalid_args", "permanent"], kinds)
+        r.check("invalid calls never reach the tool layer", reached == [], reached)
+        return
+    by = {x["effect_id"]: x for x in s["answer"]}
+    r.check("results in listed order", list(by) == [f"tool:0.{i}" for i in range(5)], list(by))
+    r.check("valid lookup ok", by["tool:0.0"].get("value") == {"q": "signups", "rows": 3}, by["tool:0.0"])
+    r.check("unknown tool -> invalid_args", by["tool:0.1"]["error_kind"] == "invalid_args", by["tool:0.1"])
+    r.check("bad args -> invalid_args", by["tool:0.2"]["error_kind"] == "invalid_args", by["tool:0.2"])
+    r.check("ToolFailure kind kept", by["tool:0.3"]["error_kind"] == "permanent", by["tool:0.3"])
+    r.check("non-JSON result -> permanent", by["tool:0.4"]["error_kind"] == "permanent"
+            and "non-JSON" in (by["tool:0.4"]["error"] or ""), by["tool:0.4"])
+    names = [x["tool"] for x in reached]
+    r.check("tool layer saw lookup, broken, blob only", names == ["lookup", "broken", "blob"], names)
+    r.check("tool got a 64-char idempotency key", all(x["key_len"] == 64 for x in reached), reached)
+
+
+def check_fail_closed(variant, r, res):
+    if variant == "registry":
+        reg = res["registry"]
+        r.check("cycle rejected", reg["cycle"].startswith("DelegationError"), reg["cycle"])
+        r.check("missing delegate rejected", reg["missing"].startswith("DelegationError"), reg["missing"])
+        return
+    m = res["make_agent"]
+    for label in ("write_no_ledger", "irreversible_no_ledger", "approval_no_approvals"):
+        r.check(f"{label} refuses to build", m[label].startswith("FailClosed"), m[label])
+    r.check("read-only agent builds", m["read_only"] == "built", m["read_only"])
+
+
+def investigation(run_id, variant, opts):
+    runtime, crash, crash_step = opts.runtime, opts.crash, opts.crash_step
+    if crash and runtime == "plain":
+        print("--crash needs a durable runtime; the plain host has no checkpoints", file=sys.stderr)
+        raise SystemExit(3)
+    name = f"investigation.{runtime}" + (f".crash-{crash_step}-{crash.replace('/', '_').replace(':', '-')}" if crash else "")
+    r = Run(run_id, name)
+    answer = scenario_answer()
+
+    def scenario(mode, crash_label=None):
+        env = {"CRASH_AT": crash_label} if crash_label else None
+        return r.step(mode, py("-m", "tests.scenario", str(r.scratch), mode, "investigation", runtime), env)
+
+    plan = ["init", "start"] + (["approve"] if runtime == "langgraph" else [])
+    code, res = None, None
+    for mode in plan:
+        code, res = scenario(mode, crash if crash and mode == crash_step else None)
+        if crash and mode == crash_step:
+            r.check(f"CRASH_AT={crash} killed {mode} (exit 9)", code == 9, code)
+            code, res = scenario("resume")  # the resumed step must reach the same state
+        if r.stub or not r.check(f"{mode} exit 0", code == 0, code):
+            return r.finish()
+        if mode == "start" and runtime == "langgraph":
+            reqs = res["status"].get("requests", [])
+            r.check("start pauses with one approval", len(reqs) == 1, res["status"])
+            if reqs:
+                q = reqs[0]
+                r.check("approval is for pause_campaign by the fixer", q["tool"] == "pause_campaign"
+                        and q["scope"]["path"][:1] == ["agent:0.1"], q)
+                r.check("args hash is sha256", len(q["args_hash"]) == 64, q["args_hash"])
+            r.check("nothing paused before approval", service_actions(r.scratch) == [], service_actions(r.scratch))
+    final = res["status"]["result"]
+    r.check("run done with the scenario answer", final["status"] == "done" and final["answer"] == answer, final)
+    actions = service_actions(r.scratch)
+    r.check("campaign paused exactly once", [a[1] for a in actions] == ["spring_promo"], actions)
+    counts = Counter((r.scratch / "executions.log").read_text().splitlines())
+    if not crash:
+        r.check("every model and tool call ran once", all(n == 1 for n in counts.values()), dict(counts))
+    events = res.get("events") or []
+    finishes = [e for e in events if e.get("type") == "RUN_FINISHED"]
+    r.check("AG-UI stream ends RUN_FINISHED success", bool(finishes) and finishes[-1]["outcome"]["type"] == "success",
+            [e.get("type") for e in events])
+    run_ids = {o["ctx"]["run_id"] for o in res.get("observer", []) if "ctx" in o}
+    r.check("observer saw one run id", len(run_ids) == 1, sorted(run_ids))
+    return r.finish({"answer_expected": answer})
+
+
+def service_actions(scratch):
+    db = scratch / "service.sqlite"
+    if not db.exists():
+        return []
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        return conn.execute("select key, campaign from actions order by key").fetchall()
+
+
+JOURNEYS = {
+    "loop": (["done", "budget", "model-failure"], simple("loop", check_loop)),
+    "human": (["approve", "deny"], simple("human", check_human)),
+    "tools": (["mixed", "strikes"], simple("tools", check_tools)),
+    "fail-closed": (["make-agent", "registry"], simple("fail-closed", check_fail_closed)),
+    "investigation": (["approve"], investigation),
+}
+
+
+# ---- commands -------------------------------------------------------------------
+
+
+def doctor(_):
+    checks = []
+
+    def add(label, ok, detail):
+        checks.append({"check": label, "ok": bool(ok), "detail": detail})
+
+    add("repo root has prd.md and kernel/", (ROOT / "prd.md").exists() and (ROOT / "kernel").is_dir(), str(ROOT))
+    uv = shutil.which("uv")
+    add("uv on PATH", uv, uv)
+    if uv:
+        code, out, err, _ = run_child(["uv", "sync", "--frozen", "--check"])
+        add("venv matches uv.lock (uv sync --frozen --check)", code == 0, (out + err).strip().splitlines()[-1:])
+        code, out, err, _ = run_child(py("-c", "import sys; print(sys.version.split()[0])"))
+        add("python 3.13", code == 0 and out.startswith("3.13"), out.strip() or err.strip())
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err, _ = run_child(py(str(DRIVE), "probe", "-", tmp))
+        probe = json.loads(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
+        add("public API imports and probes", probe is not None, probe or err.strip()[-500:])
+    existing = next(p for p in (VERIFY_ROOT, *VERIFY_ROOT.parents) if p.exists())
+    add("VERIFY_ROOT writable", os.access(existing, os.W_OK), str(VERIFY_ROOT))
+    report = {"git_branch": git("branch", "--show-current"), "git_head": git("rev-parse", "--short", "HEAD"),
+              "git_dirty": bool(git("status", "--porcelain")), "checks": checks}
+    print(json.dumps(report, indent=2))
+    return 0 if all(c["ok"] for c in checks) else 3
+
+
+def list_journeys(_):
+    for name, (variants, _) in JOURNEYS.items():
+        print(f"{name}: {', '.join(variants)}")
+    return 0
+
+
+def drive(opts):
+    run_id = opts.run_id or time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}"
+    names = list(JOURNEYS) if opts.journey == "all" else [opts.journey]
+    if any(n not in JOURNEYS for n in names):
+        print(f"unknown journey {opts.journey!r}; try: verify.py list", file=sys.stderr)
+        return 3
+    verdicts = []
+    for name in names:
+        variants, run = JOURNEYS[name]
+        for variant in [opts.variant] if opts.variant else variants:
+            if variant not in variants:
+                print(f"unknown variant {variant!r} for {name}: {variants}", file=sys.stderr)
+                return 3
+            verdicts.append(run(run_id, variant, opts))
+    for v in verdicts:
+        bad = [c["check"] for c in v["checks"] if not c["ok"]]
+        line = f"{v['outcome'].upper():8} {v['variant']}"
+        if v["pending_reason"]:
+            line += f"  ({v['pending_reason'][:160]})"
+        elif bad:
+            line += f"  failed: {'; '.join(bad)}"
+        print(line)
+    evidence = VERIFY_ROOT / run_id / "evidence"
+    print(f"run id: {run_id}\nevidence: {evidence}")
+    order = [FAIL, PENDING, PASS]
+    worst = min((v["outcome"] for v in verdicts), key=order.index)
+    return EXIT[worst]
+
+
+def cleanup(opts):
+    base = VERIFY_ROOT / opts.run_id
+    if not base.is_dir():
+        print(f"no run {opts.run_id} under {VERIFY_ROOT}", file=sys.stderr)
+        return 3
+    shutil.rmtree(base / "scratch", ignore_errors=True)
+    verdicts = sorted((base / "evidence").rglob("verdict.json"))
+    print(f"removed {base / 'scratch'}\nevidence kept: {base / 'evidence'} ({len(verdicts)} verdicts)")
+    return 0 if verdicts else 1
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("doctor").set_defaults(fn=doctor)
+    sub.add_parser("list").set_defaults(fn=list_journeys)
+    d = sub.add_parser("drive")
+    d.add_argument("journey")
+    d.add_argument("--variant")
+    d.add_argument("--runtime", choices=["langgraph", "plain"], default="langgraph")
+    d.add_argument("--crash", help="CRASH_AT label from tests/support.py, e.g. analyst.query2")
+    d.add_argument("--crash-step", choices=["start", "approve"], default="start")
+    d.add_argument("--run-id")
+    d.set_defaults(fn=drive)
+    c = sub.add_parser("cleanup")
+    c.add_argument("run_id")
+    c.set_defaults(fn=cleanup)
+    opts = p.parse_args()
+    sys.exit(opts.fn(opts))
+
+
+if __name__ == "__main__":
+    main()
