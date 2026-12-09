@@ -3,8 +3,6 @@
 import multiprocessing
 from pathlib import Path
 
-import pytest
-
 from contract.sqlite import SQLiteLedgerStore
 
 WORKERS, ROUNDS = 8, 40
@@ -22,9 +20,6 @@ def _open_fresh_files(root, barrier, report):
     report.put(errors)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="WAL switch on a new file can fail with SQLITE_BUSY"
-)
 def test_concurrent_first_opens_of_a_new_file_all_succeed(tmp_path):
     ctx = multiprocessing.get_context("spawn")
     barrier, report = ctx.Barrier(WORKERS), ctx.Queue()
