@@ -136,7 +136,6 @@ class Events:
                 None if delegate else item.call.id,
                 item.call.name,
                 item.call.args,
-                message=scope.path,
             )
 
     # Tool calls and delegations: `path` is the call's own effect path.
@@ -148,24 +147,10 @@ class Events:
         call_id: str | None,
         name: str,
         args: dict[str, JsonValue],
-        *,
-        message: Sequence[str] | None = None,
     ) -> None:
-        """`TOOL_CALL_START/ARGS/END` for one call; `call_id` None for a delegation.
-
-        `message` is the model step that made the call, when known.
-        """
-        parent: JsonValue = None if message is None else list(message)
-        start = event_key(path, "TOOL_CALL_START")
-        self._emit(
-            scope,
-            start,
-            "TOOL_CALL_START",
-            path,
-            call_id=call_id,
-            name=name,
-            message=parent,
-        )
+        """`TOOL_CALL_START/ARGS/END` for one call; `call_id` None for a delegation."""
+        key = event_key(path, "TOOL_CALL_START")
+        self._emit(scope, key, "TOOL_CALL_START", path, call_id=call_id, name=name)
         key = event_key(path, "TOOL_CALL_ARGS")
         self._emit(scope, key, "TOOL_CALL_ARGS", path, call_id=call_id, args=args)
         key = event_key(path, "TOOL_CALL_END")

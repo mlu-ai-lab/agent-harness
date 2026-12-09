@@ -73,11 +73,6 @@ async def test_plain_stream_is_complete_with_text_calls_and_a_sub_agent(tmp_path
     )
     names = {e["toolCallId"]: e["toolCallName"] for e in by["TOOL_CALL_START"]}
     assert names[f"{run}/agent:1.0"] == "delegate_child"  # as the model called it
-    assert {e["parentMessageId"] for e in by["TOOL_CALL_START"]} == {
-        f"{run}/llm:0",
-        f"{run}/llm:2",
-        f"{run}/agent:1.0/llm:0",
-    }
     texts = {e["messageId"]: e["delta"] for e in by["TEXT_MESSAGE_CONTENT"]}
     assert texts == {f"{run}/llm:4": "all done", f"{run}/agent:1.0/llm:0": "pausing"}
     [started] = by["SUBAGENT_STARTED"]
@@ -93,7 +88,6 @@ async def test_a_brain_that_shows_nothing_still_gets_every_call_announced(tmp_pa
     run = status.run_id
     names = {e["toolCallId"]: e["toolCallName"] for e in by["TOOL_CALL_START"]}
     assert names[f"{run}/agent:1.0"] == "child"  # the agent, from the effect alone
-    assert "parentMessageId" not in by["TOOL_CALL_START"][0]
     assert by["TEXT_MESSAGE_START"] == []  # only a brain can read model text
 
 

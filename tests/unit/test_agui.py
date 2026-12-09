@@ -143,7 +143,6 @@ def test_every_fact_maps_to_a_valid_ag_ui_event_with_lined_up_ids(tmp_path):
         "call_0",
         "pause",
         {"campaign": "spring"},
-        message=("agent:0.0", "llm:0"),
     )
     events.subagent_suspended(scope("agent:0.0"), 0, ["agent:0.0/tool:0.0/ask:0"])
     events.run_paused(scope(), 0, [request(path=("agent:0.0", "tool:0.0"))])
@@ -168,7 +167,9 @@ def test_every_fact_maps_to_a_valid_ag_ui_event_with_lined_up_ids(tmp_path):
     assert by["SUBAGENT_STARTED"][0]["subagentRunId"] == "r/agent:0.0"
     start = next(e for e in by["TOOL_CALL_START"] if e["toolCallName"] == "pause")
     assert start["toolCallId"] == "r/agent:0.0/tool:0.0/call_0"
-    assert start["parentMessageId"] == "r/agent:0.0/llm:0"
+    # No parentMessageId: R1 compares streams across hosts with every
+    # runtime-generated id normalised except that one.
+    assert "parentMessageId" not in start
     assert start["subagentRunId"] == "r/agent:0.0"
     suspended, success = by["SUBAGENT_FINISHED"]
     assert suspended["outcome"] == {

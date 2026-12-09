@@ -12,6 +12,8 @@ they are the same on every replay:
 - `subagentRunId`: `<run_id>/<sub-agent path>`, the same in every segment the
   invocation runs in; a delegation's call and the invocation it starts share it.
 - `messageId`: `<run_id>/<model step path>`; a tool result's is `<toolCallId>/result`.
+  A tool call has no `parentMessageId`: R1 compares hosts' streams with every
+  runtime-generated id normalised but that one, and it is optional in AG-UI.
 - `Interrupt.id`: the approval id (`<tool effect path>/ask:<n>`), which is what
   `Host.resume` keys answers by.
 """
@@ -244,9 +246,6 @@ _MAPPING: dict[str, _Mapper] = {
     "TOOL_CALL_START": lambda run, thread, fact: ToolCallStartEvent(
         tool_call_id=_call(run, fact),
         tool_call_name=fact["name"],
-        parent_message_id=None
-        if fact["message"] is None
-        else _join(run, fact["message"]),
         subagent_run_id=_owner(run, fact),
     ),
     "TOOL_CALL_ARGS": lambda run, thread, fact: ToolCallArgsEvent(
