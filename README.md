@@ -12,6 +12,41 @@ A small, framework-independent Python harness for running AI agents in productio
 | `docs/background/` | Decision brief, evidence, Pydantic AI gap map (the PRD wins on conflicts) |
 | `reference/` | Read-only prototype and spikes; never imported |
 
+## Simple path
+
+An agent is a markdown file, `agents/<name>.md`: frontmatter, then the prompt.
+
+```markdown
+---
+description: Count words in a text   # describes its ask_counter tool to a parent
+tools: [count_words]
+---
+You count words with count_words.
+```
+
+Other keys: `model`, `delegates` (each becomes an `ask_<name>` tool), `skills`, `max_steps`, and `brain: module:Class` for your own loop. A tool is a typed, documented function:
+
+```python
+from agents.harness import Harness
+from agents.tools import tool
+
+
+@tool  # or @tool(risk="write", approval=True, idempotent=True)
+def count_words(text: str) -> int:
+    """Count words in a text"""
+    return len(text.split())
+
+
+# runtime="langgraph" for the durable host
+harness = Harness.from_dir("agents", model=model, tools=[count_words])
+status = await harness.run("lead", "How many words in 'the quick brown fox'?")
+print(harness.explain())  # every generated tool spec, extension, prompt and hash
+```
+
+The layer adds the ledger, approvals, skills and permissions extensions an agent needs, so the fail-closed rules hold by default. A paused LangGraph run continues with `harness.resume(paused, {r.approval_id: Harness.approve(r, "mi") for r in paused.requests})`. Python brains go in the same list (`agents=[MyBrain()]`). See `examples/counter/` and ADR 0018.
+
+The explicit API is the escape hatch: `make_agent`, `build_registry`, and `PlainHost` / `LangGraphHost`. Pass a `make_agent` Agent to `Harness` and it is used as it is, or build a host from `harness.registry`. To change one decision of the tool loop, subclass `ToolLoopBrain` and override `model_view`, `plan_call`, `render_result`, `on_text_reply` or `stop` (ADR 0017), then name the class in `brain:`.
+
 Secrets: Doppler (`doppler.yaml`; run commands with `doppler run --`). Models: local Ollama first.
 
 Dev setup: Python 3.14, [uv](https://docs.astral.sh/uv/) and [just](https://just.systems). `just setup` installs the locked environment; `just check` runs what CI runs (lint, format check, type check, fast and crash suites); `just` lists every recipe.
