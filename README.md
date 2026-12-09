@@ -14,4 +14,6 @@ A small, framework-independent Python harness for running AI agents in productio
 
 Secrets: Doppler (`doppler.yaml`; run commands with `doppler run --`). Models: local Ollama first.
 
+Dev setup: Python 3.14, [uv](https://docs.astral.sh/uv/) and [just](https://just.systems). `just setup` installs the locked environment; `just check` runs what CI runs (lint, format check, type check, fast and crash suites); `just` lists every recipe.
+
 Start: `docs/prompts/milestone-start.md` with milestone M0.

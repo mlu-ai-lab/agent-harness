@@ -458,8 +458,8 @@ def doctor(_):
             py("-c", "import sys; print(sys.version.split()[0])")
         )
         add(
-            "python 3.13",
-            code == 0 and out.startswith("3.13"),
+            "python 3.14",
+            code == 0 and out.startswith("3.14"),
             out.strip() or err.strip(),
         )
         with tempfile.TemporaryDirectory() as tmp:
