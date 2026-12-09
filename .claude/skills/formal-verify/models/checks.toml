@@ -5,7 +5,7 @@
 # The code the models describe. Move sync_commit forward only after you have
 # confirmed that every model still describes the covered code at the new commit.
 [coverage]
-sync_commit = "5fcda0eb9d374c05db785a120d8f4bdb9c72bda8"
+sync_commit = "4931f328a586cd3c99d3c32e295a431657ec966d"
 files = [
     "contract/ledger.py",
     "contract/sqlite.py",
