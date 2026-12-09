@@ -263,3 +263,12 @@ def test_prompt_files_keep_raw_text_and_reject_non_utf8(tmp_path):
     (tmp_path / "bad.md").write_bytes(b"\xff")
     with pytest.raises(ValueError, match=r"bad\.md"):
         load_prompts(tmp_path)
+
+
+def test_settings_go_with_every_model_call_and_default_to_none():
+    b = brain(settings={"model": "small"}, description="Leads")
+    assert b.description == "Leads"
+    [llm] = b.decide(b.start("go", Pins()))
+    assert isinstance(llm, CallLLM) and llm.settings == {"model": "small"}
+    [plain] = brain().decide(brain().start("go", Pins()))
+    assert isinstance(plain, CallLLM) and plain.settings == {}
