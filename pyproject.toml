@@ -2,7 +2,7 @@
 name = "agent-harness"
 version = "0.0.1"
 description = "A small, framework-independent harness for running AI agents in production. See prd.md."
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.14,<3.15"
 # M0 runtime dependencies (prd.md section 10). Later milestones add theirs in the ticket that needs them.
 dependencies = [
     "pydantic>=2.13,<2.14",
