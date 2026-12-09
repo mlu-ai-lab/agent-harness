@@ -18,7 +18,6 @@ def context(**options):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="#4", raises=NotImplementedError)
 @pytest.mark.parametrize("failure", [None, "invalid_args", "permanent"])
 async def test_U7_done_and_terminal_errors_are_replayed(tmp_stores, failure):
     store = SQLiteLedgerStore(tmp_stores.database)
@@ -42,7 +41,6 @@ async def test_U7_done_and_terminal_errors_are_replayed(tmp_stores, failure):
         assert first == (failure, "terminal")
 
 
-@pytest.mark.xfail(strict=True, reason="#4", raises=NotImplementedError)
 async def test_U8_unfinished_non_idempotent_call_is_unknown(tmp_stores):
     store = SQLiteLedgerStore(tmp_stores.database)
     store.start("scope-key")
@@ -54,7 +52,6 @@ async def test_U8_unfinished_non_idempotent_call_is_unknown(tmp_stores):
     assert store.get("scope-key").status == "started"
 
 
-@pytest.mark.xfail(strict=True, reason="#4", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "risk,expected",
     [
@@ -80,7 +77,6 @@ async def test_U8_timeout_after_send(tmp_stores, risk, expected):
     assert len(tools.calls) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="#4", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "kind,status",
     [
@@ -111,7 +107,6 @@ async def test_U9_error_mapping(tmp_stores, kind, status):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="#4", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "nothing_sent,attempts,expected_calls", [(True, 3, 3), (True, 1, 1), (False, 3, 1)]
 )
@@ -161,7 +156,6 @@ async def test_U9_third_invalid_argument_strike_is_permanent(tmp_path):
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="#4", raises=NotImplementedError)
 async def test_U33_idempotency_key_is_scoped_stable_sha256(tmp_path):
     import hashlib
     import json
@@ -191,7 +185,6 @@ async def test_U33_idempotency_key_is_scoped_stable_sha256(tmp_path):
     assert len({ctx.idempotency_key for _, ctx in tools.calls}) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="#4", raises=NotImplementedError)
 async def test_U33_retry_keeps_the_same_idempotency_key(tmp_path):
     from tests.harness import host
     from tests.support import ScriptBrain

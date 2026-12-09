@@ -1,8 +1,6 @@
 """In-process execution with no checkpoints and inline human answers."""
 
-import json
 from collections.abc import Mapping, Sequence
-from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -17,7 +15,6 @@ from kernel.effects import (
     Decision,
     EffectResult,
     RunAgent,
-    ToolFailure,
 )
 from kernel.ids import RunScope, child_path
 from kernel.observer import Observer
@@ -32,9 +29,9 @@ from kernel.ports import (
     ModelRequest,
     ModelResult,
     RunStatus,
-    ToolContext,
     ToolPort,
 )
+from kernel.steps import ToolStep
 
 
 class PlainHost(Host):
@@ -52,7 +49,7 @@ class PlainHost(Host):
         observers: Sequence[Observer] = (),
         database: Path | None = None,
     ):
-        if sink is not None or attempts is not None or observers:
+        if sink is not None or observers:
             raise NotImplementedError("Events and observers belong to later tickets")
         if pinner is None and any(
             agent.brain.skills for agent in registry.agents.values()
@@ -64,12 +61,15 @@ class PlainHost(Host):
         self.tools = tools
         self.human = human
         self.validator = validator
+        self.attempts = attempts
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         configured = self.registry.agents[agent]
         run_id = str(uuid4())
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
-        rt = _PlainRuntime(configured, scope, self.model, self.tools, self.human)
+        rt = _PlainRuntime(
+            configured, scope, self.model, self.tools, self.human, self.attempts
+        )
         result = await run_agent(
             configured,
             task,
@@ -96,7 +96,10 @@ class PlainHost(Host):
 
 
 class _PlainRuntime:
-    """Runs effects the kernel's gate already screened, through the wrapped ports."""
+    """Runs effects the kernel's gate already screened, through the wrapped ports.
+
+    Each effect is a step whose first action is counting its attempt.
+    """
 
     def __init__(
         self,
@@ -105,18 +108,28 @@ class _PlainRuntime:
         model: ModelPort,
         tools: ToolPort,
         human: HumanPort | None,
+        attempts: AttemptStore | None,
     ):
-        pipeline = compose(list(agent.extensions))
         self.specs = {tool.name: tool for tool in agent.brain.tools}
         self.scope = scope
-        self.model = pipeline.wrap_model(model)
-        self.tools = pipeline.wrap_tools(tools)
+        self.model = compose(list(agent.extensions)).wrap_model(model)
+        self.tools = ToolStep(tools, agent.extensions)
         self.human = human
+        self.attempts = attempts
+
+    def _begin(self, effect_id: str) -> tuple[RunScope, int]:
+        """The step's scope and attempt; without a store every step is attempt 1."""
+        scope = self.scope.model_copy(
+            update={"path": child_path(self.scope.path, effect_id)}
+        )
+        attempt = 1 if self.attempts is None else self.attempts.increment(scope)
+        return scope, attempt
 
     async def llm(self, effect: CallLLM) -> ModelResult:
+        scope, _ = self._begin(effect.effect_id)
         return await self.model.complete(
             ModelRequest(
-                path=child_path(self.scope.path, effect.effect_id),
+                path=scope.path,
                 messages=effect.messages,
                 tools=effect.tools,
                 settings=effect.settings,
@@ -124,40 +137,9 @@ class _PlainRuntime:
         )
 
     async def tool(self, effect: CallTool) -> EffectResult:
+        scope, attempt = self._begin(effect.effect_id)
         spec = self.specs[effect.call.name]
-        scope = self.scope.model_copy(
-            update={"path": child_path(self.scope.path, effect.effect_id)}
-        )
-        key = sha256(
-            json.dumps(
-                [scope.thread_id, scope.run_id, list(scope.path)],
-                separators=(",", ":"),
-                ensure_ascii=False,
-            ).encode()
-        ).hexdigest()
-        try:
-            value = await self.tools.run(
-                effect.call,
-                ToolContext(
-                    scope=scope,
-                    idempotency_key=key,
-                    attempt=1,
-                    spec=spec,
-                ),
-            )
-        except ToolFailure as exc:
-            return EffectResult(
-                effect_id=effect.effect_id, error_kind=exc.kind, error=str(exc)
-            )
-        try:
-            json.dumps(value, allow_nan=False)
-            return EffectResult(effect_id=effect.effect_id, value=value)
-        except TypeError, ValueError:
-            return EffectResult(
-                effect_id=effect.effect_id,
-                error_kind="permanent",
-                error="non-JSON result",
-            )
+        return await self.tools.run(effect, scope, spec, attempt)
 
     async def agent(self, effect: RunAgent) -> EffectResult:
         raise NotImplementedError("Sub-agents belong to ticket #6")
@@ -165,6 +147,8 @@ class _PlainRuntime:
     async def ask(self, effects: list[AskHuman]) -> list[EffectResult]:
         if self.human is None:
             raise FailClosed("PlainHost requires a HumanPort for AskHuman")
+        for effect in effects:
+            self._begin(effect.effect_id)
         answers = await self.human.ask([effect.request for effect in effects])
         return [
             EffectResult(

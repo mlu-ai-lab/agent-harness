@@ -88,7 +88,6 @@ async def test_U24_invalid_resume_answer_is_asked_again(tmp_path):
     assert again.requests and again.run_id == paused.run_id
 
 
-@pytest.mark.xfail(strict=True, reason="#5", raises=NotImplementedError)
 async def test_U24_non_json_side_effect_is_never_repeated(tmp_path):
     tools = Tools(object())
     brain = ScriptBrain([[call()]], tools=[spec(risk="write")])
