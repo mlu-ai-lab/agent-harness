@@ -30,7 +30,6 @@ def baseline(folder):
     return ExecutionLog(folder / "executions.log").counts()
 
 
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 def test_X0_pause_approve_order_and_stream(
     crash_runner, exec_log, fake_service, stream_checker
 ):
@@ -55,7 +54,6 @@ def test_X0_pause_approve_order_and_stream(
     assert interrupts[0]["toolCallId"].endswith("call_0")
 
 
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 def test_X1_only_inflight_query_repeats(crash_runner, exec_log):
     crash_runner("init")
     code, _ = crash_runner("start", crash="analyst.query2")
@@ -72,7 +70,6 @@ def test_X1_only_inflight_query_repeats(crash_runner, exec_log):
             assert counts[key] == count == 1, key
 
 
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 def test_X2_stale_hash_gets_new_approval(crash_runner, fake_service):
     crash_runner("init")
     _, paused = crash_runner("start")
@@ -86,7 +83,6 @@ def test_X2_stale_hash_gets_new_approval(crash_runner, fake_service):
     assert_answer(done)
 
 
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 def test_X3_commit_before_crash_is_deduped(
     crash_runner, exec_log, fake_service, stream_checker
 ):
@@ -104,7 +100,6 @@ def test_X3_commit_before_crash_is_deduped(
     stream_checker(done["events"], finished=2, dangling=2)
 
 
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 def test_X4_only_root_model_repeats(tmp_path, crash_runner, exec_log):
     base = tmp_path / "baseline"
     base.mkdir()
@@ -117,7 +112,6 @@ def test_X4_only_root_model_repeats(tmp_path, crash_runner, exec_log):
     assert exec_log.counts() == expected + Counter({"llm /llm:0": 1})
 
 
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 @pytest.mark.parametrize("same_thread", [True, False])
 def test_X5_pin_survives_edit_and_new_run_repins(
     crash_runner, fake_service, same_thread
@@ -138,7 +132,6 @@ def test_X5_pin_survives_edit_and_new_run_repins(
     assert len(fake_service.actions()) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 def test_X6_events_written_before_checkpoint_are_seen_once(
     crash_runner, exec_log, stream_checker
 ):
@@ -151,7 +144,6 @@ def test_X6_events_written_before_checkpoint_are_seen_once(
     stream_checker(done["events"], finished=2, dangling=1)
 
 
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 def test_X9_run_id_persisted_before_first_effect(tmp_path, crash_runner, fake_service):
     crash_runner("init")
     assert crash_runner("start", crash="after_start")[0] == 9

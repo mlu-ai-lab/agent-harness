@@ -35,7 +35,6 @@ def test_O1_crash_replay_counts_physical_attempts(crash_runner):
 
 
 @pytest.mark.crash
-@pytest.mark.xfail(strict=True, reason="#12", raises=NotImplementedError)
 @pytest.mark.parametrize(
     "case", ["X0", "X1", "X2", "X3", "X4", "X5_same", "X5_other", "X6", "X9"]
 )
