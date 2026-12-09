@@ -4,6 +4,8 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+from pydantic import JsonValue
+
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
@@ -116,8 +118,52 @@ class SQLitePinStore(PinStore):
 
 
 class SQLiteOutboxStore(OutboxStore):
+    """`outbox(seq, key, event)`: one row per key, numbered densely in commit order.
+
+    `append` looks the key up and inserts it in one write transaction, so a
+    duplicate never reaches the insert: SQLite's AUTOINCREMENT would consume a
+    number on a conflicting insert, leaving a gap a tailing reader would wait on.
+    AUTOINCREMENT still keeps a number from ever being reused. SQLite has one
+    writer at a time, so numbers commit in order and a reader never sees n + 1
+    before n.
+    """
+
     def __init__(self, path: Path):
-        raise NotImplementedError
+        self.path = path
+        with closing(_connect(path)) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS outbox"
+                " (seq INTEGER PRIMARY KEY AUTOINCREMENT,"
+                " key TEXT NOT NULL UNIQUE, event TEXT NOT NULL)"
+            )
+
+    def append(self, key: str, event: dict[str, JsonValue]) -> int:
+        encoded = json.dumps(
+            event, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        )
+        with closing(_connect(self.path)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT seq FROM outbox WHERE key=?", (key,)
+                ).fetchone()
+                if row is None:
+                    row = db.execute(
+                        "INSERT INTO outbox (key, event) VALUES (?, ?) RETURNING seq",
+                        (key, encoded),
+                    ).fetchone()
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        return row[0]
+
+    def read(self, after: int = 0) -> list[dict[str, JsonValue]]:
+        with closing(_connect(self.path)) as db:
+            rows = db.execute(
+                "SELECT event FROM outbox WHERE seq > ? ORDER BY seq", (after,)
+            ).fetchall()
+        return [json.loads(event) for (event,) in rows]
 
 
 class SQLiteLedgerStore(LedgerStore, LedgerIndex):
