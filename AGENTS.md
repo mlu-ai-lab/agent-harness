@@ -52,7 +52,7 @@ Prompts for each role are in `docs/prompts/`.
 - Keep Orca on one version during a milestone; update only between milestones.
 - Pocock's skills are installed globally (`-g`) for Pi, Codex and Claude Code; OpenCode reads the shared copy in `~/.agents/skills`.
 - OpenCode asks before reading `*.env.*` files. From M1 (when `worktree-db.sh` writes `.env.test`), allow `.env.test` in OpenCode's project config, or an unattended OpenCode run stalls.
-- Every new worktree runs `scripts.setup` from `orca.yaml`: `uv sync` and `doppler setup` (reads `doppler.yaml`); from M1 also `./scripts/worktree-db.sh`, which writes `TEST_DATABASE_URL` to `.env.test`.
+- Every new worktree runs `scripts.setup` from `orca.yaml`: `just setup` and `doppler setup` (reads `doppler.yaml`; skipped with a note when `doppler` isn't installed); from M1 also `./scripts/worktree-db.sh`, which writes `TEST_DATABASE_URL` to `.env.test`.
 - Secrets come only from Doppler: run anything that needs keys as `doppler run -- <command>`. Never write keys to files. M0 needs none (scripted models).
 - GitHub issues are the only dependency graph. Start a ticket only when every issue blocking it is closed.
 - Orchestration (from M1): a worker reports `worker_done` exactly once, even on failure, with its task and dispatch ids; questions the spec doesn't settle go to Mi as a decision gate; nobody runs `orca orchestration reset` while a coordinator is active.
@@ -62,8 +62,13 @@ Prompts for each role are in `docs/prompts/`.
 `kernel/` · `contract/` · `features/` · `ports/` · `runtimes/` · `agents/` · `server/` · `tests/` · `evals/` · `optimize/` (later). See spec section 5. `kernel/` and `contract/` import no agent framework.
 
 ## Commands
-- Fast suites: `uv run pytest -m "not crash and not live"`
-- Crash suite: `uv run pytest -m crash` (every crash-marked test, wherever it lives; same as CI; required before any PR merges)
+Run everything through `just` (recipes in `justfile`; each calls its tool via `uv run`, pinned by `uv.lock`). Python 3.14.
+- Setup: `just setup` (`uv sync`)
+- Lint and format: `just lint`, `just fmt` (ruff; `just fmt-check` only checks); type check: `just typecheck` (ty)
+- Fast suites: `just test` (`pytest -m "not crash and not live"`; extra args pass through to pytest)
+- Crash suite: `just crash` (crash-marked tests in `tests/crash`, `tests/contract`, `tests/unit`; required before any PR merges)
+- End to end: `just verify` (the verify-agent-harness skill drives every journey)
+- Everything CI runs: `just check` (lint, format check, type check, fast suites, crash suite)
 - Live provider checks (nightly, from M1): `uv run pytest -m live`
 
 ## Agent skills

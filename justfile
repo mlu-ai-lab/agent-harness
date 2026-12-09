@@ -1,0 +1,40 @@
+# Dev commands. Every tool runs through `uv run`, pinned by uv.lock.
+
+# List recipes
+default:
+    @just --list
+
+# Install the locked environment
+setup:
+    uv sync
+
+# Lint with ruff
+lint:
+    uv run ruff check
+
+# Reformat the code with ruff
+fmt:
+    uv run ruff format
+
+# Check formatting without changing files
+fmt-check:
+    uv run ruff format --check
+
+# Type check with ty
+typecheck:
+    uv run ty check
+
+# Fast suites (no crash, no live)
+test *args:
+    uv run pytest -m "not crash and not live" {{args}}
+
+# Crash suite (real process kills; required before any PR merges)
+crash *args:
+    uv run pytest tests/crash tests/contract tests/unit -m crash {{args}}
+
+# Drive every verify-agent-harness journey and keep evidence
+verify *args:
+    uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive all {{args}}
+
+# Everything CI runs
+check: lint fmt-check typecheck test crash

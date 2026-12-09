@@ -14,7 +14,7 @@ All commands run from the repo root. `V=.claude/skills/verify-agent-harness/scri
 ## Launch
 
 ```sh
-uv sync --frozen
+just setup
 ```
 
 There is nothing to keep alive. Every drive step starts its own process with `uv run --no-sync python ...` and a disposable data dir. A run is ready when `$V doctor` exits 0. Doppler, Ollama and API keys are not needed: every model is scripted.
@@ -25,14 +25,14 @@ There is nothing to keep alive. Every drive step starts its own process with `uv
 $V doctor
 ```
 
-Read-only (it writes only to a temp dir it deletes). Prints JSON with the git branch, HEAD and dirty flag, plus these checks: `uv` on PATH, the venv matches `uv.lock`, Python 3.13, the public API imports, and `VERIFY_ROOT` is writable. It also probes every public M0 component and reports `implemented` or `stub` (still raising T0's `NotImplementedError`). That probe tells you which journeys can pass at this commit. Exit 0 means the checkout is worth driving. Exit 3 means fix the failing check first.
+Read-only (it writes only to a temp dir it deletes). Prints JSON with the git branch, HEAD and dirty flag, plus these checks: `uv` on PATH, the venv matches `uv.lock`, Python 3.14, the public API imports, and `VERIFY_ROOT` is writable. It also probes every public M0 component and reports `implemented` or `stub` (still raising T0's `NotImplementedError`). That probe tells you which journeys can pass at this commit. Exit 0 means the checkout is worth driving. Exit 3 means fix the failing check first.
 
 ## Drive
 
 ```sh
 $V list                                   # journeys and their variants
 $V drive <journey> [--variant V]          # one journey (all variants by default)
-$V drive all                              # every journey
+$V drive all                              # every journey (same as `just verify`)
 $V drive investigation --runtime plain    # the full scenario on the plain host
 $V drive investigation --crash analyst.query2                     # kill inside a step, then resume
 $V drive investigation --crash fixer.after_commit --crash-step approve
@@ -42,7 +42,7 @@ Journeys and the feature each proves are listed in [`features/README.md`](featur
 
 `--crash LABEL` sets `CRASH_AT=LABEL` for one step, so the scenario's test doubles kill the process with `os._exit(9)` at that point. The journey checks the exit code is 9, runs `resume`, and continues. Labels (from `tests/support.py` and `tests/scenario.py`): `analyst.query2`, `fixer.after_commit` (needs `--crash-step approve`), `after_start`, `after_llm:/<effect path>` (e.g. `after_llm:/llm:0`, `after_llm:/agent:0.0/llm:0`), `after_emit:/<effect path>`. Crash runs need a durable runtime, so `--runtime plain` refuses them.
 
-To prove a change, drive every journey whose feature file lists the code you touched, not just one convenient variant. Then run `uv run pytest -m "not crash and not live"`, and for kernel or contract changes also `uv run pytest -m crash`.
+To prove a change, drive every journey whose feature file lists the code you touched, not just one convenient variant. Then run `just test`, and for kernel or contract changes also `just crash` (or `just check` for everything CI runs).
 
 ## Evidence
 

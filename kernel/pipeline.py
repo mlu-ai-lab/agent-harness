@@ -55,7 +55,7 @@ class Extension(Protocol):
 
 
 type Verdict = Allow | Block | NeedsApproval
-_RANK = {Allow: 0, NeedsApproval: 1, Block: 2}
+_RANK: dict[type[Verdict], int] = {Allow: 0, NeedsApproval: 1, Block: 2}
 
 
 def most_restrictive(verdicts: list[Verdict]) -> Verdict:
@@ -94,4 +94,6 @@ class Pipeline:
 
 
 def compose(extensions: list[Extension]) -> Extension:
-    return Pipeline(extensions)
+    # Pipeline is a composite with no single stage, so it lacks Extension.stage;
+    # the K7 signature (prd.md) promises an Extension.
+    return Pipeline(extensions)  # ty: ignore[invalid-explicit-return]

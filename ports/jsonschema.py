@@ -12,4 +12,7 @@ class JsonSchemaValidator(ArgsValidator):
         self, schema: dict[str, JsonValue], args: dict[str, JsonValue]
     ) -> list[str]:
         validator = validator_for(schema, default=Draft202012Validator)(schema)
-        return [f"{error.json_path}: {error.message}" for error in validator.iter_errors(args)]
+        return [
+            f"{error.json_path}: {error.message}"
+            for error in validator.iter_errors(args)
+        ]

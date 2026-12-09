@@ -2,7 +2,7 @@
 name = "agent-harness"
 version = "0.0.1"
 description = "A small, framework-independent harness for running AI agents in production. See prd.md."
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.14,<3.15"
 # M0 runtime dependencies (prd.md section 10). Later milestones add theirs in the ticket that needs them.
 dependencies = [
     "pydantic>=2.13,<2.14",
@@ -15,9 +15,12 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest>=8",
-    "pytest-asyncio>=0.24",
-    "hypothesis>=6",
+    # Exact pins: lint, format and type results must not drift between machines and CI.
+    "pytest==9.1.1",
+    "pytest-asyncio==1.4.1",
+    "hypothesis==6.170.11",
+    "ruff==0.17.6",
+    "ty==1.3.0",
 ]
 
 [tool.pytest.ini_options]
@@ -36,3 +39,33 @@ markers = [
 
 [tool.uv]
 package = false
+
+[tool.ruff]
+target-version = "py314"
+# reference/ is read-only prototype code (AGENTS.md); never linted or reformatted.
+extend-exclude = ["reference"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+# E501: the formatter owns line length; long strings and comments are left alone.
+ignore = ["E501"]
+# The spec prose uses en dashes for ranges ("sections 0–5").
+allowed-confusables = ["–"]
+
+[tool.ty.src]
+exclude = ["reference"]
+
+# Test doubles implement Protocols partially and patch attributes, T0 stubs are still
+# abstract, and tests index JsonValue results without narrowing. Protected tests can't be
+# edited (AGENTS.md), so these rules are off for the test kit and the verify skill;
+# production code stays strict.
+[[tool.ty.overrides]]
+include = ["tests/**", ".claude/skills/**"]
+
+[tool.ty.overrides.rules]
+abstract-class-instantiation = "ignore"
+invalid-argument-type = "ignore"
+invalid-assignment = "ignore"
+invalid-attribute-access = "ignore"
+missing-union-attribute = "ignore"
+not-subscriptable = "ignore"

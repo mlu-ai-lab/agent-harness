@@ -4,6 +4,10 @@ scripts:
   setup: |
     set -e
     cd "$ORCA_WORKTREE_PATH"
-    uv sync
-    doppler setup --no-interactive
+    just setup
+    if command -v doppler >/dev/null 2>&1; then
+      doppler setup --no-interactive
+    else
+      echo "note: doppler not installed; skipping doppler setup (M0 needs no secrets)"
+    fi
     # from M1: ./scripts/worktree-db.sh

@@ -42,7 +42,9 @@ from tests.support import (
 THREAD = "verify"
 
 
-def plain_host(brain, *, model=None, tools=None, human=None, max_steps=50, validator=None):
+def plain_host(
+    brain, *, model=None, tools=None, human=None, max_steps=50, validator=None
+):
     agent = make_agent(brain, max_steps=max_steps)
     return PlainHost(
         Registry(agents={brain.name: agent}, run_step_budget=500),
@@ -65,15 +67,19 @@ class AnswerBrain(ScriptBrain):
 
     def decide(self, state):
         if state.turn == len(self.batches):
-            return [Done(answer=[r["value"]["message"]["content"] for r in state.results])]
+            return [
+                Done(answer=[r["value"]["message"]["content"] for r in state.results])
+            ]
         return super().decide(state)
 
 
 async def loop(variant, scratch):
     log = ExecutionLog(scratch / "executions.log")
     brain = AnswerBrain(
-        [[CallLLM(effect_id="llm:0", messages=[{"role": "user", "content": "hi"}])],
-         [CallLLM(effect_id="llm:1", messages=[])]],
+        [
+            [CallLLM(effect_id="llm:0", messages=[{"role": "user", "content": "hi"}])],
+            [CallLLM(effect_id="llm:1", messages=[])],
+        ],
         name="assistant",
     )
     script = {("llm:0",): response("first"), ("llm:1",): response("second")}
@@ -140,8 +146,12 @@ LOOKUP = ToolSpec(
         "additionalProperties": False,
     },
 )
-BROKEN = ToolSpec(name="broken", description="Always fails", input_schema={"type": "object"})
-BLOB = ToolSpec(name="blob", description="Returns a non-JSON value", input_schema={"type": "object"})
+BROKEN = ToolSpec(
+    name="broken", description="Always fails", input_schema={"type": "object"}
+)
+BLOB = ToolSpec(
+    name="blob", description="Returns a non-JSON value", input_schema={"type": "object"}
+)
 
 
 class FakeTools:
@@ -151,10 +161,17 @@ class FakeTools:
         self.log = log
 
     async def run(self, call, ctx):
-        self.log.append(json.dumps({
-            "tool": call.name, "args": call.args, "path": list(ctx.scope.path),
-            "key_len": len(ctx.idempotency_key), "attempt": ctx.attempt,
-        }))
+        self.log.append(
+            json.dumps(
+                {
+                    "tool": call.name,
+                    "args": call.args,
+                    "path": list(ctx.scope.path),
+                    "key_len": len(ctx.idempotency_key),
+                    "attempt": ctx.attempt,
+                }
+            )
+        )
         if call.name == "broken":
             raise ToolFailure("permanent", "upstream 500")
         if call.name == "blob":
@@ -179,17 +196,28 @@ async def tools(variant, scratch):
             for n in range(3)
         ]
     else:
-        batches = [[
-            call("lookup", effect_id="tool:0.0", args={"q": "signups"}, call_id="call_0"),
-            call("drop_table", effect_id="tool:0.1", args={}, call_id="call_1"),
-            call("lookup", effect_id="tool:0.2", args={"q": 5}, call_id="call_2"),
-            call("broken", effect_id="tool:0.3", args={}, call_id="call_3"),
-            call("blob", effect_id="tool:0.4", args={}, call_id="call_4"),
-        ]]
+        batches = [
+            [
+                call(
+                    "lookup",
+                    effect_id="tool:0.0",
+                    args={"q": "signups"},
+                    call_id="call_0",
+                ),
+                call("drop_table", effect_id="tool:0.1", args={}, call_id="call_1"),
+                call("lookup", effect_id="tool:0.2", args={"q": 5}, call_id="call_2"),
+                call("broken", effect_id="tool:0.3", args={}, call_id="call_3"),
+                call("blob", effect_id="tool:0.4", args={}, call_id="call_4"),
+            ]
+        ]
     brain = ResultsBrain(batches, name="worker", tools=[LOOKUP, BROKEN, BLOB])
     host = plain_host(brain, tools=FakeTools(log), validator=JsonSchemaValidator())
     outcome = await host.start(THREAD, "worker", "use tools")
-    reached = [json.loads(line) for line in log.path.read_text().splitlines()] if log.path.exists() else []
+    reached = (
+        [json.loads(line) for line in log.path.read_text().splitlines()]
+        if log.path.exists()
+        else []
+    )
     return {"status": finished(outcome), "reached_tool_layer": reached}
 
 
@@ -197,7 +225,9 @@ async def tools(variant, scratch):
 
 
 def tool(name, **options):
-    return ToolSpec(name=name, description=name, input_schema={"type": "object"}, **options)
+    return ToolSpec(
+        name=name, description=name, input_schema={"type": "object"}, **options
+    )
 
 
 async def fail_closed(variant, scratch):
@@ -261,9 +291,17 @@ def probe(variant, scratch):
     with tempfile.TemporaryDirectory() as tmp:
         db = Path(tmp) / "probe.sqlite"
         return {
-            "PlainHost": attempt(lambda: PlainHost(Registry({}, 1), model=None, tools=None)),
-            "LangGraphHost": attempt(lambda: LangGraphHost(Registry({}, 1), model=None, tools=None, database=db)),
-            "JsonSchemaValidator": attempt(lambda: JsonSchemaValidator().validate({}, {})),
+            "PlainHost": attempt(
+                lambda: PlainHost(Registry({}, 1), model=None, tools=None)
+            ),
+            "LangGraphHost": attempt(
+                lambda: LangGraphHost(
+                    Registry({}, 1), model=None, tools=None, database=db
+                )
+            ),
+            "JsonSchemaValidator": attempt(
+                lambda: JsonSchemaValidator().validate({}, {})
+            ),
             "build_registry": attempt(lambda: build_registry([])),
             "args_hash": attempt(lambda: approvals.args_hash("t", {})),
             "SQLiteLedgerStore": attempt(lambda: sqlite.SQLiteLedgerStore(db)),
@@ -282,7 +320,13 @@ def probe(variant, scratch):
         }
 
 
-JOURNEYS = {"loop": loop, "human": human, "tools": tools, "fail-closed": fail_closed, "probe": probe}
+JOURNEYS = {
+    "loop": loop,
+    "human": human,
+    "tools": tools,
+    "fail-closed": fail_closed,
+    "probe": probe,
+}
 
 
 def main(journey, variant, scratch):
@@ -298,4 +342,6 @@ if __name__ == "__main__":
     except NotImplementedError as error:
         frame = traceback.extract_tb(error.__traceback__)[-1]
         where = f"{Path(frame.filename).resolve().relative_to(Path.cwd())}:{frame.name}"
-        print(json.dumps({"stub": "NotImplementedError", "message": str(error) or where}))
+        print(
+            json.dumps({"stub": "NotImplementedError", "message": str(error) or where})
+        )
