@@ -26,6 +26,6 @@ Preconditions:
 
 ## Gotchas
 
-- The brain here is a scripted test brain (`tests/support.py` `ScriptBrain`), not `ToolLoopBrain`. The tool-loop brain is still a stub until #11. Its journey is [investigation](./investigation.md).
+- The brain here is a scripted test brain (`tests/support.py` `ScriptBrain`), not `ToolLoopBrain`. `ToolLoopBrain` (#11) is driven by the [investigation](./investigation.md) journey.
 - `PlainHost` raises `NotImplementedError` when constructed with a sink, pinner, attempts store or observers, or when started with an agent that has extensions. Those wait for #3–#10. The loop journey passes none.
 - The run-wide step budget across sub-agents (U19's second half) is not driven here. It needs `RunAgent` (#6).
