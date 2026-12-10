@@ -568,6 +568,44 @@ def check_simple(variant, r, res):
     )
 
 
+def check_model(variant, r, res):
+    result = res["status"]["result"]
+    r.check(
+        "answer through PydanticAIModel",
+        result["answer"] == "Counter said: [LLM counter] 4 words",
+        result["answer"],
+    )
+    calls = res["model_calls"]
+    paths = [c["path"] for c in calls]
+    expected = ["llm:0", "agent:0.0/llm:0", "agent:0.0/llm:1", "llm:1"]
+    r.check("four model calls, lead and counter", paths == expected, paths)
+    r.check(
+        "every call names the model that answered",
+        {c["model"] for c in calls} == {"claude-sonnet-4-5"},
+        [c["model"] for c in calls],
+    )
+    tokens = [
+        [c["usage"][k] for k in ("input", "output", "cache_read", "cache_write")]
+        for c in calls
+    ]
+    r.check(
+        "usage carries input, output and cache tokens",
+        tokens == [[1000, 50, 600, 200]] * 4,
+        tokens,
+    )
+    costs = [c["usage"]["cost_usd"] for c in calls]
+    r.check(
+        "every call has a cost from genai-prices",
+        all(c is not None and float(c) > 0 for c in costs),
+        costs,
+    )
+    r.check(
+        "thinking signatures go back to the provider in the transcript",
+        res["signatures_sent_back"] == [[], [], ["sig-2"], ["sig-1"]],
+        res["signatures_sent_back"],
+    )
+
+
 def subagents(run_id, variant, opts):
     """parallel/stopped on PlainHost; crash kills one child on LangGraphHost (inv 5)."""
     if variant != "crash":
@@ -661,6 +699,7 @@ JOURNEYS = {
     "ledger": (["irreversible", "idempotent"], ledger),
     "subagents": (["parallel", "stopped", "crash"], subagents),
     "simple": (["plain", "langgraph"], simple("simple", check_simple)),
+    "model": (["plain", "langgraph"], simple("model", check_model)),
     "investigation": (["approve"], investigation),
 }
 

@@ -38,4 +38,5 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Write tools across a crash (ledger)](./ledger.md) | `ledger` | — (added after; passes at e60f80f) | — |
 | [Sub-agents](./subagents.md) | `subagents` | — (added in #6; `crash` added in #8) | — |
 | [The simple path: agent files, `@tool`, `Harness`](./simple-path.md) | `simple` | — (added in #33) | — |
+| [Model calls through the model port](./model.md) | `model` | — (added in #44) | — |
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending (LangGraphHost lands in #8; the scenario still needs #9–#11) | #9–#12 |
