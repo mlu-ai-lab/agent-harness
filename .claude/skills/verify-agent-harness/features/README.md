@@ -40,4 +40,5 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [The simple path: agent files, `@tool`, `Harness`](./simple-path.md) | `simple` | — (added in #33) | — |
 | [Model calls through the model port](./model.md) | `model` | — (added in #44) | — |
 | [Record and replay](./record-and-replay.md) | `replay` | — (added in #48) | — |
+| [Cost recording and cap](./cost.md) | `cost` | — (added in #49) | — |
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending (LangGraphHost lands in #8; the scenario still needs #9–#11) | #9–#12 |

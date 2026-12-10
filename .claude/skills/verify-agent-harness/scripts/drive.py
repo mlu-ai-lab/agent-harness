@@ -691,6 +691,90 @@ async def replay(variant, scratch, step):
     }
 
 
+# ---- cost cap (#49) ----------------------------------------------------------
+
+COST_LEAD = """---
+description: Investigates a metric drop
+tools: [note]
+delegates: [helper]
+max_cost_usd: 0.05
+---
+You investigate metric drops.
+"""
+COST_HELPER = """---
+description: Checks data quality
+tools: [note]
+---
+You check data quality.
+"""
+
+
+async def cost(variant, scratch, step):
+    """A capped run (`run`), then its replay in a fresh process (`replay`) (K11).
+
+    The lead's own cap is 0.05 and the run's 0.03, so 0.03 applies. Every model
+    call costs 0.01: the lead's first call and its helper's two spend the cap, so
+    the lead stops before its second call with both notes listed. The replay's
+    model and tool raise on any call.
+    """
+    from agents.harness import Harness
+    from agents.tools import tool
+    from tests.support import LiveCall, RaisingModel
+
+    log = ExecutionLog(scratch / "executions.log")
+    live = step == "run"
+
+    @tool(risk="write")
+    def note(text: str) -> str:
+        """Write a note."""
+        if not live:
+            raise LiveCall("note")
+        log.append("tool note")
+        return "noted"
+
+    agents = scratch / "agents"
+    agents.mkdir(exist_ok=True)
+    (agents / "lead.md").write_text(COST_LEAD)
+    (agents / "helper.md").write_text(COST_HELPER)
+    home = scratch / ".harness"
+    run_file = scratch / "run.json"
+    if live:
+        script = {
+            ("llm:0",): response(
+                calls=[
+                    ("call_0", "note", {"text": "signups fell"}),
+                    ("call_1", "ask_helper", {"task": "Check the signups data."}),
+                ]
+            ),
+            ("agent:0.1", "llm:0"): response(
+                calls=[("call_0", "note", {"text": "data is clean"})]
+            ),
+            ("agent:0.1", "llm:1"): response(
+                calls=[("call_0", "final_answer", {"answer": "The data is clean."})]
+            ),
+            ("llm:1",): response(
+                calls=[("call_0", "final_answer", {"answer": "over the cap"})]
+            ),
+        }
+        model = ScriptedModel(script, log)
+        harness = Harness.from_dir(
+            agents, model=model, tools=[note], runtime=variant, home=home
+        )
+        status = await harness.run("lead", "Why did signups drop?", max_cost_usd=0.03)
+        run_file.write_text(json.dumps({"run_id": status.run_id}))
+        return {
+            "status": status.model_dump(mode="json"),
+            "model_paths": ["/".join(r.path) for r in model.requests],
+        }
+    model = RaisingModel()
+    harness = Harness.from_dir(agents, model=model, tools=[note], home=home)
+    report = await harness.replay(json.loads(run_file.read_text())["run_id"])
+    return {
+        "report": report.model_dump(mode="json"),
+        "model_requests": len(model.requests),
+    }
+
+
 # ---- probe (doctor) ---------------------------------------------------------
 
 
@@ -765,6 +849,7 @@ JOURNEYS = {
     "simple": simple_path,
     "model": model_port,
     "replay": replay,
+    "cost": cost,
     "probe": probe,
 }
 
