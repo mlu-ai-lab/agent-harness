@@ -10,4 +10,3 @@ scripts:
     else
       echo "note: doppler not installed; skipping doppler setup (M0 needs no secrets)"
     fi
-    # from M1: ./scripts/worktree-db.sh

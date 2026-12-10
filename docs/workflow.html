@@ -99,18 +99,11 @@ gh repo create agent-harness --private --source . --push</code></pre><button typ
 <section class="step">
   <div class="shead"><span class="n">0.4</span><h3>Configure Orca for this repo</h3><span class="who w-you">You</span><span class="who w-orca">Orca</span></div>
   <ol>
-    <li><b>Settings → Repository → "Auto-run commands on worktree create":</b> <code>uv sync</code>. Every new worktree is then ready to test. From M1, append <code>&amp;&amp; ./scripts/worktree-db.sh</code> (below) so each worktree gets its own Postgres database.</li>
+    <li><b>Settings → Repository → "Auto-run commands on worktree create":</b> <code>uv sync</code>. Every new worktree is then ready to test. From M1b, Postgres tests use one Docker server (<code>just postgres</code>) and a fresh schema per test (ADR 0046), so a worktree needs no database of its own.</li>
     <li><b><code>.worktreeinclude</code></b> at the repo root, listing gitignored files to copy into each worktree, e.g. <code>.env</code>. Literal paths only; no globs.</li>
     <li><b>Settings → Notifications:</b> turn on "Agent-finished" and "PR check failures". Pair the mobile app if you want alerts away from the desk.</li>
     <li><b>Settings → Shortcuts:</b> bind "Send Review Notes to Agent". It has no default key, and you'll use it on every ticket.</li>
   </ol>
-  <div class="cmd"><div class="clabel">scripts/worktree-db.sh</div><pre><code>#!/usr/bin/env bash
-# scripts/worktree-db.sh: one test database per worktree (from M1)
-set -euo pipefail
-name=&quot;harness_$(git branch --show-current | tr -c &#x27;a-zA-Z0-9
-&#x27; &#x27;_&#x27;)&quot;
-createdb &quot;$name&quot; 2&gt;/dev/null || true
-echo &quot;TEST_DATABASE_URL=postgresql://localhost/$name&quot; &gt; .env.test</code></pre><button type="button" class="copy" aria-label="Copy">Copy</button></div>
 </section>
 <section class="step">
   <div class="shead"><span class="n">0.5</span><h3>Add CI so Orca shows failing checks</h3><span class="who w-cc">Claude Code</span></div>
