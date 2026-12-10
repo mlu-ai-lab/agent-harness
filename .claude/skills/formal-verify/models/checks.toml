@@ -8,7 +8,7 @@
 [coverage]
 "contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
-"contract/sqlite.py" = "2187c0c2d84d29dbe48097ba999aff591888ef707e591ad3365e65cd404eb27b"
+"contract/sqlite.py" = "0bbc761f63c388dc3747bda423d61141e480336b9477e393ab90de9470dca546"
 "kernel/steps.py" = "1e77c1f48b7a756ded2f58c9e71af29c28912d003cd0747e5c0690de16231046"
 "kernel/effects.py" = "59aca3f4f36cea3ec27b5c5efec8d138bf09977cea0c2f95065bce71ee63bac8"
 "kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"

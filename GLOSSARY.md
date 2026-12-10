@@ -113,6 +113,13 @@ Running a recorded run again from its recordings, with no live model or tool cal
 **First divergence**:
 The effect path where a replay with one change first asks for something the recording doesn't hold. The replay stops there.
 
+**Request hash**:
+The sha256 of what an effect asked for, in compact, key-sorted UTF-8 JSON: a model call's messages, tools and settings, or a tool call's name and arguments. A replay compares it with the recording's to find the first divergence.
+_Avoid_: args hash (that one binds an approval to one call's arguments)
+
+**Live call**:
+A call that reaches one of the harness's real model or tool ports. A replay counts them as `live_calls`; a correct replay makes none.
+
 ## Budgets
 
 **Step budget**:

@@ -12,7 +12,13 @@ from contract.attempts import AttemptStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
-from contract.recording import Recording, RecordingStore
+from contract.recording import (
+    RecordedDecision,
+    RecordedRun,
+    Recording,
+    RecordingStore,
+    RunRecords,
+)
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -255,14 +261,122 @@ def _entry(status: str, result: str | None) -> LedgerEntry:
     return LedgerEntry.model_validate({"status": status, "result": parsed})
 
 
-class SQLiteRecordingStore(_Store, RecordingStore):
-    """Recordings in the shared database file, one row per (thread, run, path, attempt)."""
+class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
+    """Recordings in the shared database file, one row per (thread, run, path, attempt).
+
+    Every write is `INSERT OR IGNORE`, so the first row for a key is kept: a step
+    that re-runs its body under the same attempt records nothing new. A run's
+    start and the decisions that settled its questions sit beside them (ADR 0039).
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS recordings (thread_id TEXT NOT NULL,"
+        " run_id TEXT NOT NULL, path TEXT NOT NULL, attempt INTEGER NOT NULL,"
+        " kind TEXT NOT NULL CHECK (kind IN ('model', 'tool')),"
+        " request_hash TEXT NOT NULL, result TEXT NOT NULL,"
+        " PRIMARY KEY (thread_id, run_id, path, attempt))",
+        "CREATE INDEX IF NOT EXISTS recordings_run ON recordings (run_id)",
+        "CREATE TABLE IF NOT EXISTS recorded_runs (run_id TEXT PRIMARY KEY,"
+        " thread_id TEXT NOT NULL, agent TEXT NOT NULL, task TEXT NOT NULL,"
+        " max_cost_usd REAL)",
+        "CREATE TABLE IF NOT EXISTS recorded_decisions (thread_id TEXT NOT NULL,"
+        " run_id TEXT NOT NULL, path TEXT NOT NULL, decision TEXT NOT NULL,"
+        " PRIMARY KEY (thread_id, run_id, path))",
+    )
 
     def put(self, recording: Recording) -> None:
-        raise NotImplementedError("#48: SQLiteRecordingStore.put")
+        scope = RunScope(
+            thread_id=recording.thread_id,
+            run_id=recording.run_id,
+            path=recording.path,
+        )
+        with self._db() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO recordings VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    *_scope_key(scope),
+                    recording.attempt,
+                    recording.kind,
+                    recording.request_hash,
+                    _json(recording.result),
+                ),
+            )
 
     def run(self, run_id: str) -> list[Recording]:
-        raise NotImplementedError("#48: SQLiteRecordingStore.run")
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT thread_id, path, attempt, kind, request_hash, result"
+                " FROM recordings WHERE run_id=? ORDER BY thread_id, path, attempt",
+                (run_id,),
+            ).fetchall()
+        return [
+            Recording(
+                thread_id=thread_id,
+                run_id=run_id,
+                path=tuple(json.loads(path)),
+                attempt=attempt,
+                kind=kind,
+                request_hash=request_hash,
+                result=json.loads(result),
+            )
+            for thread_id, path, attempt, kind, request_hash, result in rows
+        ]
+
+    def begin(self, run: RecordedRun) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO recorded_runs VALUES (?, ?, ?, ?, ?)",
+                (run.run_id, run.thread_id, run.agent, run.task, run.max_cost_usd),
+            )
+
+    def started(self, run_id: str) -> RecordedRun | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT thread_id, agent, task, max_cost_usd FROM recorded_runs"
+                " WHERE run_id=?",
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        thread_id, agent, task, max_cost_usd = row
+        return RecordedRun(
+            thread_id=thread_id,
+            run_id=run_id,
+            agent=agent,
+            task=task,
+            max_cost_usd=max_cost_usd,
+        )
+
+    def decide(self, decided: RecordedDecision) -> None:
+        scope = RunScope(
+            thread_id=decided.thread_id, run_id=decided.run_id, path=decided.path
+        )
+        with self._db() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO recorded_decisions VALUES (?, ?, ?, ?)",
+                (*_scope_key(scope), decided.decision.model_dump_json()),
+            )
+
+    def decisions(self, run_id: str) -> list[RecordedDecision]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT thread_id, path, decision FROM recorded_decisions"
+                " WHERE run_id=? ORDER BY thread_id, path",
+                (run_id,),
+            ).fetchall()
+        return [
+            RecordedDecision(
+                thread_id=thread_id,
+                run_id=run_id,
+                path=tuple(json.loads(path)),
+                decision=Decision.model_validate_json(decision),
+            )
+            for thread_id, path, decision in rows
+        ]
+
+
+def _json(value: JsonValue) -> str:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
 class SQLiteAttemptStore(_Store, AttemptStore):

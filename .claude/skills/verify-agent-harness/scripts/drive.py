@@ -571,6 +571,126 @@ async def model_port(variant, scratch):
     }
 
 
+# ---- record and replay (#48) -------------------------------------------------
+
+REPLAY_LEAD = """---
+description: Investigates a metric drop
+model: model-a
+tools: [lookup, publish]
+delegates: [helper]
+---
+You investigate metric drops.
+"""
+REPLAY_HELPER = """---
+description: Checks data quality
+model: model-a
+---
+{prompt}
+"""
+
+
+async def replay(variant, scratch, step):
+    """Record a run (`record`), then replay it in fresh processes (`replay`, `change`).
+
+    The run has a tool call, a sub-agent and an approved write. `variant` is the
+    runtime that records it; replays never call the model or a tool function:
+    both raise, and every live tool call is logged to executions.log.
+    """
+    from agents.harness import Harness
+    from agents.tools import tool
+    from contract.sqlite import SQLiteRecordingStore
+    from tests.support import LiveCall, RaisingModel
+
+    log = ExecutionLog(scratch / "executions.log")
+    live = step == "record"
+
+    @tool
+    def lookup(metric: str) -> str:
+        """Look up how a metric moved."""
+        if not live:
+            raise LiveCall("lookup")
+        log.append("tool lookup")
+        return f"{metric}: -41% on paid search"
+
+    @tool(risk="write", approval=True)
+    def publish(text: str) -> str:
+        """Publish a report."""
+        if not live:
+            raise LiveCall("publish")
+        log.append("tool publish")
+        return "published"
+
+    agents = scratch / "agents"
+    agents.mkdir(exist_ok=True)
+    (agents / "lead.md").write_text(REPLAY_LEAD)
+    (agents / "helper.md").write_text(
+        REPLAY_HELPER.format(prompt="You check data quality.")
+    )
+    home = scratch / ".harness"
+    run_file = scratch / "run.json"
+    if live:
+        script = {
+            ("llm:0",): response(
+                calls=[
+                    ("call_0", "lookup", {"metric": "signups"}),
+                    ("call_1", "ask_helper", {"task": "Check the signups data."}),
+                ]
+            ),
+            ("agent:0.1", "llm:0"): response(
+                calls=[("call_0", "final_answer", {"answer": "The data is clean."})]
+            ),
+            ("llm:1",): response(
+                calls=[("call_0", "publish", {"text": "Signups fell on paid search."})]
+            ),
+            ("llm:2",): response(
+                calls=[("call_0", "final_answer", {"answer": "Published."})]
+            ),
+        }
+        harness = Harness.from_dir(
+            agents,
+            model=ScriptedModel(script, log),
+            tools=[lookup, publish],
+            human=AutoHuman() if variant == "plain" else None,
+            runtime=variant,
+            home=home,
+        )
+        status = await harness.run("lead", "Why did signups drop?")
+        if variant == "langgraph":
+            answers = {
+                r.approval_id: harness.approve(r, "verify") for r in status.requests
+            }
+            status = await harness.resume(status, answers)
+        run_file.write_text(json.dumps({"run_id": status.run_id}))
+        rows = SQLiteRecordingStore(harness.database).run(status.run_id)
+        return {
+            "status": status.model_dump(mode="json"),
+            "recordings": sorted(["/".join(r.path), r.attempt, r.kind] for r in rows),
+        }
+    run_id = json.loads(run_file.read_text())["run_id"]
+    change = []
+    if step == "change":
+        changed = scratch / "changed"
+        changed.mkdir(exist_ok=True)
+        (changed / "helper.md").write_text(
+            REPLAY_HELPER.format(prompt="You audit data quality.")
+        )
+        change = [changed / "helper.md"]
+    model = RaisingModel()
+    harness = Harness.from_dir(
+        agents,
+        model=model,
+        tools=[lookup, publish],
+        human=AutoHuman() if variant == "plain" else None,
+        runtime=variant,
+        home=home,
+    )
+    report = await harness.replay(run_id, change=change)
+    return {
+        "report": report.model_dump(mode="json"),
+        "model_requests": len(model.requests),
+    }
+
+
 # ---- probe (doctor) ---------------------------------------------------------
 
 
@@ -629,6 +749,9 @@ def probe(variant, scratch):
             "delegate_spec": attempt(lambda: delegate_spec("d", "d")),
             "load_prompts": attempt(lambda: load_prompts(Path(tmp))),
             "Harness": attempt(lambda: Harness([], model=None, home=tmp)),
+            "SQLiteRecordingStore": attempt(
+                lambda: sqlite.SQLiteRecordingStore(db).run("probe")
+            ),
         }
 
 
@@ -641,6 +764,7 @@ JOURNEYS = {
     "subagents": subagents,
     "simple": simple_path,
     "model": model_port,
+    "replay": replay,
     "probe": probe,
 }
 

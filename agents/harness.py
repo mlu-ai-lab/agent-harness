@@ -23,6 +23,8 @@ An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
 from `harness.registry` yourself, is the escape hatch.
 """
 
+import contextlib
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,6 +45,7 @@ from contract.sqlite import (
     SQLiteLedgerStore,
     SQLiteOutboxStore,
     SQLitePinStore,
+    SQLiteRecordingStore,
 )
 from features.skills import READ_SKILL, SkillLibrary, SkillsExtension, SkillSource
 from kernel.agent import (
@@ -58,10 +61,31 @@ from kernel.brain import Brain
 from kernel.effects import ApprovalRequest, Decision, ToolSpec
 from kernel.observer import Observer
 from kernel.pipeline import Extension
-from kernel.ports import Host, HumanPort, ModelPort, Paused, RunStatus
+from kernel.ports import (
+    Finished,
+    Host,
+    HumanPort,
+    ModelPort,
+    Paused,
+    RunStatus,
+    ToolPort,
+)
 from ports.agui import AgUiSink
 from ports.jsonschema import JsonSchemaValidator
-from ports.replay import ReplayReport
+from ports.replay import (
+    Diverged,
+    RecordedHuman,
+    RecordedPins,
+    Recorder,
+    ReplayModel,
+    ReplayReport,
+    ReplayTools,
+    divergences,
+    live_calls,
+    metered_human,
+    metered_model,
+    metered_tools,
+)
 
 type AgentSource = Path | str | Brain | Agent
 
@@ -100,7 +124,11 @@ class Harness:
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.database = runtime, home / "harness.sqlite"
+        # What a replay rebuilds the agents from (E2).
+        self._tools = list(tools)
+        self._extensions, self._skill_sources = dict(extensions or {}), tuple(skills)
         library = SkillLibrary(skills) if skills else None
+        self._library = library
         self._ledger = LedgerExtension(SQLiteLedgerStore(self.database))
         self._approvals = ApprovalsExtension(SQLiteApprovalStore(self.database))
         self._skills = SkillsExtension(library) if library else None
@@ -109,6 +137,9 @@ class Harness:
             load_agent_file(Path(a)) if isinstance(a, (Path, str)) else a
             for a in agents
         ]
+        # Agent files as this harness read them, so a replay runs the agents it
+        # was built from even when a file changes on disk afterwards (E2).
+        self._sources: list[Any] = loaded
         extensions = dict(extensions or {})
         unknown = extensions.keys() - {_name(a) for a in loaded}
         if unknown:
@@ -161,20 +192,46 @@ class Harness:
             _check_bindings(agent.brain, self.tool_port)
 
         self.outbox = Outbox(SQLiteOutboxStore(self.database))
+        # Every run is recorded (E2). The live ports are metered so a replay can
+        # count any call that reaches them (ADR 0039).
+        self._recordings = SQLiteRecordingStore(self.database)
+        self._recorder = Recorder(self._recordings)
+        self.host: Host = self._host(
+            runtime,
+            model=metered_model(model),
+            tools=metered_tools(self.tool_port),
+            human=metered_human(human),
+            observers=[*observers, self._recorder],
+        )
+
+    def _host(
+        self,
+        runtime: str,
+        *,
+        model: ModelPort,
+        tools: ToolPort,
+        human: HumanPort | None,
+        observers: Sequence[Observer],
+        pinner: Pinner | None = None,
+    ) -> Host:
+        """The host for `runtime` over this harness's registry and stores."""
         if runtime == "plain":
             from runtimes.plain import PlainHost as host_class
         elif runtime == "langgraph":
             from runtimes.langgraph import LangGraphHost as host_class
         else:
             raise ValueError(f"Unknown runtime {runtime!r}: plain or langgraph")
-        self.host: Host = host_class(
+        library = self._library
+        if pinner is None and library is not None:
+            pinner = Pinner(library, SQLitePinStore(self.database))
+        return host_class(
             self.registry,
             model=model,
-            tools=self.tool_port,
+            tools=tools,
             human=human,
             sink=AgUiSink(self.outbox),
             validator=JsonSchemaValidator(),
-            pinner=Pinner(library, SQLitePinStore(self.database)) if library else None,
+            pinner=pinner,
             attempts=SQLiteAttemptStore(self.database),
             observers=observers,
             database=self.database,
@@ -206,9 +263,10 @@ class Harness:
         `max_cost_usd` caps the run's model spend; the agent's own cap, if tighter,
         wins (K11).
         """
-        return await self.host.start(
-            thread or str(uuid4()), agent, task, max_cost_usd=max_cost_usd
-        )
+        with self._recorder.starting(task, max_cost_usd=max_cost_usd):
+            return await self.host.start(
+                thread or str(uuid4()), agent, task, max_cost_usd=max_cost_usd
+            )
 
     async def resume(
         self,
@@ -236,8 +294,74 @@ class Harness:
         `change`: agents that replace the recorded ones by name, as in
         `from_dir(agents=...)`; the replay stops at the first effect whose request
         differs and reports its path.
+
+        The replay runs on a PlainHost of its own, over agents rebuilt from this
+        harness's sources, with stores in a temporary directory: it writes nothing
+        to `home`, is not recorded, and your observers don't see it. Recorded
+        decisions answer its questions (ADR 0039).
         """
-        raise NotImplementedError("#48: Harness.replay")
+        started = self._recordings.started(run_id)
+        if started is None:
+            raise ValueError(f"There is no recorded run {run_id!r} in {self.database}")
+        replaced = {_name(a): a for a in change}
+        sources = [*(a for a in self._sources if _name(a) not in replaced), *change]
+        extensions = {  # an explicit Agent brings its own
+            name: given
+            for name, given in self._extensions.items()
+            if not isinstance(replaced.get(name), Agent)
+        }
+        model = ReplayModel(self._recordings, run_id)
+        tools = ReplayTools(self._recordings, run_id)
+        human = RecordedHuman(self._recordings.decisions(run_id))
+        with (
+            tempfile.TemporaryDirectory(prefix="harness-replay-") as scratch,
+            live_calls() as counted,
+            divergences() as first_divergence,
+        ):
+            replica = Harness(
+                sources,
+                model=model,
+                tools=self._tools,
+                home=scratch,
+                extensions=extensions,
+                skills=self._skill_sources,
+                run_step_budget=self.registry.run_step_budget,
+            )
+            pinner = None
+            if replica._library is not None:
+                pinner = RecordedPins(
+                    replica._library,
+                    SQLitePinStore(replica.database),
+                    recorded=SQLitePinStore(self.database),
+                    thread_id=started.thread_id,
+                    run_id=run_id,
+                )
+            host = replica._host(
+                "plain",
+                model=model,
+                tools=tools,
+                human=human,
+                observers=(),
+                pinner=pinner,
+            )
+            status = None
+            with contextlib.suppress(Diverged):
+                status = await host.start(
+                    str(uuid4()),
+                    started.agent,
+                    started.task,
+                    max_cost_usd=started.max_cost_usd,
+                )
+            diverged = first_divergence()
+            if diverged is not None:
+                return ReplayReport(
+                    result=None, first_divergence=diverged, live_calls=counted()
+                )
+        if not isinstance(status, Finished):
+            raise AssertionError("PlainHost never pauses")
+        return ReplayReport(
+            result=status.result, first_divergence=None, live_calls=counted()
+        )
 
     @staticmethod
     def approve(

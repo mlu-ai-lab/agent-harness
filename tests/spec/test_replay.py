@@ -9,8 +9,6 @@ one changed agent reports the first effect whose request differs.
 
 from collections import Counter
 
-import pytest
-
 from agents.harness import Harness
 from agents.tools import tool
 from contract.sqlite import SQLiteRecordingStore
@@ -27,8 +25,6 @@ from tests.support import (
     response,
     spec,
 )
-
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#48")
 
 TASK = "Why did signups drop?"
 LEAD = """---
