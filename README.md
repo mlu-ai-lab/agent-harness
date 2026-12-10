@@ -51,4 +51,6 @@ Secrets: Doppler (`doppler.yaml`; run commands with `doppler run --`). Models: l
 
 Dev setup: Python 3.14, [uv](https://docs.astral.sh/uv/) and [just](https://just.systems). `just setup` installs the locked environment; `just check` runs what CI runs (lint, format check, type check, fast and crash suites); `just` lists every recipe.
 
+Live checks (L1, never in CI): `just live` calls Claude on Vertex AI. It needs Google Application Default Credentials (`gcloud auth application-default login`; no key file), `CLOUD_ML_REGION` (e.g. `global`) and `ANTHROPIC_VERTEX_PROJECT_ID` (else the credentials' project). `HARNESS_LIVE_MODEL` picks the model, by default `anthropic-vertex:claude-sonnet-5` (ADR 0041).
+
 Start: `docs/prompts/milestone-start.md` with milestone M0.

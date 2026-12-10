@@ -36,6 +36,10 @@ crash *args:
 verify *args:
     uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive all {{args}}
 
+# Live provider checks (L1): real Claude calls on Vertex AI with Google ADC; never in CI (ADR 0041)
+live *args:
+    HARNESS_LIVE_MODEL="${HARNESS_LIVE_MODEL:-anthropic-vertex:claude-sonnet-5}" uv run pytest -m live -rxXs {{args}}
+
 # Everything CI runs
 check: lint fmt-check typecheck test crash
 
