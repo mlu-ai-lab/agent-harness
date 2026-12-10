@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from agents.prompts import load_prompts
@@ -8,6 +11,8 @@ from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.scenario import ANSWER, GOLDEN_PATHS, TASK, build
 from tests.support import AutoHuman, ScriptedModel, Tools, response, spec
+
+GOLDEN = Path(__file__).with_name("golden") / "u22_investigation.json"
 
 
 def test_U21_prompt_files_and_hash(tmp_path):
@@ -55,6 +60,68 @@ async def test_U22_golden_effect_paths(tmp_path, skill_factory):
         ]
 
 
+def canonical(paths):
+    """Paths grouped by agent namespace, each agent's own in the order it ran them;
+    sibling sub-agents interleave freely (invariant 4, ADR 0016)."""
+    return sorted((list(p) for p in paths), key=lambda p: p[:-1])
+
+
+def check_golden(paths, golden, state_version, upgrades):
+    """U22's migration rule (K1, K9, ADR 0025): a changed path list passes only with
+    a higher state version and an `upgrades` step from the stored one."""
+    expected = golden["paths"]
+    if paths == expected:
+        return
+    stored = golden["state_version"]
+    if state_version > stored and stored in upgrades:
+        return
+    first = next(
+        (
+            i
+            for i, (got, want) in enumerate(zip(paths, expected, strict=False))
+            if got != want
+        ),
+        min(len(paths), len(expected)),
+    )
+    changed = (paths if first < len(paths) else expected)[first]
+    raise AssertionError(
+        f"Effect paths changed first at {'/'.join(changed)} without a K9 migration:"
+        f" state version {state_version}, stored {stored}, upgrades {sorted(upgrades)}"
+    )
+
+
+@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#47")
+async def test_U22_changed_effect_paths_need_a_k9_migration(tmp_path, skill_factory):
+    from kernel.brain import Pins
+    from kernel.version import stamp
+    from ports.recording_observer import RecordingObserver
+
+    skill_factory()
+    observer = RecordingObserver()
+    h, _ = build(tmp_path, "plain", observer=observer)
+    await h.start("t", "investigator", TASK)
+    paths = [
+        record["ctx"]["path"]
+        for record in observer.records
+        if record["kind"] == "effect_started"
+    ]
+    agent = h.registry.agents["investigator"]
+    version = stamp(agent, Pins()).state_version
+    golden = json.loads(GOLDEN.read_text())
+    check_golden(canonical(paths), golden, version, agent.brain.upgrades)
+
+    # The rule itself, on a list whose third path changed.
+    stored = golden["state_version"]
+    changed = [*golden["paths"][:2], ["llm:9"], *golden["paths"][3:]]
+    with pytest.raises(AssertionError, match=r"first at llm:9 "):
+        check_golden(changed, golden, stored, {stored: dict})
+    with pytest.raises(AssertionError, match=r"first at llm:9 "):
+        check_golden(changed, golden, stored + 1, {})
+    with pytest.raises(AssertionError, match=r"first at agent:0\.1/llm:1 "):
+        check_golden(golden["paths"][:-1], golden, stored, {})
+    check_golden(changed, golden, stored + 1, {stored: dict})
+
+
 @pytest.mark.parametrize(
     "outcome",
     ["ok", "denied", "invalid_args", "retryable", "permanent", "unknown_outcome"],
@@ -73,7 +140,9 @@ async def test_U23_final_answer_with_sibling_calls(tmp_path, outcome):
                     ("call_1", "echo", {}),
                 ]
             ),
-            ("llm:1",): response("reconsidered"),
+            ("llm:1",): response(
+                calls=[("call_0", "final_answer", {"answer": "reconsidered"})]
+            ),
         }
     )
     tools = Tools(

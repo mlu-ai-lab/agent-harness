@@ -1,0 +1,22 @@
+{
+  "scenario": "tests.scenario.build, the investigation",
+  "state_version": 1,
+  "paths": [
+    ["llm:0"],
+    ["agent:0.0"],
+    ["agent:0.1"],
+    ["tool:0.2"],
+    ["llm:1"],
+    ["agent:0.0", "llm:0"],
+    ["agent:0.0", "tool:0.0"],
+    ["agent:0.0", "llm:1"],
+    ["agent:0.0", "tool:1.0"],
+    ["agent:0.0", "llm:2"],
+    ["agent:0.0", "tool:2.0"],
+    ["agent:0.0", "llm:3"],
+    ["agent:0.1", "llm:0"],
+    ["agent:0.1", "tool:0.0/ask:0"],
+    ["agent:0.1", "tool:0.0"],
+    ["agent:0.1", "llm:1"]
+  ]
+}

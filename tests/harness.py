@@ -17,6 +17,7 @@ def host(
     sink=None,
     observers=(),
     max_steps=50,
+    max_cost_usd=None,
     budget=500,
     extensions=(),
     validator=None,
@@ -26,7 +27,11 @@ def host(
     database = stores(root).database
     agents = []
     for brain in brains:
-        agents.append(make_agent(brain, max_steps=max_steps, extensions=extensions))
+        # A cap only when a test asks: other tests never depend on #49.
+        capped = {} if max_cost_usd is None else {"max_cost_usd": max_cost_usd}
+        agents.append(
+            make_agent(brain, max_steps=max_steps, extensions=extensions, **capped)
+        )
     cls = PlainHost if runtime == "plain" else LangGraphHost
     return cls(
         Registry(agents={a.brain.name: a for a in agents}, run_step_budget=budget),
