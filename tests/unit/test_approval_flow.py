@@ -598,7 +598,7 @@ async def test_batch_raises_a_real_failure_without_asking():
         )
 
 
-# Interrupt ids are unique in the run: the full effect path, not the bare effect id.
+# Approval ids are unique in the run: the full effect path, not the bare effect id.
 
 
 async def test_a_sub_agents_question_carries_its_full_effect_path(tmp_path):
@@ -618,7 +618,7 @@ async def test_a_stale_sub_agent_question_is_reissued_under_its_path(tmp_path):
     assert again.approval_id == "agent:0.1/tool:0.0/ask:1"
 
 
-async def test_a_brain_question_reusing_a_kernel_interrupt_id_is_a_brain_bug(tmp_path):
+async def test_a_brain_question_reusing_a_kernel_approval_id_is_a_brain_bug(tmp_path):
     forged = ApprovalRequest(
         approval_id="tool:0.0/ask:0",
         scope=RUN,
@@ -642,7 +642,7 @@ async def test_a_brain_question_reusing_a_kernel_interrupt_id_is_a_brain_bug(tmp
         human=human,
         validator=JsonSchemaValidator(),
     )
-    with pytest.raises(BrainError, match="interrupt"):
+    with pytest.raises(BrainError, match="approval id"):
         await host.start("t", "test", "task")
     assert human.requests == []
 

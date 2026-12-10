@@ -53,7 +53,7 @@ def test_unhashable_arguments_are_invalid_args(args):
     assert error.value.kind == "invalid_args"
 
 
-def test_review_checks_the_hash_before_the_verdict():
+def test_review_checks_the_hash_before_the_decision():
     request = ApprovalRequest(
         approval_id="tool:0.0/ask:0",
         scope=SCOPE,

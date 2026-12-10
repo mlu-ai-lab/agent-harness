@@ -37,6 +37,46 @@ _Avoid_: snapshot (the act of taking a pin)
 Thread, run id and effect path together: the identity of one effect in one run. Idempotency keys and approvals are bound to it.
 _Avoid_: idempotency key (the key is derived from the run scope)
 
+## Durability
+
+**Durable step**:
+Work whose result the runtime saves before the run goes on. On resume or replay the saved result is reused, not redone. Every model call, tool call, sub-agent, question and pin is one, and all I/O happens inside one.
+_Avoid_: task (LangGraph's word for how a step is built), node, activity
+
+**Attempt**:
+One physical execution of a durable step, counted from 1 for each run scope. A step bumps its counter as its first action, so a step that runs again after a crash or a retry gets the next number. Recordings and trace spans are keyed by it.
+_Avoid_: retry (only attempts after the first are retries), try
+
+**Ledger**:
+The record of every side-effecting tool call, keyed by an idempotency key derived from the run scope. It marks a call started before the tool runs and done with its result after, so a replayed call returns the stored result and a half-finished one becomes an unknown outcome or a retry with the same key. Checked inside the tool's durable step.
+_Avoid_: journal, log, cache
+
+**Outbox**:
+The store of AG-UI events a UI tails, each written once under a key of thread, run id and the event's own key, and numbered 1, 2, 3, ... in commit order. A step that runs again writes the same keys, which changes nothing.
+_Avoid_: event log, stream (the stream is what a UI reads from it)
+
+**UI fact**:
+What the kernel tells the event sink about one thing that happened, in its own terms: one fact per AG-UI event, named by the event's type, carrying run data (effect paths, tool calls, results, approval requests, segments). `ports/agui.py` turns each fact into the AG-UI event the outbox stores.
+_Avoid_: event (the AG-UI event made from a fact), message
+
+## Pipeline
+
+**Extension**:
+A unit of the tool and model pipeline an agent is built with. It may wrap a port (a port wrapper, which does I/O), add a pure hook (`model_view`, `check`), and declare the capabilities it provides, such as `"ledger"` or `"approvals"`.
+_Avoid_: plugin, middleware, hook (a hook is one kind of member)
+
+**Stage**:
+An extension's fixed place in the pipeline: allowlist, validate, guardrails, approval, ledger, tool, redact, events, in that order. Port wrappers and `model_view` run in stage order.
+_Avoid_: phase, step (a step is durable work)
+
+**Gate**:
+The kernel's part of an agent's loop that screens every tool call and `RunAgent` a brain emits before the host runs it. For each tool call it runs the pure stages (allowlist, validate, guardrails, checks), issues the question for a gated call, and settles rejections and denials itself. It turns each accepted `RunAgent` into a delegation. It runs inside the agent's own durable step.
+_Avoid_: guard, middleware, pipeline (the gate runs only its pure stages)
+
+**Delegation**:
+A `RunAgent` the gate accepted, carrying the child's share of the run's step budget. A host runs a sub-agent only for a delegation, so a brain can start only the sub-agents its agent declared.
+_Avoid_: handoff, RunAgent (the brain's request before the gate accepts it), sub-agent (the agent that runs)
+
 ## Agents
 
 **Brain**:
@@ -57,9 +97,17 @@ What an agent returns when its run ends: done, stopped (step or cost budget spen
 **Approval request**:
 A question to a human about one exact tool call in one run scope, bound to a hash of its arguments.
 
+**Approval id**:
+The id of one approval request, and the key `Host.resume` reads answers by. For a gated tool call it is `<tool effect path>/ask:<n>`, with n starting at 0. A stale answer is asked again under n + 1. Unique in the run, across parallel sub-agents too.
+_Avoid_: interrupt id (an interrupt is the AG-UI event that carries a request, and its `id` is the approval id)
+
 **Decision**:
 A human's answer to one approval request: approved or denied, the arguments hash it saw, and who answered. A cancelled answer is a denial.
 _Avoid_: resume value, verdict
+
+**Review outcome**:
+What checking a decision against its request gives: approved, denied, or stale (the decision saw other arguments). Only an approved call runs. A denial reaches the model as a tool error. A stale decision means the human is asked again.
+_Avoid_: verdict (the pipeline's `Allow`, `Block` or `NeedsApproval` for a call)
 
 **Stale decision**:
 A decision whose arguments hash doesn't match the request, or that arrived after the request expired. Never executes; the human is asked again.
@@ -67,6 +115,10 @@ A decision whose arguments hash doesn't match the request, or that arrived after
 **Pause**:
 A run stopped waiting for humans. One pause carries every open approval request of the run at once.
 _Avoid_: interrupt (that is the AG-UI event that announces a pause)
+
+**Approval desk**:
+The host's half of approvals, run inside the host's ask step. It stamps a request's expiry when the request is first asked. It settles each answer in this order: a recorded decision wins, an expired request or an answer for other arguments is stale, and an untyped answer leaves the question open under the same approval id. A valid decision is recorded before the run goes on.
+_Avoid_: approval store (the desk reads and writes one), approvals extension (that gates the call)
 
 ## Tool outcomes
 

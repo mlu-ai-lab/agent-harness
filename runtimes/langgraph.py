@@ -184,7 +184,7 @@ class LangGraphHost(HostBase, Host):
         *,
         accept_new_version: bool = False,
     ) -> RunStatus:
-        """Continue a paused or killed run; answers apply by interrupt id.
+        """Continue a paused or killed run; answers apply by approval id.
 
         An answer for an id that isn't open is ignored, so sending the same
         answers twice is harmless. Unanswered questions are asked again. Typed
@@ -785,6 +785,6 @@ def _wire(answer: object) -> object:
 
 
 def _order(request: ApprovalRequest) -> list[str | int]:
-    """Positional order of interrupt ids: `tool:0.2` before `tool:0.10`."""
+    """Positional order of approval ids: `tool:0.2` before `tool:0.10`."""
     parts = re.split(r"(\d+)", request.approval_id)
     return [int(part) if part.isdigit() else part for part in parts]
