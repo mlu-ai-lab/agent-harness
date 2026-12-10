@@ -1,6 +1,6 @@
 # 0039 · Replay: what it runs on, how it answers questions, where it stops
 
-Status: proposed for Mi's review in #48, 2026-12-10
+Status: proposed for Mi's review in #48, 2026-12-10. Amended by ADR 0044: how asks are recorded and answered, how the Recorder learns a run's task, and which of your extensions a replay keeps.
 
 - A replayed question is answered with the decision the recorded run settled it with, found by the gated call's effect path; a denial is denied again with the same approver and message, and a question with no recorded decision (or one for other arguments) is the first divergence at that call. Reason: the decision is part of what the model saw next (a denial's text reaches it), so only the recorded one replays to the same result, and no human or pause is needed.
 - The `Recorder` records each decision from `human_resolved`, first one per run scope kept, in `recorded_decisions` beside the recordings. Reason: the replay then reads only the recording, whatever approval store an agent was built with, and `Recording.kind` stays `model | tool` as fixed in prd.md section 7.
