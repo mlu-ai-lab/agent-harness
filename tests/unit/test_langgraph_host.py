@@ -102,7 +102,9 @@ async def test_a_run_gives_the_same_result_and_calls_as_plain_host(tmp_path):
     assert seen[1][2] == [(("agent:1.0", "tool:0.0"), "c"), (("tool:1.1",), "p")]
 
 
-async def test_each_step_counts_its_attempt_first_and_the_pin_is_a_step(tmp_path):
+async def test_each_step_counts_its_attempt_first_and_pin_and_version_are_steps(
+    tmp_path,
+):
     events = []
 
     class Attempts(SQLiteAttemptStore):
@@ -133,15 +135,16 @@ async def test_each_step_counts_its_attempt_first_and_the_pin_is_a_step(tmp_path
     )
     paused = await h.start("t", "test", "task")
     await h.resume("t", {paused.requests[0].approval_id: approve(paused.requests[0])})
-    assert events[:4] == [
+    assert events[:5] == [
         ("attempt", ("pin",), 1),
         ("pin", ("pin",)),
+        ("attempt", ("version",), 1),
         ("attempt", ("llm:0",), 1),
         ("model", ("llm:0",)),
     ]
     attempts = [(e[1], e[2]) for e in events if e[0] == "attempt"]
     # Finished steps never re-enter; the question re-enters after its pause.
-    assert attempts[2:] == [
+    assert attempts[3:] == [
         (("tool:0.0/ask:0",), 1),
         (("tool:0.0/ask:0",), 2),
         (("tool:0.0",), 1),
@@ -371,6 +374,18 @@ def test_a_kill_repeats_only_the_step_in_flight(tmp_path, crash, repeats):
     assert log(tmp_path) == expected + Counter([repeats])
     # The repeated write reaches the service under its key once (C1).
     assert len(FakeService(tmp_path / "service.sqlite").actions()) == 1
+
+
+@pytest.mark.crash
+def test_a_killed_run_is_compared_with_the_new_code_before_it_goes_on(tmp_path):
+    assert drive(tmp_path, "steps", "start", crash="after_tool:/tool:1.0") is None
+    refused = drive(tmp_path, "steps_new_model", "resume")
+    assert refused["error"] == "VersionChanged" and "model" in refused["message"]
+    done = drive(tmp_path, "steps_new_model", "resume-accept")
+    assert done["status"]["result"]["status"] == "done"
+    # The refused resume ran nothing; the accepted one repeated the step in flight.
+    expected = Counter({"llm /llm:0": 1, "tool /tool:1.0": 2, "llm /llm:2": 1})
+    assert log(tmp_path) == expected
 
 
 @pytest.mark.crash

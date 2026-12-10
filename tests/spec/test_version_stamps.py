@@ -23,8 +23,6 @@ from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.support import ScriptBrain, ScriptedModel, State, call, response, spec
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#47")
-
 TASK = "Why did signups drop?"
 SEND = spec("send", requires_approval=True)
 SEND_V2 = SEND.model_copy(

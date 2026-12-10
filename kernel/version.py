@@ -2,6 +2,12 @@
 
 A paused or crashed run never silently switches version: on resume the host
 stamps the current code and compares it with the recorded stamp.
+
+Each agent's version step (`<agent path>/version`, right after its pin step)
+saves its stamp together with the state its brain started with (`Started`).
+Every replay goes on from that saved state, never from a fresh `start` with
+the current code: so a run finishes on the prompt it started with, and its
+state is stored in the version its stamp records, for `upgrades` to lift.
 """
 
 import json
@@ -9,7 +15,7 @@ from hashlib import sha256
 
 from pydantic import BaseModel, JsonValue
 
-from kernel.agent import Agent
+from kernel.agent import Agent, load_state
 from kernel.brain import Pins
 
 
@@ -28,6 +34,19 @@ class VersionChanged(Exception):
     def __init__(self, diff: dict[str, tuple[JsonValue, JsonValue]]):
         super().__init__(f"Version changed: {sorted(diff)}")
         self.diff = diff
+
+
+class Started(BaseModel):
+    """What an agent's version step saves: its stamp and its brain's start state."""
+
+    stamp: VersionStamp
+    state: dict[str, JsonValue]
+
+
+def started(agent: Agent, task: str, pins: Pins) -> Started:
+    """The version step's body: stamp `agent` and start its brain on `task`."""
+    state = load_state(agent.brain, agent.brain.start(task, pins))
+    return Started(stamp=stamp(agent, pins), state=state.model_dump(mode="json"))
 
 
 def stamp(agent: Agent, pins: Pins) -> VersionStamp:
@@ -53,6 +72,27 @@ def schema_hash(schema: dict[str, JsonValue]) -> str:
         schema, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
     return sha256(encoded.encode()).hexdigest()
+
+
+def resumed(
+    recorded: VersionStamp, agent: Agent, *, accept: bool = False
+) -> VersionStamp:
+    """The stamp an agent that recorded `recorded` goes on with on `agent`'s code.
+
+    The prompt hash and skills stay as recorded: the agent goes on from its saved
+    start state, which holds its prompt, and reads its pins (C3). A state version
+    with no `upgrades` path from the recorded one raises `VersionChanged` even
+    when accepted (K8); any other change raises it unless `accept`.
+    """
+    current = stamp(agent, Pins()).model_copy(
+        update={"prompt_hash": recorded.prompt_hash, "skills": recorded.skills}
+    )
+    diff = compare(recorded, current)
+    old, new = recorded.state_version, current.state_version
+    readable = old <= new and all(v in agent.brain.upgrades for v in range(old, new))
+    if not readable or (diff.keys() - {"state_version"} and not accept):
+        raise VersionChanged(diff)
+    return current
 
 
 def compare(

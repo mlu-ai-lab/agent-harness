@@ -304,7 +304,10 @@ async def test_a_run_agent_that_bypassed_the_gate_never_runs(tmp_path):
     child = ScriptBrain(name="child")
     registry = Registry({"child": make_agent(child)}, 10)
     step = AgentStep(
-        registry, runtime=lambda agent, scope: None, pin=lambda s, k: Pins()
+        registry,
+        runtime=lambda agent, scope: None,
+        pin=lambda s, k: Pins(),
+        version=unsaved_version,
     )
     scope = RunScope(thread_id="t", run_id="r", path=("agent:0.0",))
     with pytest.raises(FailClosed, match="gate"):
@@ -584,6 +587,10 @@ async def no_pins(at, skills):
     return Pins()
 
 
+async def unsaved_version(at, first):
+    return first()
+
+
 class DurableHost:
     """A durable host's test double: each step's result is saved as JSON when it ends.
 
@@ -602,6 +609,7 @@ class DurableHost:
             self.registry,
             runtime=lambda agent, at: DurableRuntime(self, agent, at),
             pin=no_pins,
+            version=unsaved_version,
             validator=JsonSchemaValidator(),
         )
 

@@ -29,6 +29,7 @@ from kernel.ids import RunScope, child_path
 from kernel.pipeline import Allow, NeedsApproval, Stage
 from kernel.ports import Finished, Paused
 from kernel.steps import ToolStep
+from kernel.version import started
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.plain import PlainHost
 from tests.support import (
@@ -83,8 +84,7 @@ class PausingHost:
         try:
             result = await run_agent(
                 self.agent,
-                "task",
-                Pins(),
+                started(self.agent, "task", Pins()).state,
                 self,
                 budget=50,
                 validator=JsonSchemaValidator(),

@@ -1,6 +1,6 @@
 """Fresh-process driver for LangGraphHost crash tests; kills live in test doubles.
 
-python -m tests.unit.langgraph_driver <folder> <scenario> <start|resume> [answers]
+python -m tests.unit.langgraph_driver <folder> <scenario> <start|resume|resume-accept> [answers]
 
 `answers` is JSON keyed by interrupt id. Prints one JSON line: the run status, or
 the error a host call raised. `CRASH_AT=<label>` kills the process (exit 9) where
@@ -19,6 +19,7 @@ from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore, SQLiteLedge
 from kernel.agent import Registry, make_agent
 from kernel.brain import Pins
 from kernel.effects import CallLLM, Done, ModelFailure, RunAgent
+from kernel.version import VersionChanged
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from tests.support import (
@@ -71,6 +72,8 @@ class Tools:
 
 class Answering(ScriptBrain):
     """Finishes with its last result's value: a tool's text or each child's answer."""
+
+    model: str | None = None  # stamped (K9); a scenario changes it like a deploy
 
     def __init__(self, batches, **options):
         super().__init__(batches, **options)
@@ -131,7 +134,7 @@ def build(folder: Path, scenario: str) -> LangGraphHost:
     commit = spec("commit", risk="write", idempotent=True)
     gated = spec("commit", risk="write", idempotent=True, requires_approval=True)
     pinner, waits = None, {}
-    if scenario == "steps":
+    if scenario in ("steps", "steps_new_model"):
         brains = [
             Answering(
                 [
@@ -142,6 +145,8 @@ def build(folder: Path, scenario: str) -> LangGraphHost:
                 tools=[commit],
             )
         ]
+        if scenario == "steps_new_model":
+            brains[0].model = "new"  # a deploy between the kill and the resume
     elif scenario == "children":
         names = ["left", "right"]
         # Right's second step outlasts all of left's steps.
@@ -230,8 +235,11 @@ async def main(folder: Path, scenario: str, mode: str, answers: str = "{}"):
         if mode == "start":
             status = await host.start("thread", "test", "task")
         else:
-            status = await host.resume("thread", json.loads(answers))
-    except RuntimeError as error:
+            accept = mode == "resume-accept"
+            status = await host.resume(
+                "thread", json.loads(answers), accept_new_version=accept
+            )
+    except (RuntimeError, VersionChanged) as error:
         return {"error": type(error).__name__, "message": str(error)}
     return {"status": status.model_dump(mode="json")}
 

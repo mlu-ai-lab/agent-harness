@@ -4,9 +4,10 @@ The only module that imports LangGraph (invariant 1). The run is one entrypoint
 whose input (thread, run id, agent, task) is the first checkpoint. Every step is
 its own `@task`, named by its effect path and called in the kernel's listed
 order: model and tool calls, sub-agents (invariant 5), each question, and each
-agent's pin step at `<agent path>/pin` (C3). A task's first action counts its
-attempt (ADR 0009). No task has a retry policy (invariant 13), and every invoke
-passes `durability="sync"`.
+agent's pin step at `<agent path>/pin` (C3) and version step right after it at
+`<agent path>/version` (K9). A task's first action counts its attempt (ADR
+0009). No task has a retry policy (invariant 13), and every invoke passes
+`durability="sync"`.
 
 Three things LangGraph doesn't give on its own, and how this module adds them:
 
@@ -98,7 +99,8 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.steps import report_settled
-from runtimes.wiring import AgentRuntime, HostBase
+from kernel.version import VersionStamp
+from runtimes.wiring import AgentRuntime, HostBase, Stamped, StampLog
 
 
 class ThreadBusy(RuntimeError):
@@ -132,6 +134,7 @@ class LangGraphHost(HostBase, Host):
     ):
         if database is None:
             raise ValueError("LangGraphHost needs the SQLite database for checkpoints")
+        database = database.resolve()  # one lock path per file
         super().__init__(
             registry,
             model=model,
@@ -142,8 +145,9 @@ class LangGraphHost(HostBase, Host):
             attempts=attempts,
             observers=observers,
             keep=_kept,
+            versions=_Stamps(database),
         )
-        self.database = database = database.resolve()  # one lock path per file
+        self.database = database
         self.fence = _Fence(database)
         self.segments = _Segments(database)
         self.answers = _Answers(database)
@@ -187,10 +191,13 @@ class LangGraphHost(HostBase, Host):
         answers are saved with their arrival time before the run continues, so
         a kill while they are being recorded loses none of them, and expiry is
         judged by when they arrived, not when a replay reads them (C2).
+
+        Before anything runs, every agent that runs again is compared with its
+        recorded stamp: a changed model or tool schema raises `VersionChanged`
+        unless `accept_new_version`, a state version with no upgrade path
+        raises it always, and a refused resume changes nothing (K9).
         """
-        if accept_new_version:
-            raise NotImplementedError("#47: Host.resume(accept_new_version)")
-        return await _drained(self._resume(thread_id, answers))
+        return await _drained(self._resume(thread_id, answers, accept_new_version))
 
     async def _start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved
@@ -209,12 +216,13 @@ class LangGraphHost(HostBase, Host):
                 "agent": agent,
                 "task": task,
             }
+            self.versions.begin(thread_id, run["run_id"])
             return await self._invoke(
                 graph, thread_id, run, self.segments.first(thread_id)
             )
 
     async def _resume(
-        self, thread_id: str, answers: Mapping[str, Decision]
+        self, thread_id: str, answers: Mapping[str, Decision], accept: bool
     ) -> RunStatus:
         with self.fence.hold(thread_id), self._saver() as saver:
             graph = self._graph(saver)
@@ -222,6 +230,8 @@ class LangGraphHost(HostBase, Host):
             if not state.next or any(t.error for t in state.tasks):
                 # Nothing left, or a run that raised: replaying won't fix it (K2).
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
+            waiting = [_request(i).scope.path for i in state.interrupts]
+            self._resumed(thread_id, waiting, accept)
             ids = {_request(i).approval_id: i.id for i in state.interrupts}
             given = {key: value for key, value in answers.items() if key in ids}
             saved = self.answers.deliver(thread_id, ids, given, time.time())
@@ -324,6 +334,12 @@ class LangGraphHost(HostBase, Host):
             return pins.model_dump(mode="json")
 
         return Pins.model_validate(await self.step(scope, body))
+
+    def _saved(
+        self, scope: RunScope, body: Callable[[], Awaitable[JsonValue]]
+    ) -> Awaitable[JsonValue]:
+        """`body` as a task at `scope`, counting its attempt first, like the pin step."""
+        return self.step(scope, lambda attempt: body())
 
     def step(
         self, scope: RunScope, body: Callable[[int], Awaitable[JsonValue]]
@@ -544,6 +560,66 @@ class _Segments:
                 (thread_id,),
             ).fetchone()
         return segment
+
+
+class _Stamps(StampLog):
+    """The stamps each thread's latest run recorded, saved by the version steps
+    and by an accepted resume (K9). The latest run is noted before it is invoked:
+    a run killed before its first checkpoint can't be resumed, and the next start
+    notes its own."""
+
+    def __init__(self, database: Path):
+        self.database = database
+        with closing(connect(database)) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS langgraph_runs"
+                " (thread_id TEXT PRIMARY KEY, run_id TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS langgraph_stamps (thread_id TEXT NOT NULL,"
+                " run_id TEXT NOT NULL, path TEXT NOT NULL, idx INTEGER NOT NULL,"
+                " stamp TEXT NOT NULL, PRIMARY KEY (thread_id, run_id, path, idx))"
+            )
+
+    def begin(self, thread_id: str, run_id: str) -> None:
+        with closing(connect(self.database)) as db:
+            db.execute(
+                "INSERT INTO langgraph_runs VALUES (?, ?) ON CONFLICT (thread_id)"
+                " DO UPDATE SET run_id = excluded.run_id",
+                (thread_id, run_id),
+            )
+
+    def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
+        with closing(connect(self.database)) as db:
+            db.execute(
+                "INSERT INTO langgraph_stamps VALUES (?, ?, ?, ?, ?) ON CONFLICT"
+                " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
+                (
+                    scope.thread_id,
+                    scope.run_id,
+                    json.dumps(scope.path),
+                    index,
+                    stamp.model_dump_json(),
+                ),
+            )
+
+    def latest(self, thread_id: str) -> tuple[str, Stamped] | None:
+        with closing(connect(self.database)) as db:
+            run = db.execute(
+                "SELECT run_id FROM langgraph_runs WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+            if run is None:
+                return None
+            rows = db.execute(
+                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = ?"
+                " AND run_id = ? ORDER BY idx",
+                (thread_id, run[0]),
+            ).fetchall()
+        stamps: Stamped = {}
+        for path, stamp in rows:
+            key = tuple(json.loads(path))
+            stamps.setdefault(key, []).append(VersionStamp.model_validate_json(stamp))
+        return run[0], stamps
 
 
 class _Answers:
