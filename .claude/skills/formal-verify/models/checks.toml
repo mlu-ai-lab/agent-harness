@@ -9,8 +9,8 @@
 "contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
 "contract/fence.py" = "b6069ddeffd6222c14e0a2599ad512dd0ae2f608ee1bdb3090e5375ede37c5c0"
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
-"ports/postgres.py" = "fa8f1e4758cb4c0aab7d87dfea650d1e0e6dbf0d3c5d828436016b8cfbf1f7e8"
-"contract/sqlite.py" = "e2e4ecc0ef6f3f2a5428895434a7c159a578d267dab061f595ad9f63e252fed8"
+"ports/postgres.py" = "6b47df2f3a96b91259568e73c51987cb638a95d4d9c5971ab4e9f685014d3f22"
+"contract/sqlite.py" = "948d614f115deebafb7d2db7e63001b2dfb43710915f36d10053e9e86bb7bb4c"
 "kernel/agent.py" = "2988a0383502c7f570046388bd653d635a06ce6c8a7832c3bb4a075f74a8e98e"
 "kernel/subagents.py" = "81ede9fca4f06b8ff0d9d532a949e8f33037b4787472edbb49e62fcb560b194e"
 "kernel/steps.py" = "06756cd1770ad742b687db4776f3462df99a27fd1c8b250fa4997cea89580357"
@@ -18,7 +18,7 @@
 "kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
 "kernel/ids.py" = "fe60cbd4ff7e4eed77bb888d3f98e8558dc78fc27f14e27cb04ce59b5b21f1e1"
 "runtimes/plain.py" = "063d0cb178d51067274950d620d6dae759510bebe6fd74ba4dbfdcdf54c3aa03"
-"runtimes/langgraph.py" = "1e4c0b13b1dff51fdc8e6eb56403628cfbc7661ad021287ec6701cc72ab3b04c"
+"runtimes/langgraph.py" = "fc6f7b7fe0e0012a9bf085ceae62acc025b40476806c8c93e2f45217b8fbf38e"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]
@@ -163,6 +163,16 @@ code = "contract/sqlite.py or ports/postgres.py fenced_transaction (or a saver's
 check = "ledger-lock-lost"
 breaks = "StaleFenceNeverWrites"
 edits = [['Current(e) == Tokens => ~Stale(e)', 'Current(e) == TRUE']]
+
+[[mutant]]
+name = "checkpoint-skips-token"
+code = "runtimes/langgraph.py _SQLiteSaver.cursor or _PostgresSaver._cursor: save a step's result without the fenced transaction"
+check = "ledger-lock-lost"
+breaks = "StaleFenceNeverWrites"
+edits = [['''Save(e) ==
+    /\ pc[e] = "return"
+    /\ Current(e)''', '''Save(e) ==
+    /\ pc[e] = "return"''']]
 
 [[mutant]]
 name = "ledger-read-unfenced"
