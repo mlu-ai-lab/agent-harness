@@ -1,4 +1,5 @@
-"""Version stamps (K9, ADR 0025, ADR 0038): what each agent ran on, recorded at its start.
+"""Version stamps (K9, ADR 0025, ADR 0038, ADR 0043): what each agent ran on,
+recorded at its start.
 
 A paused or crashed run never silently switches version: on resume the host
 stamps the current code and compares it with the recorded stamp.
@@ -13,11 +14,19 @@ state is stored in the version its stamp records, for `upgrades` to lift.
 import json
 from collections.abc import Sequence
 from hashlib import sha256
+from typing import Literal
 
 from pydantic import BaseModel, JsonValue
 
 from kernel.agent import Agent, load_state
 from kernel.brain import Pins
+
+
+class ToolPolicy(BaseModel):
+    """What a tool's spec says about running it, beyond its schema (ADR 0043)."""
+
+    risk: Literal["read", "write", "irreversible"]
+    requires_approval: bool
 
 
 class VersionStamp(BaseModel):
@@ -27,6 +36,9 @@ class VersionStamp(BaseModel):
     tool_schemas: dict[str, str]  # tool name -> sha256 of its canonical input schema
     skills: dict[str, str]  # skill name -> pinned version (C3)
     state_version: int
+    # None in a stamp saved before ADR 0043, which didn't record them.
+    tool_policies: dict[str, ToolPolicy] | None = None
+    answer_schema: str | None = None  # sha256 of final_answer's schema; "" without
 
 
 class VersionChanged(Exception):
@@ -51,9 +63,11 @@ def started(agent: Agent, task: str, pins: Pins) -> Started:
 
 
 def stamp(agent: Agent, pins: Pins) -> VersionStamp:
-    """`agent`'s stamp under `pins`; prompt_hash and model come from the brain's
-    optional `prompt_hash` and `model` ("" and None without them)."""
+    """`agent`'s stamp under `pins`; prompt_hash, model and answer_schema come
+    from the brain's optional `prompt_hash`, `model` and `answer_schema` ("",
+    None and "" without them)."""
     brain = agent.brain
+    answer = getattr(brain, "answer_schema", None)
     return VersionStamp(
         agent=brain.name,
         prompt_hash=getattr(brain, "prompt_hash", ""),
@@ -63,6 +77,13 @@ def stamp(agent: Agent, pins: Pins) -> VersionStamp:
         },
         skills={name: pin.version for name, pin in pins.skills.items()},
         state_version=brain.State.model_fields["v"].default,
+        tool_policies={
+            tool.name: ToolPolicy(
+                risk=tool.risk, requires_approval=tool.requires_approval
+            )
+            for tool in brain.tools
+        },
+        answer_schema="" if answer is None else schema_hash(answer),
     )
 
 

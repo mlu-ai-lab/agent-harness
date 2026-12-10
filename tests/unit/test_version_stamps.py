@@ -12,7 +12,8 @@ from pydantic import BaseModel
 from agents.harness import Harness
 from agents.toolloop import ToolLoopBrain
 from contract.approvals import ApprovalsExtension
-from contract.sqlite import SQLiteApprovalStore
+from contract.ledger import LedgerExtension
+from contract.sqlite import SQLiteApprovalStore, SQLiteLedgerStore
 from kernel.agent import make_agent
 from kernel.brain import Pins, SkillPin
 from kernel.effects import Decision, RunAgent
@@ -150,13 +151,21 @@ def approve(paused):
     }
 
 
+def ledgered(root):
+    """Approvals and a ledger: a write tool needs one (invariant 9)."""
+    database = root / "harness.sqlite"
+    return [
+        ApprovalsExtension(SQLiteApprovalStore(database)),
+        LedgerExtension(SQLiteLedgerStore(database)),
+    ]
+
+
 def langgraph(root, brains):
-    approvals = ApprovalsExtension(SQLiteApprovalStore(root / "harness.sqlite"))
     return host(
         root,
         brains,
         runtime="langgraph",
-        extensions=[approvals],
+        extensions=ledgered(root),
         validator=JsonSchemaValidator(),
     )
 
@@ -288,10 +297,12 @@ class Detailed(BaseModel):
     figures: list[int]
 
 
-def test_a_stamp_records_each_tools_risk_and_approval_and_the_answer_schema():
+def test_a_stamp_records_each_tools_risk_and_approval_and_the_answer_schema(
+    tmp_path,
+):
     write = spec("send", risk="write", requires_approval=True)
     brain = ToolLoopBrain("lead", "p", [write, spec("look")], output=Report)
-    stamped = stamp(make_agent(brain), Pins())
+    stamped = stamp(make_agent(brain, extensions=ledgered(tmp_path)), Pins())
     assert stamped.tool_policies == {
         "send": ToolPolicy(risk="write", requires_approval=True),
         "look": ToolPolicy(risk="read", requires_approval=False),
@@ -386,7 +397,9 @@ def rewrite_stamps(database, change):
 
 
 def before_0043(saved):
-    return {k: v for k, v in saved.items() if k not in ("tool_policies", "answer_schema")}
+    return {
+        k: v for k, v in saved.items() if k not in ("tool_policies", "answer_schema")
+    }
 
 
 async def test_a_run_stamped_before_policies_were_stamped_needs_accepting(tmp_path):
