@@ -23,6 +23,7 @@ An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
 from `harness.registry` yourself, is the escape hatch.
 """
 
+import contextlib
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -74,11 +75,14 @@ from ports.jsonschema import JsonSchemaValidator
 from ports.replay import (
     Diverged,
     RecordedHuman,
+    RecordedPins,
     Recorder,
     ReplayModel,
     ReplayReport,
     ReplayTools,
+    divergences,
     live_calls,
+    metered_human,
     metered_model,
     metered_tools,
 )
@@ -196,7 +200,7 @@ class Harness:
             runtime,
             model=metered_model(model),
             tools=metered_tools(self.tool_port),
-            human=human,
+            human=metered_human(human),
             observers=[*observers, self._recorder],
         )
 
@@ -208,6 +212,7 @@ class Harness:
         tools: ToolPort,
         human: HumanPort | None,
         observers: Sequence[Observer],
+        pinner: Pinner | None = None,
     ) -> Host:
         """The host for `runtime` over this harness's registry and stores."""
         if runtime == "plain":
@@ -217,6 +222,8 @@ class Harness:
         else:
             raise ValueError(f"Unknown runtime {runtime!r}: plain or langgraph")
         library = self._library
+        if pinner is None and library is not None:
+            pinner = Pinner(library, SQLitePinStore(self.database))
         return host_class(
             self.registry,
             model=model,
@@ -224,7 +231,7 @@ class Harness:
             human=human,
             sink=AgUiSink(self.outbox),
             validator=JsonSchemaValidator(),
-            pinner=Pinner(library, SQLitePinStore(self.database)) if library else None,
+            pinner=pinner,
             attempts=SQLiteAttemptStore(self.database),
             observers=observers,
             database=self.database,
@@ -309,6 +316,7 @@ class Harness:
         with (
             tempfile.TemporaryDirectory(prefix="harness-replay-") as scratch,
             live_calls() as counted,
+            divergences() as first_divergence,
         ):
             replica = Harness(
                 sources,
@@ -319,19 +327,35 @@ class Harness:
                 skills=self._skill_sources,
                 run_step_budget=self.registry.run_step_budget,
             )
+            pinner = None
+            if replica._library is not None:
+                pinner = RecordedPins(
+                    replica._library,
+                    SQLitePinStore(replica.database),
+                    recorded=SQLitePinStore(self.database),
+                    thread_id=started.thread_id,
+                    run_id=run_id,
+                )
             host = replica._host(
-                "plain", model=model, tools=tools, human=human, observers=()
+                "plain",
+                model=model,
+                tools=tools,
+                human=human,
+                observers=(),
+                pinner=pinner,
             )
-            try:
+            status = None
+            with contextlib.suppress(Diverged):
                 status = await host.start(
                     str(uuid4()),
                     started.agent,
                     started.task,
                     max_cost_usd=started.max_cost_usd,
                 )
-            except Diverged as diverged:
+            diverged = first_divergence()
+            if diverged is not None:
                 return ReplayReport(
-                    result=None, first_divergence=diverged.path, live_calls=counted()
+                    result=None, first_divergence=diverged, live_calls=counted()
                 )
         if not isinstance(status, Finished):
             raise AssertionError("PlainHost never pauses")

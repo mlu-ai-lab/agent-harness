@@ -13,12 +13,14 @@ run recorded for it. `live_calls` counts the calls that reach a live port while
 a replay runs; `metered_model` and `metered_tools` are the live ports' counters.
 """
 
+import re
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 
 from pydantic import BaseModel, JsonValue
 
+from contract.pinning import Pinner, PinStore, SkillCatalogue
 from contract.recording import (
     RecordedDecision,
     RecordedRun,
@@ -28,6 +30,7 @@ from contract.recording import (
     model_request_hash,
     tool_request_hash,
 )
+from kernel.brain import Pins
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -41,6 +44,7 @@ from kernel.effects import (
     ToolFailure,
     Usage,
 )
+from kernel.ids import RunScope
 from kernel.observer import EffectContext, Observer, RunInfo
 from kernel.ports import (
     HumanPort,
@@ -56,6 +60,10 @@ from kernel.ports import (
 _STARTING: ContextVar[tuple[str, float | None] | None] = ContextVar(
     "harness_recorder_starting", default=None
 )
+# The paths at which the replay running in this context diverged, if any.
+_DIVERGED: ContextVar[list[tuple[str, ...]] | None] = ContextVar(
+    "harness_replay_diverged", default=None
+)
 # The live-call counter of the replay running in this context, if any.
 _METER: ContextVar[list[int] | None] = ContextVar("harness_replay_meter", default=None)
 
@@ -66,6 +74,39 @@ class Diverged(BaseException):
     def __init__(self, path: tuple[str, ...], why: str):
         super().__init__(f"{'/'.join(path)}: {why}")
         self.path = path
+
+
+def _diverged(path: tuple[str, ...], why: str) -> Diverged:
+    """The divergence at `path`, noted for `divergences` before it is raised."""
+    seen = _DIVERGED.get()
+    if seen is not None:
+        seen.append(path)
+    return Diverged(path, why)
+
+
+@contextmanager
+def divergences() -> Generator[Callable[[], tuple[str, ...] | None]]:
+    """The first divergence a replay port raised in this context, in listed order.
+
+    Every divergence counts, also one the run never saw: a sibling listed earlier
+    can end the batch with a recorded `ModelFailure`, and a sub-agent's failure
+    reaches its parent as a result, so the run can finish past a divergence.
+    """
+    seen: list[tuple[str, ...]] = []
+    token = _DIVERGED.set(seen)
+    try:
+        yield lambda: min(seen, key=_position, default=None)
+    finally:
+        _DIVERGED.reset(token)
+
+
+def _position(path: tuple[str, ...]) -> tuple[tuple[int, ...], ...]:
+    """Where a path's effect stands in the run: turn, then listed index, per level.
+
+    Effect ids are positional (`llm:<turn>`, `tool:<turn>.<index>`,
+    `agent:<turn>.<index>`, `<tool id>/ask:<n>`), so their numbers order them.
+    """
+    return tuple(tuple(int(n) for n in re.findall(r"\d+", part)) for part in path)
 
 
 class Recorder(Observer):
@@ -170,9 +211,9 @@ class _Served:
     ) -> EffectResult:
         recording = self.last.get(path)
         if recording is None or recording.kind != kind:
-            raise Diverged(path, f"no recorded {kind} call")
+            raise _diverged(path, f"no recorded {kind} call")
         if recording.request_hash != request_hash:
-            raise Diverged(path, f"the {kind} request differs from the recording")
+            raise _diverged(path, f"the {kind} request differs from the recording")
         return EffectResult.model_validate(recording.result)
 
 
@@ -235,11 +276,45 @@ class RecordedHuman(HumanPort):
             path = request.scope.path
             decision = self.decisions.get(path)
             if decision is None:
-                raise Diverged(path, "no recorded decision")
+                raise _diverged(path, "no recorded decision")
             if decision.args_hash != request.args_hash:
-                raise Diverged(path, "the decision was recorded for other arguments")
+                raise _diverged(path, "the decision was recorded for other arguments")
             answers[request.approval_id] = decision
         return answers
+
+
+class RecordedPins(Pinner):
+    """The replay's pin step: each agent reads the skills its recorded run pinned.
+
+    Pins hold every skill file, so a replay reads what the run read, whatever
+    changed on disk since (C3). A skill the recorded pin lacks, which only a
+    changed agent asks for, is pinned from the library as a new run would.
+    """
+
+    def __init__(
+        self,
+        library: SkillCatalogue,
+        store: PinStore,
+        *,
+        recorded: PinStore,
+        thread_id: str,
+        run_id: str,
+    ):
+        super().__init__(library, store)
+        self.recorded = recorded
+        self.source = RunScope(thread_id=thread_id, run_id=run_id, path=())
+
+    def pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
+        pinned = self.store.get(scope)
+        if pinned is not None:
+            return pinned
+        original = self.source.model_copy(update={"path": scope.path})
+        kept = (self.recorded.get(original) or Pins()).skills
+        added = self.library.snapshot([name for name in skills if name not in kept])
+        available = {**kept, **added.skills}
+        pins = Pins(skills={name: available[name] for name in skills})
+        self.store.put(scope, pins)
+        return self.store.get(scope) or pins
 
 
 class ReplayReport(BaseModel):
@@ -281,6 +356,20 @@ class _MeteredTools(ToolPort):
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         _tick()
         return await self.tools.run(call, ctx)
+
+
+class _MeteredHuman(HumanPort):
+    def __init__(self, human: HumanPort):
+        self.human = human
+
+    async def ask(self, requests: list[ApprovalRequest]) -> dict[str, Decision]:
+        _tick()
+        return await self.human.ask(requests)
+
+
+def metered_human(human: HumanPort | None) -> HumanPort | None:
+    """`human`, counted by the replay (if any) whose context each round runs in."""
+    return None if human is None else _MeteredHuman(human)
 
 
 def metered_model(model: ModelPort) -> ModelPort:

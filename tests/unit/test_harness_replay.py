@@ -8,7 +8,8 @@ import pytest
 from agents.harness import Harness
 from agents.tools import tool
 from contract.sqlite import SQLiteRecordingStore
-from kernel.effects import CallLLM, CallTool, RunAgent, ToolCall
+from features.skills import SkillSource
+from kernel.effects import CallLLM, CallTool, ModelFailure, RunAgent, ToolCall
 from kernel.pipeline import Stage
 from kernel.ports import Finished, Paused
 from ports.recording_observer import RecordingObserver
@@ -20,6 +21,7 @@ from tests.support import (
     ScriptBrain,
     ScriptedModel,
     response,
+    write_skill,
 )
 
 TASK = "Publish the signups report."
@@ -310,3 +312,85 @@ async def test_a_harness_replays_the_agent_files_it_read(tmp_path):
     assert report == ReplayReport(
         result=done.result, first_divergence=None, live_calls=0
     )
+
+
+async def test_a_replay_reads_the_skills_the_run_pinned(tmp_path):
+    """A skill edited on disk after the run doesn't change what the replay reads."""
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    (agents / "lead.md").write_text(
+        "---\ndescription: Decomposes metrics\nmodel: model-a\nskills: [funnel]\n"
+        "---\nYou decompose metrics.\n"
+    )
+    write_skill(tmp_path, body="Split by channel.")
+    script = {
+        ("llm:0",): response(calls=[("c0", "read_skill", {"name": "funnel"})]),
+        ("llm:1",): response(calls=[("c1", "final_answer", {"answer": "By channel."})]),
+    }
+    options = {
+        "skills": [SkillSource(path=tmp_path / "skills" / "trusted", trusted=True)],
+        "home": tmp_path / ".harness",
+    }
+    done = await Harness.from_dir(agents, model=ScriptedModel(script), **options).run(
+        "lead", TASK
+    )
+    assert isinstance(done, Finished) and done.result.status == "done"
+    write_skill(tmp_path, "v2", body="Split by country.")
+    report = await Harness.from_dir(agents, model=RaisingModel(), **options).replay(
+        done.run_id
+    )
+    assert report == ReplayReport(
+        result=done.result, first_divergence=None, live_calls=0
+    )
+
+
+async def test_a_divergence_is_reported_when_a_recorded_failure_ends_the_run(
+    tmp_path,
+):
+    """An earlier sibling's recorded ModelFailure fails the batch first; the
+    later sibling's divergence is still the replay's answer."""
+
+    def brain(value):
+        return ScriptBrain(
+            [
+                [
+                    CallLLM(effect_id="llm:0", messages=["hi"]),
+                    CallTool(
+                        effect_id="tool:0.1",
+                        call=ToolCall(id="c", name="echo", args={"value": value}),
+                    ),
+                ]
+            ],
+            name="lead",
+            tools=[echo],
+        )
+
+    model = ScriptedModel({("llm:0",): ModelFailure("permanent", "provider down")})
+    options = {"tools": [echo], "home": tmp_path / "h"}
+    recorded = await Harness([brain("a")], model=model, **options).run("lead", TASK)
+    assert isinstance(recorded, Finished) and recorded.result.status == "failed"
+    again = Harness([brain("a")], model=RaisingModel(), **options)
+    assert (await again.replay(recorded.run_id)).result == recorded.result
+    report = await again.replay(recorded.run_id, change=[brain("b")])
+    assert report == ReplayReport(
+        result=None, first_divergence=("tool:0.1",), live_calls=0
+    )
+
+
+async def test_a_replay_counts_a_call_that_reaches_the_live_human(tmp_path):
+    """The live human port is metered like the model and tools: a replay that
+    reached it would count it rather than hide it."""
+    from ports.replay import live_calls
+
+    human = AutoHuman()
+    harness = Harness.from_dir(
+        folder(tmp_path),
+        model=ScriptedModel(SCRIPT),
+        tools=tools(),
+        human=human,
+        home=tmp_path / ".harness",
+    )
+    with live_calls() as counted:
+        await harness.run("lead", TASK)
+    assert len(human.requests) == 1
+    assert counted() == 6  # three model calls, two tool calls, one human round
