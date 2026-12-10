@@ -5,8 +5,9 @@
 
 `Harness` is a composition root. It loads markdown agent files, builds each agent
 with `make_agent` and `build_registry`, and builds one host with its stores on one
-backend: SQLite under `home`, or the Postgres database `database` names. The only choices it makes are which extensions each agent gets and
-which stores and host to build. Everything it builds is public (`registry`,
+backend: SQLite under `home`, or the Postgres database `database` names. The
+only choices it makes are which extensions each agent gets and which stores and
+host to build. Everything it builds is public (`registry`,
 `tool_port`, `host`, `outbox`, `database`), and `explain()` prints it.
 
 For an agent it builds (a markdown file or a bare Brain), the layer adds each of
