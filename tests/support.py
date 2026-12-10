@@ -473,7 +473,8 @@ def stub_xfail(owner):
 
 
 class FakeCredentials:
-    """A CredentialResolver (K6) with a sentinel secret per name; logs each lookup.
+    """A CredentialResolver (K6) with a sentinel secret per handle and name; logs
+    each lookup.
 
     `missing` names have no secret: `resolve` raises CredentialMissing for them.
     """
@@ -483,8 +484,8 @@ class FakeCredentials:
         self.lookups = []  # (handle ref or None, name)
 
     @staticmethod
-    def sentinel(name):
-        return f"SENTINEL-SECRET-{name}-7f3a9c"
+    def sentinel(name, ref=None):
+        return f"SENTINEL-SECRET-{ref}-{name}-7f3a9c"
 
     async def resolve(self, handle, name):
         from pydantic import SecretStr
@@ -494,8 +495,9 @@ class FakeCredentials:
         ref = None if handle is None else handle.ref
         self.lookups.append((ref, name))
         if name in self.missing:
-            raise CredentialMissing(f"no secret {name!r} for {ref!r}")
-        return SecretStr(self.sentinel(name))
+            # Names neither: the harness's failure must name the handle and name.
+            raise CredentialMissing("no such secret")
+        return SecretStr(self.sentinel(name, ref))
 
 
 @dataclass

@@ -4,7 +4,11 @@ from collections import Counter
 import pytest
 
 from tests.scenario import ANSWER
-from tests.support import ExecutionLog, run_process
+from tests.support import ExecutionLog, backends, run_process
+
+# The catalogue runs on SQLite and on Postgres (M1b, ADR 0046): `crash_runner`
+# runs every step on `tmp_stores`' backend.
+pytestmark = pytest.mark.parametrize("tmp_stores", backends("#97"), indirect=True)
 
 
 def status(result):
@@ -23,6 +27,7 @@ def assert_answer(result, answer=ANSWER):
 
 
 def baseline(folder):
+    """The SQLite run's execution counts, the reference for either backend."""
     run_process(folder, "init")
     run_process(folder, "start")
     _, result = run_process(folder, "approve")
@@ -144,13 +149,14 @@ def test_X6_events_written_before_checkpoint_are_seen_once(
     stream_checker(done["events"], finished=2, dangling=1)
 
 
-def test_X9_run_id_persisted_before_first_effect(tmp_path, crash_runner, fake_service):
+def test_X9_run_id_persisted_before_first_effect(
+    tmp_path, crash_runner, fake_service, tmp_stores
+):
     crash_runner("init")
     assert crash_runner("start", crash="after_start")[0] == 9
     from contract.outbox import Outbox
-    from contract.sqlite import SQLiteOutboxStore
 
-    events = Outbox(SQLiteOutboxStore(tmp_path / "harness.sqlite")).read()
+    events = Outbox(tmp_stores.events).read()
     start = next(e for e in events if e["type"] == "RUN_STARTED")
     run_id = start["runId"].rsplit(".", 1)[0]
     _, paused = crash_runner("resume")

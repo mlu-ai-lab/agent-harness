@@ -103,10 +103,13 @@ async def test_fake_credentials_log_each_lookup(fake_credentials):
 
     handle = CredentialsHandle(ref="user:42")
     secret = await fake_credentials.resolve(handle, "token")
-    assert secret.get_secret_value() == fake_credentials.sentinel("token")
-    assert fake_credentials.sentinel("token") not in repr(secret)
+    assert secret.get_secret_value() == fake_credentials.sentinel("token", "user:42")
+    assert "SENTINEL" not in repr(secret)
+    assert fake_credentials.sentinel("token") != fake_credentials.sentinel(
+        "token", "user:42"
+    )
     fake_credentials.missing.add("other")
-    with pytest.raises(CredentialMissing, match="user:42"):
+    with pytest.raises(CredentialMissing):
         await fake_credentials.resolve(handle, "other")
     assert fake_credentials.lookups == [("user:42", "token"), ("user:42", "other")]
 
