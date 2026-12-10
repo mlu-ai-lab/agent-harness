@@ -11,7 +11,7 @@ dependencies = [
     "ag-ui-protocol==1.0.0",
     "pyyaml>=6",
     "jsonschema==4.26.0",
-    "pydantic-ai-slim==2.61.0",
+    "pydantic-ai-slim[openai]==2.61.0",  # openai: the Ollama provider (#54)
     "anthropic[vertex]==2.3.0",
     "genai-prices==0.1.13",
     # M1b (ADR 0046–0048): each is imported only in its adapter (G2).
