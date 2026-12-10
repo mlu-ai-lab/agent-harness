@@ -8,6 +8,7 @@
 (* Code this model follows (see SKILL.md for the coverage record):         *)
 (*   contract/outbox.py    Outbox.emit, outbox_key                         *)
 (*   contract/sqlite.py    SQLiteOutboxStore.append/read                   *)
+(*   ports/postgres.py     PostgresOutboxStore.append/read                 *)
 (*   kernel/events.py      event_key, Events (which kinds carry a segment) *)
 (*   kernel/steps.py       ToolStep/ModelStep/AgentStep write inside steps *)
 (*   runtimes/langgraph.py _Segments, the entrypoint (RUN_STARTED/FINISHED)*)
@@ -15,8 +16,9 @@
 (*                                                                         *)
 (* One action = one atomic thing in the code. `append` is two: its         *)
 (* BEGIN IMMEDIATE transaction looks the key up and inserts (Alloc), then  *)
-(* commits (Commit); SQLite's write lock is held in between. A read is one *)
-(* SELECT over committed rows.                                             *)
+(* commits (Commit); SQLite's write lock is held in between. On Postgres   *)
+(* the transaction's LOCK TABLE outbox IN EXCLUSIVE MODE is that lock, and *)
+(* a new row takes MAX(seq) + 1. A read is one SELECT over committed rows. *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 

@@ -7,6 +7,7 @@
 (* Code this model follows (see SKILL.md for the coverage record):         *)
 (*   contract/ledger.py   _LedgeredTools.run, _LedgeredTools._claim        *)
 (*   contract/sqlite.py   SQLiteLedgerStore.get/start/finish/clear         *)
+(*   ports/postgres.py    PostgresLedgerStore.get/start/finish/clear       *)
 (*   kernel/steps.py      ToolStep.run, _Boundary.run, _Boundary._once     *)
 (*   runtimes/langgraph.py _Fence.hold, LangGraphHost.start/resume         *)
 (*   prd.md               "Durable step" (section 3), C1, K5               *)

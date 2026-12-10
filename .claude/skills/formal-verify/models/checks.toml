@@ -8,6 +8,7 @@
 [coverage]
 "contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
+"ports/postgres.py" = "8f2492765f4c3b0c1a21280d798eed28b508d4b907ac219e8f5e6dec0379b2ad"
 "contract/sqlite.py" = "d7f942859c90013a4f5e0a78fa8adf44e82aeaa190af8dda15d4eda019451c50"
 "kernel/agent.py" = "23b54108264594c967dc9b3f8691b8c3b01bd93b42ec15dd7e13167003dc9c89"
 "kernel/subagents.py" = "81ede9fca4f06b8ff0d9d532a949e8f33037b4787472edbb49e62fcb560b194e"
@@ -123,7 +124,7 @@ edits = [['IF o.kind = "retryable" /\ o.ns /\ tries[e] + 1 < maxAttempts', 'IF o
 
 [[mutant]]
 name = "start-overwrites"
-code = "contract/sqlite.py SQLiteLedgerStore.start: INSERT OR REPLACE, so start never raises KeyError and two workers both claim"
+code = "contract/sqlite.py SQLiteLedgerStore.start (or ports/postgres.py PostgresLedgerStore.start): INSERT OR REPLACE or an upsert, so start never raises KeyError and two workers both claim"
 check = "ledger-unfenced"
 breaks = "AtMostOnce"
 edits = [['''/\ IF ledger.status = "absent"
@@ -132,7 +133,7 @@ edits = [['''/\ IF ledger.status = "absent"
 
 [[mutant]]
 name = "finish-overwrites-done"
-code = "contract/sqlite.py SQLiteLedgerStore.finish: drop `AND status='started'`, so a late finish overwrites a done row"
+code = "contract/sqlite.py SQLiteLedgerStore.finish (or its Postgres twin): drop `AND status='started'`, so a late finish overwrites a done row"
 check = "ledger-unfenced"
 breaks = "DoneIsFinal"
 edits = [['''/\ ledger' = IF ledger.status = "started"
@@ -157,7 +158,7 @@ edits = [['''    /\ Fence => holder = 0''', '''    /\ TRUE''']]
 
 [[mutant]]
 name = "append-without-write-lock"
-code = "contract/sqlite.py SQLiteOutboxStore.append: take the number outside one write transaction and commit later (a Postgres sequence with concurrent writers, M1)"
+code = "contract/sqlite.py SQLiteOutboxStore.append (or ports/postgres.py PostgresOutboxStore.append without its LOCK TABLE, or numbered by a Postgres sequence): take the number outside one write lock and commit later"
 check = "outbox"
 breaks = "NoneMissed"
 edits = [['''    /\ w \notin holding
