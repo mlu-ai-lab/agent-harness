@@ -9,14 +9,14 @@
 "contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
 "contract/sqlite.py" = "885d1ffe4ef4b7fa64b2b6087d7e85dfb53171c07b947ff5f259ef004ae6a868"
-"kernel/agent.py" = "d5fa0b85fe13d7453f5472d55c4254a61e248b08af9f34b66cb191f93398abbe"
+"kernel/agent.py" = "b84436f6cd6116af2ba900f9fcf21c448648eea031786acb22bf41e480289f42"
 "kernel/subagents.py" = "81ede9fca4f06b8ff0d9d532a949e8f33037b4787472edbb49e62fcb560b194e"
 "kernel/steps.py" = "2233410a479bb01f07359d66385a37b8fda721fb0170b69ff7ae9a093dda07fb"
 "kernel/effects.py" = "41699e75d594c32df6513fd0f76a7e4c6f5f6c5077af2f1b7dbb4457d668b773"
 "kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
 "kernel/ids.py" = "fe60cbd4ff7e4eed77bb888d3f98e8558dc78fc27f14e27cb04ce59b5b21f1e1"
 "runtimes/plain.py" = "d05c0ab1fced1652babda80cb413c94d7de985fe691247fa23a2cf3f0778ef97"
-"runtimes/langgraph.py" = "de71f4f75b024b0148db3c9b54fae0f595c81435632d29a8a9dd41e12ae1125c"
+"runtimes/langgraph.py" = "03862eadcc54fa8cb603a60942970d8bf25369c76f4657d470f26414c31bd60a"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]

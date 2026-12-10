@@ -2,7 +2,7 @@
 
 python -m tests.unit.langgraph_driver <folder> <scenario> <start|resume|resume-accept> [answers]
 
-`answers` is JSON keyed by interrupt id. Prints one JSON line: the run status, or
+`answers` is JSON keyed by approval id. Prints one JSON line: the run status, or
 the error a host call raised. `CRASH_AT=<label>` kills the process (exit 9) where
 a double calls `crash_at(label)`.
 """

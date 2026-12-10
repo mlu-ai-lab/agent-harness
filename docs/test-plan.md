@@ -84,7 +84,7 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | U24 | A typed `Decision` is required at resume: an invalid answer is rejected and the approval asked again; effect results that aren't JSON-serialisable are rejected; a non-JSON result after the side effect ran is stored in the ledger as done with an error and never re-run | C2, R1, K1, C1 | new |
 | U25 | A brain can't bypass the pipeline: a custom brain that emits `CallTool` for an approval-gated tool still pauses for approval, and one that emits an unknown tool name gets `invalid_args`, with no change to the brain | K7 | new |
 | U26 | The scripted model repeats tool call id `call_0` on every turn: no ledger hit or approval carries over between turns | K1, C1, C2 | new |
-| U27 | Two approval-gated calls in one batch (and in two parallel sub-agents) come out as one pause; a partial answer applies by interrupt id and the unanswered one is asked again | C2, K3 | new |
+| U27 | Two approval-gated calls in one batch (and in two parallel sub-agents) come out as one pause; a partial answer applies by approval id and the unanswered one is asked again | C2, K3 | new |
 | U28 | An answer that arrives after `expires_at` is stale and the approval is asked again; a recorded decision still executes after expiry | C2 | new |
 | U29 | `build_registry` rejects a delegation cycle and a delegate to an unregistered agent | K4 | new |
 | U30 | `Host.start` on a thread that has a paused run raises | Host | new |

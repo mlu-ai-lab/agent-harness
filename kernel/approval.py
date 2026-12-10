@@ -35,9 +35,10 @@ def args_hash(tool: str, args: dict[str, JsonValue]) -> str:
     return sha256(encoded).hexdigest()
 
 
-def review(
-    request: ApprovalRequest, decision: Decision
-) -> Literal["approved", "denied", "stale"]:
+type ReviewOutcome = Literal["approved", "denied", "stale"]
+
+
+def review(request: ApprovalRequest, decision: Decision) -> ReviewOutcome:
     """A decision only counts for the exact arguments it was shown (invariant 7)."""
     if decision.args_hash != request.args_hash:
         return "stale"

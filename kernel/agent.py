@@ -361,9 +361,9 @@ class _Gate(Runtime):
                 request = effect.request.model_copy(update={"scope": scope})
                 effect = effect.model_copy(update={"request": request})
             first.append(effect)
-        interrupts = [e.request.approval_id for e in first if isinstance(e, AskHuman)]
-        if len(set(interrupts)) != len(interrupts):  # answers apply by interrupt id
-            raise BrainError(f"Duplicate interrupt ids in one batch: {interrupts}")
+        approval_ids = [e.request.approval_id for e in first if isinstance(e, AskHuman)]
+        if len(set(approval_ids)) != len(approval_ids):  # answers apply by approval id
+            raise BrainError(f"Duplicate approval ids in one batch: {approval_ids}")
         answers = {r.effect_id: r for r in await run_batch(first, self)}
         approved: list[CallTool] = []
         while held:
@@ -371,10 +371,12 @@ class _Gate(Runtime):
             for effect_id, (effect, number, request) in held.items():
                 answer = answers.pop(ask_id(effect.effect_id, number))
                 decision = _decision(answer)
-                verdict = "stale" if decision is None else review(request, decision)
-                if verdict == "approved":
+                review_outcome = (
+                    "stale" if decision is None else review(request, decision)
+                )
+                if review_outcome == "approved":
                     approved.append(effect)
-                elif verdict == "denied" and decision is not None:
+                elif review_outcome == "denied" and decision is not None:
                     results[effect_id] = _denial(effect, decision)
                     self._settled(effect, results[effect_id])
                 else:
@@ -392,7 +394,7 @@ class _Gate(Runtime):
     def _request(self, effect: CallTool, number: int, reason: str) -> ApprovalRequest:
         """The question for one exact call, bound to its arguments and run scope.
 
-        The interrupt id is `<tool effect path>/ask:<n>`: `<tool effect id>/ask:<n>`
+        The approval id is `<tool effect path>/ask:<n>`: `<tool effect id>/ask:<n>`
         for the root agent (K7), and unique across parallel sub-agents.
         """
         call = effect.call
