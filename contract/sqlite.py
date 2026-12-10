@@ -45,6 +45,7 @@ class _Store:
 
 
 def connect(path: Path) -> sqlite3.Connection:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)  # a new home or thread folder
     db = sqlite3.connect(path, timeout=30, isolation_level=None)
     db.execute("PRAGMA busy_timeout=30000")
     deadline = time.monotonic() + 30

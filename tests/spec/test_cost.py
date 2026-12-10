@@ -76,7 +76,6 @@ def total(*usages):
     return sum(usages, Usage())
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#49")
 @pytest.mark.parametrize("runtime", ["plain", "langgraph"])
 async def test_U39_usage_reaches_the_result_and_the_observer(tmp_path, runtime):
     expected = total(USAGE, USAGE, USAGE, USAGE)
@@ -116,7 +115,6 @@ async def test_U39_usage_reaches_the_result_and_the_observer(tmp_path, runtime):
     ]
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#49")
 async def test_U39_a_resumed_run_counts_the_same(tmp_path):
     expected = total(USAGE, USAGE)
     script = {("llm:0",): response(calls=[("call_0", "send", {"value": "x"})])}
@@ -133,7 +131,6 @@ async def test_U39_a_resumed_run_counts_the_same(tmp_path):
     assert done.result.usage == expected
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#49")
 @pytest.mark.parametrize("runtime", ["plain", "langgraph"])
 async def test_U40_a_spent_cap_stops_before_the_next_model_call(tmp_path, runtime):
     script = {
@@ -152,7 +149,6 @@ async def test_U40_a_spent_cap_stops_before_the_next_model_call(tmp_path, runtim
     assert [r.path for r in h.model.requests] == [("llm:0",), ("llm:1",)]
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#49")
 @pytest.mark.parametrize("runtime", ["plain", "langgraph"])
 async def test_U40_sub_agents_share_the_cap(tmp_path, runtime):
     # Cap 0.04 at 0.01 a call. The first child starts with 0.03 left and needs one
@@ -199,7 +195,6 @@ async def test_U40_sub_agents_share_the_cap(tmp_path, runtime):
     ]
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#49")
 @pytest.mark.parametrize(("agent_cap", "run_cap"), [(0.02, 0.05), (0.05, 0.02)])
 async def test_U40_the_tighter_cap_applies(tmp_path, agent_cap, run_cap):
     script = {(f"llm:{i}",): record(str(i)) for i in range(5)}
@@ -210,7 +205,6 @@ async def test_U40_the_tighter_cap_applies(tmp_path, agent_cap, run_cap):
     assert len(h.model.requests) == 2
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#49")
 async def test_U40_a_model_with_no_price_fails_a_capped_run(tmp_path):
     script = {("llm:0",): response("hello", usage=UNPRICED), ("llm:1",): final("x")}
     h = build(tmp_path, [lead()], script)
@@ -228,7 +222,6 @@ def note(value: str) -> str:
     return "noted " + value
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#49")
 async def test_U40_a_replay_of_a_capped_run_stops_at_the_same_step(tmp_path):
     agents = tmp_path / "agents"
     agents.mkdir()

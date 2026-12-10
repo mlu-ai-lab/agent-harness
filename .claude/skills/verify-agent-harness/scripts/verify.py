@@ -725,6 +725,62 @@ def replay(run_id, variant, opts):
     return r.finish()
 
 
+def cost(run_id, variant, opts):
+    """A capped run with a sub-agent stops at its cap with its side effects listed;
+    its replay, in a fresh process, stops at the same step with no live call (K11)."""
+    r = Run(run_id, f"cost.{variant}")
+
+    def step(mode):
+        return r.step(mode, py(str(DRIVE), "cost", variant, str(r.scratch), mode))
+
+    code, ran = step("run")
+    if r.stub or not r.check("run exit 0", code == 0, code) or ran is None:
+        return r.finish()
+    s = (ran.get("status") or {}).get("result") or {}
+    r.check(
+        "stopped: cost budget spent",
+        (s.get("status"), s.get("error")) == ("stopped", "cost budget spent"),
+        s,
+    )
+    r.check(
+        "the run's cap (0.03) beat the agent's (0.05): three calls, no fourth",
+        ran.get("model_paths") == ["llm:0", "agent:0.1/llm:0", "agent:0.1/llm:1"],
+        ran.get("model_paths"),
+    )
+    usage = s.get("usage") or {}
+    r.check(
+        "usage sums the sub-agent's calls: 3 calls, 0.03",
+        usage.get("input") == 300 and str(usage.get("cost_usd")) == "0.03",
+        usage,
+    )
+    r.check(
+        "the stopped run lists both notes, the sub-agent's included",
+        s.get("side_effects")
+        == [
+            {"path": ["agent:0.1", "tool:0.0"], "tool": "note", "status": "done"},
+            {"path": ["tool:0.0"], "tool": "note", "status": "done"},
+        ],
+        s.get("side_effects"),
+    )
+    executions = Counter((r.scratch / "executions.log").read_text().splitlines())
+    code, again = step("replay")
+    if r.stub or not r.check("replay exit 0", code == 0, code) or again is None:
+        return r.finish()
+    r.check(
+        "the replay stops at the same step with the same result and no live call",
+        again.get("report") == {"result": s, "first_divergence": None, "live_calls": 0},
+        again.get("report"),
+    )
+    r.check("the replay never reached the model", again.get("model_requests") == 0)
+    after = Counter((r.scratch / "executions.log").read_text().splitlines())
+    r.check(
+        "no note was written again",
+        after == executions and after["tool note"] == 2,
+        dict(after),
+    )
+    return r.finish()
+
+
 def ledger_rows(scratch):
     db = scratch / "harness.sqlite"
     if not db.exists():
@@ -762,6 +818,7 @@ JOURNEYS = {
     "simple": (["plain", "langgraph"], simple("simple", check_simple)),
     "model": (["plain", "langgraph"], simple("model", check_model)),
     "replay": (["plain", "langgraph"], replay),
+    "cost": (["plain", "langgraph"], cost),
     "investigation": (["approve"], investigation),
 }
 

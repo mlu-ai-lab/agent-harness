@@ -16,6 +16,7 @@ pipeline (events come last, invariant 8), a sub-agent's start and end.
 import asyncio
 import json
 from collections.abc import Awaitable, Callable, Sequence
+from decimal import Decimal
 
 from pydantic import JsonValue
 
@@ -212,22 +213,38 @@ class AgentStep:
         self.listings = Pipeline(list(unique.values()))
 
     async def start(
-        self, agent: Agent, task: str, scope: RunScope, budget: int
+        self,
+        agent: Agent,
+        task: str,
+        scope: RunScope,
+        budget: int,
+        cost: Decimal | None = None,
     ) -> AgentResult:
-        """Run `agent` on `task` at `scope.path`: pin, stamp, then its own loop."""
+        """Run `agent` on `task` at `scope.path`: pin, stamp, then its own loop.
+
+        `cost` is the run's cost cap, or a child's share of it. A run that isn't
+        done lists the side effects that ran or are unknown under `scope.path`,
+        the root's too: the caller must see which irreversible actions already
+        ran (K4, ADR 0027, ADR 0040).
+        """
         pins = await self.pin(child_scope(scope, PIN), agent.brain.skills)
         first = await self.version(
             child_scope(scope, VERSION), lambda: started(agent, task, pins)
         )
-        return await run_agent(
+        result = await run_agent(
             agent,
             first.state,
             self.runtime(agent, scope),
             budget=budget,
+            cost=cost,
             validator=self.validator,
             scope=scope,
             events=self.events,
         )
+        if result.status == "done":
+            return result
+        listed = self.listings.side_effects(scope)
+        return result.model_copy(update={"side_effects": listed})
 
     async def run(
         self, effect: RunAgent, scope: RunScope, attempt: int, *, segment: int = 0
@@ -253,9 +270,10 @@ class AgentStep:
                 status="stopped", answer=None, steps=0, error="run step budget spent"
             )
         else:
-            result = await self.start(agent, effect.task, scope, effect.budget)
-        listed = [] if result.status == "done" else self.listings.side_effects(scope)
-        reported = outcome(effect.effect_id, result, listed)
+            result = await self.start(
+                agent, effect.task, scope, effect.budget, effect.cost
+            )
+        reported = outcome(effect.effect_id, result, result.side_effects)
         self.events.subagent_ended(scope, reported)
         self.observers.effect_finished(watch, effect, reported, Usage())
         return reported
