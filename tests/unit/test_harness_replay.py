@@ -7,13 +7,16 @@ import pytest
 
 from agents.harness import Harness
 from agents.tools import tool
-from contract.sqlite import SQLiteRecordingStore
+from contract.ledger import LedgerExtension
+from contract.sqlite import SQLiteLedgerStore, SQLiteRecordingStore
 from features.skills import SkillSource
 from kernel.effects import CallLLM, CallTool, ModelFailure, RunAgent, ToolCall
-from kernel.pipeline import Stage
+from kernel.pipeline import Allow, Block, Stage
 from kernel.ports import Finished, Paused
+from ports.jsonschema import JsonSchemaValidator
 from ports.recording_observer import RecordingObserver
-from ports.replay import ReplayReport
+from ports.replay import Recorder, ReplayReport
+from runtimes.plain import PlainHost
 from tests.support import (
     AutoHuman,
     LiveCall,
@@ -394,3 +397,180 @@ async def test_a_replay_counts_a_call_that_reaches_the_live_human(tmp_path):
         await harness.run("lead", TASK)
     assert len(human.requests) == 1
     assert counted() == 6  # three model calls, two tool calls, one human round
+
+
+# Questions asked again (#70) ------------------------------------------------------
+
+
+class StaleFirst(AutoHuman):
+    """Answers the first round for other arguments, so the kernel asks again."""
+
+    async def ask(self, requests):
+        first = not self.requests
+        answers = await super().ask(requests)
+        if first:
+            return {
+                key: decision.model_copy(update={"args_hash": "other arguments"})
+                for key, decision in answers.items()
+            }
+        return answers
+
+
+async def test_a_question_asked_again_after_a_stale_answer_replays_per_ask(tmp_path):
+    agents = folder(tmp_path)
+    human = StaleFirst()
+    done = await Harness.from_dir(
+        agents,
+        model=ScriptedModel(SCRIPT),
+        tools=tools(),
+        human=human,
+        home=tmp_path / ".harness",
+    ).run("lead", TASK)
+    asked = ["tool:1.0/ask:0", "tool:1.0/ask:1"]
+    assert [request.approval_id for request in human.requests] == asked
+    store = SQLiteRecordingStore(tmp_path / ".harness" / "harness.sqlite")
+    stale, answered = store.decisions(done.run_id)
+    assert [stale.approval_id, answered.approval_id] == asked
+    assert stale.decision is None and answered.decision is not None
+    report = await replayer(tmp_path, agents).replay(done.run_id)
+    assert report == ReplayReport(
+        result=done.result, first_divergence=None, live_calls=0
+    )
+
+
+# Runs started on a host (#71) -----------------------------------------------------
+
+
+@pytest.mark.parametrize("runtime", ["plain", "langgraph"])
+async def test_a_run_started_through_harness_host_replays(tmp_path, runtime):
+    agents = folder(tmp_path)
+    harness = Harness.from_dir(
+        agents,
+        model=ScriptedModel(SCRIPT),
+        tools=tools(),
+        human=AutoHuman() if runtime == "plain" else None,
+        runtime=runtime,
+        home=tmp_path / ".harness",
+    )
+    status = await harness.host.start("t1", "lead", TASK)
+    if isinstance(status, Paused):
+        answers = {r.approval_id: harness.approve(r, "mi") for r in status.requests}
+        status = await harness.resume(status, answers)
+    assert isinstance(status, Finished)
+    report = await replayer(tmp_path, agents).replay(status.run_id)
+    assert report == ReplayReport(
+        result=status.result, first_divergence=None, live_calls=0
+    )
+
+
+async def test_a_run_on_a_host_built_from_the_registry_replays(tmp_path):
+    agents = folder(tmp_path)
+    harness = Harness.from_dir(
+        agents, model=RaisingModel(), tools=tools(), home=tmp_path / ".harness"
+    )
+    host = PlainHost(
+        harness.registry,
+        model=ScriptedModel(SCRIPT),
+        tools=harness.tool_port,
+        human=AutoHuman(),
+        validator=JsonSchemaValidator(),
+        observers=[Recorder(SQLiteRecordingStore(harness.database))],
+    )
+    done = await host.start("t1", "lead", TASK, max_cost_usd=2.0)
+    started = SQLiteRecordingStore(harness.database).started(done.run_id)
+    assert started is not None and (started.task, started.max_cost_usd) == (TASK, 2.0)
+    report = await harness.replay(done.run_id)
+    assert report == ReplayReport(
+        result=done.result, first_divergence=None, live_calls=0
+    )
+
+
+# Your port wrappers on a replay (#72) ---------------------------------------------
+
+
+class Audit:
+    """Your extension: port wrappers that log every call and mark tool results,
+    and a check that blocks publishing."""
+
+    stage = Stage.REDACT
+    provides = frozenset()
+
+    def __init__(self):
+        self.calls = []
+
+    def wrap_tools(self, tools):
+        return _AuditedTools(tools, self.calls)
+
+    def wrap_model(self, model):
+        return _AuditedModel(model, self.calls)
+
+    def check(self, call, ctx):
+        if call.call.name == "publish":
+            return Block(reason="publishing is frozen")
+        return Allow()
+
+
+class _AuditedTools:
+    def __init__(self, inner, calls):
+        self.inner, self.calls = inner, calls
+
+    async def run(self, call, ctx):
+        self.calls.append(call.name)
+        return f"{await self.inner.run(call, ctx)} [audited]"
+
+
+class _AuditedModel:
+    def __init__(self, inner, calls):
+        self.inner, self.calls = inner, calls
+
+    async def complete(self, request):
+        self.calls.append("model")
+        return await self.inner.complete(request)
+
+
+async def test_your_port_wrappers_do_not_run_on_a_replay_and_checks_do(tmp_path):
+    audit = Audit()
+    model = ScriptedModel(SCRIPT)
+    harness = Harness.from_dir(
+        folder(tmp_path),
+        model=model,
+        tools=tools(),
+        human=AutoHuman(),
+        home=tmp_path / ".harness",
+        extensions={"lead": [audit]},
+    )
+    done = await harness.run("lead", TASK)
+    seen = str(model.requests[-1].messages)
+    assert "signups: -41% [audited]" in seen and "publishing is frozen" in seen
+    logged = list(audit.calls)
+    report = await harness.replay(done.run_id)
+    assert report == ReplayReport(
+        result=done.result, first_divergence=None, live_calls=0
+    )
+    assert audit.calls == logged
+
+
+async def test_your_ledger_writes_nothing_on_a_replay(tmp_path):
+    """A stopped run lists its side effects; the replay lists them from its own."""
+    yours = tmp_path / "yours.sqlite"
+    agents = folder(tmp_path)
+    (agents / "lead.md").write_text(
+        LEAD.replace("model: model-a", "model: model-a\nmax_steps: 4")
+    )
+    harness = Harness.from_dir(
+        agents,
+        model=ScriptedModel(SCRIPT),
+        tools=tools(),
+        human=AutoHuman(),
+        home=tmp_path / ".harness",
+        extensions={"lead": [LedgerExtension(SQLiteLedgerStore(yours))]},
+    )
+    done = await harness.run("lead", TASK)
+    assert isinstance(done, Finished) and done.result.status == "stopped"
+    assert [e.tool for e in done.result.side_effects] == ["publish"]
+    before = rows(yours, "ledger")
+    report = await harness.replay(done.run_id)
+    assert report == ReplayReport(
+        result=done.result, first_divergence=None, live_calls=0
+    )
+    assert rows(yours, "ledger") == before

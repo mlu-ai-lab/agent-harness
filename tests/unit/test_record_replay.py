@@ -13,6 +13,7 @@ from contract.recording import (
     tool_request_hash,
 )
 from contract.sqlite import SQLiteRecordingStore
+from kernel.approval import review
 from kernel.effects import (
     ApprovalRequest,
     AskHuman,
@@ -31,6 +32,7 @@ from kernel.observer import EffectContext, RunInfo
 from kernel.ports import ModelRequest, ToolContext
 from ports.replay import (
     Diverged,
+    RecordedHuman,
     Recorder,
     ReplayModel,
     ReplayTools,
@@ -110,13 +112,24 @@ def test_run_records_keep_the_first_start_and_decision(tmp_path):
     assert store.started("missing") is None
     yes = Decision(approved=True, args_hash="a", approver="mi")
     no = Decision(approved=False, args_hash="a", approver="mi", message="no")
-    for decision in (no, yes):
-        store.decide(
-            RecordedDecision(
-                thread_id="t", run_id="r", path=("tool:1.0",), decision=decision
-            )
+
+    def decided(approval_id, decision):
+        return RecordedDecision(
+            thread_id="t",
+            run_id="r",
+            path=("tool:1.0",),
+            approval_id=approval_id,
+            args_hash="a",
+            decision=decision,
         )
-    assert [d.decision for d in store.decisions("r")] == [no]
+
+    for answer in (decided("tool:1.0/ask:0", None), decided("tool:1.0/ask:0", no)):
+        store.decide(answer)  # the second is ignored: one answer per ask
+    store.decide(decided("tool:1.0/ask:1", yes))
+    assert store.decisions("r") == [
+        decided("tool:1.0/ask:0", None),
+        decided("tool:1.0/ask:1", yes),
+    ]
 
 
 # Request hashes --------------------------------------------------------------
@@ -171,50 +184,86 @@ def test_the_recorder_writes_model_and_tool_results_with_their_request_hash(tmp_
     assert EffectResult.model_validate(tool.result) == failed
 
 
-def test_the_recorder_skips_sub_agents_and_questions_and_keeps_decisions(tmp_path):
+def question(number, args_hash="a"):
+    """The kernel's question for the gated call at `tool:1.0`, asked `number`th."""
+    request = ApprovalRequest(
+        approval_id=f"tool:1.0/ask:{number}",
+        scope=RunScope(thread_id="t", run_id="r", path=("tool:1.0",)),
+        target_call_id="c",
+        tool="echo",
+        args={},
+        args_hash=args_hash,
+    )
+    return AskHuman(effect_id=request.approval_id, request=request)
+
+
+def settle(recorder, ask, result):
+    """The ask step settles `ask` as a host does: the decision, then the result."""
+    watch = ctx((ask.effect_id,))
+    if result.error_kind is None:
+        decision = Decision.model_validate(result.value)
+        recorder.human_resolved(watch, ask.request, decision)
+    recorder.effect_finished(watch, ask, result, Usage())
+
+
+def test_the_recorder_skips_sub_agents_and_keeps_how_each_ask_settled(tmp_path):
     store = SQLiteRecordingStore(tmp_path / "h.sqlite")
     recorder = Recorder(store)
     agent = RunAgent(effect_id="agent:0.0", agent="helper", task="t")
     done = EffectResult(effect_id="agent:0.0", value="ok")
     recorder.effect_finished(ctx(("agent:0.0",)), agent, done, Usage())
-    gated = RunScope(thread_id="t", run_id="r", path=("tool:1.0",))
-    asked = ApprovalRequest(
-        approval_id="tool:1.0/ask:0",
-        scope=gated,
-        target_call_id="c",
-        tool="echo",
-        args={},
-        args_hash="a",
+    stale, again = question(0), question(1)
+    expired = EffectResult(
+        effect_id=stale.effect_id, error_kind="retryable", error="Stale: expired"
     )
-    ask = AskHuman(effect_id="tool:1.0/ask:0", request=asked)
-    decision = approve(asked, approved=False, message="not now")
-    recorder.human_resolved(ctx(("tool:1.0/ask:0",)), asked, decision)
-    recorder.effect_finished(
-        ctx(("tool:1.0/ask:0",)),
-        ask,
-        EffectResult(effect_id=ask.effect_id, value=decision.model_dump(mode="json")),
-        Usage(),
+    settle(recorder, stale, expired)
+    decision = approve(again.request, approved=False, message="not now")
+    answered = EffectResult(
+        effect_id=again.effect_id, value=decision.model_dump(mode="json")
     )
+    settle(recorder, again, answered)
     assert store.run("r") == []
-    assert store.decisions("r") == [
-        RecordedDecision(
-            thread_id="t", run_id="r", path=("tool:1.0",), decision=decision
-        )
+    assert [(d.path, d.approval_id, d.decision) for d in store.decisions("r")] == [
+        (("tool:1.0",), "tool:1.0/ask:0", None),
+        (("tool:1.0",), "tool:1.0/ask:1", decision),
     ]
 
 
-def test_the_recorder_keeps_a_runs_task_only_inside_starting(tmp_path):
+async def test_recorded_human_settles_each_ask_as_the_recorded_run_did(tmp_path):
+    """A stale ask goes stale again, so the kernel asks again under the next id."""
     store = SQLiteRecordingStore(tmp_path / "h.sqlite")
     recorder = Recorder(store)
-    recorder.run_started(RunInfo(thread_id="t", run_id="r0", agent="lead"))
-    with recorder.starting("Why?", max_cost_usd=0.5):
-        recorder.run_started(RunInfo(thread_id="t", run_id="r1", agent="lead"))
-    recorder.run_started(RunInfo(thread_id="t", run_id="r2", agent="lead"))
-    assert store.started("r0") is None
+    stale, again = question(0), question(1)
+    expired = EffectResult(
+        effect_id=stale.effect_id, error_kind="retryable", error="Stale: expired"
+    )
+    settle(recorder, stale, expired)
+    decision = approve(again.request)
+    answered = EffectResult(
+        effect_id=again.effect_id, value=decision.model_dump(mode="json")
+    )
+    settle(recorder, again, answered)
+    human = RecordedHuman(store.decisions("r"))
+    first = await human.ask([stale.request])
+    assert review(stale.request, first[stale.request.approval_id]) == "stale"
+    assert await human.ask([again.request]) == {again.request.approval_id: decision}
+    for unknown in (question(2).request, question(1, args_hash="b").request):
+        with pytest.raises(Diverged) as diverged:
+            await human.ask([unknown])
+        assert diverged.value.path == ("tool:1.0",)
+
+
+def test_the_recorder_keeps_each_runs_input_from_its_host(tmp_path):
+    store = SQLiteRecordingStore(tmp_path / "h.sqlite")
+    recorder = Recorder(store)
+    run = RunInfo(thread_id="t", run_id="r1", agent="lead")
+    recorder.run_started(run)
+    assert store.started("r1") is None
+    recorder.run_input(run, "Why?", 0.5)
+    recorder.run_input(run, "Why again?", None)  # a later segment: the first is kept
     assert store.started("r1") == RecordedRun(
         thread_id="t", run_id="r1", agent="lead", task="Why?", max_cost_usd=0.5
     )
-    assert store.started("r2") is None
 
 
 # The replay ports -------------------------------------------------------------
