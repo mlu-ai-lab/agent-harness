@@ -17,12 +17,19 @@ finish reason, model and provider names, provider details) and, per part, the
 restored only onto a part of the same kind and only with values of the right type. The
 whole `provider_raw` travels in the message's `metadata`, which no provider sees,
 so the round trip returns it unchanged.
+
+Model spans (P4, ADR 0061) come only from Pydantic AI's instrumentation, when
+the port is given a tracer provider (`instrument`); this module still imports no
+OpenTelemetry. Each call's span carries metadata only, unless the call runs
+with its provider in `TRACE_CONTENT`, which the tracing adapter sets for the
+calls an `OpenTelemetryObserver(content=True)` on that provider watches (O2).
 """
 
 import inspect
 import os
 from base64 import b64decode, b64encode
 from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import replace
 from itertools import groupby
 from typing import Any, Literal, cast, get_args
@@ -48,6 +55,7 @@ from pydantic_ai.models import Model, ModelRequestParameters, infer_model
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
 from pydantic_ai.models.fallback import FallbackModel
+from pydantic_ai.models.instrumented import InstrumentationSettings
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_core import to_jsonable_python
@@ -67,6 +75,13 @@ from kernel.effects import ModelFailure
 from kernel.ports import ModelPort, ModelRequest, ModelResult, ToolContext, Usage
 from ports.prices import price
 
+# The tracer providers whose spans may carry the content (prompts, responses, tool
+# arguments and results) of the model call running in this context; set only by
+# the tracing adapter, for the calls an observer with content=True watches (O2).
+TRACE_CONTENT: ContextVar[tuple[object, ...]] = ContextVar(
+    "harness_trace_content", default=()
+)
+
 
 class PydanticAIModel(ModelPort):
     """`model`, e.g. "anthropic-vertex:claude-sonnet-5-5"; `CallLLM.settings["model"]`,
@@ -80,6 +95,11 @@ class PydanticAIModel(ModelPort):
     named (or whose provider is named) in HARNESS_STRICT_OFF, read when the port is
     built (`strict_off`). Provider errors raise `ModelFailure` after the SDK's own
     retries; this adapter retries nothing (invariant 13).
+
+    `instrument`, a tracer provider, gets one `chat <model>` span per call from
+    Pydantic AI's instrumentation, metadata only unless `TRACE_CONTENT` names
+    that provider. Without it, no call is instrumented, whatever Pydantic AI's
+    global default says.
     """
 
     def __init__(
@@ -92,8 +112,20 @@ class PydanticAIModel(ModelPort):
         instrument: object
         | None = None,  # a TracerProvider for Pydantic AI's model spans
     ):
-        if instrument is not None:
-            raise NotImplementedError("#101: PydanticAIModel(instrument)")
+        self.instrument = instrument
+        # One settings object per content choice, both on the given provider.
+        self._traced = (
+            {}
+            if instrument is None
+            else {
+                content: InstrumentationSettings(
+                    tracer_provider=cast(Any, instrument),
+                    include_content=content,
+                    include_binary_content=content,
+                )
+                for content in (False, True)
+            }
+        )
         self.strict = strict
         self.strict_off = strict_off()
         self._fallback = [_Named(f, self.strict_off) for f in fallback]
@@ -120,6 +152,7 @@ class PydanticAIModel(ModelPort):
                 messages,
                 model_settings=cast(ModelSettings, settings),
                 model_request_parameters=ModelRequestParameters(function_tools=tools),
+                instrument=self._instrumented(),
             )
         except (AgentRunError, FallbackExceptionGroup) as error:
             raise _failure(error) from error
@@ -139,6 +172,14 @@ class PydanticAIModel(ModelPort):
             response_id=response.provider_response_id,
             model=answered,
         )
+
+    def _instrumented(self) -> InstrumentationSettings | bool:
+        """This call's instrumentation: none without a provider; with one, content
+        only when the tracing adapter asked for it on this provider."""
+        if not self._traced:
+            return False
+        content = any(p is self.instrument for p in TRACE_CONTENT.get())
+        return self._traced[content]
 
     def _pick(self, name: JsonValue) -> Model:
         if name is None:
