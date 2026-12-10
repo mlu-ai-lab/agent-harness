@@ -14,7 +14,7 @@ from kernel.effects import (
     RunAgent,
 )
 from kernel.events import Shown
-from tests.support import response, spec
+from tests.support import model_turn, response, spec
 
 
 def brain(**options):
@@ -25,17 +25,6 @@ def brain(**options):
         delegates={"ask_helper": "helper"},
         **options,
     )
-
-
-def model_turn(b, state, text="", calls=()):
-    """Fold one model call into `state`; returns the next state and decision."""
-    [llm] = b.decide(state)
-    assert isinstance(llm, CallLLM)
-    result = EffectResult(
-        effect_id=llm.effect_id, value=response(text, calls).model_dump(mode="json")
-    )
-    state = b.fold(state, [llm], [result])
-    return state, b.decide(state)
 
 
 def ok(effect, value="ok"):

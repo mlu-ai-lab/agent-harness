@@ -6,9 +6,6 @@ call in a fresh process (`tests/unit/events_driver.py`) and kill it with
 """
 
 import json
-import os
-import subprocess
-import sys
 from collections import Counter
 
 import pytest
@@ -17,22 +14,23 @@ from contract.approvals import ApprovalsExtension
 from contract.outbox import Outbox
 from contract.sqlite import SQLiteApprovalStore, SQLiteOutboxStore
 from kernel.agent import Registry, make_agent
-from kernel.effects import Decision, RunAgent
+from kernel.effects import RunAgent
 from kernel.ports import Finished, Paused
 from ports.agui import AgUiSink
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from runtimes.plain import PlainHost
 from tests.support import (
-    ROOT,
     AutoHuman,
     ExecutionLog,
     MemorySink,
     ScriptBrain,
     ScriptedModel,
     Tools,
+    approve,
     call,
     check_stream,
+    run_module,
     spec,
     stores,
 )
@@ -40,10 +38,7 @@ from tests.unit.events_driver import build
 
 
 def approve_all(paused):
-    return {
-        r.approval_id: Decision(approved=True, args_hash=r.args_hash, approver="Mi")
-        for r in paused.requests
-    }
+    return {r.approval_id: approve(r) for r in paused.requests}
 
 
 def ids(by, kind, field="toolCallId"):
@@ -235,21 +230,7 @@ async def test_plain_and_langgraph_write_the_same_stream_without_a_pause(tmp_pat
 
 
 def drive(folder, runtime, mode, *, crash=None):
-    env = {k: v for k, v in os.environ.items() if k != "CRASH_AT"}
-    if crash:
-        env["CRASH_AT"] = crash
-    process = subprocess.run(
-        [sys.executable, "-m", "tests.unit.events_driver", str(folder), runtime, mode],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert process.returncode in (0, 9), process.stderr
-    if process.returncode == 9:
-        return None
-    return json.loads(process.stdout.splitlines()[-1])
+    return run_module("tests.unit.events_driver", folder, runtime, mode, crash=crash)
 
 
 def emits(folder):
