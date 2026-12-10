@@ -566,14 +566,36 @@ class FileSpanExporter:
         return True
 
 
+class OpenSpans:
+    """A SpanProcessor that knows which spans this process started and hasn't
+    ended (X8: a pause leaves none open)."""
+
+    def __init__(self):
+        self.open = {}
+
+    def on_start(self, span, parent_context=None):
+        self.open[span.get_span_context().span_id] = span.name
+
+    def on_end(self, span):
+        self.open.pop(span.get_span_context().span_id, None)
+
+    def shutdown(self):
+        pass
+
+    def force_flush(self, timeout_millis=30000):
+        return True
+
+
 def file_traced(path):
-    """A tracer provider exporting every span to `path` as it ends."""
+    """A tracer provider exporting every span to `path` as it ends, and the
+    `OpenSpans` it keeps."""
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
-    provider = TracerProvider()
+    provider, open_spans = TracerProvider(), OpenSpans()
+    provider.add_span_processor(open_spans)
     provider.add_span_processor(SimpleSpanProcessor(FileSpanExporter(path)))
-    return provider
+    return provider, open_spans
 
 
 def read_spans(path):
