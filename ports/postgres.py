@@ -3,50 +3,391 @@
 Each class implements the contract/ protocol its SQLite twin does, and every
 one takes the same URL. The URL names the database; its `search_path` option
 names the schema (tests: a fresh schema each). Tables are created if missing.
-The outbox assigns sequence numbers in commit order: a reader reading after N
-never misses a later commit with a lower number.
+Each operation opens its own short-lived connection in autocommit mode, as the
+SQLite stores do (ADR 0009); rows keep the SQLite encodings.
 """
 
+import json
 from collections.abc import Sequence
+from typing import LiteralString
+
+import psycopg
+from psycopg import errors
+from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
 from contract.fence import ThreadLock
-from contract.ledger import LedgerIndex, LedgerStore
+from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
-from contract.recording import RecordingStore, RunRecords
+from contract.recording import (
+    RecordedDecision,
+    RecordedRun,
+    Recording,
+    RecordingStore,
+    RunRecords,
+)
 from contract.runs import AnswerStore, SegmentStore, StampLog
+from contract.sqlite import _entry, _json, _scope_key
+from kernel.brain import Pins
+from kernel.effects import Decision, EffectResult
+from kernel.ids import RunScope
+
+_CREATED_BY_ANOTHER = (
+    errors.UniqueViolation,
+    errors.DuplicateTable,
+    errors.DuplicateObject,
+)
 
 
-class PostgresLedgerStore(LedgerStore, LedgerIndex):
+class _Store:
+    """`SCHEMA` is created when a store opens, as the SQLite stores' is."""
+
+    SCHEMA: tuple[LiteralString, ...] = ()
+
     def __init__(self, url: str):
-        raise NotImplementedError("#96: PostgresLedgerStore")
+        self.url = url
+        with self._db() as db:
+            for statement in self.SCHEMA:
+                try:
+                    db.execute(statement)
+                except _CREATED_BY_ANOTHER:
+                    # Two first opens race in the catalogue; the loser's IF NOT
+                    # EXISTS sees the winner's table once it has committed.
+                    db.execute(statement)
+
+    def _db(self) -> psycopg.Connection:
+        return psycopg.connect(self.url, autocommit=True)
 
 
-class PostgresApprovalStore(ApprovalStore):
-    def __init__(self, url: str):
-        raise NotImplementedError("#96: PostgresApprovalStore")
+class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
+    """One row per idempotency key, as SQLiteLedgerStore keeps it.
+
+    `finish` and `clear` touch only a row still `started`; under READ COMMITTED
+    a write that waited on another's row lock re-checks that condition on the
+    committed row, so a done entry is never overwritten or cleared (C1).
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS ledger (key TEXT PRIMARY KEY,"
+        " status TEXT NOT NULL, result TEXT,"
+        " CHECK ((status = 'started' AND result IS NULL)"
+        " OR (status = 'done' AND result IS NOT NULL)))",
+        "CREATE TABLE IF NOT EXISTS ledger_scopes (key TEXT PRIMARY KEY,"
+        " thread_id TEXT NOT NULL, run_id TEXT NOT NULL, path TEXT NOT NULL,"
+        " tool TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS ledger_scopes_run"
+        " ON ledger_scopes (thread_id, run_id)",
+    )
+
+    def get(self, key: str) -> LedgerEntry | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT status, result FROM ledger WHERE key=%s", (key,)
+            ).fetchone()
+        return None if row is None else _entry(*row)
+
+    def start(self, key: str) -> None:
+        with self._db() as db:
+            inserted = db.execute(
+                "INSERT INTO ledger VALUES (%s, 'started', NULL)"
+                " ON CONFLICT DO NOTHING RETURNING key",
+                (key,),
+            ).fetchone()
+        if inserted is None:
+            raise KeyError(key)
+
+    def finish(self, key: str, result: EffectResult) -> None:
+        with self._db() as db:
+            db.execute(
+                "UPDATE ledger SET status='done', result=%s"
+                " WHERE key=%s AND status='started'",
+                (result.model_dump_json(exclude={"status"}), key),
+            )
+
+    def clear(self, key: str) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM ledger WHERE key=%s AND status='started'", (key,))
+
+    def record(self, key: str, scope: RunScope, tool: str) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO ledger_scopes VALUES (%s, %s, %s, %s, %s)"
+                " ON CONFLICT DO NOTHING",
+                (key, *_scope_key(scope), tool),
+            )
+
+    def under(self, scope: RunScope) -> list[LedgerRecord]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT s.path, s.tool, l.status, l.result FROM ledger_scopes s"
+                " JOIN ledger l ON l.key = s.key WHERE s.thread_id=%s AND s.run_id=%s",
+                (scope.thread_id, scope.run_id),
+            ).fetchall()
+        records = []
+        for path, tool, status, result in rows:
+            entry_path = tuple(json.loads(path))
+            # A path prefix, element by element: agent:0.1 never matches agent:0.10.
+            if entry_path[: len(scope.path)] != scope.path:
+                continue
+            records.append(
+                LedgerRecord(path=entry_path, tool=tool, entry=_entry(status, result))
+            )
+        return sorted(records, key=lambda record: record.path)
 
 
-class PostgresPinStore(PinStore):
-    def __init__(self, url: str):
-        raise NotImplementedError("#96: PostgresPinStore")
+class PostgresApprovalStore(_Store, ApprovalStore):
+    """One decision per run scope; the first one recorded is kept."""
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS approvals (thread_id TEXT NOT NULL,"
+        " run_id TEXT NOT NULL, path TEXT NOT NULL,"
+        " args_hash TEXT NOT NULL, approved BOOLEAN NOT NULL,"
+        " approver TEXT NOT NULL, message TEXT,"
+        " PRIMARY KEY (thread_id, run_id, path))",
+    )
+
+    def get(self, scope: RunScope) -> Decision | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT args_hash, approved, approver, message FROM approvals"
+                " WHERE thread_id=%s AND run_id=%s AND path=%s",
+                _scope_key(scope),
+            ).fetchone()
+        if row is None:
+            return None
+        return Decision(
+            args_hash=row[0], approved=row[1], approver=row[2], message=row[3]
+        )
+
+    def put(self, scope: RunScope, decision: Decision) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO approvals VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT DO NOTHING",
+                (
+                    *_scope_key(scope),
+                    decision.args_hash,
+                    decision.approved,
+                    decision.approver,
+                    decision.message,
+                ),
+            )
 
 
-class PostgresAttemptStore(AttemptStore):
-    def __init__(self, url: str):
-        raise NotImplementedError("#96: PostgresAttemptStore")
+class PostgresPinStore(_Store, PinStore):
+    """Pins by run scope; the first pin written for a scope is kept."""
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS pins (thread_id TEXT, run_id TEXT, path TEXT,"
+        " pins TEXT NOT NULL, PRIMARY KEY (thread_id, run_id, path))",
+    )
+
+    def get(self, scope: RunScope) -> Pins | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT pins FROM pins WHERE thread_id=%s AND run_id=%s AND path=%s",
+                _scope_key(scope),
+            ).fetchone()
+        return None if row is None else Pins.model_validate_json(row[0])
+
+    def put(self, scope: RunScope, pins: Pins) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO pins VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                (*_scope_key(scope), pins.model_dump_json()),
+            )
 
 
-class PostgresOutboxStore(OutboxStore):
-    def __init__(self, url: str):
-        raise NotImplementedError("#96: PostgresOutboxStore")
+class PostgresAttemptStore(_Store, AttemptStore):
+    """A counter per run scope; one upsert, so concurrent bumps lose no count."""
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS attempts (thread_id TEXT, run_id TEXT, path TEXT,"
+        " attempt INTEGER NOT NULL, PRIMARY KEY (thread_id, run_id, path))",
+    )
+
+    def increment(self, scope: RunScope) -> int:
+        with self._db() as db:
+            row = db.execute(
+                "INSERT INTO attempts VALUES (%s, %s, %s, 1) ON CONFLICT"
+                " (thread_id, run_id, path) DO UPDATE"
+                " SET attempt = attempts.attempt + 1 RETURNING attempt",
+                _scope_key(scope),
+            ).fetchone()
+        assert row is not None  # an upsert always returns its row
+        return row[0]
 
 
-class PostgresRecordingStore(RecordingStore, RunRecords):
-    def __init__(self, url: str):
-        raise NotImplementedError("#96: PostgresRecordingStore")
+class PostgresOutboxStore(_Store, OutboxStore):
+    """`outbox(seq, key, event)`: one row per key, numbered densely in commit order.
+
+    A Postgres sequence hands out numbers before commit, so concurrent writers
+    would commit out of order and a reader tailing `after=N` would skip the late
+    one. Instead `append` takes the table's EXCLUSIVE lock (readers still read),
+    looks the key up, numbers a new row MAX(seq) + 1 and commits, all in one
+    transaction: the write lock SQLite's BEGIN IMMEDIATE gives. One writer at a
+    time, so n + 1 never commits before n, and a duplicate takes no number.
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS outbox (seq BIGINT PRIMARY KEY,"
+        " key TEXT NOT NULL UNIQUE, event TEXT NOT NULL)",
+    )
+
+    def append(self, key: str, event: dict[str, JsonValue]) -> int:
+        with self._db() as db, db.transaction():
+            db.execute("LOCK TABLE outbox IN EXCLUSIVE MODE")
+            row = db.execute("SELECT seq FROM outbox WHERE key=%s", (key,)).fetchone()
+            if row is None:
+                row = db.execute(
+                    "INSERT INTO outbox SELECT COALESCE(MAX(seq), 0) + 1, %s, %s"
+                    " FROM outbox RETURNING seq",
+                    (key, _json(event)),
+                ).fetchone()
+        assert row is not None  # found, or inserted and returned
+        return row[0]
+
+    def read(self, after: int = 0) -> list[dict[str, JsonValue]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT event FROM outbox WHERE seq > %s ORDER BY seq", (after,)
+            ).fetchall()
+        return [json.loads(event) for (event,) in rows]
+
+
+class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
+    """Recordings, run starts and decisions, as SQLiteRecordingStore keeps them.
+
+    Every write keeps the first row for its key. Text the store sorts by is
+    compared byte by byte (`COLLATE "C"`), as SQLite does, whatever the server's
+    locale.
+    """
+
+    SCHEMA = (
+        'CREATE TABLE IF NOT EXISTS recordings (thread_id TEXT COLLATE "C" NOT NULL,'
+        ' run_id TEXT NOT NULL, path TEXT COLLATE "C" NOT NULL,'
+        " attempt INTEGER NOT NULL,"
+        " kind TEXT NOT NULL CHECK (kind IN ('model', 'tool')),"
+        " request_hash TEXT NOT NULL, result TEXT NOT NULL,"
+        " PRIMARY KEY (thread_id, run_id, path, attempt))",
+        "CREATE INDEX IF NOT EXISTS recordings_run ON recordings (run_id)",
+        "CREATE TABLE IF NOT EXISTS recorded_runs (run_id TEXT PRIMARY KEY,"
+        " thread_id TEXT NOT NULL, agent TEXT NOT NULL, task TEXT NOT NULL,"
+        " max_cost_usd DOUBLE PRECISION)",
+        "CREATE TABLE IF NOT EXISTS recorded_asks"
+        " (seq BIGINT GENERATED ALWAYS AS IDENTITY, thread_id TEXT NOT NULL,"
+        " run_id TEXT NOT NULL, path TEXT NOT NULL, approval_id TEXT NOT NULL,"
+        " args_hash TEXT NOT NULL, decision TEXT,"
+        " PRIMARY KEY (thread_id, run_id, path, approval_id))",
+        "CREATE INDEX IF NOT EXISTS recorded_asks_run ON recorded_asks (run_id, seq)",
+    )
+
+    def put(self, recording: Recording) -> None:
+        scope = RunScope(
+            thread_id=recording.thread_id,
+            run_id=recording.run_id,
+            path=recording.path,
+        )
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO recordings VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT DO NOTHING",
+                (
+                    *_scope_key(scope),
+                    recording.attempt,
+                    recording.kind,
+                    recording.request_hash,
+                    _json(recording.result),
+                ),
+            )
+
+    def run(self, run_id: str) -> list[Recording]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT thread_id, path, attempt, kind, request_hash, result"
+                " FROM recordings WHERE run_id=%s ORDER BY thread_id, path, attempt",
+                (run_id,),
+            ).fetchall()
+        return [
+            Recording(
+                thread_id=thread_id,
+                run_id=run_id,
+                path=tuple(json.loads(path)),
+                attempt=attempt,
+                kind=kind,
+                request_hash=request_hash,
+                result=json.loads(result),
+            )
+            for thread_id, path, attempt, kind, request_hash, result in rows
+        ]
+
+    def begin(self, run: RecordedRun) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO recorded_runs VALUES (%s, %s, %s, %s, %s)"
+                " ON CONFLICT DO NOTHING",
+                (run.run_id, run.thread_id, run.agent, run.task, run.max_cost_usd),
+            )
+
+    def started(self, run_id: str) -> RecordedRun | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT thread_id, agent, task, max_cost_usd FROM recorded_runs"
+                " WHERE run_id=%s",
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        thread_id, agent, task, max_cost_usd = row
+        return RecordedRun(
+            thread_id=thread_id,
+            run_id=run_id,
+            agent=agent,
+            task=task,
+            max_cost_usd=max_cost_usd,
+        )
+
+    def decide(self, decided: RecordedDecision) -> None:
+        scope = RunScope(
+            thread_id=decided.thread_id, run_id=decided.run_id, path=decided.path
+        )
+        decision = decided.decision
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO recorded_asks"
+                " (thread_id, run_id, path, approval_id, args_hash, decision)"
+                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                (
+                    *_scope_key(scope),
+                    decided.approval_id,
+                    decided.args_hash,
+                    None if decision is None else decision.model_dump_json(),
+                ),
+            )
+
+    def decisions(self, run_id: str) -> list[RecordedDecision]:
+        """In the order they were recorded."""
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT thread_id, path, approval_id, args_hash, decision"
+                " FROM recorded_asks WHERE run_id=%s ORDER BY seq",
+                (run_id,),
+            ).fetchall()
+        return [
+            RecordedDecision(
+                thread_id=thread_id,
+                run_id=run_id,
+                path=tuple(json.loads(path)),
+                approval_id=approval_id,
+                args_hash=args_hash,
+                decision=None
+                if decision is None
+                else Decision.model_validate_json(decision),
+            )
+            for thread_id, path, approval_id, args_hash, decision in rows
+        ]
 
 
 class PostgresStampLog(StampLog):
