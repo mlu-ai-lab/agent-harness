@@ -158,15 +158,22 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         delegates: Mapping[str, str] | None = None,
         settings: Mapping[str, JsonValue] | None = None,
         description: str = "",
+        output: type[BaseModel] | None = None,
+        answer_retries: int = 2,
+        text_nudges: int = 1,
     ):
         """`settings` go with every model call (`CallLLM.settings`, e.g. `model`);
         `description` describes this agent to a parent (its delegate tool, ADR 0018).
+        `output` is the answer's type (A3); `answer_retries` and `text_nudges` are
+        how often an invalid answer and a text-only reply are sent back (ADR 0024).
         """
+        if output is not None or answer_retries != 2 or text_nudges != 1:
+            raise NotImplementedError("#46: output, answer_retries, text_nudges")
         self.name, self.prompt, self.description = name, prompt, description
         self.settings = dict(settings or {})
         self.skills = tuple(skills)
         self.delegates = dict(delegates or {})
-        self.upgrades = {}  # state v1 is the first version
+        self.upgrades = {1: _upgrade_v1}  # unused until ToolLoopState v2 (#43)
         self.tools = (*tools, READ_SKILL) if self.skills else tuple(tools)
         names = [tool.name for tool in self.tools]
         if FINAL_ANSWER in names:
@@ -338,6 +345,11 @@ def _error(message: str, kind: str = "invalid_args") -> str:
 
 def _json(value: JsonValue) -> str:
     return json.dumps(value, ensure_ascii=False)
+
+
+def _upgrade_v1(state: dict) -> dict:
+    """ToolLoopState v1 -> v2: each v1 Msg (content, tool_calls, tool_call_id) in parts."""
+    raise NotImplementedError("#43: ToolLoopState v1 -> v2")
 
 
 def delegate_spec(name: str, description: str) -> ToolSpec:

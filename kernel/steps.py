@@ -32,6 +32,7 @@ from kernel.effects import (
     ToolCall,
     ToolFailure,
     ToolSpec,
+    Usage,
 )
 from kernel.events import Events
 from kernel.ids import PIN, RunScope, child_scope, idempotency_key
@@ -84,7 +85,7 @@ class ModelStep:
             failed = EffectResult(
                 effect_id=effect.effect_id, error_kind=failure.kind, error=str(failure)
             )
-            self.observers.effect_finished(watch, effect, failed, {})
+            self.observers.effect_finished(watch, effect, failed, Usage())
             raise
         result = await self.events.kept(scope, result)
         if self.brain is not None:
@@ -133,7 +134,7 @@ class ToolStep:
         # `kept` here: the ledger decides a replay's outcome, and keeping an earlier
         # `retryable` after a replay sent would break RetryableMeansNothingSent.
         self.events.result(scope, scope.path, effect.call.id, result)
-        self.observers.effect_finished(watch, effect, result, {})
+        self.observers.effect_finished(watch, effect, result, Usage())
         return result
 
 
@@ -248,7 +249,7 @@ class AgentStep:
         listed = [] if result.status == "done" else self.listings.side_effects(scope)
         reported = outcome(effect.effect_id, result, listed)
         self.events.subagent_ended(scope, reported)
-        self.observers.effect_finished(watch, effect, reported, {})
+        self.observers.effect_finished(watch, effect, reported, Usage())
         return reported
 
 
@@ -263,4 +264,4 @@ def report_settled(
     if result.error_kind is None:
         decision = Decision.model_validate(result.value)
         observers.human_resolved(watch, effect.request, decision)
-    observers.effect_finished(watch, effect, result, {})
+    observers.effect_finished(watch, effect, result, Usage())

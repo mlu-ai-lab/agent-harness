@@ -61,6 +61,7 @@ from kernel.pipeline import Extension
 from kernel.ports import Host, HumanPort, ModelPort, Paused, RunStatus
 from ports.agui import AgUiSink
 from ports.jsonschema import JsonSchemaValidator
+from ports.replay import ReplayReport
 
 type AgentSource = Path | str | Brain | Agent
 
@@ -127,13 +128,20 @@ class Harness:
                 self._built[name] = _Built("explicit Agent (make_agent)")
                 continue
             info, max_steps = _Built(f"python brain {_qualname(type(item))}"), 50
+            max_cost_usd = None
             if isinstance(item, AgentFile):
                 info, max_steps = _Built(str(item.path), file=item), item.max_steps
+                max_cost_usd = item.max_cost_usd
                 item = _markdown_brain(item, pool, described)
             given = list(extensions.get(name, ()))
             info.added = self._required(item, given)
             built.append(
-                make_agent(item, max_steps=max_steps, extensions=[*info.added, *given])
+                make_agent(
+                    item,
+                    max_steps=max_steps,
+                    max_cost_usd=max_cost_usd,
+                    extensions=[*info.added, *given],
+                )
             )
             self._built[name] = info
         self.registry: Registry = build_registry(built, run_step_budget=run_step_budget)
@@ -186,20 +194,50 @@ class Harness:
         return cls([*files, *agents], **options)
 
     async def run(
-        self, agent: str, task: str, *, thread: str | None = None
+        self,
+        agent: str,
+        task: str,
+        *,
+        thread: str | None = None,
+        max_cost_usd: float | None = None,
     ) -> RunStatus:
-        """Start `agent` on `task` in `thread`, a fresh one when None."""
-        return await self.host.start(thread or str(uuid4()), agent, task)
+        """Start `agent` on `task` in `thread`, a fresh one when None.
+
+        `max_cost_usd` caps the run's model spend; the agent's own cap, if tighter,
+        wins (K11).
+        """
+        return await self.host.start(
+            thread or str(uuid4()), agent, task, max_cost_usd=max_cost_usd
+        )
 
     async def resume(
-        self, run: Paused | str, answers: Mapping[str, Decision]
+        self,
+        run: Paused | str,
+        answers: Mapping[str, Decision],
+        *,
+        accept_new_version: bool = False,
     ) -> RunStatus:
         """Continue a paused run (LangGraph), given its `Paused` status or its thread.
 
-        A new Harness on the same `home` resumes it too, in another process.
+        A new Harness on the same `home` resumes it too, in another process. A
+        changed model or tool schema raises `VersionChanged` unless
+        `accept_new_version` (K9).
         """
         thread = run.requests[0].scope.thread_id if isinstance(run, Paused) else run
-        return await self.host.resume(thread, answers)
+        return await self.host.resume(
+            thread, answers, accept_new_version=accept_new_version
+        )
+
+    async def replay(
+        self, run_id: str, *, change: Sequence[AgentSource] = ()
+    ) -> ReplayReport:
+        """Re-run a recorded run on a fresh thread from its recording (E2).
+
+        `change`: agents that replace the recorded ones by name, as in
+        `from_dir(agents=...)`; the replay stops at the first effect whose request
+        differs and reports its path.
+        """
+        raise NotImplementedError("#48: Harness.replay")
 
     @staticmethod
     def approve(
@@ -311,6 +349,15 @@ def _markdown_brain(
             )
         brain = named
     else:  # a class or factory taking ToolLoopBrain's keywords
+        answers: dict[str, Any] = {  # A3 keys go only to a brain that's given them
+            key: value
+            for key, value in (
+                ("output", resolve(file.output) if file.output else None),
+                ("answer_retries", file.answer_retries),
+                ("text_nudges", file.text_nudges),
+            )
+            if value is not None
+        }
         brain = named(
             name=file.name,
             prompt=file.prompt,
@@ -319,6 +366,7 @@ def _markdown_brain(
             delegates={delegate_tool(t): t for t in file.delegates},
             settings={"model": file.model} if file.model else {},
             description=file.description,
+            **answers,
         )
     if brain.name != file.name:
         raise ValueError(f"{file.path}: its brain is named {brain.name!r}")

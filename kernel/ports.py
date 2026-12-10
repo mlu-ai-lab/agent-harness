@@ -14,6 +14,7 @@ from kernel.effects import (
     RunAgent,
     ToolCall,
     ToolSpec,
+    Usage,
 )
 from kernel.ids import RunScope
 
@@ -28,8 +29,9 @@ class ModelRequest(BaseModel):
 class ModelResult(BaseModel):
     message: JsonValue
     finish_reason: str | None = None
-    usage: dict[str, int] = Field(default_factory=dict)
+    usage: Usage = Field(default_factory=Usage)
     response_id: str | None = None
+    model: str | None = None  # the model that answered (may be a fallback)
 
 
 class ToolContext(BaseModel):
@@ -98,10 +100,21 @@ class Runtime(Protocol):
 
 
 class Host(Protocol):
-    async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
+    async def start(
+        self,
+        thread_id: str,
+        agent: str,
+        task: str,
+        *,
+        max_cost_usd: float | None = None,
+    ) -> RunStatus:
         raise NotImplementedError
 
     async def resume(
-        self, thread_id: str, answers: Mapping[str, Decision]
+        self,
+        thread_id: str,
+        answers: Mapping[str, Decision],
+        *,
+        accept_new_version: bool = False,
     ) -> RunStatus:
         raise NotImplementedError

@@ -12,6 +12,7 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import ClassVar
 
@@ -27,7 +28,7 @@ from kernel.effects import (
     ToolCall,
     ToolSpec,
 )
-from kernel.ports import ModelResult
+from kernel.ports import ModelResult, Usage
 
 ROOT = Path(__file__).resolve().parents[1]
 EVENT = TypeAdapter(Event)
@@ -99,7 +100,13 @@ class ScriptedModel:
         return result
 
 
-def response(text="", calls=()):
+# The scripted model's fixed usage per call, at a fixed price (K11, U39, U40).
+PRICE = Decimal("0.01")
+USAGE = Usage(input=100, output=20, cache_read=30, cache_write=10, cost_usd=PRICE)
+UNPRICED = Usage(input=100, output=20)  # a model with no price
+
+
+def response(text="", calls=(), *, usage=USAGE):
     return ModelResult(
         message={
             "role": "assistant",
@@ -107,8 +114,34 @@ def response(text="", calls=()):
             "tool_calls": [{"id": i, "name": n, "args": a} for i, n, a in calls],
         },
         finish_reason="tool_use" if calls else "end_turn",
-        usage={"input_tokens": 100, "output_tokens": 20},
+        usage=usage,
     )
+
+
+class LiveCall(AssertionError):
+    """A replay reached a live port (E2: a replay never calls out)."""
+
+
+class RaisingModel:
+    """A model port that raises on any call (U37)."""
+
+    def __init__(self):
+        self.requests = []
+
+    async def complete(self, request):
+        self.requests.append(request)
+        raise LiveCall("model call at /" + "/".join(request.path))
+
+
+class RaisingTools:
+    """A tool port that raises on any call (U37)."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def run(self, call, ctx):
+        self.calls.append((call, ctx))
+        raise LiveCall("tool call " + call.name)
 
 
 class AutoHuman:

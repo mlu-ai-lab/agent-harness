@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field, JsonValue, computed_field
@@ -45,12 +46,30 @@ class SideEffect(BaseModel):
     status: Literal["done", "unknown_outcome"]
 
 
+class Usage(BaseModel):
+    """One model call's tokens and cost, or a sum of them (K11, P5).
+
+    `input` counts every input token, cache reads and writes included, as Pydantic
+    AI and genai-prices count them. `cost_usd` is None when the model has no price.
+    """
+
+    input: int = 0
+    output: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+    cost_usd: Decimal | None = None
+
+    def __add__(self, other: Usage) -> Usage:
+        raise NotImplementedError("#49: Usage.__add__")
+
+
 class AgentResult(BaseModel):
     status: Literal["done", "stopped", "failed"]
     answer: JsonValue
     steps: int
     error: str | None = None
     side_effects: list[SideEffect] = Field(default_factory=list)
+    usage: Usage = Field(default_factory=Usage)  # this run's, sub-agents included
 
 
 class ApprovalRequest(BaseModel):
@@ -87,6 +106,7 @@ class RunAgent(BaseModel):
 class Done(BaseModel):
     kind: Literal["done"] = "done"
     answer: JsonValue
+    error: str | None = None  # set: the brain gave up and the run ends failed (A3)
 
 
 type Effect = CallLLM | CallTool | AskHuman | RunAgent | Done

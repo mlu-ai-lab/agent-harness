@@ -98,6 +98,7 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.steps import report_settled
+from kernel.version import VersionStamp
 from runtimes.wiring import AgentRuntime, HostBase
 
 
@@ -156,16 +157,29 @@ class LangGraphHost(HostBase, Host):
         # The segment the invocation running each thread is.
         self.segment: dict[str, int] = {}
 
-    async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
+    async def start(
+        self,
+        thread_id: str,
+        agent: str,
+        task: str,
+        *,
+        max_cost_usd: float | None = None,
+    ) -> RunStatus:
         """Start a new run; refused while the thread's run is paused or was killed.
 
         A killed run may have side effects in flight under its run id, so it is
         resumed, never silently replaced. A run that raised is over (K2).
         """
+        if max_cost_usd is not None:
+            raise NotImplementedError("#49: Host.start(max_cost_usd)")
         return await _drained(self._start(thread_id, agent, task))
 
     async def resume(
-        self, thread_id: str, answers: Mapping[str, Decision]
+        self,
+        thread_id: str,
+        answers: Mapping[str, Decision],
+        *,
+        accept_new_version: bool = False,
     ) -> RunStatus:
         """Continue a paused or killed run; answers apply by interrupt id.
 
@@ -175,7 +189,14 @@ class LangGraphHost(HostBase, Host):
         a kill while they are being recorded loses none of them, and expiry is
         judged by when they arrived, not when a replay reads them (C2).
         """
+        if accept_new_version:
+            raise NotImplementedError("#47: Host.resume(accept_new_version)")
         return await _drained(self._resume(thread_id, answers))
+
+    async def stamps(self, thread_id: str) -> dict[tuple[str, ...], list[VersionStamp]]:
+        """The version stamps the thread's latest run recorded, by agent path,
+        oldest first: one per agent, two after an accepted version change (K9)."""
+        raise NotImplementedError("#47: stamps")
 
     async def _start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved

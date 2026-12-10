@@ -9,6 +9,10 @@
     skills: [triage]
     max_steps: 20                # default 50
     brain: mypkg.brains:MyLoop   # default agents.toolloop:ToolLoopBrain
+    output: mypkg.models:Verdict # the answer's type; default a string
+    answer_retries: 2            # default 2
+    text_nudges: 1               # default 1
+    max_cost_usd: 0.50           # default no cap
     ---
     You count words.
 
@@ -39,6 +43,10 @@ class Frontmatter(BaseModel):
     skills: list[str] = Field(default_factory=list)
     max_steps: int = Field(50, gt=0)
     brain: str | None = None
+    output: str | None = None  # module:Class, the answer's type (A3)
+    answer_retries: int | None = None  # None: the brain's default
+    text_nudges: int | None = None  # None: the brain's default
+    max_cost_usd: float | None = None  # this agent's cost cap (K11)
 
 
 class AgentFile(Frontmatter):
