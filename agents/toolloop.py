@@ -70,9 +70,10 @@ again on every replay. Call `super()` for the default.
 
       class MaxTurns(ToolLoopBrain):
           def stop(self, state):
-              if state.answer is None and state.turn >= 3:
+              done = super().stop(state)
+              if done is None and state.turn >= 3:
                   return Done(answer="Out of turns.")
-              return super().stop(state)
+              return done
 
 `final_answer` and the join that accepts or discards it stay private (A1). For
 other semantics, override `decide` and `fold`, or write any `Brain`: the kernel
@@ -206,7 +207,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         missing = sorted(set(self.delegates) - set(names))
         if missing:
             raise ValueError(f"Delegate tools with no tool spec: {missing}")
-        self.model_tools = [*self.tools, answer_spec(output)]
+        self.model_tools = [*self.tools, _answer_spec(output)]
 
     def start(self, task: str, pins: Pins) -> ToolLoopState:
         return ToolLoopState(
@@ -405,62 +406,35 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         )
 
 
-def answer_spec(output: type[BaseModel] | None) -> ToolSpec:
-    """`final_answer`'s spec: `{answer: string}`, or the output type's schema."""
+def _answer_spec(output: type[BaseModel] | None) -> ToolSpec:
+    """`final_answer`'s spec: `{answer: string}`, or the output type's JSON schema.
+
+    The schema goes as Pydantic writes it. The model port asks for strict mode, and
+    Pydantic AI shapes the schema for each provider's strict mode (ADR 0037).
+    """
     if output is None:
         return FINAL_ANSWER_SPEC
-    if not (isinstance(output, type) and issubclass(output, BaseModel)):
+    if (
+        not isinstance(output, type)
+        or not issubclass(output, BaseModel)
+        or (output is BaseModel)
+    ):
         raise ValueError(f"output must be a Pydantic model class, not {output!r}")
     schema = output.model_json_schema()
-    ref = schema.pop("$ref", None)
-    if isinstance(ref, str):  # a recursive model: its definition becomes the root
-        schema = {**schema["$defs"][ref.removeprefix("#/$defs/")], **schema}
-    if schema.get("type") != "object":
+    root = schema  # a recursive model's root is a reference to its definition
+    if isinstance(ref := schema.get("$ref"), str):
+        root = schema["$defs"][ref.removeprefix("#/$defs/")]
+    if root.get("type") != "object":
         raise ValueError(f"output {output.__name__} must have an object schema")
-    return FINAL_ANSWER_SPEC.model_copy(update={"input_schema": _strict(schema)})
-
-
-_DATA = frozenset({"enum", "const", "examples", "required", "discriminator"})
-_NAMED = frozenset({"properties", "$defs"})
-
-
-def _strict(schema: JsonValue) -> JsonValue:
-    """A JSON schema in the shape providers' strict modes take (ADR 0037).
-
-    Every object with properties is closed and requires them all; `title` and
-    `default` go. Constraints stay: a provider that can't enforce one drops it,
-    and validation still checks it.
-    """
-    if isinstance(schema, list):
-        return [_strict(item) for item in schema]
-    if not isinstance(schema, dict):
-        return schema
-    shaped: dict[str, JsonValue] = {}
-    for key, value in schema.items():
-        if key in ("title", "default"):
-            continue
-        if key in _NAMED and isinstance(value, dict):
-            shaped[key] = {name: _strict(sub) for name, sub in value.items()}
-        else:
-            shaped[key] = value if key in _DATA else _strict(value)
-    properties = shaped.get("properties")
-    if shaped.get("type") == "object" and isinstance(properties, dict):
-        shaped["required"] = list(properties)
-        if not isinstance(shaped.get("additionalProperties"), dict):
-            shaped["additionalProperties"] = False
-    return shaped
+    return FINAL_ANSWER_SPEC.model_copy(update={"input_schema": schema})
 
 
 def _problems(exc: ValidationError) -> str:
-    """A validation error as one line: `<field>: <message> (got <input>)`, joined."""
-    problems = []
-    for error in exc.errors(include_url=False):
-        where = ".".join(str(part) for part in error["loc"]) or "answer"
-        problem = f"{where}: {error['msg']}"
-        if error["type"] != "missing" and error["loc"]:
-            problem += f" (got {_json(error['input'])})"
-        problems.append(problem)
-    return "; ".join(problems)
+    """A validation error as one line: `<field>: <message>`, joined by "; "."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in error['loc']) or 'answer'}: {error['msg']}"
+        for error in exc.errors(include_url=False)
+    )
 
 
 def _shown(answer: JsonValue) -> str:

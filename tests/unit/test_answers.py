@@ -4,8 +4,9 @@ import json
 from typing import Literal
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError
 
+from agents.agentfile import load_agent_file
 from agents.toolloop import (
     FINAL_ANSWER,
     FINAL_ANSWER_SPEC,
@@ -26,7 +27,7 @@ class Verdict(BaseModel):
 
 
 class Source(BaseModel):
-    title: str  # a field named like the schema keyword
+    title: str
     url: str | None = None
 
 
@@ -68,40 +69,25 @@ def test_without_an_output_type_final_answer_is_unchanged():
     assert schema_of(ToolLoopBrain("a", "p", [])) == FINAL_ANSWER_SPEC.input_schema
 
 
-def test_the_schema_is_closed_and_every_property_required():
-    schema = schema_of(ToolLoopBrain("a", "p", [], output=Report))
-    assert schema["type"] == "object"
-    assert schema["required"] == ["summary", "sources"]
-    assert schema["additionalProperties"] is False
-    source = schema["$defs"]["Source"]
-    assert source["required"] == ["title", "url"]
-    assert source["additionalProperties"] is False
-    assert set(source["properties"]) == {"title", "url"}  # a field, not a keyword
-    dumped = json.dumps(schema)
-    assert '"default"' not in dumped
-    assert '"title": "' not in dumped  # pydantic's titles are dropped
+def test_the_schema_is_the_output_types_json_schema():
+    # Strict-mode shaping is the model port's (Pydantic AI's per-provider transformer).
+    for output in (Verdict, Report):
+        assert schema_of(ToolLoopBrain("a", "p", [], output=output)) == (
+            output.model_json_schema()
+        )
 
 
-def test_constraints_stay_in_the_schema():
-    schema = schema_of(ToolLoopBrain("a", "p", [], output=Verdict))
-    assert schema["properties"]["drop_pct"] == {
-        "type": "number",
-        "minimum": 0,
-        "maximum": 100,
-    }
-
-
-def test_a_recursive_output_type_has_an_object_root():
-    schema = schema_of(ToolLoopBrain("a", "p", [], output=Node))
-    assert schema["type"] == "object"
-    assert schema["properties"]["children"]["items"] == {"$ref": "#/$defs/Node"}
-    assert schema["$defs"]["Node"]["additionalProperties"] is False
+def test_a_recursive_output_type_is_accepted():
+    assert schema_of(ToolLoopBrain("a", "p", [], output=Node)) == (
+        Node.model_json_schema()
+    )
 
 
 @pytest.mark.parametrize(
     "options",
     [
         {"output": dict},
+        {"output": BaseModel},
         {"output": Verdict(cause="email", drop_pct=1)},
         {"output": RootModel[list[int]]},
         {"answer_retries": -1},
@@ -151,12 +137,12 @@ def test_the_validation_error_names_each_field_and_its_input():
     [(reply, _)] = tool_results(state)
     assert reply == (
         "Error (invalid_args): Invalid final answer:"
-        " cause: Input should be 'paid_search', 'organic' or 'email' (got \"weather\");"
+        " cause: Input should be 'paid_search', 'organic' or 'email';"
         " drop_pct: Field required."
         " Call final_answer again with an answer that matches its schema."
     )
     assert state.answer_error == (
-        "cause: Input should be 'paid_search', 'organic' or 'email' (got \"weather\");"
+        "cause: Input should be 'paid_search', 'organic' or 'email';"
         " drop_pct: Field required"
     )
 
@@ -206,7 +192,7 @@ def test_spent_answer_retries_after_siblings_end_the_run_failed():
     assert done == Done(
         answer=None,
         error="answer_retries (0) spent: the last final answer was invalid:"
-        " cause: Input should be 'paid_search', 'organic' or 'email' (got \"weather\")",
+        " cause: Input should be 'paid_search', 'organic' or 'email'",
     )
 
 
@@ -336,3 +322,11 @@ def test_the_output_types_own_config_applies():
     b = ToolLoopBrain("a", "p", [], output=Strict)
     state, _ = model_turn(b, b.start("t", Pins()), calls=final({"n": 1, "m": 2}))
     assert "m: Extra inputs are not permitted" in tool_results(state)[0][0]
+
+
+@pytest.mark.parametrize("value", ["true", "-1", "1.5"])
+def test_markdown_limits_must_be_whole_numbers_of_zero_or_more(tmp_path, value):
+    path = tmp_path / "typed.md"
+    path.write_text(f"---\ndescription: d\nanswer_retries: {value}\n---\nPrompt.\n")
+    with pytest.raises(ValidationError, match="answer_retries"):
+        load_agent_file(path)
