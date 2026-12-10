@@ -1,7 +1,11 @@
 """Ticket #33: `@tool` functions are ToolSpecs, and FunctionTools is their ToolPort."""
 
-import pytest
+from enum import Enum
 
+import pytest
+from pydantic import BaseModel
+
+from agents.prompts import prompts_of
 from agents.tools import FunctionTool, FunctionTools, tool
 from kernel.effects import ToolCall, ToolFailure, ToolSpec
 from kernel.ids import RunScope
@@ -31,8 +35,8 @@ def test_schema_from_type_hints_and_description_from_docstring():
     assert add.input_schema == {
         "type": "object",
         "properties": {
-            "a": {"type": "integer", "title": "A"},
-            "b": {"type": "integer", "title": "B", "default": 2},
+            "a": {"type": "integer"},
+            "b": {"type": "integer", "default": 2},
         },
         "required": ["a"],
         "additionalProperties": False,
@@ -103,3 +107,56 @@ def test_one_function_per_tool_name():
     FunctionTools([add, add])  # the same function twice is one binding
     with pytest.raises(ValueError, match="add"):
         FunctionTools([add, other])
+
+
+class Address(BaseModel):
+    street: str
+    city: str
+
+
+class Channel(Enum):
+    EMAIL = "email"
+    ORGANIC = "organic"
+
+
+async def test_a_lone_model_parameter_is_the_schema_and_the_arguments():
+    """Pydantic AI sends a lone model parameter's own schema (ADR 0034), so the call's
+    arguments are that model's fields, not wrapped in the parameter's name."""
+    received = []
+
+    @tool
+    def ship(address: Address, ctx: ToolContext) -> str:
+        """Ship to an address."""
+        received.append(address)
+        return address.city
+
+    assert ship.input_schema["properties"] == {
+        "street": {"type": "string"},
+        "city": {"type": "string"},
+    }
+    call = ToolCall(id="c", name="ship", args={"street": "1 Main", "city": "Perth"})
+    assert await ship.invoke(call, context(ship)) == "Perth"
+    assert received == [Address(street="1 Main", city="Perth")]
+
+
+async def test_arguments_are_parsed_into_the_hinted_types_with_defaults():
+    @tool
+    def route(channel: Channel, also: list[Channel] | None = None, n: int = 1) -> str:
+        """Route by channel."""
+        return f"{channel.name}:{also}:{n}"
+
+    call = ToolCall(id="c", name="route", args={"channel": "email"})
+    assert await route.invoke(call, context(route)) == "EMAIL:None:1"
+    with pytest.raises(ToolFailure) as extra:
+        bad = ToolCall(id="c", name="route", args={"channel": "email", "x": 1})
+        await route.invoke(bad, context(route))
+    assert extra.value.kind == "invalid_args"
+
+
+async def test_a_prompt_file_description_wins_over_the_docstring():
+    prompts = prompts_of({"tools/add.md": b"Add, from the prompt file.\n"})
+    (described,) = prompts.describe([add])
+    assert described.description == "Add, from the prompt file."
+    assert described.input_schema == add.input_schema
+    call = ToolCall(id="c", name="add", args={"a": 1})
+    assert await FunctionTools([add]).run(call, context(described)) == 3

@@ -10,8 +10,6 @@ from agents.tools import tool
 from ports.model import tool_schema
 from tests.contract.tool_samples import PINNED, SAMPLES
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#45")
-
 
 @pytest.mark.parametrize("fn", SAMPLES, ids=lambda fn: fn.__name__)
 def test_P2_tool_schemas_equal_the_pinned_files(fn):
