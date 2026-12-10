@@ -14,4 +14,4 @@ Status: proposed for Mi's review in the PR for #102, 2026-12-10
 - A result that is a list of message parts reaches the model as those parts (`ToolResultPart.parts`), not as JSON text; a resource link stays inert text. Reason: P6 parts are what an equivalent `@tool` returns, and nothing should fetch a server-supplied URL for the model.
 - A replay serves the recorded pin's tool lists (`RecordedPins`) and never lists a server. Reason: a replay makes no live calls (E2).
 
-Open edges: build-time listing of credentialed servers needs an author-supplied inspection context; tool name prefixes (F21).
+Open edges: build-time listing of credentialed servers needs an author-supplied inspection context (#116); tool name prefixes (F21, #104).
