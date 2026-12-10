@@ -1,15 +1,19 @@
+import fcntl
+import hashlib
 import json
+import os
 import sqlite3
 import time
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import Literal
 
 from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
-from contract.fence import ThreadLock
+from contract.fence import ThreadBusy, ThreadLock
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
@@ -20,10 +24,11 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
-from contract.runs import AnswerStore, SegmentStore, StampLog
+from contract.runs import AnswerStore, SegmentStore, Stamped, StampLog, typed
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
+from kernel.version import VersionStamp
 
 
 class _Store:
@@ -419,31 +424,214 @@ class SQLiteThreadLock(ThreadLock):
         raise NotImplementedError("#98: SQLiteThreadLock")
 
 
-class SQLiteStampLog(_Store, StampLog):
-    """The LangGraph host's stamp log (#80), moved out of runtimes/langgraph.py.
+class SQLiteThreadHold:
+    """ADR 0012's `flock` per thread: one live execution per thread until #98.
 
-    Also keeps the `waiting` paths a clean pause saves.
+    `hold` is taken before the thread's state is read and kept until `start` or
+    `resume` returns, by which time LangGraph has joined every task it started.
+    The OS drops the lock only when its file is closed, which happens on return
+    or when the process is gone, never on a timeout, so no replay can overlap a
+    process that is slow or stopped but alive. SQLite needs a local disk, so
+    every process that can open the database can see these locks.
     """
 
     def __init__(self, path: Path):
-        raise NotImplementedError("#97: SQLiteStampLog")
+        path = Path(path).resolve()  # one lock folder per file
+        self.folder = path.with_name(path.name + ".threads")
+
+    @contextmanager
+    def hold(self, thread_id: str) -> Generator[None]:
+        """Raises ThreadBusy while another execution holds the thread."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        name = hashlib.sha256(thread_id.encode()).hexdigest() + ".lock"
+        # Each open is its own lock owner, so a second call in this process conflicts too.
+        fd = os.open(self.folder / name, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere") from None
+            yield
+        finally:
+            os.close(fd)  # releases the lock
+
+
+def stamp_path(scope: RunScope) -> str:
+    """A stamp row's path, encoded as the LangGraph host always has."""
+    return json.dumps(scope.path)
+
+
+class SQLiteStampLog(_Store, StampLog):
+    """The stamps each thread's latest run recorded, saved by the version steps
+    and by an accepted resume (K9, #80).
+
+    The latest run is noted before it is invoked: a run killed before its first
+    checkpoint can't be resumed, and the next start notes its own. Also keeps
+    the `waiting` paths a clean pause saves.
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS langgraph_runs (thread_id TEXT PRIMARY KEY,"
+        " run_id TEXT NOT NULL, waiting TEXT NOT NULL DEFAULT '[]')",
+        "CREATE TABLE IF NOT EXISTS langgraph_stamps (thread_id TEXT NOT NULL,"
+        " run_id TEXT NOT NULL, path TEXT NOT NULL, idx INTEGER NOT NULL,"
+        " stamp TEXT NOT NULL, PRIMARY KEY (thread_id, run_id, path, idx))",
+    )
+
+    def begin(self, thread_id: str, run_id: str) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO langgraph_runs VALUES (?, ?, '[]') ON CONFLICT (thread_id)"
+                " DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
+                (thread_id, run_id),
+            )
 
     def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
-        raise NotImplementedError("#97: SQLiteStampLog.paused")
+        """The paths of the questions the thread's segment paused on; [] while a
+        segment runs, so a kill leaves none."""
+        with self._db() as db:
+            db.execute(
+                "UPDATE langgraph_runs SET waiting = ? WHERE thread_id = ?",
+                (json.dumps(list(waiting)), thread_id),
+            )
 
     def waiting(self, thread_id: str) -> list[tuple[str, ...]]:
-        raise NotImplementedError("#97: SQLiteStampLog.waiting")
+        with self._db() as db:
+            row = db.execute(
+                "SELECT waiting FROM langgraph_runs WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+        return [] if row is None else [tuple(path) for path in json.loads(row[0])]
+
+    def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO langgraph_stamps VALUES (?, ?, ?, ?, ?) ON CONFLICT"
+                " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
+                (
+                    scope.thread_id,
+                    scope.run_id,
+                    stamp_path(scope),
+                    index,
+                    stamp.model_dump_json(),
+                ),
+            )
+
+    def latest(self, thread_id: str) -> tuple[str, Stamped] | None:
+        with self._db() as db:
+            run = db.execute(
+                "SELECT run_id FROM langgraph_runs WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+            if run is None:
+                return None
+            rows = db.execute(
+                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = ?"
+                " AND run_id = ? ORDER BY idx",
+                (thread_id, run[0]),
+            ).fetchall()
+        return run[0], stamped(rows)
+
+
+def stamped(rows: Sequence[tuple[str, str]]) -> Stamped:
+    """(path, stamp) rows, oldest first, as stamps by agent path."""
+    stamps: Stamped = {}
+    for path, stamp in rows:
+        key = tuple(json.loads(path))
+        stamps.setdefault(key, []).append(VersionStamp.model_validate_json(stamp))
+    return stamps
 
 
 class SQLiteSegmentStore(_Store, SegmentStore):
-    """The LangGraph host's segments, moved out of runtimes/langgraph.py."""
+    """The segment a thread's current run is in: one per `start`/`resume` call.
 
-    def __init__(self, path: Path):
-        raise NotImplementedError("#97: SQLiteSegmentStore")
+    A pause ends a segment, and so does a kill (the AG-UI run it streamed stays
+    open); either way the next call is the next segment.
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS langgraph_segments"
+        " (thread_id TEXT PRIMARY KEY, segment INTEGER NOT NULL)",
+    )
+
+    def first(self, thread_id: str) -> int:
+        return self._run(thread_id, "0")
+
+    def next(self, thread_id: str) -> int:
+        return self._run(thread_id, "segment + 1")
+
+    def _run(self, thread_id: str, update: Literal["0", "segment + 1"]) -> int:
+        with self._db() as db:
+            (segment,) = db.execute(
+                "INSERT INTO langgraph_segments VALUES (?, 0) ON CONFLICT (thread_id)"
+                " DO UPDATE SET segment = " + update + " RETURNING segment",
+                (thread_id,),
+            ).fetchone()
+        return segment
 
 
 class SQLiteAnswerStore(_Store, AnswerStore):
-    """The LangGraph host's delivered answers, moved out of runtimes/langgraph.py."""
+    """Typed answers delivered to a thread's open questions, with their arrival time.
 
-    def __init__(self, path: Path):
-        raise NotImplementedError("#97: SQLiteAnswerStore")
+    Saved before the run continues and replayed by every later resume until
+    their question closes; LangGraph keeps a resume value only in memory.
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS langgraph_answers (thread_id TEXT NOT NULL,"
+        " approval_id TEXT NOT NULL, answer TEXT NOT NULL, received_at REAL"
+        " NOT NULL, PRIMARY KEY (thread_id, approval_id))",
+    )
+
+    def deliver(
+        self,
+        thread_id: str,
+        open_ids: Mapping[str, str],
+        given: Mapping[str, object],
+        now: float,
+    ) -> dict[str, tuple[JsonValue, float]]:
+        rows = answer_rows(thread_id, given, now)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")  # one transaction
+            try:
+                db.executemany(
+                    "INSERT INTO langgraph_answers VALUES (?, ?, ?, ?) ON CONFLICT"
+                    " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
+                    " received_at = excluded.received_at",
+                    rows,
+                )
+                saved = db.execute(
+                    "SELECT approval_id, answer, received_at FROM langgraph_answers"
+                    " WHERE thread_id = ?",
+                    (thread_id,),
+                ).fetchall()
+                db.executemany(
+                    "DELETE FROM langgraph_answers WHERE thread_id = ? AND approval_id = ?",
+                    [(thread_id, a) for a, _, _ in saved if a not in open_ids],
+                )
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:  # a failed COMMIT may have rolled back already
+                    db.execute("ROLLBACK")
+                raise
+        return still_open(saved, open_ids)
+
+
+def answer_rows(
+    thread_id: str, given: Mapping[str, object], now: float
+) -> list[tuple[str, str, str, float]]:
+    """The rows `given`'s typed answers are saved as; untyped ones are left out."""
+    return [
+        (thread_id, approval_id, decision.model_dump_json(), now)
+        for approval_id, answer in given.items()
+        if (decision := typed(answer)) is not None
+    ]
+
+
+def still_open(
+    saved: Sequence[tuple[str, str, float]], open_ids: Mapping[str, str]
+) -> dict[str, tuple[JsonValue, float]]:
+    """Saved (approval id, answer, arrival) rows of the questions still open."""
+    return {
+        approval_id: (json.loads(answer), at)
+        for approval_id, answer, at in saved
+        if approval_id in open_ids
+    }
