@@ -24,7 +24,14 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
-from contract.runs import AnswerStore, SegmentStore, Stamped, StampLog, typed
+from contract.runs import (
+    AnswerStore,
+    CallMarks,
+    SegmentStore,
+    Stamped,
+    StampLog,
+    typed,
+)
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -446,6 +453,25 @@ class SQLiteAttemptStore(_Store, AttemptStore):
             row = db.execute(
                 "INSERT INTO attempts VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE"
                 " SET attempt = attempt + 1 RETURNING attempt",
+                _scope_key(scope),
+            ).fetchone()
+        return row[0]
+
+
+class SQLiteCallMarks(_Store, CallMarks):
+    """A count per model step's run scope, bumped as the call's last act before it
+    starts (ADR 0062); the host's own table, apart from the attempt counter."""
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS model_call_marks (thread_id TEXT, run_id TEXT,"
+        " path TEXT, calls INTEGER NOT NULL, PRIMARY KEY (thread_id, run_id, path))",
+    )
+
+    def mark(self, scope: RunScope) -> int:
+        with self._fenced() as db:
+            row = db.execute(
+                "INSERT INTO model_call_marks VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE"
+                " SET calls = calls + 1 RETURNING calls",
                 _scope_key(scope),
             ).fetchone()
         return row[0]

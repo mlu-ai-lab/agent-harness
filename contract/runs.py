@@ -44,6 +44,17 @@ class SegmentStore(Protocol):
         raise NotImplementedError
 
 
+class CallMarks(Protocol):
+    """A durable mark per capped model call, saved before the call starts (K11,
+    ADR 0062): a step that runs again after a kill knows how many calls it lost."""
+
+    def mark(self, scope: RunScope) -> int:
+        """Mark a model call about to start at `scope`; the calls marked there so
+        far, this one included. One autocommit statement, so the mark is saved
+        before the call starts, and concurrent marks lose no count."""
+        raise NotImplementedError
+
+
 class Answer(Decision):
     """A delivered answer: our `Decision`, validated strictly.
 

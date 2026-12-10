@@ -13,19 +13,11 @@ import pytest
 from tests.scenario import CAP
 from tests.support import PRICE, ROOT, ExecutionLog, backends
 
-# The bug is live today, so the SQLite leg fails on its assertion, not a stub.
-KNOWN = pytest.mark.xfail(
-    strict=True, raises=(AssertionError, NotImplementedError), reason="#83"
-)
 RUNNING_AGENTS = 3  # the lead and its two counters
 CHECKS = ROOT / ".claude" / "skills" / "formal-verify" / "models" / "checks.toml"
 
 
-@pytest.mark.parametrize(
-    "tmp_stores",
-    [pytest.param(p.values[0], marks=[KNOWN], id=p.id) for p in backends("#83")],
-    indirect=True,
-)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_X10_kills_never_rebill_past_the_cap(tmp_path, crash_runner):
     kills = 0
     code, done = crash_runner("start", scenario="capped", crash="llm_call:2")

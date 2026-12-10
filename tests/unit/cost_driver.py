@@ -1,9 +1,9 @@
 """Fresh-process driver for a capped LangGraphHost run that a test kills.
 
-python -m tests.unit.cost_driver <folder> <start|resume>
+python -m tests.unit.cost_driver <folder> <start|resume> [cap]
 
-The run's cap (0.02) is given only to `start`; `resume` must read it back from
-the saved run. Prints one JSON line: the run's result. `CRASH_AT=<label>` kills
+The run's cap (0.02 unless given) is given only to `start`; `resume` must read
+it back from the saved run. Prints one JSON line: the run's result. `CRASH_AT=<label>` kills
 the process (exit 9) where the scripted model calls `crash_at(label)`.
 """
 
@@ -51,10 +51,10 @@ def build(folder: Path) -> LangGraphHost:
     )
 
 
-async def main(folder: Path, mode: str) -> dict:
+async def main(folder: Path, mode: str, cap: float = 0.02) -> dict:
     host = build(folder)
     if mode == "start":
-        status = await host.start("thread", "test", "task", max_cost_usd=0.02)
+        status = await host.start("thread", "test", "task", max_cost_usd=cap)
     else:
         status = await host.resume("thread", {})
     assert isinstance(status, Finished)
@@ -62,5 +62,6 @@ async def main(folder: Path, mode: str) -> dict:
 
 
 if __name__ == "__main__":
-    result = asyncio.run(main(Path(sys.argv[1]), sys.argv[2]))
+    cap = [float(sys.argv[3])] if len(sys.argv) > 3 else []
+    result = asyncio.run(main(Path(sys.argv[1]), sys.argv[2], *cap))
     print(json.dumps({"result": result}))

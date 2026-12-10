@@ -34,7 +34,7 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
-from contract.runs import AnswerStore, SegmentStore, Stamped, StampLog
+from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
 from contract.sqlite import (
     _entry,
     _json,
@@ -270,6 +270,27 @@ class PostgresAttemptStore(_Store, AttemptStore):
                 "INSERT INTO attempts VALUES (%s, %s, %s, 1) ON CONFLICT"
                 " (thread_id, run_id, path) DO UPDATE"
                 " SET attempt = attempts.attempt + 1 RETURNING attempt",
+                _scope_key(scope),
+            ).fetchone()
+        assert row is not None  # an upsert always returns its row
+        return row[0]
+
+
+class PostgresCallMarks(_Store, CallMarks):
+    """A count per model step's run scope (ADR 0062); one upsert, so concurrent
+    marks lose no count, committed before the call starts."""
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS model_call_marks (thread_id TEXT, run_id TEXT,"
+        " path TEXT, calls INTEGER NOT NULL, PRIMARY KEY (thread_id, run_id, path))",
+    )
+
+    def mark(self, scope: RunScope) -> int:
+        with self._fenced() as db:
+            row = db.execute(
+                "INSERT INTO model_call_marks VALUES (%s, %s, %s, 1) ON CONFLICT"
+                " (thread_id, run_id, path) DO UPDATE"
+                " SET calls = model_call_marks.calls + 1 RETURNING calls",
                 _scope_key(scope),
             ).fetchone()
         assert row is not None  # an upsert always returns its row

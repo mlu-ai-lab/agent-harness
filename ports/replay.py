@@ -31,6 +31,7 @@ from contract.recording import (
     tool_request_hash,
 )
 from kernel.brain import Pins
+from kernel.charges import model_failure, model_result
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -40,7 +41,6 @@ from kernel.effects import (
     Decision,
     Effect,
     EffectResult,
-    ModelFailure,
     ToolCall,
     ToolFailure,
     Usage,
@@ -229,8 +229,8 @@ class ReplayModel(ModelPort):
         )
         if result.error_kind is not None:  # a recorded ModelFailure
             kind = "retryable" if result.error_kind == "retryable" else "permanent"
-            raise ModelFailure(kind, result.error or "")
-        return ModelResult.model_validate(result.value)
+            raise model_failure(kind, result.error or "", result.value)
+        return model_result(result.value)  # with any charge for lost calls
 
 
 class ReplayTools(ToolPort):

@@ -17,10 +17,13 @@ class Delegation(RunAgent):
     Brains emit plain `RunAgent`; only the gate builds a `Delegation`, so a host
     runs a sub-agent only for a delegation the parent declared. `cost` is the
     most the child may spend on model calls; None when the run has no cap.
+    `basis` is the most one of the parent's saved model calls cost: what the
+    child charges a lost call until it has saved one of its own (ADR 0062).
     """
 
     budget: int
     cost: Decimal | None = None
+    basis: Decimal | None = None
 
 
 def shares(effect_ids: Sequence[str], remaining: int) -> dict[str, int]:

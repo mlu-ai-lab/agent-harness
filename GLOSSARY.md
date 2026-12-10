@@ -257,7 +257,20 @@ The most a run and its sub-agents may spend on model calls together, in US dolla
 _Avoid_: spend limit (that is F8's per-period budgets); budget (that is the run context's cap)
 
 **Spend**:
-What a run and its sub-agents have paid for model calls so far, summed from their saved results. A resumed or replayed run counts the same.
+What a run and its sub-agents have paid for model calls so far, summed from their saved results, the charges for lost calls included. A resumed or replayed run counts the same.
+
+**Lost call**:
+A model call a kill cut off before its step's result was saved. The provider may have billed it, and the step runs again on resume.
+_Avoid_: retry (the kernel never retries a model call; the step re-runs)
+
+**Call mark**:
+A durable count per capped model step, bumped just before each of its calls starts. On a re-run, every mark before this one is a lost call.
+
+**Lost-call charge**:
+What a step's lost calls are charged before it calls again: each at the basis, or everything left when there is no basis. Saved with the step's result.
+
+**Basis**:
+The most one saved model call of an agent has cost, its parent's included when it was delegated: the estimate for one lost call.
 
 **Budget**:
 The run context's cap for one run, in US dollars (`budget_usd`), set by the caller for the run's user and tenant. The kernel applies it as one more cost cap; the tightest cap wins.

@@ -396,7 +396,23 @@ def test_a_killed_capped_run_resumes_under_its_cap(tmp_path):
     resumed = run_module(driver, tmp_path, "resume")
     result = AgentResult.model_validate(resumed["result"])
     assert (result.status, result.error) == ("stopped", SPENT)
-    # The killed call ran twice but is counted once: only saved results count.
+    # The killed call is charged before llm:2 would call again (ADR 0062): at
+    # the basis, llm:0's 0.01, it spends the cap, so the call never runs twice.
     assert result.usage.cost_usd == 2 * PRICE
     log = (tmp_path / "executions.log").read_text().splitlines()
-    assert log == ["llm /llm:0", "llm /llm:2", "llm /llm:2"]
+    assert log == ["llm /llm:0", "llm /llm:2"]
+
+
+@pytest.mark.crash
+def test_a_kill_with_budget_left_charges_the_lost_call_and_goes_on(tmp_path):
+    driver = "tests.unit.cost_driver"
+    killed = run_module(driver, tmp_path, "start", "0.05", crash="after_llm:/llm:2")
+    assert killed is None
+    resumed = run_module(driver, tmp_path, "resume")
+    result = AgentResult.model_validate(resumed["result"])
+    assert result.status == "done"
+    # llm:2 ran twice and is counted twice: once as its answer, once as the lost
+    # call, charged at the basis. What was billed is what was counted.
+    assert result.usage.cost_usd == 4 * PRICE
+    log = (tmp_path / "executions.log").read_text().splitlines()
+    assert log == ["llm /llm:0", "llm /llm:2", "llm /llm:2", "llm /llm:4"]
