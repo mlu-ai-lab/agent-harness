@@ -4,6 +4,12 @@
 postgres_image := "postgres:18.1-alpine"
 postgres_port := "54329"
 
+# L2's Ollama: the one place the image and the tool-calling model are pinned; `just live`
+# and the nightly workflow (#55) both read them (ADR 0056)
+ollama_image := "ollama/ollama:0.40.21"
+ollama_model := "qwen2.5:3b"
+ollama_port := "11434"
+
 # List recipes
 default:
     @just --list
@@ -40,10 +46,22 @@ crash *args:
 verify *args:
     uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive all {{args}}
 
-# Live provider checks (L1): real Claude calls on Vertex AI with Google ADC; never in CI (ADR 0041).
+# Live provider checks: L1, real Claude calls on Vertex AI with Google ADC (ADR 0041), and L2,
+# the pinned model on the Ollama `just ollama` starts (ADR 0056); never in `just check`.
 # Strict tool schemas stay off on Vertex until the project allows structured_outputs; `HARNESS_STRICT_OFF= just live` turns them on (ADR 0042)
 live *args:
-    HARNESS_LIVE_MODEL="${HARNESS_LIVE_MODEL:-anthropic-vertex:claude-sonnet-4-6}" HARNESS_STRICT_OFF="${HARNESS_STRICT_OFF-anthropic-vertex}" uv run pytest -m live -rxXs {{args}}
+    HARNESS_LIVE_MODEL="${HARNESS_LIVE_MODEL:-anthropic-vertex:claude-sonnet-4-6}" HARNESS_STRICT_OFF="${HARNESS_STRICT_OFF-anthropic-vertex}" \
+        HARNESS_OLLAMA_MODEL="ollama:{{ollama_model}}" OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:{{ollama_port}}/v1}" \
+        uv run pytest -m live -rxXs {{args}}
+
+# Ollama in Docker with L2's pinned model (ADR 0056); CPU is enough. `just live` finds it
+# at the URL this prints.
+ollama:
+    @docker start harness-ollama >/dev/null 2>&1 || docker run -d --name harness-ollama \
+        -v harness-ollama:/root/.ollama -p {{ollama_port}}:11434 {{ollama_image}} >/dev/null
+    @until docker exec harness-ollama ollama list >/dev/null 2>&1; do sleep 0.2; done
+    @docker exec harness-ollama ollama pull {{ollama_model}} >/dev/null 2>&1
+    @echo "export OLLAMA_BASE_URL=http://localhost:{{ollama_port}}/v1"
 
 # Postgres in Docker for the backend-parametrised tests (ADR 0046): one server for every
 # worktree, a fresh schema per test. Export the URL it prints as TEST_DATABASE_URL.
