@@ -147,15 +147,33 @@ class Harness:
         self.runtime, self.credentials = runtime, credentials
         if database is not None and not database.startswith("postgresql://"):
             raise ValueError("database: None for <home>/harness.sqlite, or a URL")
-        self.database: Path | str = database or home / "harness.sqlite"
-        self._stores = _Stores(self.database)
+        self.database: Path | str
+        if database is None:  # every store on one backend (ADR 0046)
+            self.database = path = home / "harness.sqlite"
+            ledger, approvals = SQLiteLedgerStore(path), SQLiteApprovalStore(path)
+            self._pins, self._attempts = SQLitePinStore(path), SQLiteAttemptStore(path)
+            outbox, self._recordings = (
+                SQLiteOutboxStore(path),
+                SQLiteRecordingStore(path),
+            )
+        else:
+            self.database = url = database
+            ledger, approvals = PostgresLedgerStore(url), PostgresApprovalStore(url)
+            self._pins, self._attempts = (
+                PostgresPinStore(url),
+                PostgresAttemptStore(url),
+            )
+            outbox, self._recordings = (
+                PostgresOutboxStore(url),
+                PostgresRecordingStore(url),
+            )
         # What a replay rebuilds the agents from (E2).
         self._tools = list(tools)
         self._extensions, self._skill_sources = dict(extensions or {}), tuple(skills)
         library = SkillLibrary(skills) if skills else None
         self._library = library
-        self._ledger = LedgerExtension(self._stores.ledger())
-        self._approvals = ApprovalsExtension(self._stores.approvals())
+        self._ledger = LedgerExtension(ledger)
+        self._approvals = ApprovalsExtension(approvals)
         self._skills = SkillsExtension(library) if library else None
 
         loaded = [
@@ -216,10 +234,9 @@ class Harness:
         for agent in self.registry.agents.values():
             _check_bindings(agent.brain, self.tool_port)
 
-        self.outbox = Outbox(self._stores.outbox())
+        self.outbox = Outbox(outbox)
         # Every run is recorded (E2). The live ports are metered so a replay can
         # count any call that reaches them (ADR 0039).
-        self._recordings = self._stores.recordings()
         self._recorder = Recorder(self._recordings)
         self.host: Host = self._host(
             runtime,
@@ -248,7 +265,7 @@ class Harness:
             raise ValueError(f"Unknown runtime {runtime!r}: plain or langgraph")
         library = self._library
         if pinner is None and library is not None:
-            pinner = Pinner(library, self._stores.pins())
+            pinner = Pinner(library, self._pins)
         return host_class(
             self.registry,
             model=model,
@@ -257,7 +274,7 @@ class Harness:
             sink=AgUiSink(self.outbox),
             validator=JsonSchemaValidator(),
             pinner=pinner,
-            attempts=self._stores.attempts(),
+            attempts=self._attempts,
             observers=observers,
             database=self.database,
             credentials=self.credentials,
@@ -368,8 +385,8 @@ class Harness:
             if replica._library is not None:
                 pinner = RecordedPins(
                     replica._library,
-                    replica._stores.pins(),
-                    recorded=self._stores.pins(),
+                    replica._pins,
+                    recorded=self._pins,
                     thread_id=started.thread_id,
                     run_id=run_id,
                 )
@@ -474,44 +491,6 @@ class Harness:
             "tool_port": {n: _qualname(t.fn) for n, t in self.tool_port.tools.items()},
             "agents": agents,
         }
-
-
-@dataclass(frozen=True)
-class _Stores:
-    """Every store a harness builds, on its one backend (ADR 0046): the SQLite
-    file, or the Postgres database a `postgresql://` URL names."""
-
-    database: Path | str
-
-    def ledger(self) -> SQLiteLedgerStore | PostgresLedgerStore:
-        db = self.database
-        return PostgresLedgerStore(db) if isinstance(db, str) else SQLiteLedgerStore(db)
-
-    def approvals(self) -> SQLiteApprovalStore | PostgresApprovalStore:
-        db = self.database
-        if isinstance(db, str):
-            return PostgresApprovalStore(db)
-        return SQLiteApprovalStore(db)
-
-    def pins(self) -> SQLitePinStore | PostgresPinStore:
-        db = self.database
-        return PostgresPinStore(db) if isinstance(db, str) else SQLitePinStore(db)
-
-    def attempts(self) -> SQLiteAttemptStore | PostgresAttemptStore:
-        db = self.database
-        if isinstance(db, str):
-            return PostgresAttemptStore(db)
-        return SQLiteAttemptStore(db)
-
-    def outbox(self) -> SQLiteOutboxStore | PostgresOutboxStore:
-        db = self.database
-        return PostgresOutboxStore(db) if isinstance(db, str) else SQLiteOutboxStore(db)
-
-    def recordings(self) -> SQLiteRecordingStore | PostgresRecordingStore:
-        db = self.database
-        if isinstance(db, str):
-            return PostgresRecordingStore(db)
-        return SQLiteRecordingStore(db)
 
 
 def _shown(database: Path | str) -> str:
