@@ -1,6 +1,6 @@
 # 0023 · `@tool` schemas come from `pydantic_ai.Tool`, through the model adapter module
 
-Status: proposed for Mi's review in the M1a spec PR, 2026-12-10 (M1a grilling)
+Status: proposed for Mi's review in #39, 2026-12-10 (M1a grilling)
 
 - The `@tool` API from ADR 0018 stays as it is. Reason: agent code shouldn't change when the schema source does.
 - `@tool` in `agents/tools.py` builds its schema with `pydantic_ai.Tool(fn).tool_def`. Reason: one upstream for schemas that providers accept (section 11, the bake-off).

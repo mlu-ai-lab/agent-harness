@@ -1,6 +1,6 @@
 # 0026 · Record and replay in M1a: full replay and one-change replay
 
-Status: proposed for Mi's review in the M1a spec PR, 2026-12-10 (M1a grilling)
+Status: proposed for Mi's review in #39, 2026-12-10 (M1a grilling)
 
 - A `Recorder` observer writes every model and tool result, keyed by (thread, run, path, attempt), from `effect_finished`, inside the effect's durable step. Reason: invariant 18 keeps eval code watching through the `Observer` protocol, and P4 already fires effect callbacks inside the step, so a replayed completed step records nothing twice.
 - Each recording keeps a hash of its request. Reason: a one-change replay needs to know where the new run first asks for something different.

@@ -1,6 +1,6 @@
 # 0024 · Structured answers: an output type, answer retries and text nudges
 
-Status: proposed for Mi's review in the M1a spec PR, 2026-12-10 (M1a grilling)
+Status: proposed for Mi's review in #39, 2026-12-10 (M1a grilling)
 
 - An agent may declare an output type, a Pydantic model (`ToolLoopBrain(output=...)`, markdown `output: module:Class`). Without one the answer is a string. Reason: M0 agents keep working unchanged.
 - `final_answer` takes the output type's JSON schema, in the provider's strict schema mode when it has one. Reason: strict mode stops most invalid answers before they need a retry.

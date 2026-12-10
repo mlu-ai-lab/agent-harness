@@ -1,6 +1,6 @@
 # 0030 · Development process: a coordinator, Claude Code workers in poteto mode, and arenas
 
-Status: proposed for Mi's review in the M1a spec PR, 2026-12-10 (M1a grilling). Supersedes the Pi-implements workflow of the M0 runbook.
+Status: proposed for Mi's review in #39, 2026-12-10 (M1a grilling). Supersedes the Pi-implements workflow of the M0 runbook.
 
 - A coordinator bot (Claude Code in Orca) starts one worker per ticket, in parallel, as soon as GitHub's blocked-by edges allow. Reason: GitHub issues are the only dependency graph, and independent tickets shouldn't wait for each other.
 - Each worker is Claude Code in poteto mode, in its own Orca workspace, on one ticket, one branch and one PR. Reason: one ticket per workspace keeps changes apart, and poteto mode fixes how a worker verifies its work and reports.

@@ -1,6 +1,6 @@
 # 0027 · Cost recording and a per-run cost cap enforced by the kernel
 
-Status: proposed for Mi's review in the M1a spec PR, 2026-12-10 (M1a grilling)
+Status: proposed for Mi's review in #39, 2026-12-10 (M1a grilling)
 
 - Every model call reports `Usage`: input, output, cache read and cache write tokens, and `cost_usd` from `genai-prices` (P5). `AgentResult.usage` sums a run, sub-agents included. Reason: cost per run is the first number an operator asks for.
 - `ModelResult.usage` becomes the typed `Usage`, and `Observer.effect_finished` receives it. Reason: `dict[str, int]` can't hold a cost in dollars.

@@ -1,6 +1,6 @@
 # 0025 · Version stamps: record at start, finish on the old prompt, refuse a silent model or tool switch
 
-Status: proposed for Mi's review in the M1a spec PR, 2026-12-10 (M1a grilling)
+Status: proposed for Mi's review in #39, 2026-12-10 (M1a grilling)
 
 - At run start each agent records a `VersionStamp` (agent, prompt hash, model, tool schema hashes, skill versions, state version) in a durable step after its pin step. Reason: a stamp taken later could describe code the run never ran.
 - The brain keeps the prompt text in its state at start, so a prompt-only change finishes on the old prompt. Reason: a prompt edit is the most common deploy, and it shouldn't strand paused runs.
