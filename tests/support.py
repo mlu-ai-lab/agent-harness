@@ -133,17 +133,6 @@ class RaisingModel:
         raise LiveCall("model call at /" + "/".join(request.path))
 
 
-class RaisingTools:
-    """A tool port that raises on any call (U37)."""
-
-    def __init__(self):
-        self.calls = []
-
-    async def run(self, call, ctx):
-        self.calls.append((call, ctx))
-        raise LiveCall("tool call " + call.name)
-
-
 class AutoHuman:
     def __init__(self, approved=True):
         self.approved, self.requests = approved, []
