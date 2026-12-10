@@ -199,15 +199,20 @@ def split_frontmatter(text: str, *, document: str = "Markdown") -> tuple[dict, s
     match = FRONTMATTER.match(text)
     if match is None:
         raise ValueError(f"{document} must start with --- frontmatter ---")
+    return yaml_mapping(match[1], document=f"{document}: frontmatter"), match[2]
+
+
+def yaml_mapping(text: str, *, document: str) -> dict:
+    """Parse a YAML mapping for author-provided configuration."""
     try:
-        meta = yaml.safe_load(match[1])
+        meta = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ValueError(
-            f"{document}: invalid YAML frontmatter: {str(exc).splitlines()[0]}"
+            f"{document}: invalid YAML: {str(exc).splitlines()[0]}"
         ) from exc
     if not isinstance(meta, dict):
-        raise ValueError(f"{document}: frontmatter must be a mapping")
-    return meta, match[2]
+        raise ValueError(f"{document} must be a mapping")
+    return meta
 
 
 def _files(folder: Path) -> dict[str, str]:

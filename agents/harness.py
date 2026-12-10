@@ -24,14 +24,18 @@ An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
 from `harness.registry` yourself, is the escape hatch.
 """
 
+import asyncio
 import contextlib
 import tempfile
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
+
+from pydantic import JsonValue
 
 from agents.agentfile import AgentFile, load_agent_file, resolve
 from agents.toolloop import ToolLoopBrain, delegate_spec
@@ -49,7 +53,13 @@ from contract.sqlite import (
     SQLitePinStore,
     SQLiteRecordingStore,
 )
-from features.skills import READ_SKILL, SkillLibrary, SkillsExtension, SkillSource
+from features.skills import (
+    READ_SKILL,
+    SkillLibrary,
+    SkillsExtension,
+    SkillSource,
+    yaml_mapping,
+)
 from kernel.agent import (
     Agent,
     DelegationError,
@@ -61,7 +71,7 @@ from kernel.agent import (
 )
 from kernel.brain import Brain
 from kernel.context import CredentialResolver, RunContext
-from kernel.effects import ApprovalRequest, Decision, ToolSpec
+from kernel.effects import ApprovalRequest, Decision, ToolCall, ToolFailure, ToolSpec
 from kernel.observer import Observer
 from kernel.pipeline import Extension
 from kernel.ports import (
@@ -71,12 +81,13 @@ from kernel.ports import (
     ModelPort,
     Paused,
     RunStatus,
+    ToolContext,
     ToolPort,
 )
 from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
 from ports.jsonschema import JsonSchemaValidator
-from ports.mcp import MCPServer
+from ports.mcp import MCPServer, MCPTools
 from ports.postgres import (
     PostgresApprovalStore,
     PostgresAttemptStore,
@@ -140,11 +151,10 @@ class Harness:
         and the checkpointer. `credentials` resolves a run's secrets (K6); `mcp`
         lists the MCP servers agents name (P3).
         """
-        if mcp:
-            raise NotImplementedError("#102: Harness(mcp)")
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.credentials = runtime, credentials
+        self._mcp = MCPTools(mcp, credentials)
         if database is not None and not database.startswith("postgresql://"):
             raise ValueError("database: None for <home>/harness.sqlite, or a URL")
         self.database: Path | str
@@ -198,6 +208,13 @@ class Harness:
                     raise ValueError(
                         f"{name!r} is an explicit Agent: give make_agent its extensions"
                     )
+                missing = self._mcp_policy(item.brain) - {
+                    capability for e in item.extensions for capability in e.provides
+                }
+                if missing:
+                    raise FailClosed(
+                        f"{name!r}: MCP servers require {', '.join(sorted(missing))}"
+                    )
                 built.append(item)
                 self._built[name] = _Built("explicit Agent (make_agent)")
                 continue
@@ -220,7 +237,7 @@ class Harness:
             self._built[name] = info
         self.registry: Registry = build_registry(built, run_step_budget=run_step_budget)
 
-        self.tool_port = FunctionTools(
+        self.tool_port = _HarnessTools(
             [
                 *tools,
                 *(
@@ -229,11 +246,14 @@ class Harness:
                     for spec in agent.brain.tools
                     if isinstance(spec, FunctionTool)
                 ),
-            ]
+            ],
+            self._mcp,
         )
         for agent in self.registry.agents.values():
             _check_bindings(agent.brain, self.tool_port)
 
+        self._mcp_details = self._inspect_mcp()
+        self._check_mcp_names()
         self.outbox = Outbox(outbox)
         # Every run is recorded (E2). The live ports are metered so a replay can
         # count any call that reaches them (ADR 0039).
@@ -264,8 +284,8 @@ class Harness:
         else:
             raise ValueError(f"Unknown runtime {runtime!r}: plain or langgraph")
         library = self._library
-        if pinner is None and library is not None:
-            pinner = Pinner(library, self._pins)
+        if pinner is None:
+            pinner = Pinner(library, self._pins, mcp=self._mcp)
         return host_class(
             self.registry,
             model=model,
@@ -288,9 +308,17 @@ class Harness:
         agents: Sequence[AgentSource] = (),
         **options: Any,
     ) -> Harness:
-        """Every `*.md` in `folder`, then `agents`, which replace files of their name."""
-        if (Path(folder) / "mcp.yaml").exists():
-            raise NotImplementedError("#102: from_dir reads mcp.yaml")
+        """Every `*.md` in `folder`, then `agents`, which replace files of their name.
+
+        `<folder>/mcp.yaml` maps server names to `MCPServer` fields; servers in
+        `mcp=` replace its entries of their name (P3).
+        """
+        manifest = Path(folder) / "mcp.yaml"
+        if manifest.exists():
+            given = list(options.get("mcp", ()))
+            replaced = {server.name for server in given}
+            listed = [s for s in _mcp_yaml(manifest) if s.name not in replaced]
+            options["mcp"] = [*listed, *given]
         named = {_name(a) for a in agents}
         files = [p for p in sorted(Path(folder).glob("*.md")) if p.stem not in named]
         return cls([*files, *agents], **options)
@@ -372,7 +400,7 @@ class Harness:
             live_calls() as counted,
             divergences() as first_divergence,
         ):
-            replica = Harness(
+            replica = _ReplayHarness(
                 sources,
                 model=model,
                 tools=self._tools,
@@ -380,9 +408,10 @@ class Harness:
                 extensions=extensions,
                 skills=self._skill_sources,
                 run_step_budget=self.registry.run_step_budget,
+                mcp=tuple(self._mcp.servers.values()),
             )
             pinner = None
-            if replica._library is not None:
+            if replica._library is not None or replica._mcp.servers:
                 pinner = RecordedPins(
                     replica._library,
                     replica._pins,
@@ -436,7 +465,7 @@ class Harness:
     def _required(self, brain: Brain, given: Sequence[Extension]) -> list[Any]:
         """The extensions `brain` needs that `given` doesn't provide."""
         have = {capability for e in given for capability in e.provides}
-        needed = required_capabilities(brain.tools) - have
+        needed = (required_capabilities(brain.tools) | self._mcp_policy(brain)) - have
         added: list[Any] = []
         if "ledger" in needed:
             added.append(self._ledger)
@@ -449,8 +478,92 @@ class Harness:
                 )
             added.append(self._skills)
         if "permissions" not in have:
-            added.append(PermissionsExtension(brain.tools))
+            added.append(
+                PermissionsExtension(brain.tools, servers=getattr(brain, "mcp", ()))
+            )
         return added
+
+    def _mcp_policy(self, brain: Brain) -> set[str]:
+        names = getattr(brain, "mcp", ())
+        unknown = set(names) - self._mcp.servers.keys()
+        if unknown:
+            raise FailClosed(f"{brain.name!r}: unknown MCP servers {sorted(unknown)}")
+        if not names:
+            return set()
+        needed = {"ledger"}
+        if any(
+            config.approval
+            for name in names
+            for config in self._mcp.servers[name].tools.values()
+        ):
+            needed.add("approvals")
+        return needed
+
+    def _inspect_mcp(self) -> dict[str, Any]:
+        """Read public catalogues for build-time checks and explain()."""
+        names = dict.fromkeys(
+            name
+            for agent in self.registry.agents.values()
+            for name in getattr(agent.brain, "mcp", ())
+        )
+        if not names:
+            return {}
+
+        async def inspect() -> dict[str, Any]:
+            async def describe(name: str) -> tuple[str, dict]:
+                server = self._mcp.servers[name]
+                tools = {}
+                # Build has no run context. A private catalogue is fetched only
+                # by the pin step, with the credentials of the run it belongs to.
+                if not server.credentials:
+                    try:
+                        listing = await self._mcp.describe(name, RunContext())
+                    except ToolFailure as failure:
+                        if failure.kind != "retryable":
+                            raise
+                    else:
+                        for spec, hints in listing:
+                            if spec.name in tools:
+                                raise FailClosed(
+                                    f"MCP tool name {spec.name!r} used twice"
+                                )
+                            tools[spec.name] = {
+                                "risk": spec.risk,
+                                "idempotent": spec.idempotent,
+                                "approval": spec.requires_approval,
+                                "annotations": hints,
+                            }
+                for tool, config in server.tools.items():
+                    tools.setdefault(tool, {**config.model_dump(), "annotations": {}})
+                return name, {"transport": server.transport, "tools": tools}
+
+            return dict(await asyncio.gather(*(describe(name) for name in names)))
+
+        # Harness has a synchronous constructor, including when called by an
+        # async application. The inspection owns its loop and its connections.
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            return worker.submit(lambda: asyncio.run(inspect())).result()
+
+    def _check_mcp_names(self) -> None:
+        owners = dict.fromkeys(self.tool_port.tools, "@tool")
+        for server, listing in self._mcp_details.items():
+            for tool in listing["tools"]:
+                if tool in owners:
+                    raise FailClosed(
+                        f"MCP tool name {tool!r} used by {server!r} and {owners[tool]!r}"
+                    )
+                owners[tool] = server
+        for agent in self.registry.agents.values():
+            model_tools = getattr(agent.brain, "model_tools", ()) or ()
+            reserved = {tool.name for tool in [*agent.brain.tools, *model_tools]}
+            for server in getattr(agent.brain, "mcp", ()):
+                overlap = (
+                    reserved & self._mcp_details.get(server, {}).get("tools", {}).keys()
+                )
+                if overlap:
+                    raise FailClosed(
+                        f"{agent.brain.name!r}: tool names used twice: {sorted(overlap)}"
+                    )
 
     def explain(self) -> dict[str, Any]:
         """What each agent runs with, as JSON: everything the layer generated."""
@@ -480,6 +593,7 @@ class Harness:
                 else [t.model_dump(mode="json") for t in model_tools],
                 "delegates": dict(brain.delegates),
                 "skills": list(brain.skills),
+                "mcp": list(getattr(brain, "mcp", ())),
                 "prompt": getattr(brain, "prompt", None),
                 "prompt_hash": info.file.prompts.hash if info.file else None,
                 "model": settings.get("model") or (info.file and info.file.model),
@@ -490,6 +604,7 @@ class Harness:
             "run_step_budget": self.registry.run_step_budget,
             "tool_port": {n: _qualname(t.fn) for n, t in self.tool_port.tools.items()},
             "agents": agents,
+            "mcp": self._mcp_details,
         }
 
 
@@ -500,6 +615,35 @@ def _shown(database: Path | str) -> str:
         return str(database)
     host = parts.netloc.rpartition("@")[2]
     return urlunsplit(parts._replace(netloc=f"{parts.username}:***@{host}"))
+
+
+def _mcp_yaml(path: Path) -> list[MCPServer]:
+    """`<folder>/mcp.yaml`: server name -> its `MCPServer` fields (P3)."""
+    servers = []
+    declared = yaml_mapping(path.read_text(encoding="utf-8"), document=str(path))
+    for name, fields in declared.items():
+        if not isinstance(fields, dict):
+            raise ValueError(f"{path}: MCP server {name!r} must be a mapping")
+        if fields.get("name", name) != name:
+            raise ValueError(f"{path}: server {name!r} names itself {fields['name']!r}")
+        servers.append(MCPServer.model_validate({**fields, "name": name}))
+    return servers
+
+
+class _ReplayHarness(Harness):
+    def _inspect_mcp(self) -> dict[str, Any]:
+        return {}  # replay uses only the recorded catalogues
+
+
+class _HarnessTools(FunctionTools):
+    def __init__(self, tools: Sequence[FunctionTool], mcp: MCPTools):
+        super().__init__(tools)
+        self.mcp = mcp
+
+    async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
+        if ctx.mcp_server is not None:
+            return await self.mcp.run(call, ctx)
+        return await super().run(call, ctx)
 
 
 class _PureHooks:
@@ -532,8 +676,6 @@ def _markdown_brain(
     described: Mapping[str, str | None],
 ) -> Brain:
     """The brain an agent file names, with its tools and delegate tools."""
-    if file.mcp:
-        raise NotImplementedError("#102: mcp in agent files")
     specs: list[ToolSpec] = []
     for ref in file.tools:
         spec = resolve(ref) if ":" in ref else pool.get(ref)
@@ -554,7 +696,9 @@ def _markdown_brain(
     named: Any = resolve(file.brain) if file.brain else ToolLoopBrain
     if _is_brain(named):  # a prebuilt instance carries its own tools and settings
         carried = [
-            k for k in ("tools", "delegates", "skills", "model") if getattr(file, k)
+            k
+            for k in ("tools", "delegates", "skills", "model", "mcp")
+            if getattr(file, k)
         ]
         if carried:
             raise ValueError(
@@ -571,6 +715,8 @@ def _markdown_brain(
             )
             if value is not None
         }
+        if file.mcp:
+            answers["mcp"] = file.mcp
         brain = named(
             name=file.name,
             prompt=file.prompt,

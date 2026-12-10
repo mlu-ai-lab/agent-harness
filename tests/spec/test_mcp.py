@@ -54,7 +54,6 @@ def tool_results(request):
     ]
 
 
-@stub_xfail("#102")
 @pytest.mark.parametrize("transport", TRANSPORTS)
 async def test_U43_unconfigured_mcp_tools_are_non_idempotent_writes(
     tmp_path, fake_mcp_server, transport
@@ -94,14 +93,12 @@ async def test_U43_unconfigured_mcp_tools_are_non_idempotent_writes(
     assert len(fake_mcp_server.calls("send")) == 1
 
 
-@stub_xfail("#102")
 def test_U43_an_agent_naming_a_server_fails_closed_without_the_ledger():
     brain = ToolLoopBrain("lead", "You investigate.", [], mcp=["fake"])
     with pytest.raises(FailClosed):
         make_agent(brain)
 
 
-@stub_xfail("#102")
 @pytest.mark.parametrize("transport", TRANSPORTS)
 async def test_U43_per_tool_config_sets_the_spec_and_approval_pauses(
     tmp_path, fake_mcp_server, transport
@@ -150,7 +147,6 @@ def lookup(value: str) -> str:
     return value
 
 
-@stub_xfail("#102")
 @pytest.mark.parametrize("clash", ["across_servers", "with_a_tool"])
 def test_U43_a_tool_name_clash_fails_at_build(tmp_path, fake_mcp_server, clash):
     fake_mcp_server.set_tools([mcp_tool("lookup")])
