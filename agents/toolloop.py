@@ -326,9 +326,8 @@ def _content(effect: CallTool | RunAgent, result: EffectResult) -> str:
             value = AgentResult.model_validate(value).answer
         return value if isinstance(value, str) else _json(value)
     text = _error(f"{result.error}", result.error_kind)
-    if (
-        result.value is not None
-    ):  # a stopped sub-agent's partial answer and side effects
+    # A stopped sub-agent's partial answer and side effects.
+    if result.value is not None:
         text += "\n" + _json(result.value)
     return text
 
