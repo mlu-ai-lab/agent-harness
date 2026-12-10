@@ -564,7 +564,9 @@ class _SQLiteSaver(_SavesNow, SqliteSaver):
 
     @contextmanager
     def cursor(self, transaction: bool = True) -> Generator[Any]:
-        with super().cursor(transaction) as cursor:
+        # The fenced transaction is the save's only one: LangGraph's own commit
+        # is skipped, and the connection stays in autocommit (`connect`).
+        with super().cursor(transaction=False) as cursor:
             if not transaction:  # a read
                 yield cursor
                 return
@@ -644,7 +646,6 @@ def _backend(database: Path | str) -> _Backend:
 @contextmanager
 def _sqlite_saver(path: Path) -> Generator[BaseCheckpointSaver]:
     with closing(connect(path)) as db:
-        db.isolation_level = "DEFERRED"  # each save is one transaction
         yield _SQLiteSaver(db)
 
 

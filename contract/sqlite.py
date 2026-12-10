@@ -246,8 +246,9 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
 
     def get(self, key: str) -> LedgerEntry | None:
         """Fenced like a write: `_claim` reads the row to decide whether to send
-        (C6, ADR 0060)."""
-        with self._fenced() as db:
+        (C6, ADR 0060). With no fence in force it is a plain read, which takes
+        no write lock."""
+        with self._fenced() if in_force() else self._db() as db:
             row = db.execute(
                 "SELECT status, result FROM ledger WHERE key=?", (key,)
             ).fetchone()

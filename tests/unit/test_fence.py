@@ -5,11 +5,12 @@ import asyncio
 import sqlite3
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from types import SimpleNamespace
 
 import psycopg
 import pytest
+from langgraph.checkpoint.base import empty_checkpoint
 from psycopg import sql
 
 from agents.harness import Harness
@@ -20,7 +21,8 @@ from kernel.brain import Pins, SkillPin
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
-from tests.support import ScriptedModel, backends, final, response
+from runtimes.langgraph import _backend
+from tests.support import ScriptedModel, backends, final, response, stores
 
 BOTH = backends(None)
 THREAD, RUN = "thread-1", "run-1"
@@ -307,3 +309,45 @@ def test_a_stale_holder_cannot_read_the_ledger_to_decide_a_send(tmp_stores):
         ledger.get("k")
     assert ledger.get("k").status == "started"  # no fence in force: read as before
     lock.release(current)
+
+
+@pytest.mark.parametrize("tmp_stores", BOTH, indirect=True)
+async def test_every_checkpoint_save_under_a_stale_fence_raises_and_changes_nothing(
+    tmp_stores,
+):
+    # The saver on its own, as LangGraphHost opens it: a checkpoint (with a
+    # blob on Postgres), a task's writes and a thread delete each check the fence.
+    lock = tmp_stores.lock
+    stale = lock.acquire(THREAD)
+    lock.release(stale)
+    current = lock.acquire(THREAD)
+    config = {"configurable": {"thread_id": THREAD, "checkpoint_ns": ""}}
+    checkpoint = empty_checkpoint()
+    checkpoint["channel_values"]["value"] = {"kept": "as a blob"}
+    with _backend(tmp_stores.database).saver() as saver:
+        with fenced(current):
+            saved = await saver.aput(config, checkpoint, {}, {"value": 1})
+            await saver.aput_writes(saved, [("value", "current")], "task-1")
+        before = rows(tmp_stores)
+        with fenced(stale):
+            with pytest.raises(StaleFence):
+                await saver.aput(config, empty_checkpoint(), {}, {})
+            with pytest.raises(StaleFence):
+                await saver.aput_writes(saved, [("value", "stale")], "task-2")
+            with pytest.raises(StaleFence):
+                await saver.adelete_thread(THREAD)
+        assert rows(tmp_stores) == before
+    lock.release(current)
+
+
+def test_an_unfenced_ledger_read_takes_no_write_lock(tmp_path):
+    # PlainHost reads the ledger with no fence in force; another writer holding
+    # SQLite's write lock must not make it wait.
+    ledger = stores(tmp_path).ledger
+    ledger.start("k")
+    with closing(sqlite3.connect(ledger.path, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        began = time.monotonic()
+        assert ledger.get("k").status == "started"
+        assert time.monotonic() - began < 1
+        other.execute("ROLLBACK")

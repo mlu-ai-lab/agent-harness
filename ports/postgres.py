@@ -106,14 +106,11 @@ def fenced_transaction(db: psycopg.Connection) -> Generator[None]:
         fence = in_force()
         if fence is not None:
             # A cursor of its own: the saver's connection returns dict rows.
-            row = (
-                db.cursor(row_factory=tuple_row)
-                .execute(
+            with db.cursor(row_factory=tuple_row) as cursor:
+                row = cursor.execute(
                     "SELECT token FROM thread_fences WHERE thread_id = %s FOR SHARE",
                     (fence.thread_id,),
-                )
-                .fetchone()
-            )
+                ).fetchone()
             check(fence, None if row is None else row[0])
         yield
 
@@ -140,8 +137,8 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
 
     def get(self, key: str) -> LedgerEntry | None:
         """Fenced like a write: `_claim` reads the row to decide whether to send
-        (C6, ADR 0060)."""
-        with self._fenced() as db:
+        (C6, ADR 0060). With no fence in force it is a plain read."""
+        with self._fenced() if in_force() else self._db() as db:
             row = db.execute(
                 "SELECT status, result FROM ledger WHERE key=%s", (key,)
             ).fetchone()
