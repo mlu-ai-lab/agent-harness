@@ -296,9 +296,9 @@ Fixed in the M1a grilling (10 Dec 2026); T0 stubs exactly this, on top of the M0
 ```
 agents/messages.py    Msg · Part · TextPart · Citation · ToolCallPart · ToolResultPart · ThinkingPart · ImagePart · DocumentPart
                       (Msg moves here from agents/toolloop.py, which imports it)
-ports/model.py        PydanticAIModel(ModelPort) · tool_schema                    (the one pydantic_ai module and the one anthropic module)
+ports/model.py        PydanticAIModel(ModelPort) · tool_schema · tool_args        (the one pydantic_ai module and the one anthropic module)
 ports/prices.py       price                                                       (the one genai_prices module)
-agents/tools.py       @tool, unchanged; its schema comes from ports.model.tool_schema
+agents/tools.py       @tool, unchanged; its schema comes from ports.model.tool_schema and its argument check from ports.model.tool_args
 agents/toolloop.py    ToolLoopBrain gains output, answer_retries, text_nudges
 agents/agentfile.py   Frontmatter gains output, answer_retries, text_nudges, max_cost_usd
 kernel/ports.py       Usage · ModelResult.usage: Usage · ModelResult.model · Host.start(max_cost_usd) · Host.resume(accept_new_version)
@@ -328,10 +328,12 @@ class Msg(BaseModel):
 
 # 2. ports/model.py: the one module that imports pydantic_ai (and anthropic, for the Vertex client)
 class PydanticAIModel(ModelPort):
-    def __init__(self, model: str, *, fallback: Sequence[str] = (), max_concurrency: int | None = None, strict: bool = True): ...
+    def __init__(self, model: str | Model, *, fallback: Sequence[str | Model] = (), max_concurrency: int | None = None, strict: bool = True): ...
     # model e.g. "anthropic-vertex:claude-sonnet-5-5"; CallLLM.settings["model"], when set, picks the model per call.
+    # A Pydantic AI Model instance stands in for a name (tests use a FunctionModel) and is named by its model_name (ADR 0036).
     # Converts Msg <-> Pydantic AI messages inside; nothing else sees Pydantic AI types.
 def tool_schema(fn: Callable[..., Any], *, name: str, description: str) -> dict[str, JsonValue]   # pydantic_ai.Tool(fn).tool_def's parameters schema
+def tool_args(fn: Callable[..., Any], *, name: str) -> Callable[[Mapping[str, JsonValue]], dict[str, Any]]   # checks a call's arguments against that schema; @tool's check (ADR 0034)
 
 # kernel/ports.py
 class Usage(BaseModel):
@@ -344,7 +346,7 @@ class ModelResult(BaseModel):                                      # M0 fields k
 # 3. ports/prices.py
 def price(model: str, usage: Usage) -> Decimal | None              # over genai-prices; None for an unknown model
 
-# 4. agents/tools.py: @tool keeps its ADR 0018 signature; FunctionTool.input_schema = tool_schema(fn, ...)
+# 4. agents/tools.py: @tool keeps its ADR 0018 signature; FunctionTool.input_schema = tool_schema(fn, ...); FunctionTool.invoke checks arguments with tool_args(fn, name=...)
 
 # 5. agents/toolloop.py: structured answers (A3)
 class ToolLoopBrain(Brain[ToolLoopState]):
