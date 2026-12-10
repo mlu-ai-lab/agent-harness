@@ -33,6 +33,22 @@ def test_prompts_of_hashes_like_a_prompt_folder(tmp_path):
     assert prompts_of({"lead.md": b"changed"}).hash != folder.hash
 
 
+def test_an_agent_file_hashes_like_a_prompt_folder_holding_only_it(tmp_path):
+    """A2: one markdown agent file `<agent>.md`, frontmatter included, hashed the
+    same way as a prompts folder, with its file name as the path."""
+    raw = b"---\ndescription: d\ntools: [count_words]\n---\nHi\n"
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents" / "lead.md").write_bytes(raw)
+    (tmp_path / "lead" / "prompts").mkdir(parents=True)
+    (tmp_path / "lead" / "prompts" / "lead.md").write_bytes(raw)
+    agent = load_agent_file(tmp_path / "agents" / "lead.md")
+    assert agent.prompts == load_prompts(tmp_path / "lead" / "prompts")
+    (tmp_path / "agents" / "lead.md").write_bytes(raw.replace(b"[count_words]", b"[]"))
+    assert load_agent_file(tmp_path / "agents" / "lead.md").prompts.hash != (
+        agent.prompts.hash
+    )
+
+
 LEAD = """---
 description: Answers questions
 model: small

@@ -1,4 +1,5 @@
-"""Prompts as versioned files (A2): every file under `agents/<agent>/prompts/`.
+"""Prompts as versioned files (A2): every file under `agents/<agent>/prompts/`, or
+one markdown agent file `<agent>.md` hashed the same way (`prompts_of`).
 
 The hash is what the version stamp records (K9): sha256 over the sorted (POSIX
 relative path, raw bytes) pairs, each part framed by its eight-byte big-endian
