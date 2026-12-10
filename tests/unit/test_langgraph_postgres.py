@@ -163,9 +163,10 @@ def test_a_released_thread_is_free_at_once_on_postgres(url):
 
 def test_a_url_whose_schema_is_missing_is_refused(url):
     missing = with_search_path(url, "no_such_schema")
-    with pytest.raises(ValueError, match="search_path"), PostgresThreadHold(
-        missing
-    ).hold("t"):
+    with (
+        pytest.raises(ValueError, match="search_path"),
+        PostgresThreadHold(missing).hold("t"),
+    ):
         pass
 
 
