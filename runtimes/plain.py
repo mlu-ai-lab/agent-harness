@@ -23,7 +23,7 @@ from kernel.effects import (
     RunAgent,
 )
 from kernel.events import Events
-from kernel.ids import RunScope, child_path
+from kernel.ids import RunScope, child_scope
 from kernel.observer import EffectContext, Observer, Observers, RunInfo
 from kernel.ports import (
     ArgsValidator,
@@ -147,9 +147,7 @@ class _PlainRuntime:
 
     def _begin(self, effect_id: str) -> tuple[RunScope, int]:
         """The step's scope and attempt; without a store every step is attempt 1."""
-        scope = self.scope.model_copy(
-            update={"path": child_path(self.scope.path, effect_id)}
-        )
+        scope = child_scope(self.scope, effect_id)
         attempt = 1 if self.attempts is None else self.attempts.increment(scope)
         return scope, attempt
 

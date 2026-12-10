@@ -34,9 +34,9 @@ from kernel.effects import (
     ToolSpec,
 )
 from kernel.events import Events
-from kernel.ids import RunScope, child_path, idempotency_key
+from kernel.ids import PIN, RunScope, child_scope, idempotency_key
 from kernel.observer import EffectContext, Observers
-from kernel.pipeline import Extension, compose
+from kernel.pipeline import Extension, Pipeline
 from kernel.ports import (
     ArgsValidator,
     ModelPort,
@@ -64,7 +64,7 @@ class ModelStep:
         events: Events | None = None,
         brain: Brain | None = None,
     ):
-        self.model = compose(list(extensions)).wrap_model(model)
+        self.model = Pipeline(list(extensions)).wrap_model(model)
         self.observers = observers or Observers()
         self.events = events or Events(None)
         self.brain = brain
@@ -105,7 +105,7 @@ class ToolStep:
         observers: Observers | None = None,
         events: Events | None = None,
     ):
-        self.tools = compose(list(extensions)).wrap_tools(_Boundary(tools))
+        self.tools = Pipeline(list(extensions)).wrap_tools(_Boundary(tools))
         self.observers = observers or Observers()
         self.events = events or Events(None)
 
@@ -200,17 +200,15 @@ class AgentStep:
         self.validator = validator
         self.observers = observers or Observers()
         self.events = events or Events(None)
+        # Every agent's extensions, each once: those that list side effects (K4).
         unique = {id(e): e for a in registry.agents.values() for e in a.extensions}
-        self.ledgers = compose(list(unique.values()))
+        self.listings = Pipeline(list(unique.values()))
 
     async def start(
         self, agent: Agent, task: str, scope: RunScope, budget: int
     ) -> AgentResult:
         """Run `agent` on `task` at `scope.path`: pin first, then its own loop."""
-        pins = await self.pin(
-            scope.model_copy(update={"path": child_path(scope.path, "pin")}),
-            agent.brain.skills,
-        )
+        pins = await self.pin(child_scope(scope, PIN), agent.brain.skills)
         return await run_agent(
             agent,
             task,
@@ -247,7 +245,7 @@ class AgentStep:
             )
         else:
             result = await self.start(agent, effect.task, scope, effect.budget)
-        listed = [] if result.status == "done" else self.ledgers.side_effects(scope)
+        listed = [] if result.status == "done" else self.listings.side_effects(scope)
         reported = outcome(effect.effect_id, result, listed)
         self.events.subagent_ended(scope, reported)
         self.observers.effect_finished(watch, effect, reported, {})

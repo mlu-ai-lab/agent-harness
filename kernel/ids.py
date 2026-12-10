@@ -20,6 +20,9 @@ def idempotency_key(scope: RunScope) -> str:
     return sha256(encoded.encode()).hexdigest()
 
 
+PIN = "pin"  # the pin step's effect id under its agent's path (C3)
+
+
 def llm_id(turn: int) -> str:
     return f"llm:{turn}"
 
@@ -38,3 +41,8 @@ def ask_id(tool_effect_id: str, number: int) -> str:
 
 def child_path(parent: tuple[str, ...], effect_id: str) -> tuple[str, ...]:
     return (*parent, effect_id)
+
+
+def child_scope(scope: RunScope, effect_id: str) -> RunScope:
+    """The run scope of the effect `effect_id` under `scope`'s path."""
+    return scope.model_copy(update={"path": child_path(scope.path, effect_id)})

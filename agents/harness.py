@@ -52,6 +52,7 @@ from kernel.agent import (
     Registry,
     build_registry,
     make_agent,
+    required_capabilities,
 )
 from kernel.brain import Brain
 from kernel.effects import ApprovalRequest, Decision, ToolSpec
@@ -219,10 +220,11 @@ class Harness:
     def _required(self, brain: Brain, given: Sequence[Extension]) -> list[Any]:
         """The extensions `brain` needs that `given` doesn't provide."""
         have = {capability for e in given for capability in e.provides}
+        needed = required_capabilities(brain.tools) - have
         added: list[Any] = []
-        if "ledger" not in have and any(t.risk != "read" for t in brain.tools):
+        if "ledger" in needed:
             added.append(self._ledger)
-        if "approvals" not in have and any(t.requires_approval for t in brain.tools):
+        if "approvals" in needed:
             added.append(self._approvals)
         if "skills" not in have and brain.skills:
             if self._skills is None:

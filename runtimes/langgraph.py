@@ -85,7 +85,7 @@ from kernel.effects import (
     RunAgent,
 )
 from kernel.events import Events
-from kernel.ids import RunScope, child_path
+from kernel.ids import RunScope, child_scope
 from kernel.observer import EffectContext, Observer, Observers, RunInfo
 from kernel.ports import (
     ArgsValidator,
@@ -343,13 +343,8 @@ class _Runtime:
         self.tools = ToolStep(host.tools, agent.extensions, host.observers, host.events)
         self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)
 
-    def _scope(self, effect_id: str) -> RunScope:
-        return self.scope.model_copy(
-            update={"path": child_path(self.scope.path, effect_id)}
-        )
-
     def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
-        scope = self._scope(effect.effect_id)
+        scope = child_scope(self.scope, effect.effect_id)
 
         async def body(attempt: int) -> JsonValue:
             try:
@@ -363,7 +358,7 @@ class _Runtime:
         return _model_result(self.host.step(scope, body))
 
     def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
-        scope = self._scope(effect.effect_id)
+        scope = child_scope(self.scope, effect.effect_id)
         spec = self.specs[effect.call.name]
 
         async def body(attempt: int) -> JsonValue:
@@ -374,7 +369,7 @@ class _Runtime:
 
     def agent(self, effect: RunAgent) -> Awaitable[EffectResult]:
         """The sub-agent's own task: its steps are nested tasks under its path."""
-        scope = self._scope(effect.effect_id)
+        scope = child_scope(self.scope, effect.effect_id)
 
         async def body(attempt: int) -> JsonValue:
             segment = self.host.segment[scope.thread_id]
@@ -403,7 +398,7 @@ class _Runtime:
         return _joined([self._ask(effect) for effect in effects])
 
     def _ask(self, effect: AskHuman) -> Awaitable[EffectResult]:
-        scope = self._scope(effect.effect_id)
+        scope = child_scope(self.scope, effect.effect_id)
         asked = self.host.asked[scope.thread_id]
         received = self.host.received.get(scope.thread_id, {})
         observers = self.host.observers
