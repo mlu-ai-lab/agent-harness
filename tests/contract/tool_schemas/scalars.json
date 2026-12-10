@@ -1,0 +1,24 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cumulative": {
+      "type": "boolean"
+    },
+    "days": {
+      "type": "integer"
+    },
+    "metric": {
+      "type": "string"
+    },
+    "threshold": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "metric",
+    "days",
+    "threshold",
+    "cumulative"
+  ],
+  "type": "object"
+}

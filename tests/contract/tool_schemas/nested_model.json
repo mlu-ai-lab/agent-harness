@@ -1,0 +1,45 @@
+{
+  "$defs": {
+    "Address": {
+      "properties": {
+        "city": {
+          "type": "string"
+        },
+        "postcode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "street": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "street",
+        "city"
+      ],
+      "title": "Address",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "address": {
+      "$ref": "#/$defs/Address"
+    },
+    "recipient": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "recipient",
+    "address"
+  ],
+  "type": "object"
+}

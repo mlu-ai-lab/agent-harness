@@ -1,0 +1,30 @@
+{
+  "$defs": {
+    "Channel": {
+      "enum": [
+        "paid_search",
+        "organic",
+        "email"
+      ],
+      "title": "Channel",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "also": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Channel"
+      },
+      "type": "array"
+    },
+    "channel": {
+      "$ref": "#/$defs/Channel"
+    }
+  },
+  "required": [
+    "channel"
+  ],
+  "type": "object"
+}

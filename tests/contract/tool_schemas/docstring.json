@@ -1,0 +1,18 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "by": {
+      "default": "channel",
+      "description": "The dimension to split by.",
+      "type": "string"
+    },
+    "metric": {
+      "description": "The metric's name, as in the catalogue.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "metric"
+  ],
+  "type": "object"
+}
