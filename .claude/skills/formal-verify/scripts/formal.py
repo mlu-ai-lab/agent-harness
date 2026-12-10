@@ -4,7 +4,8 @@
     formal.py check                every check and mutant in models/checks.toml
     formal.py tlc CHECK [PROP...]  TLC on one check, full output with traces
     formal.py export CHECK DIR     write the spec and a .cfg for CHECK to DIR
-    formal.py stale                covered files changed since the sync commit
+    formal.py stale                covered files whose hash differs from checks.toml
+    formal.py sync                 record the covered files' hashes in checks.toml
 
 Tools go to $FORMAL_HOME (default ~/.cache/agent-harness/formal), outside every
 worktree. `check` exits 0 only when every result matches models/checks.toml.
@@ -198,17 +199,37 @@ def _mutate(spec: str, mutant: dict) -> str | None:
     return spec
 
 
+def _digest(name: str) -> str:
+    """sha256 of a covered file in the working tree; empty when it is missing."""
+    path = REPO / name
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+
+
 def stale() -> list[str]:
-    """Covered files that differ from the sync commit (committed or not)."""
-    cov = _load()["coverage"]
-    out = subprocess.run(
-        ["git", "diff", "--name-only", cov["sync_commit"], "--", *cov["files"]],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        check=True,
+    """Covered files whose content differs from the hash in checks.toml."""
+    return [
+        name for name, digest in _load()["coverage"].items() if _digest(name) != digest
+    ]
+
+
+def sync() -> list[str]:
+    """Record every covered file's current hash in checks.toml; returns the files that moved.
+
+    Run it only after confirming every model action still matches its code
+    (SKILL.md, Keep it in step), in the same commit as the code change.
+    """
+    changed = stale()
+    toml = (MODELS / "checks.toml").read_text()
+    lines = "".join(f'"{name}" = "{_digest(name)}"\n' for name in _load()["coverage"])
+    block = re.compile(r"^\[coverage\]\n(?:\"[^\n]*\n)+", re.MULTILINE)
+    if len(block.findall(toml)) != 1:
+        sys.exit(
+            'checks.toml: expected one [coverage] table of "file" = "sha256" lines'
+        )
+    (MODELS / "checks.toml").write_text(
+        block.sub(lambda _: "[coverage]\n" + lines, toml)
     )
-    return out.stdout.split()
+    return changed
 
 
 def check() -> int:
@@ -272,13 +293,15 @@ def check() -> int:
         report(ok, f"mutant {m['name']}", detail)
 
     changed = stale()
-    if changed:
-        print(
-            f"\nWARNING covered code changed since sync commit "
-            f"{config['coverage']['sync_commit'][:12]}: {', '.join(changed)}\n"
-            "        A pass says nothing about those changes until the model is "
-            "checked against them (SKILL.md, Keep it in step)."
-        )
+    report(
+        not changed,
+        "coverage",
+        "every covered file matches its hash in checks.toml"
+        if not changed
+        else f"changed since the models were last confirmed: {', '.join(changed)}\n"
+        "     A pass says nothing about those changes. Check the models against them,"
+        " then run `just formal sync` (SKILL.md, Keep it in step).",
+    )
     print(
         f"\n{'all results match checks.toml' if not failures else f'{failures} result(s) differ'}"
     )
@@ -295,8 +318,14 @@ def main(argv: list[str]) -> int:
         return check()
     if cmd == "stale":
         changed = stale()
-        print("\n".join(changed) or "covered code matches the sync commit")
+        print(
+            "\n".join(changed) or "every covered file matches its hash in checks.toml"
+        )
         return 1 if changed else 0
+    if cmd == "sync":
+        changed = sync()
+        print("\n".join(f"synced {name}" for name in changed) or "nothing to sync")
+        return 0
     if cmd in ("tlc", "export") and len(argv) >= 2:
         config = _load()
         c = next((c for c in config["check"] if c["name"] == argv[1]), None)

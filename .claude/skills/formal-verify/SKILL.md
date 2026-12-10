@@ -39,7 +39,7 @@ These come from prd.md C5 and invariant 14, and from ADR 0014.
 
 ## Does your change touch the verified code?
 
-The model describes the functions below. If your diff changes any of them, or changes how a runtime saves or replays a step, rerun the check and read the "Keep it in step" section. `just formal stale` lists the covered files that changed since the sync commit. The sync commit is `sync_commit` in `models/checks.toml`.
+The model describes the functions below. If your diff changes any of them, or changes how a runtime saves or replays a step, rerun the check and read the "Keep it in step" section. `just formal stale` lists the covered files whose content no longer matches the sha256 recorded for it in `models/checks.toml` `[coverage]`. `just formal` fails while any covered file is stale.
 
 | Code | What it does | Model action in `Ledger.tla` |
 |---|---|---|
@@ -80,7 +80,8 @@ just formal install                  # download the tools; prints the java and j
 just formal tlc ledger               # TLC's full output for one check, with the trace
 just formal tlc ledger AtMostOnce    # one property only
 just formal export ledger-overlap DIR  # the spec, a .cfg and the chart view, for /statechart
-just formal stale                    # covered files changed since the sync commit
+just formal stale                    # covered files whose hash differs from checks.toml
+just formal sync                     # record the covered files' current hashes
 uv run python .claude/skills/formal-verify/scripts/replay_findings.py  # replay the findings on the real code
 ```
 
@@ -116,7 +117,7 @@ When you change covered code on purpose:
 2. If you removed a check that a mutant in `checks.toml` breaks, the mutant's `edits` no longer match and the script says so. Rewrite the mutant to break the new code's check.
 3. Add a mutant for any new guard. A guard that no mutant breaks is a guard the check has never been seen to need.
 4. Run `just formal` and the replay script.
-5. Move `sync_commit` in `models/checks.toml` to the new commit only after you have confirmed that every model action still matches its code there.
+5. Run `just formal sync` only after you have confirmed that every model action still matches its code. Commit the new hashes in the same commit as the code change, so the PR needs no follow-up.
 
 ## What a pass covers
 
@@ -137,7 +138,7 @@ For the outbox model:
 
 ## Findings
 
-Two promises break when two executions of one step run at the same time. That happens when a worker that was presumed dead keeps running while a replay starts. PlainHost runs each step once. LangGraphHost prevents it with the thread lock, so the `ledger-overlap` check, where a replay is tried while an earlier execution still runs, now holds every property. `just formal` keeps both findings visible as expected breaks of the `ledger-unfenced` check, the same model without the lock. `replay_findings.py` reproduces both on the bare `ToolStep` at the sync commit. The server workers (M2) must keep the same promise.
+Two promises break when two executions of one step run at the same time. That happens when a worker that was presumed dead keeps running while a replay starts. PlainHost runs each step once. LangGraphHost prevents it with the thread lock, so the `ledger-overlap` check, where a replay is tried while an earlier execution still runs, now holds every property. `just formal` keeps both findings visible as expected breaks of the `ledger-unfenced` check, the same model without the lock. `replay_findings.py` reproduces both on the bare `ToolStep` in the working tree. The server workers (M2) must keep the same promise.
 
 1. **`RetryableMeansNothingSent` breaks.** Take an idempotent tool. Execution 1's `_claim` starts the row. Its tool call fails with `retryable` and `nothing_sent=True`. Execution 2's `get` then reads `started`, and the tool is idempotent, so execution 2 calls the tool too. Execution 1 has `entry is None`, so it calls `clear` and returns `retryable`, and the runtime saves that result. Execution 2's request then reaches the service. The brain is told nothing happened, but the service received one request, and the ledger has no row. A non-idempotent tool breaks in the same way: execution 2 reads the ledger after the `clear`, claims the key and sends.
 2. **`BrainSeesLedger` breaks.** Take an idempotent tool. Execution 1 claims the key and sends, and the service says ok. Execution 2 reads `started` and sends too. Execution 1's `finish` stores `done ok`, and then execution 1 dies before the runtime saves its result. Execution 2's call fails with `permanent`, for example a 409 for a duplicate that is in flight. Its `finish` changes nothing because the row is `done`. Execution 2 returns `permanent`, and the runtime saves that. The brain is told the call failed, while the ledger, and every later replay, says it succeeded.
