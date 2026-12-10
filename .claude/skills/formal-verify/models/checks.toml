@@ -56,9 +56,9 @@ holds = ["TypeOK", "StoredOnce", "DeliveredOnce", "NoneMissed", "EveryEventArriv
 [[check]]
 name = "cost-cap"
 spec = "CostCap"
-about = "a root and two concurrent children sharing a cap, calls of unknown cost, kills at any point"
-constants = { Cap = 4, MaxCost = 2, Kids = 2, MaxCalls = 3, MaxCrashes = 2 }
-holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "Bounded"]
+about = "a root and two concurrent children sharing a cap, calls of unknown cost, batches of up to two model calls, kills at any point"
+constants = { Cap = 4, MaxCost = 2, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 2 }
+holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded"]
 breaks = ["BilledWithinBound"]
 finding = "The cap bounds the spend of saved results. A kill loses the usage of each model call in flight, and the resumed run calls again, so the provider can bill one more call per running agent per kill. See SKILL.md, Findings."
 
@@ -225,7 +225,7 @@ name = "mixed-batch-unchecked"
 code = "kernel/agent.py run_agent: check only a batch that is one lone model call, so a model call batched with delegations starts after the cap is spent"
 check = "cost-cap"
 breaks = "NoCallOverBudget"
-edits = [['withCall => (r > 0 /\ calls[Root] < MaxCalls)', 'withCall => calls[Root] < MaxCalls']]
+edits = [['n > 0 => (r > 0 /\ Batch(Root, n))', 'n > 0 => Batch(Root, n)']]
 
 [[mutant]]
 name = "whole-remainder-to-each-child"

@@ -220,6 +220,41 @@ async def test_a_batch_mixing_a_model_call_and_a_tool_does_not_start_once_spent(
     assert tools.calls == []
 
 
+def several_calls(n, turn=0):
+    return [CallLLM(effect_id=f"llm:{turn}.{i}", messages=[]) for i in range(n)]
+
+
+@pytest.mark.parametrize("runtime", ["plain", "langgraph"])
+async def test_a_capped_batch_with_several_model_calls_never_starts(tmp_path, runtime):
+    # #84: three calls checked once would spend 0.03 under a 0.01 cap, two calls
+    # past it where K11 allows one. The cap can't hold them, so it fails closed.
+    batch = [*several_calls(3), call(effect_id="tool:0.3")]
+    script = {(f"llm:0.{i}",): response("x") for i in range(3)}
+    model, tools = ScriptedModel(script), Tools()
+    h = host(
+        tmp_path,
+        [ScriptBrain([batch], tools=[spec()])],
+        runtime=runtime,
+        model=model,
+        tools=tools,
+        validator=JsonSchemaValidator(),
+    )
+    result = (await h.start("t", "test", "task", max_cost_usd=0.01)).result
+    assert result.status == "failed"
+    assert result.error is not None and "one model call" in result.error
+    assert (result.steps, result.usage) == (0, Usage())
+    assert (model.requests, tools.calls) == ([], [])
+
+
+async def test_an_uncapped_batch_may_hold_several_model_calls(tmp_path):
+    script = {(f"llm:0.{i}",): response("x") for i in range(2)}
+    model = ScriptedModel(script)
+    h = host(tmp_path, [ScriptBrain([several_calls(2)])], model=model)
+    result = (await h.start("t", "test", "task")).result
+    assert (result.status, result.usage.cost_usd) == ("done", 2 * PRICE)
+    assert sorted(paths(model)) == [("llm:0.0",), ("llm:0.1",)]
+
+
 async def test_a_child_keeps_its_own_cap_under_an_uncapped_run(tmp_path):
     child = ScriptBrain([llm(0), llm(1)], name="helper")
     parent = ScriptBrain([delegate("helper", turn=0)], delegates={"h": "helper"})
