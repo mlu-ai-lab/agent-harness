@@ -182,6 +182,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         output: type[BaseModel] | None = None,
         answer_retries: int = 2,
         text_nudges: int = 1,
+        mcp: Sequence[str] = (),
     ):
         """`settings` go with every model call (`CallLLM.settings`, e.g. `model`);
         `description` describes this agent to a parent (its delegate tool, ADR 0018).
@@ -189,6 +190,9 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         how often an invalid answer and a text-only reply are sent back, in total
         per run (ADR 0024, ADR 0037).
         """
+        if mcp:
+            raise NotImplementedError("#102: ToolLoopBrain(mcp)")
+        self.mcp = tuple(mcp)  # MCP server names, like `skills` (P3)
         limits = {"answer_retries": answer_retries, "text_nudges": text_nudges}
         for limit, value in limits.items():
             if type(value) is not int or value < 0:

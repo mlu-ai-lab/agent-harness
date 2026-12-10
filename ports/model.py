@@ -89,7 +89,11 @@ class PydanticAIModel(ModelPort):
         fallback: Sequence[str | Model] = (),
         max_concurrency: int | None = None,
         strict: bool = True,
+        instrument: object
+        | None = None,  # a TracerProvider for Pydantic AI's model spans
     ):
+        if instrument is not None:
+            raise NotImplementedError("#101: PydanticAIModel(instrument)")
         self.strict = strict
         self.strict_off = strict_off()
         self._fallback = [_Named(f, self.strict_off) for f in fallback]
@@ -156,6 +160,7 @@ class PydanticAIModel(ModelPort):
 
 
 VERTEX = "anthropic-vertex:"
+OLLAMA = "ollama:"  # base URL from OLLAMA_BASE_URL (#54)
 ANSWERED = "harness_model"  # the response metadata key naming the model that answered
 STRICT_OFF = "HARNESS_STRICT_OFF"
 
@@ -175,6 +180,8 @@ def _build(model: str | Model) -> Model:
     SDK's Vertex client, which reads Google Application Default Credentials, the
     project from ANTHROPIC_VERTEX_PROJECT_ID (else the credentials' project) and the
     region from CLOUD_ML_REGION. Any other name is Pydantic AI's."""
+    if isinstance(model, str) and model.startswith(OLLAMA):
+        raise NotImplementedError("#54: ollama:<model> names")
     if isinstance(model, str) and model.startswith(VERTEX):
         client = AsyncAnthropicVertex()
         provider = AnthropicProvider(anthropic_client=client)

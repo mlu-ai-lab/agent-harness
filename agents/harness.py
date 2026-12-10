@@ -58,6 +58,7 @@ from kernel.agent import (
     required_capabilities,
 )
 from kernel.brain import Brain
+from kernel.context import CredentialResolver, RunContext
 from kernel.effects import ApprovalRequest, Decision, ToolSpec
 from kernel.observer import Observer
 from kernel.pipeline import Extension
@@ -71,7 +72,9 @@ from kernel.ports import (
     ToolPort,
 )
 from ports.agui import AgUiSink
+from ports.credentials import EnvCredentials
 from ports.jsonschema import JsonSchemaValidator
+from ports.mcp import MCPServer
 from ports.replay import (
     Diverged,
     RecordedHuman,
@@ -116,11 +119,23 @@ class Harness:
         human: HumanPort | None = None,
         observers: Sequence[Observer] = (),
         run_step_budget: int = 500,
+        database: str | None = None,
+        credentials: CredentialResolver = EnvCredentials(),  # noqa: B008
+        mcp: Sequence[MCPServer] = (),
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
-        your own extensions per agent the layer builds, by name.
+        your own extensions per agent the layer builds, by name. `database`:
+        None for <home>/harness.sqlite, or a "postgresql://" URL for every store
+        and the checkpointer. `credentials` resolves a run's secrets (K6); `mcp`
+        lists the MCP servers agents name (P3).
         """
+        if database is not None:
+            raise NotImplementedError("#97: Harness(database)")
+        if not isinstance(credentials, EnvCredentials):
+            raise NotImplementedError("#99: Harness(credentials)")
+        if mcp:
+            raise NotImplementedError("#102: Harness(mcp)")
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.database = runtime, home / "harness.sqlite"
@@ -246,6 +261,8 @@ class Harness:
         **options: Any,
     ) -> Harness:
         """Every `*.md` in `folder`, then `agents`, which replace files of their name."""
+        if (Path(folder) / "mcp.yaml").exists():
+            raise NotImplementedError("#102: from_dir reads mcp.yaml")
         named = {_name(a) for a in agents}
         files = [p for p in sorted(Path(folder).glob("*.md")) if p.stem not in named]
         return cls([*files, *agents], **options)
@@ -257,12 +274,15 @@ class Harness:
         *,
         thread: str | None = None,
         max_cost_usd: float | None = None,
+        context: RunContext | None = None,
     ) -> RunStatus:
         """Start `agent` on `task` in `thread`, a fresh one when None.
 
         `max_cost_usd` caps the run's model spend; the agent's own cap, if tighter,
-        wins (K11).
+        wins (K11). `context` is who the run acts for (K6); None is RunContext().
         """
+        if context not in (None, RunContext()):
+            raise NotImplementedError("#99: Harness.run(context)")
         return await self.host.start(
             thread or str(uuid4()), agent, task, max_cost_usd=max_cost_usd
         )
@@ -469,6 +489,8 @@ def _markdown_brain(
     described: Mapping[str, str | None],
 ) -> Brain:
     """The brain an agent file names, with its tools and delegate tools."""
+    if file.mcp:
+        raise NotImplementedError("#102: mcp in agent files")
     specs: list[ToolSpec] = []
     for ref in file.tools:
         spec = resolve(ref) if ":" in ref else pool.get(ref)

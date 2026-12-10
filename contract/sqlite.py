@@ -1,7 +1,7 @@
 import json
 import sqlite3
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -9,6 +9,7 @@ from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
+from contract.fence import ThreadLock
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
@@ -19,6 +20,7 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
+from contract.runs import AnswerStore, SegmentStore, StampLog
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -408,3 +410,40 @@ class SQLiteAttemptStore(_Store, AttemptStore):
                 _scope_key(scope),
             ).fetchone()
         return row[0]
+
+
+class SQLiteThreadLock(ThreadLock):
+    """ADR 0012's `flock` per thread, plus a token row per thread (C6, ADR 0050)."""
+
+    def __init__(self, path: Path):
+        raise NotImplementedError("#98: SQLiteThreadLock")
+
+
+class SQLiteStampLog(_Store, StampLog):
+    """The LangGraph host's stamp log (#80), moved out of runtimes/langgraph.py.
+
+    Also keeps the `waiting` paths a clean pause saves.
+    """
+
+    def __init__(self, path: Path):
+        raise NotImplementedError("#97: SQLiteStampLog")
+
+    def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
+        raise NotImplementedError("#97: SQLiteStampLog.paused")
+
+    def waiting(self, thread_id: str) -> list[tuple[str, ...]]:
+        raise NotImplementedError("#97: SQLiteStampLog.waiting")
+
+
+class SQLiteSegmentStore(_Store, SegmentStore):
+    """The LangGraph host's segments, moved out of runtimes/langgraph.py."""
+
+    def __init__(self, path: Path):
+        raise NotImplementedError("#97: SQLiteSegmentStore")
+
+
+class SQLiteAnswerStore(_Store, AnswerStore):
+    """The LangGraph host's delivered answers, moved out of runtimes/langgraph.py."""
+
+    def __init__(self, path: Path):
+        raise NotImplementedError("#97: SQLiteAnswerStore")
