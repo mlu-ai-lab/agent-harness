@@ -13,13 +13,6 @@ from pathlib import Path
 from agents.toolloop import ToolLoopBrain
 from contract.outbox import Outbox
 from contract.pinning import Pinner
-from contract.sqlite import (
-    SQLiteApprovalStore,
-    SQLiteAttemptStore,
-    SQLiteLedgerStore,
-    SQLiteOutboxStore,
-    SQLitePinStore,
-)
 from features.skills import SkillLibrary, SkillSource
 from kernel.effects import Decision
 from kernel.ports import Paused
@@ -33,6 +26,7 @@ from tests.support import (
     FakeService,
     ScriptedModel,
     Tools,
+    backend_stores,
     crash_at,
     final,
     response,
@@ -191,14 +185,14 @@ class StartCrashSink(CrashSink):
             crash_at("after_start")
 
 
-def build(root, runtime, *, observer=None):
+def build(root, runtime, *, observer=None, database=None):
     from agents.toolloop import delegate_spec
     from contract.approvals import ApprovalsExtension
     from contract.ledger import LedgerExtension
     from features.skills import SkillsExtension
 
     root = Path(root)
-    db = root / "harness.sqlite"
+    db = backend_stores(root, database)
     query = object_spec("query_metrics", {"by": {"type": "string"}})
     pause = object_spec(
         "pause_campaign",
@@ -230,11 +224,11 @@ def build(root, runtime, *, observer=None):
     )
     extensions = [
         SkillsExtension(lib),
-        LedgerExtension(SQLiteLedgerStore(db)),
-        ApprovalsExtension(SQLiteApprovalStore(db)),
+        LedgerExtension(db.ledger),
+        ApprovalsExtension(db.approvals),
     ]
     # Permissions are per brain; the kernel also owns its allowlist.
-    outbox = Outbox(SQLiteOutboxStore(db))
+    outbox = Outbox(db.events)
     sink = StartCrashSink(AgUiSink(outbox))
     log = ExecutionLog(root / "executions.log")
     tools = Tools("data fresh", log=log, service=FakeService(root / "service.sqlite"))
@@ -246,23 +240,24 @@ def build(root, runtime, *, observer=None):
         tools=tools,
         human=AutoHuman() if runtime == "plain" else None,
         sink=sink,
-        pinner=Pinner(lib, SQLitePinStore(db)),
+        pinner=Pinner(lib, db.pins),
         observers=[observer or FileObserver(root)],
         extensions=extensions,
         validator=JsonSchemaValidator(),
-        attempts=SQLiteAttemptStore(db),
+        attempts=db.attempts,
+        database=db.database,
     )
     return h, outbox
 
 
-def build_observer(root, runtime):
+def build_observer(root, runtime, database=None):
     """#10 uses only #2–#6/#8: no skills, AG-UI adapter or tool-loop brain."""
     from contract.approvals import ApprovalsExtension
     from kernel.effects import CallLLM, RunAgent
     from tests.support import ScriptBrain, call, spec
 
     root = Path(root)
-    db = root / "harness.sqlite"
+    db = backend_stores(root, database)
     parent = ScriptBrain(
         [
             [CallLLM(effect_id="llm:0", messages=[])],
@@ -311,13 +306,14 @@ def build_observer(root, runtime):
         model=model,
         tools=Tools(log=log),
         observers=[FileObserver(root)],
-        extensions=[ApprovalsExtension(SQLiteApprovalStore(db))],
-        attempts=SQLiteAttemptStore(db),
+        extensions=[ApprovalsExtension(db.approvals)],
+        attempts=db.attempts,
         validator=JsonSchemaValidator(),
+        database=db.database,
     ), None
 
 
-async def step(root, mode, thread, runtime, scenario="investigation"):
+async def step(root, mode, thread, runtime, scenario="investigation", database=None):
     root.mkdir(parents=True, exist_ok=True)
     if mode == "init":
         write_skill(root, "v1")
@@ -327,9 +323,9 @@ async def step(root, mode, thread, runtime, scenario="investigation"):
         write_skill(root, "v2")
         return {"edited": True}
     h, outbox = (
-        build_observer(root, runtime)
+        build_observer(root, runtime, database)
         if scenario == "observer"
-        else build(root, runtime)
+        else build(root, runtime, database=database)
     )
     saved = root / (thread + ".status.json")
     if mode == "start":

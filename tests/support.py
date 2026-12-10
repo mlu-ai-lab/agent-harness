@@ -7,15 +7,21 @@ Rewritten for the M0 ports; reference modules are never imported.
 
 import json
 import os
+import socket
 import sqlite3
 import subprocess
 import sys
+import time
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import ClassVar
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from uuid import uuid4
 
+import pytest
 from ag_ui.core import Event
 from pydantic import BaseModel, Field, TypeAdapter
 
@@ -298,6 +304,7 @@ class SQLiteTestStores:
     """One WAL file; construct only the store a test explicitly requests."""
 
     database: Path
+    backend: ClassVar[str] = "sqlite"
 
     @property
     def ledger(self):
@@ -330,9 +337,75 @@ class SQLiteTestStores:
         return SQLiteOutboxStore(self.database)
 
     @property
+    def recordings(self):
+        from contract.sqlite import SQLiteRecordingStore
+
+        return SQLiteRecordingStore(self.database)
+
+    @property
+    def stamps(self):
+        from contract.sqlite import SQLiteStampLog
+
+        return SQLiteStampLog(self.database)
+
+    @property
+    def segments(self):
+        from contract.sqlite import SQLiteSegmentStore
+
+        return SQLiteSegmentStore(self.database)
+
+    @property
+    def answers(self):
+        from contract.sqlite import SQLiteAnswerStore
+
+        return SQLiteAnswerStore(self.database)
+
+    @property
+    def lock(self):
+        from contract.sqlite import SQLiteThreadLock
+
+        return SQLiteThreadLock(self.database)
+
+    @property
     def checkpoints(self):
         # LangGraph owns the checkpoint store; the host receives this same file.
         return self.database
+
+
+@dataclass(frozen=True)
+class PostgresTestStores:
+    """One fresh schema, named by the URL's search_path (ADR 0046)."""
+
+    database: str  # a postgresql:// URL
+    backend: ClassVar[str] = "postgres"
+
+    def _store(self, name):
+        import ports.postgres
+
+        return getattr(ports.postgres, name)(self.database)
+
+    ledger = property(lambda self: self._store("PostgresLedgerStore"))
+    approvals = property(lambda self: self._store("PostgresApprovalStore"))
+    pins = property(lambda self: self._store("PostgresPinStore"))
+    attempts = property(lambda self: self._store("PostgresAttemptStore"))
+    events = property(lambda self: self._store("PostgresOutboxStore"))
+    recordings = property(lambda self: self._store("PostgresRecordingStore"))
+    stamps = property(lambda self: self._store("PostgresStampLog"))
+    segments = property(lambda self: self._store("PostgresSegmentStore"))
+    answers = property(lambda self: self._store("PostgresAnswerStore"))
+    lock = property(lambda self: self._store("PostgresThreadLock"))
+
+    @property
+    def checkpoints(self):
+        # LangGraph's PostgresSaver shares the stores' database (ADR 0046).
+        return self.database
+
+
+def backend_stores(root, database=None):
+    """The test stores for `database`: a postgresql:// URL, or `root`'s SQLite file."""
+    if database is not None and str(database).startswith("postgresql://"):
+        return PostgresTestStores(database=str(database))
+    return stores(root)
 
 
 def stores(root):
@@ -342,6 +415,297 @@ def stores(root):
         db.execute("pragma journal_mode=WAL")
         db.execute("pragma busy_timeout=5000")
     return SQLiteTestStores(database=database)
+
+
+TEST_DATABASE_URL = "TEST_DATABASE_URL"
+NO_POSTGRES = (
+    "Postgres cases need TEST_DATABASE_URL: run `just postgres` and export the URL"
+    " it prints (ADR 0046)"
+)
+
+
+@contextmanager
+def postgres_schema():
+    """A fresh schema on TEST_DATABASE_URL's server, dropped afterwards: yields the
+    URL whose search_path names it. Skips the test without TEST_DATABASE_URL."""
+    import psycopg
+    from psycopg import sql
+
+    url = os.environ.get(TEST_DATABASE_URL)
+    if not url:
+        pytest.skip(NO_POSTGRES)
+    schema = "t_" + uuid4().hex
+    with psycopg.connect(url, autocommit=True) as db:
+        db.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+    try:
+        yield with_search_path(url, schema)
+    finally:
+        with psycopg.connect(url, autocommit=True) as db:
+            db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+
+
+def with_search_path(url, schema):
+    """`url` with libpq's `options=-csearch_path=<schema>` (ADR 0046)."""
+    parts = urlsplit(url)
+    query = [(k, v) for k, v in parse_qsl(parts.query) if k != "options"]
+    query.append(("options", f"-csearch_path={schema}"))
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+def backends(postgres, *, sqlite=None):
+    """`tmp_stores` parameters, one per backend (ADR 0046).
+
+    Each leg not yet built is strict xfail on the ticket that builds it: the
+    Postgres leg on `postgres`, the SQLite leg on `sqlite` (None: it passes now).
+    Use with `@pytest.mark.parametrize("tmp_stores", backends(...), indirect=True)`.
+    """
+
+    def leg(name, owner):
+        marks = [] if owner is None else [stub_xfail(owner)]
+        return pytest.param(name, marks=marks, id=name)
+
+    return [leg("sqlite", sqlite), leg("postgres", postgres)]
+
+
+def stub_xfail(owner):
+    """The M1b T0 marker: strict, and only a stub's NotImplementedError counts."""
+    return pytest.mark.xfail(strict=True, raises=NotImplementedError, reason=owner)
+
+
+class FakeCredentials:
+    """A CredentialResolver (K6) with a sentinel secret per name; logs each lookup.
+
+    `missing` names have no secret: `resolve` raises CredentialMissing for them.
+    """
+
+    def __init__(self, *, missing=()):
+        self.missing = set(missing)
+        self.lookups = []  # (handle ref or None, name)
+
+    @staticmethod
+    def sentinel(name):
+        return f"SENTINEL-SECRET-{name}-7f3a9c"
+
+    async def resolve(self, handle, name):
+        from pydantic import SecretStr
+
+        from kernel.context import CredentialMissing
+
+        ref = None if handle is None else handle.ref
+        self.lookups.append((ref, name))
+        if name in self.missing:
+            raise CredentialMissing(f"no secret {name!r} for {ref!r}")
+        return SecretStr(self.sentinel(name))
+
+
+@dataclass
+class SpanCapture:
+    """OpenTelemetry's in-memory exporter behind a tracer provider (M1b)."""
+
+    provider: object
+    exporter: object
+
+    def spans(self):
+        """Every finished span as JSON (`span_record`), in finishing order."""
+        return [span_record(s) for s in self.exporter.get_finished_spans()]
+
+
+def span_capture():
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    return SpanCapture(provider=provider, exporter=exporter)
+
+
+def span_record(span):
+    """One finished span as JSON: name, ids, parent, attributes and events."""
+    context, parent = span.get_span_context(), span.parent
+    return {
+        "name": span.name,
+        "trace_id": format(context.trace_id, "032x"),
+        "span_id": format(context.span_id, "016x"),
+        "parent_id": None if parent is None else format(parent.span_id, "016x"),
+        "attributes": _jsonable(dict(span.attributes or {})),
+        "events": [
+            {"name": e.name, "attributes": _jsonable(dict(e.attributes or {}))}
+            for e in span.events
+        ],
+    }
+
+
+def _jsonable(attributes):
+    return {k: list(v) if isinstance(v, tuple) else v for k, v in attributes.items()}
+
+
+class FileSpanExporter:
+    """A SpanExporter that appends each span as JSON and fsyncs, so spans a
+    process exported survive its kill (X8)."""
+
+    def __init__(self, path):
+        self.log = ExecutionLog(path)
+
+    def export(self, spans):
+        from opentelemetry.sdk.trace.export import SpanExportResult
+
+        for span in spans:
+            self.log.append(json.dumps(span_record(span)))
+        return SpanExportResult.SUCCESS
+
+    def shutdown(self):
+        pass
+
+    def force_flush(self, timeout_millis=30000):
+        return True
+
+
+def file_traced(path):
+    """A tracer provider exporting every span to `path` as it ends."""
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(FileSpanExporter(path)))
+    return provider
+
+
+def read_spans(path):
+    path = Path(path)
+    return (
+        [json.loads(line) for line in path.read_text().splitlines()]
+        if path.exists()
+        else []
+    )
+
+
+MCP_SERVER = Path(__file__).with_name("mcp_server.py")
+
+
+def mcp_tool(
+    name,
+    *,
+    description=None,
+    properties=None,
+    annotations=None,
+    content=None,
+    error=None,
+):
+    """One fake MCP tool (tests/mcp_server.py): its definition and its answer."""
+    properties = {"value": {"type": "string"}} if properties is None else properties
+    return {
+        "name": name,
+        "description": description or f"The {name} tool",
+        "input_schema": {
+            "type": "object",
+            "properties": properties,
+            "required": sorted(properties),
+        },
+        "annotations": annotations,
+        "content": [{"type": "text", "text": f"{name} ok"}]
+        if content is None
+        else content,
+        "error": error,
+    }
+
+
+class FakeMCPServer:
+    """`fake_mcp_server`: an MCP server built with the `mcp` SDK, as its own process
+    on stdio or streamable HTTP (tests/mcp_server.py). Its tools are configurable
+    and can change mid-run (it then sends `tools/list_changed`); it counts calls
+    and logs the credentials each arrived with."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.processes = []
+        self.set_tools([mcp_tool("lookup")])
+
+    def set_tools(self, tools):
+        (self.folder / "tools.json").write_text(json.dumps(list(tools)))
+
+    def tools(self):
+        return json.loads((self.folder / "tools.json").read_text())
+
+    def add_tool(self, tool):
+        self.set_tools([*self.tools(), tool])
+
+    def change_schema(self, name, properties):
+        changed = [
+            mcp_tool(
+                t["name"],
+                description=t["description"],
+                properties=properties,
+                annotations=t["annotations"],
+                content=t["content"],
+                error=t["error"],
+            )
+            if t["name"] == name
+            else t
+            for t in self.tools()
+        ]
+        self.set_tools(changed)
+
+    def log_credentials(self, *names):
+        """Log these stdio environment variables or HTTP headers with every call."""
+        (self.folder / "credentials.json").write_text(json.dumps(list(names)))
+
+    def calls(self, tool=None):
+        path = self.folder / "calls.jsonl"
+        calls = (
+            [json.loads(line) for line in path.read_text().splitlines()]
+            if path.exists()
+            else []
+        )
+        return [c for c in calls if tool is None or c["tool"] == tool]
+
+    def command(self):
+        return [sys.executable, str(MCP_SERVER), str(self.folder), "stdio"]
+
+    def stdio(self, name="fake", **fields):
+        from ports.mcp import MCPServer
+
+        return MCPServer(name=name, transport="stdio", command=self.command(), **fields)
+
+    def http(self, name="fake", **fields):
+        """Start the server on a free port and wait until it listens."""
+        from ports.mcp import MCPServer
+
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        process = subprocess.Popen(
+            [sys.executable, str(MCP_SERVER), str(self.folder), "http", str(port)],
+            cwd=ROOT,
+        )
+        self.processes.append(process)
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.1).close()
+                break
+            except OSError:
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("the fake MCP server didn't start") from None
+                time.sleep(0.05)
+        url = f"http://127.0.0.1:{port}/mcp"
+        return MCPServer(name=name, transport="streamable_http", url=url, **fields)
+
+    def server(self, transport, name="fake", **fields):
+        return (
+            self.stdio(name, **fields)
+            if transport == "stdio"
+            else self.http(name, **fields)
+        )
+
+    def close(self):
+        for process in self.processes:
+            process.kill()
+            process.wait()
 
 
 def check_stream(events, *, finished, dangling=0):
@@ -387,7 +751,10 @@ def run_process(
     thread="investigation",
     runtime="langgraph",
     scenario="investigation",
+    database=None,
 ):
+    """One step of tests/scenario.py in a fresh process. `database`: a postgresql://
+    URL for every store and the checkpointer; None: `folder`'s SQLite file."""
     env = {k: v for k, v in os.environ.items() if k != "CRASH_AT"}
     if crash:
         env["CRASH_AT"] = crash
@@ -401,6 +768,7 @@ def run_process(
             thread,
             runtime,
             scenario,
+            *([] if database is None else [str(database)]),
         ],
         cwd=ROOT,
         env=env,

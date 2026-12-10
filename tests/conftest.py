@@ -5,10 +5,15 @@ import pytest
 from tests.support import (
     CrashSink,
     ExecutionLog,
+    FakeCredentials,
+    FakeMCPServer,
     FakeService,
+    PostgresTestStores,
     ScriptedModel,
     check_stream,
+    postgres_schema,
     run_process,
+    span_capture,
     stores,
     write_skill,
 )
@@ -38,9 +43,12 @@ def fake_service(tmp_path):
 
 
 @pytest.fixture
-def crash_runner(tmp_path):
+def crash_runner(tmp_path, tmp_stores):
+    """Steps of tests/scenario.py in fresh processes, on `tmp_stores`' backend."""
+    database = tmp_stores.database if tmp_stores.backend == "postgres" else None
+
     def run(mode, **options):
-        return run_process(tmp_path, mode, **options)
+        return run_process(tmp_path, mode, database=database, **options)
 
     return run
 
@@ -61,8 +69,38 @@ def skill_factory(tmp_path):
 
 
 @pytest.fixture
-def tmp_stores(tmp_path):
-    return stores(tmp_path)
+def tmp_stores(request, tmp_path):
+    """SQLite by default; parametrise with `backends(...)` (tests/support.py) and
+    `indirect=True` for both. Postgres is a fresh schema on TEST_DATABASE_URL, and
+    skips without it (ADR 0046)."""
+    if getattr(request, "param", "sqlite") == "sqlite":
+        yield stores(tmp_path)
+        return
+    with postgres_schema() as url:
+        yield PostgresTestStores(database=url)
+
+
+@pytest.fixture
+def span_exporter():
+    """(M1b) OpenTelemetry's in-memory exporter behind a tracer provider:
+    `.provider`, `.exporter`, and `.spans()` as JSON."""
+    capture = span_capture()
+    yield capture
+    capture.provider.shutdown()
+
+
+@pytest.fixture
+def fake_mcp_server(tmp_path):
+    """(M1b) An MCP server built with the `mcp` SDK, on stdio or streamable HTTP."""
+    server = FakeMCPServer(tmp_path / "mcp")
+    yield server
+    server.close()
+
+
+@pytest.fixture
+def fake_credentials():
+    """(M1b) A CredentialResolver with a sentinel secret per name; logs lookups."""
+    return FakeCredentials()
 
 
 @pytest.fixture

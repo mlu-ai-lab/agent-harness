@@ -23,8 +23,10 @@ def host(
     validator=None,
     attempts=None,
     pinner=None,
+    database=None,
 ):
-    database = stores(root).database
+    """`database`: a SQLite file or a postgresql:// URL; None: `root`'s SQLite file."""
+    database = database or stores(root).database
     agents = []
     for brain in brains:
         # A cap only when a test asks: other tests never depend on #49.
