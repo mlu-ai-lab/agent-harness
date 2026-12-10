@@ -31,14 +31,17 @@ from kernel.ports import Finished, Paused
 from kernel.steps import ToolStep
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.plain import PlainHost
-from tests.support import AutoHuman, ScriptBrain, ScriptedModel, Tools, call, spec
+from tests.support import (
+    AutoHuman,
+    ScriptBrain,
+    ScriptedModel,
+    Tools,
+    approve,
+    call,
+    spec,
+)
 
 RUN = RunScope(thread_id="t", run_id="r", path=())
-
-
-def approve(request, **changes):
-    values = {"approved": True, "args_hash": request.args_hash, "approver": "Mi"}
-    return Decision(**(values | changes))
 
 
 class Pause(BaseException):

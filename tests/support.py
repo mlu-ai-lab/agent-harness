@@ -19,9 +19,11 @@ from ag_ui.core import Event
 from pydantic import BaseModel, Field, TypeAdapter
 
 from kernel.effects import (
+    CallLLM,
     CallTool,
     Decision,
     Done,
+    EffectResult,
     ToolCall,
     ToolSpec,
 )
@@ -377,3 +379,41 @@ def run_process(
     if result.get("stub") == "NotImplementedError":
         raise NotImplementedError(result["message"])
     return 0, result
+
+
+def approve(request, **changes):
+    """Mi's approval of `request`, bound to its arguments' hash; `changes` override."""
+    values = {"approved": True, "args_hash": request.args_hash, "approver": "Mi"}
+    return Decision(**(values | changes))
+
+
+def model_turn(brain, state, text="", calls=()):
+    """Fold one model call into `state`; returns the next state and decision."""
+    [llm] = brain.decide(state)
+    assert isinstance(llm, CallLLM)
+    result = EffectResult(
+        effect_id=llm.effect_id, value=response(text, calls).model_dump(mode="json")
+    )
+    state = brain.fold(state, [llm], [result])
+    return state, brain.decide(state)
+
+
+def run_module(module, *args, crash=None):
+    """Run `python -m module args` in a fresh process: its last JSON line, or None
+    when it was killed at the `crash` label (exit 9)."""
+    env = {k: v for k, v in os.environ.items() if k != "CRASH_AT"}
+    if crash:
+        env["CRASH_AT"] = crash
+    process = subprocess.run(
+        [sys.executable, "-m", module, *map(str, args)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert process.returncode in (0, 9), process.stderr
+    if process.returncode == 9:
+        return None
+    return json.loads(process.stdout.splitlines()[-1])

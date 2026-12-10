@@ -22,7 +22,7 @@ from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore
 from kernel.agent import Registry, make_agent
 from kernel.batch import BrainError
 from kernel.brain import Pins
-from kernel.effects import CallLLM, Decision, ModelFailure, RunAgent
+from kernel.effects import CallLLM, ModelFailure, RunAgent
 from kernel.ports import Finished, Paused
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost, ThreadBusy
@@ -35,18 +35,15 @@ from tests.support import (
     ScriptBrain,
     ScriptedModel,
     Tools,
+    approve,
     call,
     response,
+    run_module,
     spec,
     stores,
 )
 
 GATED = spec(requires_approval=True)
-
-
-def approve(request, **changes):
-    values = {"approved": True, "args_hash": request.args_hash, "approver": "Mi"}
-    return Decision(**(values | changes))
 
 
 def make_host(tmp_path, brains, *, runtime=LangGraphHost, **options):
@@ -333,18 +330,9 @@ async def test_a_cancelled_caller_keeps_the_thread_until_its_steps_stop(tmp_path
 
 
 def drive(folder, scenario, mode, answers=None, *, crash=None):
-    env = {k: v for k, v in os.environ.items() if k != "CRASH_AT"}
-    if crash:
-        env["CRASH_AT"] = crash
-    command = [sys.executable, "-m", "tests.unit.langgraph_driver", str(folder)]
-    command += [scenario, mode, json.dumps(answers or {})]
-    process = subprocess.run(
-        command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=60
-    )
-    assert process.returncode in (0, 9), process.stderr
-    if process.returncode == 9:
-        return None
-    return json.loads(process.stdout.splitlines()[-1])
+    answers = json.dumps(answers or {})
+    module = "tests.unit.langgraph_driver"
+    return run_module(module, folder, scenario, mode, answers, crash=crash)
 
 
 def approvals(result, which=None):

@@ -10,7 +10,6 @@ from kernel.agent import build_registry, make_agent
 from kernel.brain import Pins
 from kernel.effects import (
     AgentResult,
-    CallLLM,
     CallTool,
     Done,
     EffectResult,
@@ -21,18 +20,7 @@ from kernel.events import Shown
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from runtimes.plain import PlainHost
-from tests.support import ScriptedModel, Tools, response, spec, stores
-
-
-def model_turn(brain, state, text="", calls=()):
-    """Fold one model call into `state`; returns the next state and decision."""
-    [llm] = brain.decide(state)
-    assert isinstance(llm, CallLLM)
-    result = EffectResult(
-        effect_id=llm.effect_id, value=response(text, calls).model_dump(mode="json")
-    )
-    state = brain.fold(state, [llm], [result])
-    return state, brain.decide(state)
+from tests.support import ScriptedModel, Tools, model_turn, response, spec, stores
 
 
 def ok(effects, value="ok"):
