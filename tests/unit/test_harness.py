@@ -16,7 +16,7 @@ from kernel.agent import DelegationError, FailClosed, make_agent
 from kernel.effects import ToolSpec
 from kernel.ports import Finished, Paused, ToolContext
 from ports.recording_observer import RecordingObserver
-from tests.support import ScriptedModel, response, text, write_skill
+from tests.support import ScriptedModel, final, response, text, write_skill
 
 SENT: list[str] = []
 
@@ -192,7 +192,7 @@ async def test_python_parent_with_a_markdown_child_that_names_its_brain(tmp_path
         {
             ("llm:0",): response(calls=[("c", "go", {"task": "hi"})]),
             ("agent:0.0", "llm:0"): response("quiet"),
-            ("llm:1",): response("child said it"),
+            ("llm:1",): final("child said it"),
         }
     )
     h = harness(tmp_path, [parent, child], model=model)
@@ -227,7 +227,7 @@ async def test_langgraph_pauses_for_approval_and_a_second_harness_resumes(tmp_pa
     mailer = agent_file(tmp_path, "mailer", tools="[send]")
     script = {
         ("llm:0",): response(calls=[("s", "send", {"to": "mi"})]),
-        ("llm:1",): response("done"),
+        ("llm:1",): final("done"),
     }
 
     def build():
@@ -249,7 +249,7 @@ async def test_langgraph_pauses_for_approval_and_a_second_harness_resumes(tmp_pa
 
 async def test_each_run_gets_its_own_thread_unless_named(tmp_path):
     observer = RecordingObserver()
-    model = ScriptedModel({("llm:0",): response("hi")})
+    model = ScriptedModel({("llm:0",): final("hi")})
     h = harness(
         tmp_path, [agent_file(tmp_path, "a")], model=model, observers=[observer]
     )

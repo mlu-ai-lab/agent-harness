@@ -34,6 +34,7 @@ from tests.support import (
     ScriptedModel,
     Tools,
     crash_at,
+    final,
     response,
     write_skill,
 )
@@ -98,11 +99,11 @@ def script():
     def analyst_answer(request):
         texts = tool_texts(request)
         version = "v1" if "Method v1" in texts[0] else "v2"
-        return response("analyst Method " + version + ": " + "; ".join(texts[1:]))
+        return final("analyst Method " + version + ": " + "; ".join(texts[1:]))
 
     return {
         ("llm:0",): root,
-        ("llm:1",): lambda r: response("SUMMARY | " + " | ".join(tool_texts(r))),
+        ("llm:1",): lambda r: final("SUMMARY | " + " | ".join(tool_texts(r))),
         ("agent:0.0", "llm:0"): analyst,
         ("agent:0.0", "llm:1"): lambda r: response(
             calls=[("call_0", "query_metrics", {"by": "channel"})]
@@ -114,7 +115,7 @@ def script():
         ("agent:0.1", "llm:0"): lambda r: response(
             calls=[("call_0", "pause_campaign", {"campaign": "spring_promo"})]
         ),
-        ("agent:0.1", "llm:1"): lambda r: response("fixer: " + tool_texts(r)[-1]),
+        ("agent:0.1", "llm:1"): lambda r: final("fixer: " + tool_texts(r)[-1]),
     }
 
 

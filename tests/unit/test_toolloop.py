@@ -110,10 +110,11 @@ def test_a_turn_becomes_one_batch_delegates_run_agents_others_call_tools():
     assert [m["role"] for m in llm.messages].count("tool") == 1  # one per turn
 
 
-def test_text_only_reply_ends_the_run():
+def test_text_only_reply_is_nudged_instead_of_ending_the_run():
     b = brain()
-    _, decision = model_turn(b, b.start("t", Pins()), text="all done")
-    assert decision == [Done(answer="all done")]
+    state, [llm] = model_turn(b, b.start("t", Pins()), text="all done")
+    assert llm.effect_id == "llm:1" and state.answer is None
+    assert state.messages[-1].role == "user"
 
 
 def test_final_answer_alone_ends_the_run_without_another_model_call():

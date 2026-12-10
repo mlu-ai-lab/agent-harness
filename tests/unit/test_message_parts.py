@@ -41,7 +41,7 @@ from kernel.ports import Finished, ModelResult, Paused, ToolContext
 from ports.jsonschema import JsonSchemaValidator
 from ports.model import from_pydantic_ai, to_pydantic_ai
 from tests.harness import host
-from tests.support import ScriptedModel, Tools, response, spec
+from tests.support import ScriptedModel, Tools, final, spec
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
 
@@ -405,7 +405,7 @@ async def test_a_run_paused_on_the_m0_msg_resumes(tmp_path):
     assert isinstance(paused, Paused) and SENT == []
 
     # The new code resumes it: llm:0 replays from the checkpoint, never re-asked.
-    now, model = build({("llm:1",): response("done")})
+    now, model = build({("llm:1",): final("done")})
     answers = {r.approval_id: Harness.approve(r, "mi") for r in paused.requests}
     finished = await now.resume(paused, answers)
     assert isinstance(finished, Finished) and finished.result.answer == "done"
@@ -442,7 +442,7 @@ async def test_a_v1_state_runs_through_the_kernels_upgrade(tmp_path):
                 ],
             )
 
-    model = ScriptedModel({("llm:1",): response("done")})
+    model = ScriptedModel({("llm:1",): final("done")})
     tools = Tools("from tool")
     brain = FromCheckpoint("test", "prompt", [spec()])
     finished = await host(
