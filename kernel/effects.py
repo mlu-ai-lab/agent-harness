@@ -1,5 +1,3 @@
-"""M0 public data contracts; execution belongs to later tickets."""
-
 from typing import Literal
 
 from pydantic import BaseModel, Field, JsonValue, computed_field

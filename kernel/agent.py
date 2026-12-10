@@ -22,16 +22,17 @@ from kernel.effects import (
     ModelFailure,
     RunAgent,
     ToolFailure,
+    ToolSpec,
 )
 from kernel.events import Events
-from kernel.ids import RunScope, ask_id, child_path
+from kernel.ids import RunScope, ask_id, child_path, child_scope
 from kernel.pipeline import (
     Block,
     CheckContext,
     Extension,
     NeedsApproval,
+    Pipeline,
     Stage,
-    compose,
     most_restrictive,
 )
 from kernel.ports import ArgsValidator, ModelResult, Runtime
@@ -61,6 +62,24 @@ class Registry:
     run_step_budget: int
 
 
+def required_capabilities(tools: Sequence[ToolSpec]) -> frozenset[str]:
+    """What extensions must provide for `tools` (invariant 9).
+
+    A `write` or `irreversible` tool needs `"ledger"`; a `requires_approval` tool
+    needs `"approvals"`.
+    """
+    needed: set[str] = set()
+    for tool in tools:
+        if tool.risk != "read":
+            needed.add("ledger")
+        if tool.requires_approval:
+            needed.add("approvals")
+    return frozenset(needed)
+
+
+_NEEDS = {"ledger": "a ledger", "approvals": "approvals"}
+
+
 def make_agent(
     brain: Brain, *, max_steps: int = 50, extensions: Sequence[Extension] = ()
 ) -> Agent:
@@ -68,10 +87,10 @@ def make_agent(
         capability for extension in extensions for capability in extension.provides
     }
     for tool in brain.tools:
-        if tool.risk != "read" and "ledger" not in capabilities:
-            raise FailClosed(f"Tool {tool.name!r} requires a ledger")
-        if tool.requires_approval and "approvals" not in capabilities:
-            raise FailClosed(f"Tool {tool.name!r} requires approvals")
+        missing = required_capabilities([tool]) - capabilities
+        for capability, needs in _NEEDS.items():
+            if capability in missing:
+                raise FailClosed(f"Tool {tool.name!r} requires {needs}")
     return Agent(brain=brain, max_steps=max_steps, extensions=tuple(extensions))
 
 
@@ -96,7 +115,7 @@ def build_registry(agents: Sequence[Agent], *, run_step_budget: int = 500) -> Re
         raise DelegationError("Delegation cycle: " + " -> ".join(cycle))
     for name in sorted({target for targets in graph.values() for target in targets}):
         agent = registry[name]
-        writes = any(tool.risk != "read" for tool in agent.brain.tools)
+        writes = "ledger" in required_capabilities(agent.brain.tools)
         if writes and not any(hasattr(e, "side_effects") for e in agent.extensions):
             raise DelegationError(
                 f"Delegate {name!r} has side-effecting tools but no extension that"
@@ -182,11 +201,11 @@ class _Gate(Runtime):
             scope,
         )
         self.specs = {tool.name: tool for tool in agent.brain.tools}
-        self.extensions = compose(list(agent.extensions))
-        self.allowlist = compose(
+        self.extensions = Pipeline(list(agent.extensions))
+        self.allowlist = Pipeline(
             [e for e in agent.extensions if e.stage == Stage.ALLOWLIST]
         )
-        self.policy = compose(
+        self.policy = Pipeline(
             [e for e in agent.extensions if e.stage != Stage.ALLOWLIST]
         )
         self.calls: Counter[str] = Counter()  # calls per tool that passed the checks
@@ -279,9 +298,7 @@ class _Gate(Runtime):
                     held[effect.effect_id] = (effect, 0, outcome)
                     effect = _ask(effect, 0, outcome)
             elif isinstance(effect, AskHuman):  # the run scope is the kernel's
-                scope = self.scope.model_copy(
-                    update={"path": child_path(self.scope.path, effect.effect_id)}
-                )
+                scope = child_scope(self.scope, effect.effect_id)
                 request = effect.request.model_copy(update={"scope": scope})
                 effect = effect.model_copy(update={"request": request})
             first.append(effect)
@@ -320,10 +337,10 @@ class _Gate(Runtime):
         for the root agent (K7), and unique across parallel sub-agents.
         """
         call = effect.call
-        path = child_path(self.scope.path, effect.effect_id)
+        scope = child_scope(self.scope, effect.effect_id)
         return ApprovalRequest(
-            approval_id=ask_id("/".join(path), number),
-            scope=self.scope.model_copy(update={"path": path}),
+            approval_id=ask_id("/".join(scope.path), number),
+            scope=scope,
             target_call_id=call.id,
             tool=call.name,
             args=call.args,
@@ -349,7 +366,7 @@ class _Gate(Runtime):
         ctx = CheckContext(
             spec=spec,
             agent=self.configured.brain.name,
-            path=child_path(self.scope.path, effect.effect_id),
+            path=self._path(effect.effect_id),
             call_counts=dict(self.calls),
         )
         allowed = self.allowlist.check(effect, ctx)

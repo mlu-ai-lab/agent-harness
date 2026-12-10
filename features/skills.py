@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from contract.pinning import PinStore
 from kernel.brain import Pins, SkillPin
 from kernel.effects import JsonValue, ToolCall, ToolFailure, ToolSpec
-from kernel.ids import RunScope
+from kernel.ids import PIN, RunScope, child_path
 from kernel.pipeline import Stage
 from kernel.ports import ToolContext, ToolPort
 
@@ -96,7 +96,7 @@ class SkillLibrary:
         if self.store is None:
             return None
         return self.store.get(
-            scope.model_copy(update={"path": (*scope.path[:-1], "pin")})
+            scope.model_copy(update={"path": child_path(scope.path[:-1], PIN)})
         )
 
 
