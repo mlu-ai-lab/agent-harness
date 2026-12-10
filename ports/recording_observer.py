@@ -1,10 +1,8 @@
 """An observer that keeps every callback as JSON, for tests (P4, M0)."""
 
-from collections.abc import Mapping
-
 from pydantic import BaseModel
 
-from kernel.effects import ApprovalRequest, Decision, Effect, EffectResult
+from kernel.effects import ApprovalRequest, Decision, Effect, EffectResult, Usage
 from kernel.observer import EffectContext, Observer, RunInfo
 from kernel.ports import RunStatus
 
@@ -38,10 +36,10 @@ class RecordingObserver(Observer):
         ctx: EffectContext,
         effect: Effect,
         result: EffectResult,
-        usage: Mapping[str, int],
+        usage: Usage,
     ) -> None:
         self._record(
-            "effect_finished", ctx=ctx, effect=effect, result=result, usage=dict(usage)
+            "effect_finished", ctx=ctx, effect=effect, result=result, usage=usage
         )
 
     def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:

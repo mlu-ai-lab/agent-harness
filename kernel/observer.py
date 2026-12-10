@@ -10,12 +10,12 @@ nothing and a step re-entered after a crash reports its next attempt.
 
 import copy
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Protocol
 
 from pydantic import BaseModel
 
-from kernel.effects import ApprovalRequest, Decision, Effect, EffectResult
+from kernel.effects import ApprovalRequest, Decision, Effect, EffectResult, Usage
 from kernel.ids import RunScope
 from kernel.ports import RunStatus
 
@@ -57,7 +57,7 @@ class Observer(Protocol):
         ctx: EffectContext,
         effect: Effect,
         result: EffectResult,
-        usage: Mapping[str, int],
+        usage: Usage,
     ) -> None:
         raise NotImplementedError
 
@@ -99,7 +99,7 @@ class Observers(Observer):
         ctx: EffectContext,
         effect: Effect,
         result: EffectResult,
-        usage: Mapping[str, int],
+        usage: Usage,
     ) -> None:
         self._each("effect_finished", ctx, effect, result, usage)
 

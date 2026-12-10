@@ -6,12 +6,13 @@ from contract.approvals import ApprovalsExtension
 from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore
 from kernel.agent import Registry, make_agent
 from kernel.effects import CallLLM, Decision, ModelFailure, RunAgent, ToolFailure
-from kernel.ports import Finished, Paused
+from kernel.ports import Finished, Paused, Usage
 from ports.jsonschema import JsonSchemaValidator
 from ports.recording_observer import RecordingObserver
 from runtimes.langgraph import LangGraphHost
 from runtimes.plain import PlainHost
 from tests.support import (
+    USAGE,
     AutoHuman,
     ScriptBrain,
     ScriptedModel,
@@ -105,10 +106,12 @@ async def test_effects_report_path_attempt_result_and_usage(tmp_path, runtime):
     }
     assert llm_end["ctx"] == llm_start["ctx"]
     assert llm_end["result"]["value"]["message"]["content"] == "hi"
-    assert llm_end["usage"] == {"input_tokens": 100, "output_tokens": 20}
+    assert llm_end["usage"] == USAGE.model_dump(mode="json")
     assert tool_start["effect"]["call"]["args"] == {"value": "v"}
     assert tool_end["ctx"]["path"] == ["tool:0.0"]
-    assert tool_end["result"]["value"] == "ok" and tool_end["usage"] == {}
+    assert tool_end["result"]["value"] == "ok" and tool_end[
+        "usage"
+    ] == Usage().model_dump(mode="json")
 
 
 @pytest.mark.parametrize("runtime", RUNTIMES)

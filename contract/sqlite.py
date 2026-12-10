@@ -12,6 +12,7 @@ from contract.attempts import AttemptStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
+from contract.recording import Recording, RecordingStore
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -252,6 +253,16 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
 def _entry(status: str, result: str | None) -> LedgerEntry:
     parsed = None if result is None else EffectResult.model_validate_json(result)
     return LedgerEntry.model_validate({"status": status, "result": parsed})
+
+
+class SQLiteRecordingStore(_Store, RecordingStore):
+    """Recordings in the shared database file, one row per (thread, run, path, attempt)."""
+
+    def put(self, recording: Recording) -> None:
+        raise NotImplementedError("#48: SQLiteRecordingStore.put")
+
+    def run(self, run_id: str) -> list[Recording]:
+        raise NotImplementedError("#48: SQLiteRecordingStore.run")
 
 
 class SQLiteAttemptStore(_Store, AttemptStore):

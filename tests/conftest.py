@@ -63,3 +63,11 @@ def skill_factory(tmp_path):
 @pytest.fixture
 def tmp_stores(tmp_path):
     return stores(tmp_path)
+
+
+@pytest.fixture
+def function_model():
+    """A Pydantic AI FunctionModel (no network), named like a priced model (P1)."""
+    from pydantic_ai.models.function import FunctionModel
+
+    return lambda fn, name="claude-sonnet-4-5": FunctionModel(fn, model_name=name)

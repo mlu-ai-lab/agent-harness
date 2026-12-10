@@ -65,7 +65,16 @@ class PlainHost(HostBase, Host):
             observers=observers,
         )
 
-    async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
+    async def start(
+        self,
+        thread_id: str,
+        agent: str,
+        task: str,
+        *,
+        max_cost_usd: float | None = None,
+    ) -> RunStatus:
+        if max_cost_usd is not None:
+            raise NotImplementedError("#49: Host.start(max_cost_usd)")
         configured = self.registry.agents[agent]
         run_id = str(uuid4())
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
@@ -92,7 +101,11 @@ class PlainHost(HostBase, Host):
         return pins
 
     async def resume(
-        self, thread_id: str, answers: Mapping[str, Decision]
+        self,
+        thread_id: str,
+        answers: Mapping[str, Decision],
+        *,
+        accept_new_version: bool = False,
     ) -> RunStatus:
         raise RuntimeError("PlainHost never pauses; there is no run to resume")
 

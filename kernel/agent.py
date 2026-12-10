@@ -81,8 +81,14 @@ _NEEDS = {"ledger": "a ledger", "approvals": "approvals"}
 
 
 def make_agent(
-    brain: Brain, *, max_steps: int = 50, extensions: Sequence[Extension] = ()
+    brain: Brain,
+    *,
+    max_steps: int = 50,
+    max_cost_usd: float | None = None,
+    extensions: Sequence[Extension] = (),
 ) -> Agent:
+    if max_cost_usd is not None:
+        raise NotImplementedError("#49: make_agent(max_cost_usd)")
     capabilities = {
         capability for extension in extensions for capability in extension.provides
     }
@@ -463,6 +469,8 @@ async def run_agent(
     while steps < agent.max_steps and used < budget:
         effects = brain.decide(state)
         if len(effects) == 1 and isinstance(effects[0], Done):
+            if effects[0].error is not None:
+                raise NotImplementedError("#46: Done.error ends the run failed")
             try:
                 json.dumps(effects[0].answer, allow_nan=False)
             except (TypeError, ValueError) as exc:

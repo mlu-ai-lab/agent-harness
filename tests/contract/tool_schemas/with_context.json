@@ -1,0 +1,18 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "campaign": {
+      "description": "The campaign's id.",
+      "type": "string"
+    },
+    "reason": {
+      "default": "",
+      "description": "Why it is paused.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "campaign"
+  ],
+  "type": "object"
+}
