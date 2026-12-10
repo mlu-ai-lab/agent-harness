@@ -8,8 +8,6 @@ from genai_prices import calc_price
 from kernel.ports import Usage
 from ports.prices import price
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#44")
-
 # `input` counts every input token, cache reads and writes included.
 USAGE = Usage(input=12_000, output=800, cache_read=9_000, cache_write=1_500)
 
