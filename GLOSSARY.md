@@ -164,11 +164,15 @@ The tokens one model call used (input, output, cache read, cache write) and what
 ## Versions and replay
 
 **Version stamp**:
-What one agent in a run ran on, recorded at run start: agent, prompt hash, model, tool schema hashes, skill versions and state version.
+What one agent in a run ran on, recorded at run start: agent, prompt hash, model, tool schema hashes, skill versions, state version, each tool's policy and the answer schema hash.
 _Avoid_: version (alone), pin (a pin fixes skill reads; a stamp records everything)
 
 **Version change**:
-A difference between a run's recorded stamp and the current code when the run continues. A model or tool change stops the run unless the caller accepts it; a prompt change doesn't, because the run keeps its prompt.
+A difference between a run's recorded stamp and the current code when the run continues. A model, tool schema, tool policy or answer schema change stops the run unless the caller accepts it; a prompt change doesn't, because the run keeps its prompt.
+
+**Tool policy**:
+What a tool's spec says about running it, beyond its schema: its risk and whether it needs approval. Recorded per tool in the version stamp.
+_Avoid_: tool terms, tool config
 
 **Version step**:
 The durable step at `<agent path>/version`, right after the pin step, that saves an agent's version stamp and the state its brain started with. Every replay goes on from that saved state.
