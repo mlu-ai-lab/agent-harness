@@ -382,3 +382,13 @@ def test_just_langfuse_starts_pinned_images_and_names_no_keys():
     assert images and all(re.search(pinned, i) for i in images), images
     assert not re.search(r"[ps]k-lf-", justfile + compose)  # no Langfuse keys
     assert "OTEL_EXPORTER_OTLP_ENDPOINT" in justfile + compose
+
+
+def test_the_observer_leaves_the_providers_own_tracer_alone():
+    """Pinned agent span ids go through the observer's own copy of the tracer;
+    another user of the same scope keeps the provider's id generator."""
+    capture = span_capture()
+    shared = capture.provider.get_tracer("agent-harness")
+    before = shared.id_generator
+    OpenTelemetryObserver(capture.provider)
+    assert capture.provider.get_tracer("agent-harness").id_generator is before

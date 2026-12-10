@@ -35,6 +35,7 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from copy import copy
 from dataclasses import dataclass
 
 from opentelemetry import context as otel_context
@@ -119,8 +120,7 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
     def __init__(self, tracer_provider: TracerProvider, *, content: bool = False):
         self.provider = tracer_provider
         self.content = content
-        self.tracer = tracer_provider.get_tracer(SCOPE)
-        _pin_ids(self.tracer)
+        self.tracer = _pinnable(tracer_provider.get_tracer(SCOPE))
         self.agents: dict[_Key, _Agent] = {}  # each running agent's span and stamp
         self.tasks: dict[_Key, str] = {}  # with content: each agent's task
         self.steps: dict[tuple[_Key, int], _Step] = {}  # by key and attempt
@@ -358,11 +358,15 @@ class _PinnedIds(IdGenerator):
         return True  # trace ids come from `secrets` (runtimes/wiring.py)
 
 
-def _pin_ids(tracer: trace.Tracer) -> None:
-    """Let `tracer` (the SDK's, cached per scope by its provider) emit spans with
-    pinned ids; a disabled provider's no-op tracer needs nothing."""
-    if isinstance(tracer, Tracer) and not isinstance(tracer.id_generator, _PinnedIds):
-        tracer.id_generator = _PinnedIds(tracer.id_generator)
+def _pinnable(tracer: trace.Tracer) -> trace.Tracer:
+    """A private copy of `tracer` (the SDK's, cached per scope by its provider)
+    that can emit spans with pinned ids; the provider's own tracer is left as it
+    is, and a disabled provider's no-op tracer needs nothing."""
+    if not isinstance(tracer, Tracer):
+        return tracer
+    mine = copy(tracer)
+    mine.id_generator = _PinnedIds(tracer.id_generator)
+    return mine
 
 
 @contextmanager
