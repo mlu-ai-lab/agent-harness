@@ -389,6 +389,20 @@ def test_a_killed_run_is_compared_with_the_new_code_before_it_goes_on(tmp_path):
 
 
 @pytest.mark.crash
+def test_a_child_started_after_a_resume_is_compared_after_a_kill(tmp_path):
+    paused = drive(tmp_path, "late_child", "start")
+    crash = "before_tool:/agent:1.0/tool:0.0"
+    assert (
+        drive(tmp_path, "late_child", "resume", approvals(paused), crash=crash) is None
+    )
+    # The killed segment's answered question is still in the saved state.
+    refused = drive(tmp_path, "late_child_new_model", "resume")
+    assert refused["error"] == "VersionChanged" and "model" in refused["message"]
+    done = drive(tmp_path, "late_child_new_model", "resume-accept")
+    assert done["status"]["result"]["status"] == "done"
+
+
+@pytest.mark.crash
 def test_parallel_children_join_their_own_results_after_a_kill(tmp_path):
     assert (
         drive(tmp_path, "children", "start", crash="after_tool:/agent:0.1/tool:1.0")

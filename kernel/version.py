@@ -11,6 +11,7 @@ state is stored in the version its stamp records, for `upgrades` to lift.
 """
 
 import json
+from collections.abc import Sequence
 from hashlib import sha256
 
 from pydantic import BaseModel, JsonValue
@@ -75,21 +76,25 @@ def schema_hash(schema: dict[str, JsonValue]) -> str:
 
 
 def resumed(
-    recorded: VersionStamp, agent: Agent, *, accept: bool = False
+    stamps: Sequence[VersionStamp], agent: Agent, *, accept: bool = False
 ) -> VersionStamp:
-    """The stamp an agent that recorded `recorded` goes on with on `agent`'s code.
+    """The stamp an agent that recorded `stamps` (oldest first) goes on with on
+    `agent`'s code.
 
     The prompt hash and skills stay as recorded: the agent goes on from its saved
-    start state, which holds its prompt, and reads its pins (C3). A state version
-    with no `upgrades` path from the recorded one raises `VersionChanged` even
-    when accepted (K8); any other change raises it unless `accept`.
+    start state, which holds its prompt, and reads its pins (C3). That state is
+    in the first stamp's version, whatever was accepted since, so a state version
+    with no `upgrades` path from it raises `VersionChanged` even when accepted
+    (K8); any other change from the latest stamp raises it unless `accept`.
     """
+    recorded, stored = stamps[-1], stamps[0].state_version
     current = stamp(agent, Pins()).model_copy(
         update={"prompt_hash": recorded.prompt_hash, "skills": recorded.skills}
     )
     diff = compare(recorded, current)
-    old, new = recorded.state_version, current.state_version
-    readable = old <= new and all(v in agent.brain.upgrades for v in range(old, new))
+    new = current.state_version
+    upgrades = agent.brain.upgrades
+    readable = stored <= new and all(v in upgrades for v in range(stored, new))
     if not readable or (diff.keys() - {"state_version"} and not accept):
         raise VersionChanged(diff)
     return current

@@ -135,6 +135,7 @@ class LangGraphHost(HostBase, Host):
         if database is None:
             raise ValueError("LangGraphHost needs the SQLite database for checkpoints")
         database = database.resolve()  # one lock path per file
+        self.stamp_log = stamps = _Stamps(database)
         super().__init__(
             registry,
             model=model,
@@ -145,7 +146,7 @@ class LangGraphHost(HostBase, Host):
             attempts=attempts,
             observers=observers,
             keep=_kept,
-            versions=_Stamps(database),
+            versions=stamps,
         )
         self.database = database
         self.fence = _Fence(database)
@@ -230,8 +231,9 @@ class LangGraphHost(HostBase, Host):
             if not state.next or any(t.error for t in state.tasks):
                 # Nothing left, or a run that raised: replaying won't fix it (K2).
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
-            waiting = [_request(i).scope.path for i in state.interrupts]
-            self._resumed(thread_id, waiting, accept)
+            # A killed segment leaves its answered questions in the saved state,
+            # so only a pause this host saw end its segment names who waits.
+            self._resumed(thread_id, self.stamp_log.waiting(thread_id), accept)
             ids = {_request(i).approval_id: i.id for i in state.interrupts}
             given = {key: value for key, value in answers.items() if key in ids}
             saved = self.answers.deliver(thread_id, ids, given, time.time())
@@ -255,6 +257,7 @@ class LangGraphHost(HostBase, Host):
         config = _config(thread_id)
         self.asked[thread_id] = {}
         self.segment[thread_id] = segment
+        self.stamp_log.paused(thread_id, [])  # until this segment ends in a pause
         try:
             output = await graph.ainvoke(input, config, durability="sync")
             state = await graph.aget_state(config)
@@ -264,6 +267,7 @@ class LangGraphHost(HostBase, Host):
                 status = Paused(
                     run_id=requests[0].scope.run_id, segment=segment, requests=requests
                 )
+                self.stamp_log.paused(thread_id, [r.scope.path for r in requests])
             else:
                 status = Finished(
                     run_id=output["run_id"],
@@ -572,8 +576,8 @@ class _Stamps(StampLog):
         self.database = database
         with closing(connect(database)) as db:
             db.execute(
-                "CREATE TABLE IF NOT EXISTS langgraph_runs"
-                " (thread_id TEXT PRIMARY KEY, run_id TEXT NOT NULL)"
+                "CREATE TABLE IF NOT EXISTS langgraph_runs (thread_id TEXT PRIMARY KEY,"
+                " run_id TEXT NOT NULL, waiting TEXT NOT NULL DEFAULT '[]')"
             )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS langgraph_stamps (thread_id TEXT NOT NULL,"
@@ -584,10 +588,26 @@ class _Stamps(StampLog):
     def begin(self, thread_id: str, run_id: str) -> None:
         with closing(connect(self.database)) as db:
             db.execute(
-                "INSERT INTO langgraph_runs VALUES (?, ?) ON CONFLICT (thread_id)"
-                " DO UPDATE SET run_id = excluded.run_id",
+                "INSERT INTO langgraph_runs VALUES (?, ?, '[]') ON CONFLICT (thread_id)"
+                " DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
                 (thread_id, run_id),
             )
+
+    def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
+        """The paths of the questions the thread's segment paused on; [] while a
+        segment runs, so a kill leaves none."""
+        with closing(connect(self.database)) as db:
+            db.execute(
+                "UPDATE langgraph_runs SET waiting = ? WHERE thread_id = ?",
+                (json.dumps(list(waiting)), thread_id),
+            )
+
+    def waiting(self, thread_id: str) -> list[tuple[str, ...]]:
+        with closing(connect(self.database)) as db:
+            row = db.execute(
+                "SELECT waiting FROM langgraph_runs WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+        return [] if row is None else [tuple(path) for path in json.loads(row[0])]
 
     def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
         with closing(connect(self.database)) as db:

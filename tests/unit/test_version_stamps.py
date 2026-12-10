@@ -232,3 +232,42 @@ async def test_a_lower_state_version_is_refused_even_when_accepted(tmp_path):
     # Refusing changed nothing: the old code still resumes the run.
     third = langgraph(tmp_path, [gated(BrainV2)])
     assert isinstance(await third.resume("t", approve(paused)), Finished)
+
+
+class StateV3(State):
+    v: int = 3
+
+
+class BrainV3(ScriptBrain):
+    State = StateV3
+
+
+async def test_an_upgraded_run_still_needs_the_path_from_its_saved_state(tmp_path):
+    def twice(cls=ScriptBrain, upgrades=None):
+        brain = cls(
+            [
+                [call("send", args={"value": "x"})],
+                [call("send", effect_id="tool:1.0", args={"value": "y"})],
+            ],
+            name="lead",
+            tools=[SEND],
+        )
+        brain.upgrades = upgrades or {}
+        return brain
+
+    first = await langgraph(tmp_path, [twice()]).start("t", "lead", "task")
+    to_v2 = {1: lambda state: state | {"v": 2}}
+    second = await langgraph(tmp_path, [twice(BrainV2, to_v2)]).resume(
+        "t", approve(first)
+    )
+    assert isinstance(second, Paused)
+    # The saved start state is still v1: dropping its step strands the state.
+    dropped = langgraph(tmp_path, [twice(BrainV3, {2: lambda s: s | {"v": 3}})])
+    with pytest.raises(VersionChanged) as changed:
+        await dropped.resume("t", approve(second), accept_new_version=True)
+    assert changed.value.diff == {"state_version": (2, 3)}
+    full = {**to_v2, 2: lambda state: state | {"v": 3}}
+    done = await langgraph(tmp_path, [twice(BrainV3, full)]).resume(
+        "t", approve(second)
+    )
+    assert isinstance(done, Finished)

@@ -199,6 +199,24 @@ def build(folder: Path, scenario: str) -> LangGraphHost:
                 tools=[commit],
             )
         ]
+    elif scenario in ("late_child", "late_child_new_model"):
+        # The child starts only after the approval, so it isn't above the question.
+        kid = Answering(
+            [[call("commit", args={"value": "kid"})]], name="kid", tools=[commit]
+        )
+        if scenario == "late_child_new_model":
+            kid.model = "new"  # a deploy between the kill and the resume
+        brains = [
+            Answering(
+                [
+                    [call("commit", args={"value": "a"})],
+                    [RunAgent(effect_id="agent:1.0", agent="kid", task="small")],
+                ],
+                tools=[gated],
+                delegates={"kid": "kid"},
+            ),
+            kid,
+        ]
     elif scenario == "first_step":
         brains = [Answering([llm(0)])]
         pinner = RunIdPinner(log)

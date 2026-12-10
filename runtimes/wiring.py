@@ -115,9 +115,9 @@ class HostBase:
         """Before the thread's run continues, compare every agent that runs again
         with the current code, and record the stamp each goes on with (K9).
 
-        `waiting` holds the paths of the open questions. Only the agents above
-        them run again: their siblings finished before the pause. With no open
-        question, a killed run, every agent that recorded a stamp may. Every
+        `waiting` holds the paths of the questions the last segment paused on.
+        Only the agents above them run again: their siblings finished before the
+        pause. Empty, after a kill, every agent that recorded a stamp may. Every
         agent is checked before any stamp is recorded, so a refusal changes
         nothing.
         """
@@ -131,7 +131,9 @@ class HostBase:
                 continue
             last = stamps[-1]
             try:
-                current = resumed(last, self.registry.agents[last.agent], accept=accept)
+                current = resumed(
+                    stamps, self.registry.agents[last.agent], accept=accept
+                )
             except VersionChanged as changed:
                 changed.add_note(f"Agent {last.agent!r} at /{'/'.join(path)}")
                 raise
