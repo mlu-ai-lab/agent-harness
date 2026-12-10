@@ -70,7 +70,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
-from contract.sqlite import _connect
+from contract.sqlite import connect
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins
 from kernel.effects import (
@@ -261,7 +261,7 @@ class LangGraphHost(Host):
 
     @contextmanager
     def _saver(self) -> Generator[SqliteSaver]:
-        with closing(_connect(self.database)) as db:
+        with closing(connect(self.database)) as db:
             db.isolation_level = "DEFERRED"  # each save is one transaction
             yield _SyncSaver(db)
 
@@ -528,7 +528,7 @@ class _Segments:
 
     def __init__(self, database: Path):
         self.database = database
-        with closing(_connect(database)) as db:
+        with closing(connect(database)) as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS langgraph_segments"
                 " (thread_id TEXT PRIMARY KEY, segment INTEGER NOT NULL)"
@@ -541,7 +541,7 @@ class _Segments:
         return self._run(thread_id, "segment + 1")
 
     def _run(self, thread_id: str, update: Literal["0", "segment + 1"]) -> int:
-        with closing(_connect(self.database)) as db:
+        with closing(connect(self.database)) as db:
             (segment,) = db.execute(
                 "INSERT INTO langgraph_segments VALUES (?, 0) ON CONFLICT (thread_id)"
                 " DO UPDATE SET segment = " + update + " RETURNING segment",
@@ -559,7 +559,7 @@ class _Answers:
 
     def __init__(self, database: Path):
         self.database = database
-        with closing(_connect(database)) as db:
+        with closing(connect(database)) as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS langgraph_answers (thread_id TEXT NOT NULL,"
                 " approval_id TEXT NOT NULL, answer TEXT NOT NULL, received_at REAL"
@@ -581,7 +581,7 @@ class _Answers:
             except ValidationError:
                 continue  # sent on as is, for the response schema to reject
             typed.append((thread_id, approval_id, decision.model_dump_json(), now))
-        with closing(_connect(self.database)) as db:
+        with closing(connect(self.database)) as db:
             db.isolation_level = "DEFERRED"  # one transaction
             with db:
                 db.executemany(

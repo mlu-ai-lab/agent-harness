@@ -25,7 +25,7 @@ class SQLiteApprovalStore(ApprovalStore):
 
     def __init__(self, path: Path):
         self.path = path
-        with closing(_connect(path)) as db:
+        with closing(connect(path)) as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS approvals (thread_id TEXT NOT NULL,"
                 " run_id TEXT NOT NULL, path TEXT NOT NULL,"
@@ -36,7 +36,7 @@ class SQLiteApprovalStore(ApprovalStore):
             )
 
     def get(self, scope: RunScope) -> Decision | None:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             row = db.execute(
                 "SELECT args_hash, approved, approver, message FROM approvals"
                 " WHERE thread_id=? AND run_id=? AND path=?",
@@ -49,7 +49,7 @@ class SQLiteApprovalStore(ApprovalStore):
         )
 
     def put(self, scope: RunScope, decision: Decision) -> None:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             db.execute(
                 "INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -62,7 +62,7 @@ class SQLiteApprovalStore(ApprovalStore):
             )
 
 
-def _connect(path: Path) -> sqlite3.Connection:
+def connect(path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(path, timeout=30, isolation_level=None)
     db.execute("PRAGMA busy_timeout=30000")
     deadline = time.monotonic() + 30
@@ -95,14 +95,14 @@ class SQLitePinStore(PinStore):
 
     def __init__(self, path: Path):
         self.path = path
-        with closing(_connect(path)) as db:
+        with closing(connect(path)) as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS pins (thread_id TEXT, run_id TEXT, path TEXT,"
                 " pins TEXT NOT NULL, PRIMARY KEY (thread_id, run_id, path))"
             )
 
     def get(self, scope: RunScope) -> Pins | None:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             row = db.execute(
                 "SELECT pins FROM pins WHERE thread_id=? AND run_id=? AND path=?",
                 _scope_key(scope),
@@ -110,7 +110,7 @@ class SQLitePinStore(PinStore):
         return None if row is None else Pins.model_validate_json(row[0])
 
     def put(self, scope: RunScope, pins: Pins) -> None:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             db.execute(
                 "INSERT OR IGNORE INTO pins VALUES (?, ?, ?, ?)",
                 (*_scope_key(scope), pins.model_dump_json()),
@@ -130,7 +130,7 @@ class SQLiteOutboxStore(OutboxStore):
 
     def __init__(self, path: Path):
         self.path = path
-        with closing(_connect(path)) as db:
+        with closing(connect(path)) as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS outbox"
                 " (seq INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -141,7 +141,7 @@ class SQLiteOutboxStore(OutboxStore):
         encoded = json.dumps(
             event, separators=(",", ":"), ensure_ascii=False, allow_nan=False
         )
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
                 row = db.execute(
@@ -160,7 +160,7 @@ class SQLiteOutboxStore(OutboxStore):
         return row[0]
 
     def read(self, after: int = 0) -> list[dict[str, JsonValue]]:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             rows = db.execute(
                 "SELECT event FROM outbox WHERE seq > ? ORDER BY seq", (after,)
             ).fetchall()
@@ -176,7 +176,7 @@ class SQLiteLedgerStore(LedgerStore, LedgerIndex):
 
     def __init__(self, path: Path):
         self.path = path
-        with closing(_connect(path)) as db:
+        with closing(connect(path)) as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS ledger (key TEXT PRIMARY KEY,"
                 " status TEXT NOT NULL, result TEXT,"
@@ -194,7 +194,7 @@ class SQLiteLedgerStore(LedgerStore, LedgerIndex):
             )
 
     def get(self, key: str) -> LedgerEntry | None:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             row = db.execute(
                 "SELECT status, result FROM ledger WHERE key=?", (key,)
             ).fetchone()
@@ -204,32 +204,32 @@ class SQLiteLedgerStore(LedgerStore, LedgerIndex):
         return LedgerEntry(status=row[0], result=result)
 
     def start(self, key: str) -> None:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             try:
                 db.execute("INSERT INTO ledger VALUES (?, 'started', NULL)", (key,))
             except sqlite3.IntegrityError:
                 raise KeyError(key) from None
 
     def finish(self, key: str, result: EffectResult) -> None:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             db.execute(
                 "UPDATE ledger SET status='done', result=? WHERE key=? AND status='started'",
                 (result.model_dump_json(exclude={"status"}), key),
             )
 
     def clear(self, key: str) -> None:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             db.execute("DELETE FROM ledger WHERE key=? AND status='started'", (key,))
 
     def record(self, key: str, scope: RunScope, tool: str) -> None:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             db.execute(
                 "INSERT OR IGNORE INTO ledger_scopes VALUES (?, ?, ?, ?, ?)",
                 (key, *_scope_key(scope), tool),
             )
 
     def under(self, scope: RunScope) -> list[LedgerRecord]:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             rows = db.execute(
                 "SELECT s.path, s.tool, l.status, l.result FROM ledger_scopes s"
                 " JOIN ledger l ON l.key = s.key WHERE s.thread_id=? AND s.run_id=?",
@@ -261,14 +261,14 @@ class SQLiteAttemptStore(AttemptStore):
 
     def __init__(self, path: Path):
         self.path = path
-        with closing(_connect(path)) as db:
+        with closing(connect(path)) as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS attempts (thread_id TEXT, run_id TEXT, path TEXT,"
                 " attempt INTEGER NOT NULL, PRIMARY KEY (thread_id, run_id, path))"
             )
 
     def increment(self, scope: RunScope) -> int:
-        with closing(_connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             row = db.execute(
                 "INSERT INTO attempts VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE"
                 " SET attempt = attempt + 1 RETURNING attempt",
