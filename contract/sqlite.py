@@ -280,9 +280,10 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         "CREATE TABLE IF NOT EXISTS recorded_runs (run_id TEXT PRIMARY KEY,"
         " thread_id TEXT NOT NULL, agent TEXT NOT NULL, task TEXT NOT NULL,"
         " max_cost_usd REAL)",
-        "CREATE TABLE IF NOT EXISTS recorded_decisions (thread_id TEXT NOT NULL,"
-        " run_id TEXT NOT NULL, path TEXT NOT NULL, decision TEXT NOT NULL,"
-        " PRIMARY KEY (thread_id, run_id, path))",
+        "CREATE TABLE IF NOT EXISTS recorded_asks (thread_id TEXT NOT NULL,"
+        " run_id TEXT NOT NULL, path TEXT NOT NULL, approval_id TEXT NOT NULL,"
+        " args_hash TEXT NOT NULL, decision TEXT,"
+        " PRIMARY KEY (thread_id, run_id, path, approval_id))",
     )
 
     def put(self, recording: Recording) -> None:
@@ -352,17 +353,24 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         scope = RunScope(
             thread_id=decided.thread_id, run_id=decided.run_id, path=decided.path
         )
+        decision = decided.decision
         with self._db() as db:
             db.execute(
-                "INSERT OR IGNORE INTO recorded_decisions VALUES (?, ?, ?, ?)",
-                (*_scope_key(scope), decided.decision.model_dump_json()),
+                "INSERT OR IGNORE INTO recorded_asks VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    *_scope_key(scope),
+                    decided.approval_id,
+                    decided.args_hash,
+                    None if decision is None else decision.model_dump_json(),
+                ),
             )
 
     def decisions(self, run_id: str) -> list[RecordedDecision]:
+        """In the order they were recorded."""
         with self._db() as db:
             rows = db.execute(
-                "SELECT thread_id, path, decision FROM recorded_decisions"
-                " WHERE run_id=? ORDER BY thread_id, path",
+                "SELECT thread_id, path, approval_id, args_hash, decision"
+                " FROM recorded_asks WHERE run_id=? ORDER BY rowid",
                 (run_id,),
             ).fetchall()
         return [
@@ -370,9 +378,13 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
                 thread_id=thread_id,
                 run_id=run_id,
                 path=tuple(json.loads(path)),
-                decision=Decision.model_validate_json(decision),
+                approval_id=approval_id,
+                args_hash=args_hash,
+                decision=None
+                if decision is None
+                else Decision.model_validate_json(decision),
             )
-            for thread_id, path, decision in rows
+            for thread_id, path, approval_id, args_hash, decision in rows
         ]
 
 

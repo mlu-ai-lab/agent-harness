@@ -8,9 +8,9 @@ A replayed request whose hash differs from the recording's, or that has no
 recording, raises `Diverged` with its path. `Diverged` is control flow, not an
 error: it passes every `except Exception` on its way (the tool boundary turns
 exceptions into tool errors), so the replay stops at the effect, before any port
-below it could run. `RecordedHuman` answers each question with the decision the
-run recorded for it. `live_calls` counts the calls that reach a live port while
-a replay runs; `metered_model` and `metered_tools` are the live ports' counters.
+below it could run. `RecordedHuman` settles each ask as the recorded run did.
+`live_calls` counts the calls that reach a live port while a replay runs;
+`metered_model` and `metered_tools` are the live ports' counters.
 """
 
 import re
@@ -34,6 +34,7 @@ from kernel.brain import Pins
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
+    AskHuman,
     CallLLM,
     CallTool,
     Decision,
@@ -145,7 +146,10 @@ class Recorder(Observer, RunInputs):
         elif isinstance(effect, CallTool):
             kind = "tool"
             request_hash = tool_request_hash(effect.call.name, effect.call.args)
-        else:  # a sub-agent is its effects; a question is its decision
+        elif isinstance(effect, AskHuman):
+            self._settled(effect.request, result)
+            return
+        else:  # a sub-agent is its effects
             return
         self.store.put(
             Recording(
@@ -168,16 +172,25 @@ class Recorder(Observer, RunInputs):
     def human_resolved(
         self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
     ) -> None:
-        if isinstance(self.store, RunRecords):
-            scope = request.scope
-            self.store.decide(
-                RecordedDecision(
-                    thread_id=scope.thread_id,
-                    run_id=scope.run_id,
-                    path=scope.path,
-                    decision=decision,
-                )
+        pass
+
+    def _settled(self, request: ApprovalRequest, result: EffectResult) -> None:
+        """How one ask settled: its decision, or stale when the result is an error."""
+        if not isinstance(self.store, RunRecords):
+            return
+        scope = request.scope
+        self.store.decide(
+            RecordedDecision(
+                thread_id=scope.thread_id,
+                run_id=scope.run_id,
+                path=scope.path,
+                approval_id=request.approval_id,
+                args_hash=request.args_hash,
+                decision=None
+                if result.error_kind is not None
+                else Decision.model_validate(result.value),
             )
+        )
 
 
 class _Served:
@@ -244,26 +257,33 @@ class ReplayTools(ToolPort):
 
 
 class RecordedHuman(HumanPort):
-    """Answers each question with the decision the recorded run settled it with.
+    """Settles each ask as the recorded run did, found by its scope and approval id.
 
-    Decisions are found by the gated call's effect path, so a recorded denial is
-    denied again with the same approver and message. A question with no recorded
-    decision, or for other arguments, is a divergence at that call.
+    A recorded denial is denied again with the same approver and message. A
+    recorded stale ask gets an answer for other arguments, so it goes stale
+    again and the kernel asks again under the next id, as it did on the run. An
+    ask with no recording, or for other arguments, is a divergence at the gated
+    call.
     """
 
     def __init__(self, decisions: Sequence[RecordedDecision]):
-        self.decisions = {d.path: d.decision for d in decisions}
+        self.asks = {(d.path, d.approval_id): d for d in decisions}
 
     async def ask(self, requests: list[ApprovalRequest]) -> dict[str, Decision]:
         answers = {}
         for request in requests:
             path = request.scope.path
-            decision = self.decisions.get(path)
-            if decision is None:
-                raise _diverged(path, "no recorded decision")
-            if decision.args_hash != request.args_hash:
-                raise _diverged(path, "the decision was recorded for other arguments")
-            answers[request.approval_id] = decision
+            recorded = self.asks.get((path, request.approval_id))
+            if recorded is None:
+                raise _diverged(path, f"no recorded answer to {request.approval_id}")
+            if recorded.args_hash != request.args_hash:
+                raise _diverged(path, "the question was recorded for other arguments")
+            answers[request.approval_id] = recorded.decision or Decision(
+                approved=False,
+                args_hash=f"stale:{request.args_hash}",  # never the request's own
+                approver="replay",
+                message="stale in the recorded run",
+            )
         return answers
 
 
