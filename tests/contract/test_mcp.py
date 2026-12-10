@@ -21,7 +21,7 @@ from kernel.effects import CallTool, ToolCall, ToolSpec
 from kernel.ids import RunScope
 from kernel.steps import ToolStep
 from ports.mcp import MCPToolConfig, MCPTools
-from tests.support import mcp_tool, stub_xfail
+from tests.support import mcp_tool
 
 PINNED = Path(__file__).with_name("mcp_specs")
 TRANSPORTS = ["stdio", "streamable_http"]
@@ -76,7 +76,6 @@ async def pin(fake_mcp_server, fake_credentials, transport, **fields):
     return tools, {s.name: s for s in await tools.pin("fake", RunContext())}
 
 
-@stub_xfail("#102")
 @pytest.mark.parametrize("transport", TRANSPORTS)
 async def test_P3_tool_specs_equal_the_pinned_files(
     fake_mcp_server, fake_credentials, transport
@@ -92,7 +91,6 @@ async def test_P3_tool_specs_equal_the_pinned_files(
     )
 
 
-@stub_xfail("#102")
 @pytest.mark.parametrize("transport", TRANSPORTS)
 async def test_P3_content_gives_the_parts_an_equivalent_tool_gives(
     tmp_path, fake_mcp_server, fake_credentials, transport
@@ -140,7 +138,6 @@ async def test_P3_content_gives_the_parts_an_equivalent_tool_gives(
     assert len(fake_mcp_server.calls("report")) == 1
 
 
-@stub_xfail("#102")
 @pytest.mark.parametrize("transport", TRANSPORTS)
 async def test_P3_failures_map_to_error_kinds(
     tmp_path, fake_mcp_server, fake_credentials, transport
