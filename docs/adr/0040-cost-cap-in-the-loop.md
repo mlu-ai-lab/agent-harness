@@ -1,4 +1,4 @@
-# 0040 · Cost cap: checked in the loop, split like steps, summed from saved results
+# 0040 · Cost cap: checked in the loop, split in equal shares, summed from saved results
 
 Status: proposed for Mi's review in #49, 2026-12-10
 
@@ -17,7 +17,7 @@ Status: proposed for Mi's review in #49, 2026-12-10
 - A run that ends `stopped` or `failed` lists the side effects that ran or are `unknown_outcome` under its path, the root's too, through the extensions' `side_effects` hook, as children already do. Reason: ADR 0027, the caller must see which irreversible actions already ran; doing it in `AgentStep.start` covers both hosts and every reason a run stops.
 - A `ModelFailure` still counts the batch's joined usage in the failed result. Reason: the calls before it were paid for.
 - LangGraphHost saves the run's `max_cost_usd` in the entrypoint's input, next to the task, and reads it back on every resume. Reason: the saved input is the only thing a resumed or killed run re-reads; `Host.resume` has no cap argument.
-- `Done.error` (#46) is untouched: when it lands, a brain that gives up ends `failed` through the same `ended` helper, with its usage and side effects. Reason: one exit path per status keeps usage and side effects on every result.
+- A `Done` with `error` (#46, ADR 0037) ends the agent `failed` with the usage so far, and lists its side effects like any run that isn't done. Reason: every result carries its usage, and a brain that gives up may have run irreversible tools too.
 - `contract/sqlite.py` `connect` creates a missing database folder. Reason: U40 builds a ledger store under a folder no host has created yet; a store under a fresh home should not fail on that.
-- `CostCap.tla` checks the check's place, the split and the resume; the provider can still bill more than the bound when a kill loses calls in flight (`BilledWithinBound`, an open finding). Reason: K11 counts saved results; a lost call is invisible to them until a request id or billing reconciliation exists.
-- Known limits: a batch with several model calls can overshoot by each of them, not one; one level of children is model-checked; dollars are summed in `Decimal`'s default 28 digits, so spends whose sizes differ by more than that round. Reason: no brain emits two model calls in a batch today, grandchildren repeat the same split, and no price is that precise.
+- `CostCap.tla` checks the check's place, the split and the resume; the provider can still bill more than the bound when a kill loses calls in flight (`BilledWithinBound`, an open finding). Reason: K11 counts saved results; a lost call is invisible to them until a request id or billing reconciliation exists (#83).
+- Known limits: a batch with several model calls can overshoot by each of them, not one (#84); one level of children is model-checked; dollars are summed in `Decimal`'s default 28 digits, so spends whose sizes differ by more than that round. Reason: no brain emits two model calls in a batch today, grandchildren repeat the same split, and no price is that precise.

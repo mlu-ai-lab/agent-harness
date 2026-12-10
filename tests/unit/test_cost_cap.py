@@ -17,6 +17,7 @@ from kernel.effects import (
     AgentResult,
     CallLLM,
     Decision,
+    Done,
     ModelFailure,
     RunAgent,
     SideEffect,
@@ -297,6 +298,27 @@ async def test_a_stopped_run_lists_the_side_effects_that_ran(tmp_path, runtime):
     )
     result = (await h.start("t", "test", "task", max_cost_usd=0.01)).result
     assert (result.status, result.error) == ("stopped", SPENT)
+    assert result.side_effects == [
+        SideEffect(path=("tool:1.0",), tool="record", status="done")
+    ]
+
+
+async def test_a_brain_that_gives_up_keeps_its_usage_and_side_effects(tmp_path):
+    record = spec("record", risk="write")
+    gave_up = [Done(answer="half", error="answer retries spent")]
+    brain = ScriptBrain(
+        [llm(0), [call("record", effect_id="tool:1.0")], gave_up], tools=[record]
+    )
+    h = host(
+        tmp_path,
+        [brain],
+        model=ScriptedModel({("llm:0",): response("go")}),
+        extensions=[LedgerExtension(SQLiteLedgerStore(tmp_path / "harness.sqlite"))],
+        validator=JsonSchemaValidator(),
+    )
+    result = (await h.start("t", "test", "task")).result
+    assert (result.status, result.error) == ("failed", "answer retries spent")
+    assert result.usage == USAGE
     assert result.side_effects == [
         SideEffect(path=("tool:1.0",), tool="record", status="done")
     ]
