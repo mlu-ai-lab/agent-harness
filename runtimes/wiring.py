@@ -120,10 +120,17 @@ class HostBase:
         pause. Empty, after a kill, every agent that recorded a stamp may. Every
         agent is checked before any stamp is recorded, so a refusal changes
         nothing.
+
+        A run with no record was started before version stamps: it can't be
+        checked, and its saved steps sit one task position off, so it is
+        refused, accepted or not (ADR 0043).
         """
         latest = self.versions.latest(thread_id)
         if latest is None:
-            return
+            raise RuntimeError(
+                f"Thread {thread_id!r} has a run started before version stamps"
+                " (K9): finish it on the code that started it"
+            )
         run_id, recorded = latest
         switched: dict[tuple[str, ...], tuple[int, VersionStamp]] = {}
         for path, stamps in sorted(recorded.items()):

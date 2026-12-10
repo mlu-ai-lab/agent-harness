@@ -2,22 +2,26 @@
 recorded, and what a resumed run does when the code changed."""
 
 import json
+import sqlite3
+from contextlib import closing
 from hashlib import sha256
 
 import pytest
+from pydantic import BaseModel
 
 from agents.harness import Harness
 from agents.toolloop import ToolLoopBrain
 from contract.approvals import ApprovalsExtension
-from contract.sqlite import SQLiteApprovalStore
+from contract.ledger import LedgerExtension
+from contract.sqlite import SQLiteApprovalStore, SQLiteLedgerStore
 from kernel.agent import make_agent
 from kernel.brain import Pins, SkillPin
 from kernel.effects import Decision, RunAgent
 from kernel.ports import Finished, Paused
-from kernel.version import VersionChanged, compare, stamp
+from kernel.version import ToolPolicy, VersionChanged, compare, stamp
 from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
-from tests.support import ScriptBrain, ScriptedModel, State, call, spec
+from tests.support import ScriptBrain, ScriptedModel, State, call, response, spec
 
 SEND = spec("send", requires_approval=True)
 TOOL = spec("send")  # make_agent needs no approvals for it
@@ -147,13 +151,21 @@ def approve(paused):
     }
 
 
+def ledgered(root):
+    """Approvals and a ledger: a write tool needs one (invariant 9)."""
+    database = root / "harness.sqlite"
+    return [
+        ApprovalsExtension(SQLiteApprovalStore(database)),
+        LedgerExtension(SQLiteLedgerStore(database)),
+    ]
+
+
 def langgraph(root, brains):
-    approvals = ApprovalsExtension(SQLiteApprovalStore(root / "harness.sqlite"))
     return host(
         root,
         brains,
         runtime="langgraph",
-        extensions=[approvals],
+        extensions=ledgered(root),
         validator=JsonSchemaValidator(),
     )
 
@@ -271,3 +283,172 @@ async def test_an_upgraded_run_still_needs_the_path_from_its_saved_state(tmp_pat
         "t", approve(second)
     )
     assert isinstance(done, Finished)
+
+
+# What else a stamp covers (#79, ADR 0043) -----------------------------------
+
+
+class Report(BaseModel):
+    summary: str
+
+
+class Detailed(BaseModel):
+    summary: str
+    figures: list[int]
+
+
+def test_a_stamp_records_each_tools_risk_and_approval_and_the_answer_schema(
+    tmp_path,
+):
+    write = spec("send", risk="write", requires_approval=True)
+    brain = ToolLoopBrain("lead", "p", [write, spec("look")], output=Report)
+    stamped = stamp(make_agent(brain, extensions=ledgered(tmp_path)), Pins())
+    assert stamped.tool_policies == {
+        "send": ToolPolicy(risk="write", requires_approval=True),
+        "look": ToolPolicy(risk="read", requires_approval=False),
+    }
+    assert stamped.answer_schema == canonical_hash(Report.model_json_schema())
+    plain = stamp(make_agent(ToolLoopBrain("lead", "p", [])), Pins())
+    assert plain.answer_schema == canonical_hash(brain_answer_schema(None))
+
+
+def brain_answer_schema(output):
+    return ToolLoopBrain("x", "p", [], output=output).model_tools[-1].input_schema
+
+
+def test_a_brain_without_an_answer_schema_stamps_it_empty():
+    assert stamp(make_agent(ScriptBrain()), Pins()).answer_schema == ""
+
+
+@pytest.mark.parametrize(
+    ("changed", "field"),
+    [
+        ({"risk": "write"}, "tool_policies"),
+        ({"requires_approval": False}, "tool_policies"),
+    ],
+)
+async def test_a_paused_runs_changed_tool_policy_needs_accepting(
+    tmp_path, changed, field
+):
+    paused = await langgraph(tmp_path, [gated()]).start("t", "lead", "task")
+    recorded = await langgraph(tmp_path, [gated()]).stamps("t")
+    brain = gated()
+    brain.tools = [SEND.model_copy(update=changed)]
+    second = langgraph(tmp_path, [brain])
+    with pytest.raises(VersionChanged) as changed_error:
+        await second.resume("t", approve(paused))
+    before, now = changed_error.value.diff.pop(field)
+    assert changed_error.value.diff == {}
+    assert before["send"] != now["send"]
+    done = await second.resume("t", approve(paused), accept_new_version=True)
+    assert isinstance(done, Finished)
+    after = (await second.stamps("t"))[()]
+    assert after == [*recorded[()], stamp(second.registry.agents["lead"], Pins())]
+
+
+ANSWERING = {
+    ("llm:0",): response(calls=[("call_0", "send", {"value": "x"})]),
+    ("llm:1",): response(
+        calls=[("call_0", "final_answer", {"summary": "s", "figures": [1]})]
+    ),
+}
+
+
+async def test_a_paused_runs_changed_answer_schema_needs_accepting(tmp_path):
+    def brain(output):
+        return ToolLoopBrain("lead", "p", [SEND], output=output)
+
+    def build(output):
+        approvals = ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite"))
+        return host(
+            tmp_path,
+            [brain(output)],
+            runtime="langgraph",
+            model=ScriptedModel(ANSWERING),
+            extensions=[approvals],
+            validator=JsonSchemaValidator(),
+        )
+
+    paused = await build(Report).start("t", "lead", "task")
+    assert isinstance(paused, Paused)
+    second = build(Detailed)
+    with pytest.raises(VersionChanged) as changed:
+        await second.resume("t", approve(paused))
+    assert changed.value.diff == {
+        "answer_schema": (
+            canonical_hash(Report.model_json_schema()),
+            canonical_hash(Detailed.model_json_schema()),
+        )
+    }
+    done = await second.resume("t", approve(paused), accept_new_version=True)
+    assert isinstance(done, Finished)
+    assert done.result.answer == {"summary": "s", "figures": [1]}
+
+
+def rewrite_stamps(database, change):
+    """Rewrite every stored stamp's JSON, as an older version would have saved it."""
+    with closing(sqlite3.connect(database)) as db, db:
+        rows = db.execute("SELECT rowid, stamp FROM langgraph_stamps").fetchall()
+        for rowid, text in rows:
+            db.execute(
+                "UPDATE langgraph_stamps SET stamp = ? WHERE rowid = ?",
+                (json.dumps(change(json.loads(text))), rowid),
+            )
+
+
+def before_0043(saved):
+    return {
+        k: v for k, v in saved.items() if k not in ("tool_policies", "answer_schema")
+    }
+
+
+async def test_a_run_stamped_before_policies_were_stamped_needs_accepting(tmp_path):
+    paused = await langgraph(tmp_path, [gated()]).start("t", "lead", "task")
+    rewrite_stamps(tmp_path / "harness.sqlite", before_0043)
+    second = langgraph(tmp_path, [gated()])
+    current = stamp(second.registry.agents["lead"], Pins())
+    with pytest.raises(VersionChanged) as changed:
+        await second.resume("t", approve(paused))
+    assert changed.value.diff == {
+        "tool_policies": (None, {"send": current.tool_policies["send"].model_dump()}),
+        "answer_schema": (None, ""),
+    }
+    done = await second.resume("t", approve(paused), accept_new_version=True)
+    assert isinstance(done, Finished)
+    assert (await second.stamps("t"))[()][-1] == current
+
+
+# A run started before version stamps (#81, ADR 0043) ------------------------
+
+
+def unstamp(database):
+    """Drop the thread's stamp records, as a database written before K9 has none."""
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("DELETE FROM langgraph_stamps")
+        db.execute("DELETE FROM langgraph_runs")
+
+
+@pytest.mark.parametrize("accept", [False, True])
+async def test_a_run_started_before_version_stamps_is_refused(tmp_path, accept):
+    model = ScriptedModel(ANSWERING)
+
+    def build():
+        brain = ToolLoopBrain("lead", "p", [SEND], output=Detailed)
+        approvals = ApprovalsExtension(SQLiteApprovalStore(tmp_path / "harness.sqlite"))
+        return host(
+            tmp_path,
+            [brain],
+            runtime="langgraph",
+            model=model,
+            extensions=[approvals],
+            validator=JsonSchemaValidator(),
+        )
+
+    paused = await build().start("t", "lead", "task")
+    unstamp(tmp_path / "harness.sqlite")
+    calls = len(model.requests)
+    with pytest.raises(RuntimeError, match="before version stamps"):
+        await build().resume("t", approve(paused), accept_new_version=accept)
+    assert len(model.requests) == calls  # nothing ran again
+    with pytest.raises(RuntimeError, match="resume it"):
+        await build().start("t", "lead", "task")  # nor does a new run replace it

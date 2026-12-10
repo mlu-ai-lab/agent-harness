@@ -193,9 +193,11 @@ class LangGraphHost(HostBase, Host):
         judged by when they arrived, not when a replay reads them (C2).
 
         Before anything runs, every agent that runs again is compared with its
-        recorded stamp: a changed model or tool schema raises `VersionChanged`
-        unless `accept_new_version`, a state version with no upgrade path
-        raises it always, and a refused resume changes nothing (K9).
+        recorded stamp: a changed model, tool schema, tool policy or answer
+        schema raises `VersionChanged` unless `accept_new_version`, a state
+        version with no upgrade path raises it always, and a refused resume
+        changes nothing (K9). A run started before version stamps is refused,
+        accepted or not (ADR 0043).
         """
         return await _drained(self._resume(thread_id, answers, accept_new_version))
 

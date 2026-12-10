@@ -212,6 +212,8 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         if missing:
             raise ValueError(f"Delegate tools with no tool spec: {missing}")
         self.model_tools = [*self.tools, _answer_spec(output)]
+        # final_answer's schema, for the version stamp (K9, ADR 0043).
+        self.answer_schema = self.model_tools[-1].input_schema
 
     @property
     def model(self) -> str | None:

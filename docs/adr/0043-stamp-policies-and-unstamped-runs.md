@@ -1,0 +1,13 @@
+# 0043 · The stamp covers tool policy and the answer schema; a run with no stamps is refused
+
+Status: proposed for Mi's review in the #79/#81 PR, 2026-12-10
+
+- `VersionStamp` gains `tool_policies` (tool name -> `ToolPolicy`: `risk`, `requires_approval`, over `brain.tools`) and `answer_schema` (the sha256 of `final_answer`'s input schema, same encoding as `tool_schemas`; "" for a brain without one). Reason: a changed risk moves a call into or out of the ledger, a changed approval flag adds or drops a human gate, and a changed output type changes which answer ends the run; each must stop a paused run like a schema change (#79).
+- They are new fields, not folded into `tool_schemas`. Reason: U36 pins `tool_schemas` to the agent's own tools' input schemas, and a readable `ToolPolicy` diff tells the caller what changed where a hash can't.
+- A brain exposes its answer schema as the optional `answer_schema` attribute, like `prompt_hash` and `model`; `ToolLoopBrain` sets it from its `final_answer` spec. Reason: the kernel knows no `final_answer`; the brain owns it (A1).
+- Other `ToolSpec` fields (`idempotent`, `timeout_s`, `max_attempts`, `approval_ttl_s`, `description`) stay out. Reason: they change how a call is retried or worded, not whether it is gated, ledgered or what ends the run.
+- A stamp saved before this change loads with both fields `None`, so the comparison shows `(None, current)` and the resume raises `VersionChanged` unless accepted; accepting records a full stamp. Reason: that run never recorded its policies, and K9 says a run never silently switches version; guessing "unchanged" would be that switch.
+- `LangGraphHost.resume` refuses a run whose thread has no stamp record, with a `RuntimeError`, even with `accept_new_version`; `start` already refuses while it is unfinished, so it must be finished on the code that started it (drained). Reason: such a run was checkpointed before the version step existed, so nothing can be compared, and its saved tasks sit one position off, so a resume repeats model calls and asks again (#81). Rewriting LangGraph's saved task positions to migrate it isn't worth it: no production runs exist in M1a.
+- The check is "no `langgraph_runs` row for the thread". Reason: every start since ADR 0038 writes that row before it invokes the graph, a run killed before its first stamp still has it, and a newer run can't start on a thread whose old run is unfinished.
+- Spec edit this needs, for Mi's spec PR: section 7 "Public interface (M1a)" item 6 and K9 list the two new fields and `ToolPolicy`.
+- Open edges: none new; Postgres stamps stay with #80.
