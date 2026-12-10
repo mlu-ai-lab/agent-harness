@@ -30,7 +30,7 @@ def scope(*path, thread=THREAD, run=RUN):
     return RunScope(thread_id=thread, run_id=run, path=tuple(path))
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#96"), indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB1_ledger_store(tmp_stores):
     ledger, other = tmp_stores.ledger, tmp_stores.ledger
     assert ledger.get("k1") is None
@@ -81,7 +81,7 @@ def test_DB1_ledger_store(tmp_stores):
     ]
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#96"), indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB2_approval_store(tmp_stores):
     approvals, other = tmp_stores.approvals, tmp_stores.approvals
     gated = scope("agent:0.1", "tool:0.0")
@@ -95,7 +95,7 @@ def test_DB2_approval_store(tmp_stores):
     assert approvals.get(gated) == decision
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#96"), indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB3_pin_store_keeps_skills_and_mcp_tool_lists(tmp_stores):
     pins_store, other = tmp_stores.pins, tmp_stores.pins
     tool_spec = ToolSpec(
@@ -125,7 +125,7 @@ def test_DB3_pin_store_keeps_skills_and_mcp_tool_lists(tmp_stores):
     assert other.get(scope("agent:0.0", "pin", run="run-2")) is None
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#96"), indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB4_attempt_store_counts_across_connections(tmp_stores):
     attempts = tmp_stores.attempts
     step = scope("agent:0.0", "llm:0")
@@ -151,7 +151,7 @@ def test_DB4_attempt_store_counts_across_connections(tmp_stores):
     assert sorted(counts) == list(range(1, 2 * per_writer + 1))
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#96"), indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB5_outbox_store_dedupes_and_never_hides_a_commit(tmp_stores):
     outbox = tmp_stores.events
     first = outbox.append("key-1", {"type": "A", "n": 1})
@@ -196,7 +196,7 @@ def test_DB5_outbox_store_dedupes_and_never_hides_a_commit(tmp_stores):
         assert [e["i"] for e in everything if e["w"] == w] == list(range(each))
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#96"), indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB6_recording_store_and_run_records(tmp_stores):
     recordings, other = tmp_stores.recordings, tmp_stores.recordings
 

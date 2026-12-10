@@ -1,6 +1,6 @@
 ---
 name: formal-verify
-description: Model-check the harness's side-effect promises with TLA+ (TLC) through `just formal`. Today it covers the idempotency ledger (no write or irreversible tool call takes effect twice, whichever step a crash or retry hits), the AG-UI outbox (a UI tailing it gets each event once, across kills, segments and runs on one thread) and the cost cap (no model call starts over its agent's budget, and concurrent children's shares never sum above what is left, across kills). Use when a change touches contract/ledger.py, contract/outbox.py, the ledger or outbox in contract/sqlite.py, kernel/steps.py (ToolStep, _Boundary, AgentStep), kernel/events.py (event keys), kernel/agent.py (run_agent, _Gate), kernel/subagents.py (shares, cost_shares), idempotency keys, segments, or how a runtime replays a durable step. Also use to add the next property (approvals, sub-agents).
+description: Model-check the harness's side-effect promises with TLA+ (TLC) through `just formal`. Today it covers the idempotency ledger (no write or irreversible tool call takes effect twice, whichever step a crash or retry hits), the AG-UI outbox (a UI tailing it gets each event once, across kills, segments and runs on one thread) and the cost cap (no model call starts over its agent's budget, and concurrent children's shares never sum above what is left, across kills). Use when a change touches contract/ledger.py, contract/outbox.py, the ledger or outbox in contract/sqlite.py or ports/postgres.py, kernel/steps.py (ToolStep, _Boundary, AgentStep), kernel/events.py (event keys), kernel/agent.py (run_agent, _Gate), kernel/subagents.py (shares, cost_shares), idempotency keys, segments, or how a runtime replays a durable step. Also use to add the next property (approvals, sub-agents).
 ---
 
 # Formal verification of the ledger, the outbox and the cost cap
@@ -60,6 +60,7 @@ The model describes the functions below. If your diff changes any of them, or ch
 | `contract/ledger.py` `_LedgeredTools.run` | returns a stored `done` result, returns `unknown_outcome` for a started non-idempotent call, and records the outcome | `Get` (the checks), `Send` (the `except`/`else` branches) |
 | `kernel/steps.py` `_Boundary.run`, `_Boundary._once` | timeouts, classification, the only retry loop | `Outcomes`, `Send` |
 | `contract/sqlite.py` `SQLiteLedgerStore.get/start/finish/clear` | one autocommit statement each. `finish` and `clear` touch only `started` rows | `Get`, `Start`, `Finish`, `Clear` |
+| `ports/postgres.py` `PostgresLedgerStore.get/start/finish/clear` | the same, one autocommit statement each. `start` is `INSERT ... ON CONFLICT DO NOTHING` and raises `KeyError` when it inserted nothing. A `finish` or `clear` that waited on another's row lock re-checks `status='started'` on the committed row (READ COMMITTED) | `Get`, `Start`, `Finish`, `Clear` |
 | `kernel/ids.py` `idempotency_key` | the same scope gives the same key on every replay | one key per model |
 | `runtimes/plain.py` `_PlainRuntime.tool` | calls `ToolStep.run` for each tool effect | `StepStarts` |
 | `runtimes/langgraph.py` `_Fence.hold`, `LangGraphHost.start/resume` | take the thread's non-blocking `flock` before reading the thread's state; a caller that can't gets `ThreadBusy` and runs nothing | `StepStarts` (the `Fence` guard) |
@@ -72,6 +73,8 @@ One model action is one atomic thing in the code: one SQLite statement, one tool
 |---|---|---|
 | `contract/sqlite.py` `SQLiteOutboxStore.append` | `BEGIN IMMEDIATE`, `SELECT` the key, `INSERT` only a new key (AUTOINCREMENT), `COMMIT`; a kill rolls back the row and its number | `Alloc`, `Commit`, `Crash` |
 | `contract/sqlite.py` `SQLiteOutboxStore.read` | one `SELECT` of rows numbered above `after`, in order; events come back without their numbers, so a reader's cursor is a count | `Read` |
+| `ports/postgres.py` `PostgresOutboxStore.append` | one transaction: `LOCK TABLE outbox IN EXCLUSIVE MODE` (other appends wait, reads don't), `SELECT` the key, `INSERT` only a new key as `MAX(seq) + 1`, `COMMIT`. No sequence, so a duplicate takes no number and numbers commit in order | `Alloc`, `Commit`, `Crash` |
+| `ports/postgres.py` `PostgresOutboxStore.read` | as `SQLiteOutboxStore.read`; each statement sees only committed rows (READ COMMITTED) | `Read` |
 | `contract/outbox.py` `outbox_key`, `kernel/events.py` `event_key` | the stored key: thread, run id, subject path, kind, and the segment for per-segment kinds only | `Key` |
 | `runtimes/langgraph.py` `_Segments`, `LangGraphHost._start/_resume` | each call takes its segment before anything runs; one call per thread at a time (the `flock`) | `Begin` |
 | `runtimes/langgraph.py` the entrypoint, `runtimes/plain.py` `PlainHost.start` | `RUN_STARTED` before any step, `RUN_FINISHED` with the result or the pause | `Begin`, `End`, `Return` |
@@ -161,7 +164,7 @@ For the outbox model:
 
 - **Bounds.** The `outbox` check uses 2 runs on one thread, 2 steps per run that write concurrently, and 2 calls per run, so segments come from a pause, a kill, or both. A kill can happen between any two actions, including inside an `append`.
 - **Abstracted.** One event per step stands for all its events: a step's events share the step's subject path, so they dedupe and roll back the same way. `SUBAGENT_STARTED` and the suspended `SUBAGENT_FINISHED` carry the segment like `RUN_STARTED`. The model step's nested outcome save (ADR 0014) is not modeled: it changes what an event says, not whether it is stored once.
-- **Trusted.** SQLite has one writer at a time and readers see only committed rows (WAL). `append-without-write-lock` is what breaks when that stops holding, as with a Postgres sequence and concurrent writers (M1).
+- **Trusted.** SQLite has one writer at a time and readers see only committed rows (WAL). On Postgres the outbox's table lock gives the same one writer, and READ COMMITTED shows readers only committed rows. `append-without-write-lock` is what breaks when that stops holding, as with a Postgres sequence and concurrent writers.
 
 ## Findings
 
@@ -186,4 +189,3 @@ Add each one as its own module next to `Ledger.tla`, with `[[check]]` and `[[mut
 - **Parallel sub-agents (#6).** Parallel sub-agent results never swap after a kill. A batch joins results by effect id in listed order (invariant 4), and each sub-agent has its own durable namespace (invariant 5). Model the siblings, a kill at any point, and the resume.
 - **One live execution per step, M1 and M2.** LangGraphHost's `flock` is modeled (`Fence`, `Release`). A Postgres advisory lock (M1) or a heartbeat lease (S7, M2) can be lost while its holder runs, which is the `lock-released-while-running` mutant. Model the epoch they need: a per-thread counter bumped on every acquire, checked by every write a step makes (checkpoint writes, ledger `start`/`finish`/`clear`, approval `put`). Check that `ledger-overlap` still holds with lock loss allowed.
 - **Cost cap: nested children and per-tenant budgets.** `CostCap.tla` has one level of children. Add a grandchild batch if the split ever differs by depth, and model F8's per-user and per-tenant budgets (M1b) as a second cap checked at the same point.
-- **The outbox on Postgres, M1.** Postgres hands out sequence numbers before commit, so concurrent writers commit out of order: the `append-without-write-lock` mutant, which breaks `NoneMissed`. Before `ports/postgres.py` stores events, choose how numbers follow commit order (one writer lock per outbox, or a reader that waits for gaps), model it in `Outbox.tla`, and check that `outbox` still holds.
