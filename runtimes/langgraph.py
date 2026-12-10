@@ -82,9 +82,10 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from contract.attempts import AttemptStore
 from contract.fence import ThreadBusy, ThreadLock, fenced
 from contract.pinning import Pinner
-from contract.runs import Answer, AnswerStore, SegmentStore, StampLog
+from contract.runs import Answer, AnswerStore, CallMarks, SegmentStore, StampLog
 from contract.sqlite import (
     SQLiteAnswerStore,
+    SQLiteCallMarks,
     SQLiteSegmentStore,
     SQLiteStampLog,
     SQLiteThreadLock,
@@ -93,6 +94,7 @@ from contract.sqlite import (
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
 from kernel.brain import Pins
+from kernel.charges import ChargedFailure, model_failure, model_result
 from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
     AgentResult,
@@ -122,6 +124,7 @@ from kernel.ports import (
 from kernel.steps import report_settled
 from ports.postgres import (
     PostgresAnswerStore,
+    PostgresCallMarks,
     PostgresSegmentStore,
     PostgresStampLog,
     PostgresThreadLock,
@@ -164,6 +167,7 @@ class LangGraphHost(HostBase, Host):
             keep=_kept,
             versions=backend.stamps,
             credentials=credentials,
+            marks=backend.marks.mark,
         )
         self.database = backend.database
         # Questions asked in the invocation running each thread (one, by the fence).
@@ -431,8 +435,12 @@ class _Runtime(AgentRuntime):
                 result = await self.model.run(effect, scope, attempt)
             except ModelFailure as failure:
                 # Saved like any result, so a replay hands the kernel the same
-                # failure without calling the model again (K5).
-                return {"failure": failure.kind, "message": str(failure)}
+                # failure without calling the model again (K5), with the charge
+                # for the calls it lost to kills, if any (ADR 0062).
+                saved = {"failure": failure.kind, "message": str(failure)}
+                if isinstance(failure, ChargedFailure):
+                    saved |= failure.saved()
+                return saved
             return result.model_dump(mode="json")
 
         return _model_result(self.host.step(scope, body))
@@ -619,6 +627,7 @@ class _Backend:
     stamps: _RunLog
     segments: SegmentStore
     answers: AnswerStore
+    marks: CallMarks
     threads: ThreadLock
     saver: Callable[[], AbstractContextManager[BaseCheckpointSaver]]
 
@@ -636,6 +645,7 @@ def _backend(database: Path | str) -> _Backend:
             stamps=PostgresStampLog(url),
             segments=PostgresSegmentStore(url),
             answers=PostgresAnswerStore(url),
+            marks=PostgresCallMarks(url),
             threads=PostgresThreadLock(url),
             saver=lambda: _postgres_saver(url),
         )
@@ -645,6 +655,7 @@ def _backend(database: Path | str) -> _Backend:
         stamps=SQLiteStampLog(path),
         segments=SQLiteSegmentStore(path),
         answers=SQLiteAnswerStore(path),
+        marks=SQLiteCallMarks(path),
         threads=SQLiteThreadLock(path),
         saver=lambda: _sqlite_saver(path),
     )
@@ -709,8 +720,8 @@ async def _kept(scope: RunScope, outcome: JsonValue) -> JsonValue:
 async def _model_result(pending: Awaitable[Any]) -> ModelResult:
     value = await pending
     if "failure" in value:
-        raise ModelFailure(value["failure"], value["message"])
-    return ModelResult.model_validate(value)
+        raise model_failure(value["failure"], value["message"], value)
+    return model_result(value)
 
 
 async def _parsed[M: BaseModel](model: type[M], pending: Awaitable[Any]) -> M:

@@ -6,19 +6,21 @@
 # against the models. After you change covered code, bring the models in step,
 # then run `just formal sync` in the same commit (SKILL.md, Keep it in step).
 [coverage]
-"contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
-"contract/fence.py" = "b6069ddeffd6222c14e0a2599ad512dd0ae2f608ee1bdb3090e5375ede37c5c0"
-"contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
-"ports/postgres.py" = "6b47df2f3a96b91259568e73c51987cb638a95d4d9c5971ab4e9f685014d3f22"
-"contract/sqlite.py" = "948d614f115deebafb7d2db7e63001b2dfb43710915f36d10053e9e86bb7bb4c"
-"kernel/agent.py" = "2988a0383502c7f570046388bd653d635a06ce6c8a7832c3bb4a075f74a8e98e"
-"kernel/subagents.py" = "81ede9fca4f06b8ff0d9d532a949e8f33037b4787472edbb49e62fcb560b194e"
-"kernel/steps.py" = "06756cd1770ad742b687db4776f3462df99a27fd1c8b250fa4997cea89580357"
-"kernel/effects.py" = "41699e75d594c32df6513fd0f76a7e4c6f5f6c5077af2f1b7dbb4457d668b773"
-"kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
-"kernel/ids.py" = "fe60cbd4ff7e4eed77bb888d3f98e8558dc78fc27f14e27cb04ce59b5b21f1e1"
-"runtimes/plain.py" = "c6145de51cd5ab9cb1fef5eb2605b94b560b15c0b26e23a1300caa5eb267427f"
-"runtimes/langgraph.py" = "0b4d5008d6039a6d9edfd90ec9b1b82f14af6a2f6075d0ff10efb7200b3a5fa6"
+"contract/ledger.py" = "0"
+"contract/fence.py" = "0"
+"contract/outbox.py" = "0"
+"ports/postgres.py" = "0"
+"contract/sqlite.py" = "0"
+"kernel/agent.py" = "0"
+"kernel/subagents.py" = "0"
+"kernel/steps.py" = "0"
+"kernel/effects.py" = "0"
+"kernel/events.py" = "0"
+"kernel/ids.py" = "0"
+"runtimes/plain.py" = "0"
+"runtimes/langgraph.py" = "0"
+"kernel/charges.py" = "0"
+"runtimes/wiring.py" = "0"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]
@@ -65,11 +67,9 @@ holds = ["TypeOK", "StoredOnce", "DeliveredOnce", "NoneMissed", "EveryEventArriv
 [[check]]
 name = "cost-cap"
 spec = "CostCap"
-about = "a root and two concurrent children sharing a cap, calls of unknown cost, batches of up to two model calls, kills at any point"
+about = "a root and two concurrent children sharing a cap, calls of unknown cost, batches of up to two model calls, kills at any point, lost calls charged from durable marks"
 constants = { Cap = 4, MaxCost = 2, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 2 }
-holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded"]
-breaks = ["BilledWithinBound"]
-finding = "The cap bounds the spend of saved results. A kill loses the usage of each model call in flight, and the resumed run calls again, so the provider can bill one more call per running agent per kill. See SKILL.md, Findings."
+holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound"]
 
 # Broken variants of the real code. Each one rewrites the model the way the code
 # change would, and must make `breaks` fail on its check. `edits` are exact
@@ -295,3 +295,24 @@ code = "kernel/agent.py run_agent: drop the one-model-call rule for a capped bat
 check = "cost-cap"
 breaks = "Bounded"
 edits = [['Batch(a, n) == n <= 1 /\ calls[a] + n <= MaxCalls', 'Batch(a, n) == calls[a] + n <= MaxCalls']]
+
+[[mutant]]
+name = "calls-not-marked"
+code = "kernel/steps.py ModelStep.run (or runtimes/wiring.py): no mark saved before a capped call, so a step that runs again after a kill never knows it lost one and calls again (#83, the bug before ADR 0062)"
+check = "cost-cap"
+breaks = "BilledWithinBound"
+edits = [["/\\ marks' = [marks EXCEPT ![a] = @ + 1]", "/\\ marks' = marks"]]
+
+[[mutant]]
+name = "lost-calls-charged-after-the-call"
+code = "kernel/steps.py ModelStep.run: charge the lost calls with the answer but call the model first, so each kill still adds one call per running agent"
+check = "cost-cap"
+breaks = "BilledWithinBound"
+edits = [['IF k > 0 /\ Spends(a, k)', 'IF FALSE']]
+
+[[mutant]]
+name = "no-basis-charges-nothing"
+code = "kernel/charges.py lost_charge: with no saved call to estimate from, charge nothing instead of everything left"
+check = "cost-cap"
+breaks = "BilledWithinBound"
+edits = [['Spends(a, k) == Basis(a) = 0 \/ k * Basis(a) >= Left(a)', 'Spends(a, k) == k * Basis(a) >= Left(a)']]

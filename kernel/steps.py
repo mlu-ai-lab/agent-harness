@@ -20,8 +20,22 @@ from decimal import Decimal
 
 from pydantic import JsonValue
 
-from kernel.agent import Agent, DelegationError, FailClosed, Registry, run_agent
+from kernel.agent import (
+    COST_SPENT,
+    Agent,
+    DelegationError,
+    FailClosed,
+    Registry,
+    run_agent,
+)
 from kernel.brain import Brain, Pins
+from kernel.charges import (
+    ChargedFailure,
+    ChargedResult,
+    MeteredCall,
+    lost_charge,
+    step_cost,
+)
 from kernel.context import CredentialMissing, CredentialResolver, RunContext
 from kernel.effects import (
     AgentResult,
@@ -53,12 +67,21 @@ from kernel.ports import (
 from kernel.subagents import Delegation, outcome
 from kernel.version import Started, started
 
+type Mark = Callable[[RunScope], int]
+"""A durable host's call marks: saves a mark for the model call about to start
+at the scope, before it starts, and returns the calls marked there so far, this
+one included (ADR 0062)."""
+
 
 class ModelStep:
     """A model call through the pipeline's model wrappers; raises `ModelFailure`.
 
     `brain` shows the message as a UI sees it (its optional `show`), so the kernel
-    never reads the message itself (invariant 15).
+    never reads the message itself (invariant 15). `mark` is a durable host's
+    call marks: a capped call (`MeteredCall`) is marked before it starts, so a
+    step that runs again after a kill charges the calls it lost before it calls
+    again (K11, ADR 0062). Without it nothing is charged: a host that can't be
+    resumed after a kill loses no call.
     """
 
     def __init__(
@@ -68,11 +91,14 @@ class ModelStep:
         observers: Observers | None = None,
         events: Events | None = None,
         brain: Brain | None = None,
+        *,
+        mark: Mark | None = None,
     ):
         self.model = Pipeline(list(extensions)).wrap_model(model)
         self.observers = observers or Observers()
         self.events = events or Events(None)
         self.brain = brain
+        self.mark = mark
 
     async def run(self, effect: CallLLM, scope: RunScope, attempt: int) -> ModelResult:
         watch = EffectContext.at(scope, attempt)
@@ -83,23 +109,48 @@ class ModelStep:
             tools=effect.tools,
             settings=effect.settings,
         )
+        lost, charge = 0, Usage()
+        if isinstance(effect, MeteredCall) and self.mark is not None:
+            lost = self.mark(scope) - 1  # saved before the call starts
+            if lost:
+                charge, spent = lost_charge(effect, lost)
+                if spent:  # the lost calls spent what this one may draw on
+                    stop = ChargedFailure("permanent", COST_SPENT, charge, spent=True)
+                    self._failed(watch, effect, stop)
+                    raise stop
         try:
             result = await self.model.complete(request)
         except ModelFailure as failure:
-            failed = EffectResult(
-                effect_id=effect.effect_id, error_kind=failure.kind, error=str(failure)
-            )
-            self.observers.effect_finished(watch, effect, failed, Usage())
-            raise
+            if not lost:
+                self._failed(watch, effect, failure)
+                raise
+            charged = ChargedFailure(failure.kind, str(failure), charge)
+            self._failed(watch, effect, charged)
+            raise charged from failure
         result = await self.events.kept(scope, result)
+        if lost:  # after `kept`: this run's lost calls, whichever answer was kept
+            result = ChargedResult(**dict(result), lost=charge)
         if self.brain is not None:
             self.events.model_said(scope, self.brain, result.message)
         # The value the brain folds (kernel/batch.py), so observers see the same.
         value = EffectResult(
             effect_id=effect.effect_id, value=result.model_dump(mode="json")
         )
-        self.observers.effect_finished(watch, effect, value, result.usage)
+        self.observers.effect_finished(watch, effect, value, step_cost(result))
         return result
+
+    def _failed(
+        self, watch: EffectContext, effect: CallLLM, failure: ModelFailure
+    ) -> None:
+        charged = isinstance(failure, ChargedFailure)
+        failed = EffectResult(
+            effect_id=effect.effect_id,
+            value=failure.saved() if charged else None,
+            error_kind=failure.kind,
+            error=str(failure),
+        )
+        usage = failure.lost if charged else Usage()
+        self.observers.effect_finished(watch, effect, failed, usage)
 
 
 class ToolStep:
@@ -236,14 +287,16 @@ class AgentStep:
         budget: int,
         cost: Decimal | None = None,
         context: RunContext | None = None,
+        basis: Decimal | None = None,
     ) -> AgentResult:
         """Run `agent` on `task` at `scope.path`: pin, stamp, then its own loop.
 
-        `cost` is the run's cost cap, or a child's share of it. `context` is the
-        run's context, the same for every agent in the run (K6). A run that isn't
-        done lists the side effects that ran or are unknown under `scope.path`,
-        the root's too: the caller must see which irreversible actions already
-        ran (K4, ADR 0027, ADR 0040).
+        `cost` is the run's cost cap, or a child's share of it, and `basis` what
+        the child charges a lost model call until it saves one (ADR 0062).
+        `context` is the run's context, the same for every agent in the run
+        (K6). A run that isn't done lists the side effects that ran or are
+        unknown under `scope.path`, the root's too: the caller must see which
+        irreversible actions already ran (K4, ADR 0027, ADR 0040).
         """
         pins = await self.pin(child_scope(scope, PIN), agent.brain.skills)
         first = await self.version(
@@ -258,6 +311,7 @@ class AgentStep:
             validator=self.validator,
             scope=scope,
             events=self.events,
+            basis=basis,
         )
         if result.status == "done":
             return result
@@ -297,7 +351,13 @@ class AgentStep:
             )
         else:
             result = await self.start(
-                agent, effect.task, scope, effect.budget, effect.cost, context
+                agent,
+                effect.task,
+                scope,
+                effect.budget,
+                effect.cost,
+                context,
+                basis=effect.basis,
             )
         reported = outcome(effect.effect_id, result, result.side_effects)
         self.events.subagent_ended(scope, reported)

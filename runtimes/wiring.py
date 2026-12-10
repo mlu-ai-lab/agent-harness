@@ -27,7 +27,7 @@ from kernel.events import Events, Keep
 from kernel.ids import RunScope
 from kernel.observer import AgentSpan, Observer, Observers
 from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
-from kernel.steps import AgentStep, ModelStep, ToolStep
+from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
 from kernel.version import Started, VersionChanged, VersionStamp, resumed
 
 
@@ -70,6 +70,7 @@ class HostBase:
         keep: Keep | None = None,
         versions: StampLog | None = None,
         credentials: CredentialResolver | None = None,
+        marks: Mark | None = None,
     ):
         if pinner is None and any(
             agent.brain.skills for agent in registry.agents.values()
@@ -81,6 +82,7 @@ class HostBase:
         self.pinner = pinner
         self.attempts = attempts
         self.credentials = credentials  # what `ToolContext.secret` asks (K6)
+        self.marks = marks  # a durable host's capped model call marks (ADR 0062)
         self.observers = Observers(observers)
         self.events = Events(sink, keep)
         self.versions = versions or MemoryStamps()
@@ -215,7 +217,12 @@ class AgentRuntime:
         self.scope, self.context = scope, context
         self.specs = {tool.name: tool for tool in agent.brain.tools}
         self.model = ModelStep(
-            host.model, agent.extensions, host.observers, host.events, agent.brain
+            host.model,
+            agent.extensions,
+            host.observers,
+            host.events,
+            agent.brain,
+            mark=host.marks,
         )
         self.tools = ToolStep(
             host.tools,

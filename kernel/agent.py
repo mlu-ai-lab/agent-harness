@@ -3,7 +3,7 @@ import math
 from collections import Counter
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal, localcontext
 from typing import Literal
 
 from pydantic import BaseModel, JsonValue, ValidationError
@@ -11,6 +11,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from kernel.approval import args_hash, review
 from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
 from kernel.brain import Brain
+from kernel.charges import ChargedFailure, MeteredCall, step_cost
 from kernel.context import RunContext
 from kernel.effects import (
     AgentResult,
@@ -236,6 +237,7 @@ class _Gate(Runtime):
         validator: ArgsValidator | None,
         scope: RunScope,
         events: Events,
+        basis: Decimal | None = None,
     ):
         self.configured, self.rt, self.validator, self.scope = (
             agent,
@@ -259,6 +261,11 @@ class _Gate(Runtime):
         self.costs: dict[str, Decimal | None] = {}  # this batch's cost shares
         self.order: list[str] = []  # this batch's effect ids, in listed order
         self.usages: dict[str, Usage] = {}  # each finished call's or child's usage
+        # What a lost model call is charged (ADR 0062): the most a saved call of
+        # this agent cost, its parent's when delegated included; and per batch,
+        # that basis and what the batch's capped model call may draw on.
+        self.largest = self.basis = basis
+        self.left: Decimal | None = None
         self.events = events
 
     def _path(self, effect_id: str) -> tuple[str, ...]:
@@ -271,14 +278,23 @@ class _Gate(Runtime):
 
     def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
         view = self.extensions.model_view(effect.messages)
-        pending = self.rt.llm(effect.model_copy(update={"messages": view}))
-        return self._metered(effect.effect_id, pending)
+        called = effect.model_copy(update={"messages": view})
+        if self.left is not None:  # capped: the host charges calls lost to kills
+            called = MeteredCall(**dict(called), left=self.left, basis=self.basis)
+        return self._metered(effect.effect_id, self.rt.llm(called))
 
     async def _metered(
         self, effect_id: str, pending: Awaitable[ModelResult]
     ) -> ModelResult:
-        result = await pending  # the saved result on a replay or a resume
-        self.usages[effect_id] = result.usage
+        try:
+            result = await pending  # the saved result on a replay or a resume
+        except ChargedFailure as failure:  # no answer, but its lost calls count
+            self.usages[effect_id] = failure.lost
+            raise
+        self.usages[effect_id] = step_cost(result)
+        answered = result.usage.cost_usd  # the call that answered, not lost ones
+        if answered is not None and (self.largest is None or answered > self.largest):
+            self.largest = answered
         return result
 
     def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
@@ -296,6 +312,13 @@ class _Gate(Runtime):
         ]
         self.shares, self.charged = shares(accepted, remaining), 0
         self.costs = cost_shares(accepted, cost)
+        self.basis, self.left = self.largest, None
+        if cost is not None:  # the batch's model call draws on what shares leave
+            with localcontext(rounding=ROUND_FLOOR):
+                given = sum(
+                    (c for c in self.costs.values() if c is not None), Decimal(0)
+                )
+                self.left = cost - given
 
     def spent(self) -> Usage:
         """What this batch's finished calls and children spent, summed in listed
@@ -319,6 +342,7 @@ class _Gate(Runtime):
             task=effect.task,
             budget=self.shares[effect.effect_id],
             cost=self.costs[effect.effect_id],
+            basis=self.basis,
         )
         return self._charged(effect.effect_id, self.rt.agent(delegation))
 
@@ -519,6 +543,7 @@ async def run_agent(
     validator: ArgsValidator | None = None,
     scope: RunScope,
     events: Events | None = None,
+    basis: Decimal | None = None,
 ) -> AgentResult:
     """Run one agent's loop at `scope` (its run scope: thread, run id, own path)
     from `start`, the state its brain started with, as the version step saved it.
@@ -530,9 +555,11 @@ async def run_agent(
     (K11). `AgentResult.usage` is what they spent, summed from the results the
     runtime returned, which on a resume are the saved ones (ADR 0040). `events`
     receives the UI events the loop writes itself (C5); without it, none.
+    `basis` is what a model call lost to a kill is charged until this agent has
+    saved a call of its own: its parent's largest (ADR 0062).
     """
     brain = agent.brain
-    gate = _Gate(agent, rt, validator, scope, events or Events(None))
+    gate = _Gate(agent, rt, validator, scope, events or Events(None), basis)
     state = load_state(brain, start)
     cap = min((c for c in (cost, agent.max_cost_usd) if c is not None), default=None)
     steps = used = 0  # own steps (max_steps); steps charged incl. sub-agents (budget)
@@ -587,6 +614,9 @@ async def run_agent(
             # are final: both count, or a failed child could overspend its share.
             used += 1 + gate.charged
             spent += gate.spent()
+            if isinstance(exc, ChargedFailure) and exc.spent:
+                # Calls lost to kills spent the cap before this one could start.
+                return ended("stopped", COST_SPENT)
             return ended("failed", str(exc))
         steps += 1
         used += 1 + gate.charged
