@@ -1,6 +1,6 @@
 # PRD: Agent Harness
 
-**Status:** ready to build · **Date:** 26 Oct 2026 · **Owner:** Mi
+**Status:** ready to build · **Date:** 26 Oct 2026, M1a update 10 Dec 2026 · **Owner:** Mi
 
 ## 0. How to use this document
 
@@ -51,6 +51,10 @@ A small, framework-independent Python harness for running AI agents in productio
 | **Model view** | What the model is sent for one call. Built from the transcript, never written back to it |
 | **Observer** | A read-only listener the kernel notifies about runs and effects (tracing, eval export). Returns nothing; can't change behaviour |
 | **Run record** | One run's input, answer, every effect with its result, the side effects committed, and the version stamp (E1) |
+| **Message part** | One typed piece of a `Msg`: text with citations, tool call, tool result, thinking with signature, image or document. Our transcript format (P6) |
+| **Version stamp** | What one agent ran on, recorded at run start: agent, prompt hash, model, tool schema hashes, skill versions, state version (K9) |
+| **Recording** | Every model and tool result of a run, keyed by thread, run, effect path and attempt, written inside its durable step (E2) |
+| **Cost cap** | `max_cost_usd`: the most a run may spend on model calls, shared with its sub-agents like the step budget (K11) |
 
 Full definitions live in `GLOSSARY.md`. We write extensions for our kernel and adapters to other tools. We never write plugins into someone else's framework.
 
@@ -115,31 +119,32 @@ GLOSSARY.md    terms (seeded from section 3)
 | K3 | Batch runner (fan-out, ordered join) | Kernel | Write | — | M0 |
 | K4 | Sub-agents (`RunAgent`) | Kernel | Write | Deep Agents, ADK (design) | M0 |
 | K5 | Error kinds and retry layering | Kernel | Write | 12-Factor Agents | M0 |
-| K6 | Run context | Kernel | Adapt | Pydantic AI `RunContext` | M1 |
+| K6 | Run context | Kernel | Adapt | Pydantic AI `RunContext` | M1b |
 | K7 | Extension pipeline and fail-closed checks | Kernel | Write | Pi, Pydantic AI capabilities (design) | M0 |
 | K8 | Agent state (versioned, separate from transcript) | Kernel | Write | — | M0 |
-| K9 | Version stamp per run | Kernel | Write | LangGraph assistants, Temporal versioning (design) | M1 |
+| K9 | Version stamp per run | Kernel | Write | LangGraph assistants, Temporal versioning (design) | M1a |
 | K10 | Cancellation, timeouts, mid-run input | Kernel | Write | LangGraph Agent Server (design) | M2 |
+| K11 | Cost cap per run, shared across sub-agents | Kernel | Write | step budget (K4); prices from P5 | M1a |
 | C1 | Idempotency ledger | Contract | Write | Stripe-style keys; Harness `StepPersistence` tool-effect ledger (design) | M0 |
 | C2 | Approvals and approval store | Contract | Write | Pydantic AI deferred tools (shape) | M0 |
 | C3 | Version pinning | Contract | Write | — | M0 |
 | C4 | Tool permissions | Contract | Write | Deep Agents permissions (design) | M0 |
 | C5 | Event outbox (AG-UI 1.0) | Contract | Write + depend `ag-ui-protocol` | AG-UI; Pydantic AI AG-UI interrupt mapping (adapt) | M0 |
-| P1 | Model port (fallback, concurrency limits) | Port | Depend | `pydantic_ai.direct`, `FallbackModel`, `ConcurrencyLimitedModel` | M1 |
-| P2 | Tool schemas from Python functions | Port | Depend | `pydantic_ai.Tool` | M1 |
-| P3 | MCP client | Port | Depend | `mcp` SDK | M1 |
-| P4 | Observers and tracing | Port | Write protocol + depend OpenTelemetry | OpenTelemetry GenAI spans → Langfuse (OTLP/HTTP); model spans from Pydantic AI instrumentation | M0 (protocol, test observer), M1 (OpenTelemetry) |
-| P5 | Prices | Port | Depend | `genai-prices` | M1 |
-| P6 | Message types | Agent layer | Depend (open question 1) | Pydantic AI messages | M1 |
+| P1 | Model port (fallback, concurrency limits) | Port | Depend | `pydantic_ai.direct`, `FallbackModel`, `ConcurrencyLimitedModel` | M1a |
+| P2 | Tool schemas from Python functions | Port | Depend | `pydantic_ai.Tool` | M1a |
+| P3 | MCP client | Port | Depend | `mcp` SDK | M1b |
+| P4 | Observers and tracing | Port | Write protocol + depend OpenTelemetry | OpenTelemetry GenAI spans → Langfuse (OTLP/HTTP); model spans from Pydantic AI instrumentation | M0 (protocol, test observer), M1b (OpenTelemetry) |
+| P5 | Prices | Port | Depend | `genai-prices` | M1a |
+| P6 | Message types (typed parts) | Agent layer | Write; Pydantic AI messages only inside P1's adapter | Pydantic AI message parts (shape) | M1a |
 | P7 | Embeddings | Port | Depend | Pydantic AI embeddings | M3 |
 | P8 | Prompt caching and cache stability | Port | Depend settings, adapt checks | Pydantic AI cache settings; Harness `cache_stability`, `warn_on_cache_busts` | M3 |
 | P9 | Model choice per step, per-model profiles, thinking settings | Port | Adapt | Pydantic AI `SelectModel`, `ResolveModelId`, `Thinking` | Later |
-| R1 | LangGraph runtime adapter | Runtime | Write over depend | `langgraph` functional API + Postgres checkpointer | M0 (SQLite), M1 (Postgres) |
+| R1 | LangGraph runtime adapter | Runtime | Write over depend | `langgraph` functional API + Postgres checkpointer | M0 (SQLite), M1b (Postgres) |
 | R2 | Plain runtime | Runtime | Write | — | M0 |
 | R3 | LangSmith Deployment | Runtime | Configure R1 | LangSmith platform | Later |
 | A1 | Tool-loop brain helper | Agent layer | Write | prototype `toolloop.py` | M0 |
 | A2 | Prompts as versioned files | Agent layer | Write | 12-Factor Agents | M0 (format), per agent |
-| A3 | Structured output (final-answer tool) | Agent layer | Write | 12-Factor Agents | M1 |
+| A3 | Structured output (final-answer tool) | Agent layer | Write | 12-Factor Agents | M1a |
 | A4 | Retrieval tools (catalogue, metric definitions) | Agent layer | Write | — | M3 |
 | A5 | Connectors (PostHog, Slack, Notion, GitHub, web search) | Agent layer | Depend, per agent | MCP servers or Harness connectors | Later |
 | A6 | Remote sub-agents over A2A (client) | Agent layer | Write adapter + depend `a2a-sdk` | A2A protocol | Later |
@@ -150,7 +155,7 @@ GLOSSARY.md    terms (seeded from section 3)
 | F5 | Large tool outputs to files | Feature | Depend | Harness overflow store | M3 |
 | F6 | Guardrails and redaction | Feature | Depend detectors, adapt policy | Harness guardrails | M3 |
 | F7 | Code sandbox | Feature | Depend | Harness Docker / E2B backends | M3 |
-| F8 | Spend limits | Feature | Depend stores, write policy | Harness spend, `genai-prices` | M3 |
+| F8 | Spend limits | Feature | Depend stores, write policy | Harness spend, `genai-prices` | M1b (per user and tenant), M3 (per day and month) |
 | F9 | Ask the user | Feature | Adapt | Harness AskUser types | M3 |
 | F10 | Citations and provenance | Feature | Adapt | Pydantic AI citations | M3 |
 | F11 | System reminders | Feature | Adapt | Harness SystemReminders | Later |
@@ -176,11 +181,11 @@ GLOSSARY.md    terms (seeded from section 3)
 | T0 | Acceptance tests first, per milestone (strict-xfail) | Tests | Write (by Codex) | `docs/test-plan.md`; prototype tests | first in every milestone |
 | T1 | Test kit (scripted and function models, fakes) | Tests | Write + depend | Pydantic AI `FunctionModel`; prototype `ScriptedModel` | M0 |
 | T2 | Crash acceptance suite | Tests | Write | prototype scenarios | M0 |
-| T3 | Conformance tests | Tests | Write | — | M1 onward |
+| T3 | Conformance tests | Tests | Write | — | M1a (model port, tool schemas, messages), M1b onward |
 | T4 | Separation tests | Tests | Write | prototype | M0 |
-| T5 | Upstream tracking | Tests | Write + depend | Renovate | M1 |
+| T5 | Upstream tracking | Tests | Write + depend | Renovate | M1b |
 | E1 | Run record, exported through an observer | Evals | Write + adapter | Braintrust (export target) | M3 |
-| E2 | Record and replay | Evals | Write (extends T1) | prototype `ScriptedModel` | M1 |
+| E2 | Record and replay | Evals | Write (extends T1) | prototype `ScriptedModel` | M1a (record, replay, one change), M3 (from step k, promote to eval) |
 | E3 | Trial runner and case format | Evals | Write | Anthropic eval guidance (design) | M3 |
 | E4 | Feedback capture | Server | Write | — | M2 |
 | E5 | `Scorer` port, code graders, rubric judge | Evals | Write | DeepEval, `autoevals` metric definitions (design) | M3 |
@@ -281,20 +286,139 @@ class Observer(Protocol):
     def human_resolved(self, ctx: EffectContext, request: ApprovalRequest, decision: Decision) -> None: ...
 ```
 
-- **Stores.** Each store (ledger, approvals, pins, outbox, attempts) is a protocol in `contract/`. M0 implementations are in `contract/sqlite.py`: one SQLite file shared by all stores, every connection opened with WAL mode and a busy timeout. M1 Postgres implementations go in `ports/postgres.py`, in the same database as the checkpoints.
+- **Stores.** Each store (ledger, approvals, pins, outbox, attempts) is a protocol in `contract/`. M0 implementations are in `contract/sqlite.py`: one SQLite file shared by all stores, every connection opened with WAL mode and a busy timeout. M1b Postgres implementations go in `ports/postgres.py`, in the same database as the checkpoints.
 - **Host.** `start` raises if the thread already has a paused run (resume it, or cancel it via K10 in M2). `resume` applies answers by interrupt id; unanswered requests are asked again in the next pause.
 
+
+### Public interface (M1a)
+Fixed in the M1a grilling (10 Dec 2026); T0 stubs exactly this, on top of the M0 interface. Changing a module path or signature is a spec change. Everything not listed keeps its M0 signature.
+
+```
+agents/messages.py    Msg · Part · TextPart · Citation · ToolCallPart · ToolResultPart · ThinkingPart · ImagePart · DocumentPart
+                      (Msg moves here from agents/toolloop.py, which imports it)
+ports/model.py        PydanticAIModel(ModelPort) · tool_schema                    (the one pydantic_ai module and the one anthropic module)
+ports/prices.py       price                                                       (the one genai_prices module)
+agents/tools.py       @tool, unchanged; its schema comes from ports.model.tool_schema
+agents/toolloop.py    ToolLoopBrain gains output, answer_retries, text_nudges
+agents/agentfile.py   Frontmatter gains output, answer_retries, text_nudges, max_cost_usd
+kernel/ports.py       Usage · ModelResult.usage: Usage · ModelResult.model · Host.start(max_cost_usd) · Host.resume(accept_new_version)
+kernel/effects.py     Done.error · AgentResult.usage
+kernel/version.py     VersionStamp · VersionChanged · stamp · compare
+kernel/agent.py       make_agent(max_cost_usd)
+kernel/observer.py    effect_finished(..., usage: Usage)
+contract/recording.py Recording · RecordingStore                                   (SQLite implementation in contract/sqlite.py)
+ports/replay.py       Recorder(Observer) · ReplayModel(ModelPort) · ReplayTools(ToolPort) · ReplayReport
+agents/harness.py     Harness.run(max_cost_usd) · Harness.resume(accept_new_version) · Harness.replay
+tests/live/           L1, marker live
+```
+
+```python
+# 1. agents/messages.py: our transcript (P6). Every part has a `type` literal; Part is the union discriminated on it.
+class Citation(BaseModel):     source_id: str; quote: str | None = None; start: int | None = None; end: int | None = None
+class TextPart(BaseModel):     type: Literal["text"]; text: str; citations: list[Citation] = []
+class ToolCallPart(BaseModel): type: Literal["tool_call"]; id: str; name: str; args: dict[str, JsonValue]
+class ToolResultPart(BaseModel):
+    type: Literal["tool_result"]; call_id: str; parts: list[TextPart | ImagePart | DocumentPart]; is_error: bool = False
+class ThinkingPart(BaseModel): type: Literal["thinking"]; text: str; signature: str | None = None; provider: str | None = None
+class ImagePart(BaseModel):    type: Literal["image"]; media_type: str; data: str | None = None; url: str | None = None      # data: base64; exactly one of data, url
+class DocumentPart(BaseModel): type: Literal["document"]; media_type: str; data: str | None = None; url: str | None = None; title: str | None = None
+class Msg(BaseModel):
+    role: Literal["system", "user", "assistant", "tool"]; parts: list[Part]; provider_raw: JsonValue = None
+# ToolLoopState goes to v2: messages in parts, plus `prompt` (K9). Its upgrade turns a v1 Msg (content, tool_calls, tool_call_id) into parts.
+
+# 2. ports/model.py: the one module that imports pydantic_ai (and anthropic, for the Vertex client)
+class PydanticAIModel(ModelPort):
+    def __init__(self, model: str, *, fallback: Sequence[str] = (), max_concurrency: int | None = None, strict: bool = True): ...
+    # model e.g. "anthropic-vertex:claude-sonnet-5-5"; CallLLM.settings["model"], when set, picks the model per call.
+    # Converts Msg <-> Pydantic AI messages inside; nothing else sees Pydantic AI types.
+def tool_schema(fn: Callable[..., Any], *, name: str, description: str) -> dict[str, JsonValue]   # pydantic_ai.Tool(fn).tool_def's parameters schema
+
+# kernel/ports.py
+class Usage(BaseModel):
+    input: int = 0; output: int = 0; cache_read: int = 0; cache_write: int = 0
+    cost_usd: Decimal | None = None                                # None: no price for this model
+    def __add__(self, other: Usage) -> Usage: ...
+class ModelResult(BaseModel):                                      # M0 fields kept; these two change or are new
+    usage: Usage = Usage(); model: str | None = None               # model: the one that answered (may be a fallback)
+
+# 3. ports/prices.py
+def price(model: str, usage: Usage) -> Decimal | None              # over genai-prices; None for an unknown model
+
+# 4. agents/tools.py: @tool keeps its ADR 0018 signature; FunctionTool.input_schema = tool_schema(fn, ...)
+
+# 5. agents/toolloop.py: structured answers (A3)
+class ToolLoopBrain(Brain[ToolLoopState]):
+    def __init__(self, name, prompt, tools, *, skills=(), delegates=None, settings=None, description="",
+                 output: type[BaseModel] | None = None, answer_retries: int = 2, text_nudges: int = 1): ...
+# output None: final_answer takes {answer: string}, as in M0. Markdown keys: `output: module:Class`, `answer_retries`, `text_nudges`.
+
+# kernel/effects.py
+class Done(BaseModel):        kind: Literal["done"]; answer: JsonValue; error: str | None = None   # error set: the run ends failed
+class AgentResult(BaseModel): ...; usage: Usage = Usage()           # this run's model usage, sub-agents included
+
+# 6. kernel/version.py (K9)
+class VersionStamp(BaseModel):
+    agent: str; prompt_hash: str; model: str | None
+    tool_schemas: dict[str, str]                                   # tool name -> sha256 of its canonical input schema
+    skills: dict[str, str]                                         # skill name -> pinned version (C3)
+    state_version: int
+class VersionChanged(Exception):  diff: dict[str, tuple[JsonValue, JsonValue]]   # field -> (recorded, current)
+def stamp(agent: Agent, pins: Pins) -> VersionStamp                # prompt_hash and model from the brain's optional `prompt_hash` and `model` ("" and None without them)
+# ToolLoopBrain gains both: prompt_hash is the A2 hash its loader passes (sha256 of the prompt text otherwise); model is settings["model"].
+def compare(recorded: VersionStamp, current: VersionStamp) -> dict[str, tuple[JsonValue, JsonValue]]
+# kernel/ports.py
+class Host(Protocol):
+    async def start(self, thread_id: str, agent: str, task: str, *, max_cost_usd: float | None = None) -> RunStatus: ...
+    async def resume(self, thread_id: str, answers: Mapping[str, Decision], *, accept_new_version: bool = False) -> RunStatus: ...
+
+# 7. contract/recording.py and ports/replay.py (E2)
+class Recording(BaseModel):
+    thread_id: str; run_id: str; path: tuple[str, ...]; attempt: int
+    kind: Literal["model", "tool"]; request_hash: str; result: JsonValue
+class RecordingStore(Protocol):
+    def put(self, recording: Recording) -> None: ...               # idempotent per (thread, run, path, attempt)
+    def run(self, run_id: str) -> list[Recording]: ...
+class Recorder(Observer): ...                                      # writes a Recording from effect_finished, inside the durable step
+class ReplayModel(ModelPort): ...                                  # serves a run's model recordings; never calls out
+class ReplayTools(ToolPort): ...                                   # serves a run's tool recordings; never calls out
+class ReplayReport(BaseModel):
+    result: AgentResult | None                                     # None when the replay stopped at a divergence
+    first_divergence: tuple[str, ...] | None; live_calls: int
+
+# agents/harness.py
+async def run(self, agent: str, task: str, *, thread: str | None = None, max_cost_usd: float | None = None) -> RunStatus
+async def resume(self, run: Paused | str, answers: Mapping[str, Decision], *, accept_new_version: bool = False) -> RunStatus
+async def replay(self, run_id: str, *, change: Sequence[AgentSource] = ()) -> ReplayReport
+# change: agents that replace the recorded ones by name (a changed prompt file, model or skill list), as in from_dir(agents=...)
+# Harness records every run by default: a Recorder over the RecordingStore in <home>/harness.sqlite.
+
+# 8. kernel/agent.py (K11)
+def make_agent(brain: Brain, *, max_steps: int = 50, max_cost_usd: float | None = None, extensions: Sequence[Extension] = ()) -> Agent
+# Markdown key `max_cost_usd`. The tighter of the agent's cap and the run's cap applies.
+
+# 9. tests/live/: marker live; L1 runs Claude via Vertex: text, a tool call, usage with cost, a thinking round trip.
+```
+
+- **Why `tool_schema` sits in `ports/model.py`.** Invariant 1 and G2 allow `pydantic_ai` in exactly one module. `@tool` in `agents/tools.py` gets its schema from `pydantic_ai.Tool` through that module, so `agents/tools.py` imports no framework (ADR 0023).
+- **Why `max_cost_usd` is on `make_agent`, not on `ToolLoopBrain`.** The kernel enforces the cap, as it does `max_steps`, so any brain gets it (ADR 0027).
+
 ### Kernel (ring 0)
-- **K1 Effects.** Five effect types, each with a stable, positional `effect_id` and an effect path (section 3). The model's tool call id is kept only as data (transcript, AG-UI mapping), because providers may repeat ids such as `call_0` across turns. `Done.answer` is JSON. Effect results are JSON-serialisable. Effect paths are compatibility data for runs in flight: a change to the paths a brain produces needs a K9 migration (pinned by a golden test).
-- **K2 Loop.** `make_agent(brain, max_steps)`: `start` → repeat (`decide` → batch → `fold`) until a lone `Done`, or until max steps. Returns an `AgentResult`: `done`, `stopped` (budget spent) or `failed` (e.g. a model failure). Brain bugs (unknown effect, duplicate ids, `Done` in a batch, state that isn't JSON-serialisable) are not failures: they raise and fail the whole run, because replaying won't fix them.
+- **K1 Effects.** Five effect types, each with a stable, positional `effect_id` and an effect path (section 3). The model's tool call id is kept only as data (transcript, AG-UI mapping), because providers may repeat ids such as `call_0` across turns. `Done.answer` is JSON. Effect results are JSON-serialisable. Effect paths are compatibility data for runs in flight: a change to the paths a brain produces needs a K9 migration: a higher state version with an `upgrades` step from the old one, so a run in flight is migrated explicitly (K8, K9) and never silently matches old checkpoints to new paths (pinned by golden test U22).
+- **K2 Loop.** `make_agent(brain, max_steps)`: `start` → repeat (`decide` → batch → `fold`) until a lone `Done`, or until max steps. Returns an `AgentResult`: `done`, `stopped` (step or cost budget spent) or `failed` (a model failure, or a `Done` with `error` set, which a brain emits when it gives up, A3). Brain bugs (unknown effect, duplicate ids, `Done` in a batch, state that isn't JSON-serialisable) are not failures: they raise and fail the whole run, because replaying won't fix them.
 - **K3 Batch runner.** Implements invariant 4. `AskHuman` effects run after their siblings finish.
 - **K4 Sub-agents.** A `RunAgent` effect carries an agent name and a small task, not the parent's transcript. The child gets its own context, step budget and durable namespace. Delegate tools let a model request a sub-agent; the harness runs it. The parent's `RunAgent` result is the child's `AgentResult`: `done` reaches the parent as `ok`; `stopped` and `failed` reach it as `permanent`, with the partial answer and the side effects that ran or are `unknown_outcome` (from the ledger, under the child's path), so the parent's model doesn't blindly re-delegate an irreversible action. The registry is checked at build time: every delegate target exists and the delegation graph has no cycles, otherwise it fails closed. A run-wide step budget across all agents caps an acyclic tree too. (Later: an optional forked mode where the child gets a filtered copy of the parent's model view.)
 - **K5 Errors.** Four tool failure kinds: `invalid_args` (the model sees it and may correct the call; the kernel counts strikes per tool per agent, and the third strike returns `permanent`), `retryable` (only when the tool's port guarantees nothing happened, e.g. connection refused or a 429 before sending; retried inside the tool's durable step with the same idempotency key up to `ToolSpec.max_attempts`, then the model sees it), `permanent` (the model sees the failure and adapts; never retried), and `unknown_outcome` (never retried blindly; reconcile instead). A timeout after sending is `unknown_outcome` for `write` and `irreversible` tools and `retryable` for `read` tools. `max_attempts` defaults to 1; raise it only for tools whose own client doesn't retry, so harness and SDK retries never stack (invariant 13). A tool result that isn't JSON becomes `permanent` ("non-JSON result"). Model calls raise `ModelFailure(retryable | permanent)` after the provider SDK's own retries; the kernel never retries it, and the agent ends `failed`. Provider SDK retries are the only API-level retries.
 - **K6 Run context.** Passed to every port: user, tenant, permissions, credentials handle, budget, memory scope.
 - **K7 Pipeline.** The extension interface: port wrappers (`wrap_tools`, `wrap_model`); pure hooks (`model_view`, `check(call, CheckContext) → Allow | Block | NeedsApproval`); `provides` (capabilities the extension supplies). `CheckContext` holds the tool spec, agent name, effect path and per-tool call counts for this run, never brain state. When several extensions check one call, the most restrictive result wins (`Block` > `NeedsApproval` > `Allow`). Port wrappers and `model_view` run in a fixed stage order. Arguments are validated through the pure `ArgsValidator` port, using the schema's `$schema` if present, else JSON Schema Draft 2020-12. The redact stage exists in M0 but stays empty until F6. Implements invariants 8–9; fail-closed is checked by `make_agent`: a `write` or `irreversible` tool needs an extension that provides `"ledger"`, a `requires_approval` tool one that provides `"approvals"`. The kernel runs the whole pipeline for every `CallTool`, whatever brain emitted it: the pure checks (allowlist, validate, guardrails, `check`) in the loop; on `NeedsApproval` the kernel itself issues the `AskHuman` (id `<tool effect id>/ask:<n>`); the I/O part (ledger → tool → redact → events) runs inside the tool's durable step. Brains never emit `AskHuman` for tool approval.
 - **K8 State.** Each brain declares `State`, a pydantic model with a `v` field, and upgrade functions that run step by step (v1→v2→v3). The transcript is a field of the state that the kernel never reads. JSON-serialisable. Large data is held by reference, never inline in checkpoints.
-- **K9 Version stamp.** Each run records agent, prompt-file hashes, model, tool and skill versions. A paused run started on an older version either finishes on its own code or is migrated explicitly; it never silently switches.
+- **K9 Version stamp.** At run start each agent records a `VersionStamp` (agent, prompt hash, model, tool schema hashes, skill versions, state version) in a durable step at `<agent path>/version`, right after its pin step (C3). A paused or crashed run never silently switches version (ADR 0025).
+  - **Prompt:** the brain keeps the prompt text in its state at start (`ToolLoopState.prompt`), so a prompt-only change lets the run finish on the old prompt. The stamp keeps the old hash.
+  - **Model or tools:** when a run continues, the host stamps the current code and compares. A changed model or tool schema raises `VersionChanged` with the diff, unless the caller passes `accept_new_version=True`; then the run continues on the new version and the host records the new stamp next to the old one.
+  - **State:** a changed state version needs an `upgrades` path (K8) from the recorded version. Without one, `VersionChanged` is raised, and `accept_new_version` doesn't bypass it.
+  - **Skills** are pinned (C3), so a skill change never affects a run in flight.
+  - Running old and new code side by side is M2.
 - **K10 Cancel, timeouts, new input.** Timeouts per step and per run. Cancelling during an irreversible tool call yields `unknown_outcome`. New user input mid-run follows one strategy per agent: enqueue (default), reject, interrupt or rollback. Before the next model call, every tool call left open by a cancel, timeout or crash gets a synthesised result (`cancelled` or `unknown_outcome`), so the transcript stays valid for every provider.
+- **K11 Cost cap.** Every model call reports `Usage` (input, output, cache read and cache write tokens, and `cost_usd` from P5). `AgentResult.usage` sums a run's calls, sub-agents included. `max_cost_usd` is optional on `make_agent` (markdown key `max_cost_usd`) and on `Host.start` or `Harness.run`; the tighter cap applies. Before each model call the kernel checks the spend so far, and it shares the cap across sub-agents the way it shares the step budget (K4): a child gets what is left when it starts. Calls already in flight can overshoot the cap by at most one model call per running agent. A spent cap returns `stopped` with error `cost budget spent`, the partial answer, the steps and the side effects that ran or are `unknown_outcome`. With a cap set, a model that has no price fails the run, because the cap can't be enforced. The spend is summed from durable results, so a resumed run counts the same. Replay is free: it makes no live calls, and serves the recorded usage, so a cap stops a replay where it stopped the run. A kernel change (invariant 17, ADR 0027). Per-user and per-tenant budgets come in M1b with K6 (F8).
 
 ### Contract extensions (ring 1)
 - **C1 Ledger.** Key = sha256 of (thread id, run id, effect path) (invariant 6), computed over the UTF-8 bytes of compact JSON `[thread_id, run_id, [effect ids…]]` (separators `(",", ":")`, `ensure_ascii=False`); this encoding is fixed, because every stored key depends on it (ADR 0004). Done → return the stored result without calling the tool. Started but unfinished → retry with the same key if `ToolSpec.idempotent` (the external service dedupes), otherwise `unknown_outcome`. Failures: `invalid_args` and `permanent` are stored as done with their error, so a replay returns the same error; a non-JSON result after the side effect ran is stored as done with an error and never cleared; `retryable` clears the key only when the port guarantees nothing was sent; `unknown_outcome` stays started. Lives in the same Postgres as the checkpoints, inside the tool's durable step (invariant 6: a check in a hook outside the step replays its first recorded answer and never sees a half-finished call).
@@ -314,8 +438,10 @@ class Observer(Protocol):
 
 ### Ports
 - **`ToolSpec`** (kernel type, M0): name, description, input schema, `risk`, `requires_approval`, `idempotent` (default `False`), `timeout_s`, `max_attempts` (default 1), `approval_ttl_s` (default 3600). See the public interface above.
-- **P1 Model port.** Async `complete(ModelRequest) -> ModelResult` over `pydantic_ai.direct`. `ModelRequest`: effect path, messages (opaque JSON to the kernel), tools, settings. `ModelResult`: message (opaque JSON), finish reason, usage, response id; raw provider blocks (e.g. thinking signatures) kept losslessly. Fallback and concurrency limits from Pydantic AI model wrappers. Not LiteLLM. **Providers:** start with a local Ollama model (Pydantic AI's Ollama provider; it must support tool calling); hosted providers are added by config. Secrets come from Doppler as environment variables (`doppler run --`), never from files in the repo.
-- **P2 Tool schemas.** `Tool(fn).tool_def` → `ToolSpec`.
+- **P1 Model port.** `PydanticAIModel` in `ports/model.py`: async `complete(ModelRequest) -> ModelResult` over `pydantic_ai.direct`. `ModelRequest`: effect path, messages (opaque JSON to the kernel; `Msg` to the adapter), tools, settings. `ModelResult`: message (a `Msg` as JSON), finish reason, `Usage`, response id, and the model that answered. Raw provider blocks (thinking signatures) are kept losslessly in `ThinkingPart.signature` and `Msg.provider_raw`. `CallLLM.settings["model"]` picks the model per call; otherwise the adapter's default. Fallback (`FallbackModel`) and concurrency limits (`ConcurrencyLimitedModel`) come from Pydantic AI's model wrappers. `strict=True` uses the provider's strict schema mode for tools and the final answer where the provider has one. Provider errors map to `ModelFailure(retryable | permanent)` after the SDK's own retries (K5). Not LiteLLM.
+  - **Providers:** Claude on Vertex AI first, through Pydantic AI's Anthropic provider with the Anthropic SDK's Vertex client. Credentials are Google Application Default Credentials: no key file, nothing in the repo. Project and region come from environment variables. Ollama (local, with tool calling) is the second provider, added later by config (ADR 0022).
+  - **Secrets:** a provider that needs an API key gets it from Doppler as an environment variable (`doppler run --`), never from a file in the repo.
+- **P2 Tool schemas.** The `@tool` API stays as ADR 0018 defines it. Its schema is `pydantic_ai.Tool(fn).tool_def`'s parameters schema, built by `ports.model.tool_schema` (the one `pydantic_ai` module, invariant 1) and called by `@tool` in `agents/tools.py`. A conformance test pins the schemas of sample tools, so a Pydantic AI upgrade that changes a schema fails the test, and K9 sees the change as a tool version change (ADR 0023).
 - **P3 MCP.** Official `mcp` SDK behind the tool port; annotations are untrusted. A server's tool list is pinned at run start like skills (C3): tools added mid-run (`tools/list_changed`) apply to the next run only. Per-user credentials come from the run context (S4), never shared and never shown to the model.
 - **P4 Observers and tracing.** One `Observer` protocol and one OpenTelemetry adapter module; nothing else imports OpenTelemetry. Backend: Langfuse, over OTLP/HTTP, no collector, 100% sampling (configurable).
   - **Protocol:** `run_started(run)`, `effect_started(ctx, effect)`, `effect_finished(ctx, effect, result, usage)`, `run_finished(run, outcome)`, `human_requested(ctx, request)`, `human_resolved(ctx, request, decision)`, where `ctx` is an `EffectContext(thread_id, run_id, path, attempt)`. Every durable step increments a durable attempt counter (keyed by run scope) as its first action; this lands in M0. Callbacks return nothing; their errors are caught and dropped; failed exports never change a result, retry or checkpoint (invariant 18).
@@ -325,9 +451,9 @@ class Observer(Protocol):
   - **Attributes:** standard GenAI names where they exist (`gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, model and token usage); ours under `harness.*`: `effect_path`, `attempt`, `thread_id`, version stamp, prompt hash.
   - **Content:** metadata by default; prompts, responses and tool arguments only by explicit opt-in per environment, after redaction (F6).
   - **Langfuse mapping** (e.g. marking model spans as generations) lives in the adapter, never in the kernel. Engine callback handlers (e.g. Langfuse's LangGraph handler) only for local debugging.
-  - **Implementations:** a recording test observer (M0); the OpenTelemetry adapter (M1).
-- **P5 Prices.** `genai-prices` for cost.
-- **P6 Messages.** Decide open question 1 first. Whichever type wins must round-trip losslessly through JSON storage.
+  - **Implementations:** a recording test observer (M0); the E2 `Recorder` (M1a); the OpenTelemetry adapter (M1b). From M1a, `effect_finished` receives `usage` as a `Usage` (K11).
+- **P5 Prices.** `ports/prices.py`: `price(model, usage) -> Decimal | None` over `genai-prices`, the one module that imports it. The model adapter sets `Usage.cost_usd` with it for every call; an unknown model gives `None`.
+- **P6 Messages.** Our own `Msg` (`agents/messages.py`) is the stored transcript; Pydantic AI messages exist only inside the P1 adapter (ADR 0021). `Msg.parts` holds typed parts: text with citations, tool call, tool result, thinking with signature, image and document. Each part type round-trips losslessly through JSON storage and through the provider format and back (test P6), which is the first M1a ticket. `ToolLoopState` v1 runs are upgraded to v2 (K8).
 - **P7 Embeddings.** Pydantic AI embeddings for memory search (F3), behind a port.
 - **P8 Prompt caching (M3).** On by default for providers that support it; the cached prefix (system prompt, tool list, skills catalogue) stays stable, and an alert fires when it breaks (Harness `warn_on_cache_busts`).
 
@@ -337,9 +463,9 @@ class Observer(Protocol):
 - **Any new runtime adapter** gives each step a stable identity, saves step results, supports pause and resume, and passes the R1–R2 contract suites and the full crash suite (including parallel sub-agents) before use. Runs in flight finish on the engine they started on. Pydantic AI's engine integrations are the design reference. A DBOS adapter gives each sub-agent its own child workflow (the equivalent of one task per sub-agent).
 
 ### Agent layer
-- **A1 Tool-loop helper.** A reusable brain: model → pending tool calls → batch; delegate tools become `RunAgent`; every other tool call is emitted as `CallTool` (approval and unknown tool names are the kernel's job, K7); skills: the catalogue from `start(task, pins)` goes into the model view, and `read_skill` (a tool provided by F1) resolves the run's pin itself. The final answer is a `final_answer` tool (`{answer: string}` in M0; A3 gives it a Pydantic schema in M1); a text-only reply also ends the run in M0. When the model returns `final_answer` together with other tool calls, the helper runs the other calls first, then emits `Done` with the already-validated answer, without another model call (invariant 4 holds). If any of those calls ends non-ok (denied, an error, `unknown_outcome`), the answer is discarded and the model is called again with the results.
+- **A1 Tool-loop helper.** A reusable brain: model → pending tool calls → batch; delegate tools become `RunAgent`; every other tool call is emitted as `CallTool` (approval and unknown tool names are the kernel's job, K7); skills: the catalogue from `start(task, pins)` goes into the model view, and `read_skill` (a tool provided by F1) resolves the run's pin itself. The final answer is a `final_answer` tool (`{answer: string}` by default; A3 gives it the agent's output type). From M1a a text-only reply no longer ends the run; A3 nudges the model instead. When the model returns `final_answer` together with other tool calls, the helper runs the other calls first, then emits `Done` with the already-validated answer, without another model call (invariant 4 holds). If any of those calls ends non-ok (denied, an error, `unknown_outcome`), the answer is discarded and the model is called again with the results.
 - **A2 Prompts.** Prompt files versioned in `agents/<agent>/prompts/`, or one markdown agent file `<agent>.md` (frontmatter included) hashed the same way, with its file name as the path, loaded by the brain and hashed into the version stamp (K9): sha256 over the sorted (POSIX-style relative path, raw file bytes) pairs; a file there may also override a tool's description (otherwise P2 takes it from the docstring). No hidden framework prompts. A tuned prompt (E10) is swapped in by changing the file, not code.
-- **A3 Structured output.** The final answer is one more tool call, validated with Pydantic; validation errors are sent back as a retry. A text-only reply gets one retry asking for `final_answer` instead of ending the run.
+- **A3 Structured output.** An agent may declare an output type: a Pydantic model (`ToolLoopBrain(output=...)`, markdown `output: module:Class`); without one the answer is a string, as in M0. `final_answer` takes the output type's JSON schema, sent in the provider's strict schema mode when it has one (P1). An answer that fails validation gets the validation error back and up to `answer_retries` retries (default 2). A text-only reply gets up to `text_nudges` nudges asking for `final_answer` (default 1). When either limit is spent, the brain emits `Done(error=...)` and the run ends `failed` with a clear error naming the limit and the last validation error. A valid answer reaches `Done.answer` as JSON (`model_dump(mode="json")`). Both limits are set per agent (ADR 0024).
 - **A4 Retrieval.** Catalogue and metric-definition search as read-only tools that return source ids.
 
 ### Feature extensions (ring 2)
@@ -376,7 +502,7 @@ class Observer(Protocol):
 ### Eval building blocks
 We build what needs knowledge of the run; Braintrust runs the evals (`pydantic-evals` is the open-source fallback); metrics are borrowed. Cases and scorers live in `evals/<agent>/`, never only in a platform UI. All blocks sit outside the pipeline (invariant 18).
 - **E1 Run record.** Input, final answer, citations, every effect (arguments, result, attempts, cost), the outcome (side effects the ledger committed) and the version stamp. A public contract with a conformance test. Redacted (F6) before export; Braintrust adapter first.
-- **E2 Record and replay.** Record every model and tool result by effect path. Replay a run through the scripted model; replay from step k (component evals); replay with one change (prompt, skill or model) and report the first divergent effect; promote a production run to an eval case.
+- **E2 Record and replay (M1a).** The `Recorder` observer writes every model and tool result as a `Recording`, keyed by (thread, run, path, attempt), from `effect_finished`, so inside the effect's durable step (P4); a replayed completed step records nothing twice. Each recording keeps a hash of its request (model messages, tools and settings, or tool name and arguments). `Harness.replay(run_id)` re-runs the agent on a fresh thread with `ReplayModel` and `ReplayTools`, which serve the last attempt of each path and never call out: the same result with `live_calls == 0`. `replay(run_id, change=[...])` swaps in changed agents (a prompt, model or skill list) and stops at the first effect whose request hash differs, reporting its path as `first_divergence`. `Harness` records every run by default; recordings live in `.harness/harness.sqlite` (git-ignored) with the other stores (ADR 0026). Replay from step k (component evals) and promoting a production run to an eval case are M3.
 - **E3 Trial runner.**
   - **Case:** task, expected outcome or labels, tags (including `held-out`, never used while tuning), and a **frozen environment**: warehouse snapshot or recorded query results, fake services, pinned skill and memory versions.
   - **Trials:** N per case, each isolated (fresh thread, fresh fakes); side-effect tools swapped for fakes through the tool port. Where no fake exists yet, a model may play the tool, marked in the record.
@@ -387,7 +513,7 @@ We build what needs knowledge of the run; Braintrust runs the evals (`pydantic-e
 ### Later (specify when scheduled)
 - **P9** model choice is part of the effect, so replay stays deterministic.
 - **F11–F21** each follows the invariants: reminders are pure hooks; the judge (F12) and reviewer (F17) run as ordinary effects; F13 exposes S8's fork to users; F16's plan streams as C5 state events; F20 needs a durable design first.
-- **R3 LangSmith Deployment.** Deploys R1's graph; the platform manages checkpoints, our tables stay in our Postgres, and the host logic that re-answers approvals from the store moves into the graph or our server stays in front (open question 5). Passes the crash suite against a real deployment first.
+- **R3 LangSmith Deployment.** Deploys R1's graph; the platform manages checkpoints, our tables stay in our Postgres, and the host logic that re-answers approvals from the store moves into the graph or our server stays in front (open question 4). Passes the crash suite against a real deployment first.
 - **A6 and S6 (A2A).** For crossing process or organisation boundaries only; in-process sub-agents stay `RunAgent`. A6: a remote task's id is stored in the ledger under our effect path, so a crash resumes the same task; a remote agent is treated as irreversible unless its card says read-only. S6: each agent publishes an Agent Card; an A2A task maps to one of our runs; `input-required` maps to our interrupts (C2); status updates come from the outbox (C5).
 - **E6** each library's metrics wrapped as our `Scorer`, an optional extra imported in one module. **E7** scripted or model-played users and approvers behind `HumanPort`. **E8** an observer sends a sample of production run records for scoring. **E9** the server sends a share of traffic to version B; the stamp records which version ran.
 - **E10 Text optimization.** Offline, in `optimize/`: a GEPA adapter whose `evaluate` runs E3 trials or E2 replays with candidate text (prompts, tool descriptions, skill bodies, judge rubrics) and scores them with E5, and whose reflective dataset comes from run records and scorer reasons. Its model calls go through our model port. Output is new versioned files, adopted only by PR after beating the current version on held-out cases; skill changes still need human approval (F3).
@@ -405,14 +531,15 @@ We build what needs knowledge of the run; Braintrust runs the evals (`pydantic-e
 | | Scope | Done when |
 |---|---|---|
 | **M0** | T0, then: K1–K5, K7, K8, C1–C5, `ToolSpec`, P4 (protocol and test observer), R1 (SQLite), R2, A1, A2 (format), F1, T1, T2, T4 | M0 tests in the test plan pass against the new code |
-| **M1** | T0, then: Postgres for every store; P1–P6 (P4: OpenTelemetry observer); K6; K9; A3; T3; T5; E2 | Crash suite passes on Postgres; one live call per provider; a recorded run replays with no live calls; traces in Langfuse stay correct across replays, retries and kills (X8) |
+| **M1a** real models | T0, then: P6 (message parts), P1 (Claude via Vertex), P5, P2, A3, K9, E2 (record, replay, one change), K11 (cost cap); T3 for P1, P2 and P6; L1 | An agent answers through a real Claude model (L1), and that run replays from its recording with zero live calls |
+| **M1b** storage and visibility | T0, then: Postgres for every store; P4 (OpenTelemetry observer to Langfuse); P3; K6; T3; T5; F8 per user and tenant | Crash suite passes on Postgres; traces in Langfuse stay correct across replays, retries and kills (X8) |
 | **M2** | T0, then: S1–S5, S7–S9, K10, E4 | A run is started, approved, cancelled, given new input and resumed over HTTP, and started on a schedule; a killed worker's run is finished by another worker (X7); an operator can inspect, fork and fix a run; retention jobs run |
 | **M3** | T0, then: data agent v1 with F2–F10, A4, P7, P8, the built-in memory provider; E1, E3, E5 | Investigates a metric drop end to end on real data, with cited numbers and redacted results; ships with at least 20 eval cases in `evals/data_agent/` (frozen environments, a held-out split) running in CI on Braintrust |
 | Later | P9, R3, A5–A6, F11–F21, S6, E6–E10, async sub-agents, external memory adapters, memory consolidation, video agent, software factory | — |
 
 ## 10. Stack (pin; verify on install)
 
-Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + Postgres checkpointer · `jsonschema` 4.26.0 · `pydantic-ai-slim` 2.61.0 · `pydantic-ai-harness` 0.61.0 · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` + OTLP/HTTP exporter → Langfuse · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres + pgvector · Ollama (local models) · Doppler (secrets) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
+Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + Postgres checkpointer · `jsonschema` 4.26.0 · `pydantic-ai-slim` 2.61.0 · `pydantic-ai-harness` 0.61.0 · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` + OTLP/HTTP exporter → Langfuse · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres + pgvector · Claude on Vertex AI (first provider; `anthropic[vertex]`, Google Application Default Credentials) · Ollama (second provider, later) · Doppler (secrets for providers with API keys) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
 
 ## 11. Decisions already made
 
@@ -435,22 +562,29 @@ Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + Postgres checkpointer · 
 | Memory pluggable, built-in always on | The data agent needs past investigations and org knowledge more than user modelling |
 | Evals: we build the blocks (E1–E10), Braintrust runs them, metrics are borrowed through adapters | We own what needs knowledge of the run (records, replay, safe trials, scorer interface, trajectory metrics); the platform does running, comparison and dashboards; eval code watches from outside, so it can't change agent behaviour |
 | A2A only across process or organisation boundaries (later) | In-process sub-agents stay `RunAgent`; our approvals, ledger and outbox stay at the boundary |
+| M1 split into M1a (real models) and M1b (storage and visibility) | Each half has one demonstrable "done"; real model calls and replay don't wait on Postgres and tracing (ADR 0020) |
+| Our own `Msg` with typed parts is the transcript; Pydantic AI messages only inside the model adapter | Stored runs outlive framework releases, and a round-trip test per part type proves nothing is lost (ADR 0021) |
+| Claude on Vertex first, Ollama second | Google credentials need no key file, and the first agent runs on Claude (ADR 0022) |
+| Agents write spec PRs; Mi merges them; code PRs auto-merge when every check is green | The spec stays human-approved without Mi retyping a grilling's results (ADR 0028) |
 | Deep Agents not used as a sub-agent by default | A wrapped agent brings its own checkpoints, approval pauses and stream outside our crash suite. Exception: an existing, working Deep Agents agent when cheaper than rebuilding; it then uses only our wrapped tools, never approval-gated ones, and passes the sub-agent contract test |
 
 ## 12. Open questions
 
-1. Use Pydantic AI message types as our transcript? Decide with a round-trip test: provider blocks, thinking signatures, JSON storage.
-2. Auth provider for the server.
-3. When async sub-agents land: before or with the video agent.
-4. Which external memory provider first, if any. Check licences (e.g. Honcho's server is AGPL-3.0).
-5. If we deploy on LangSmith (R3): re-answer approvals from the store inside the graph, or keep our server in front?
+1. Auth provider for the server.
+2. When async sub-agents land: before or with the video agent.
+3. Which external memory provider first, if any. Check licences (e.g. Honcho's server is AGPL-3.0).
+4. If we deploy on LangSmith (R3): re-answer approvals from the store inside the graph, or keep our server in front?
+
+The transcript question (Pydantic AI messages or our own) is resolved: our own `Msg` (P6, ADR 0021).
 
 ## 13. Development workflow
 
-- **Tools:** Orca (one git worktree per ticket) + Matt Pocock's skills, with three agents in the roles set in `AGENTS.md`: Pi implements, Claude Code reviews (and coordinates from M1), Codex writes the acceptance tests. Don't mix in a second workflow or spec framework.
-- **Per milestone** (`docs/prompts/milestone-start.md`): `/grill-with-docs` on this PRD for the milestone, ending with the public interfaces fixed → Mi updates the spec and test plan if needed → `/to-tickets` (GitHub issues with blocking edges; each lists its spec IDs and test IDs; T0 blocks the rest) → T0 by Codex, reviewed by Mi → each ticket in its own Orca worktree: Pi implements with `/implement`, Claude Code reviews (`docs/prompts/review.md`) → Mi merges when the review approves and CI and the crash suite pass. `/diagnosing-bugs` for crash-suite failures; `/improve-codebase-architecture` and `/retro` after each milestone; spikes for open questions.
-- **The spec is human-owned:** agents don't edit this file or the test plan. Changes come from a grilling session, and Mi makes the edit.
-- **ADRs and `GLOSSARY.md`:** seed the ADRs from section 11 and the glossary from section 3; add an ADR for every new decision, one line of reason each.
+- **Tools:** Orca (one workspace per ticket) and Matt Pocock's skills, with the roles set in `AGENTS.md`: a Claude Code coordinator starts Claude Code workers, each implementing one ticket; difficult tickets go to an arena; Codex writes the acceptance tests. Don't mix in a second workflow or spec framework.
+- **Per milestone** (`docs/prompts/milestone-start.md`): `/grill-with-docs` on this PRD for the milestone, ending with the public interfaces fixed → one spec PR with the grilling's changes → `/to-tickets` (GitHub issues with blocked-by edges; each lists its spec IDs and test IDs; T0 blocks the rest) → T0 by Codex, reviewed by Mi → the coordinator starts a worker per unblocked ticket, in parallel → each code PR auto-merges when every check is green. `/diagnosing-bugs` for crash-suite failures; spikes for open questions.
+- **Every ticket** runs `just check`, `just verify` and `just formal` before its PR. A third-party "Graphify Formal Verification" check may report on PRs; it is not part of CI and never blocks a merge (ADR 0031).
+- **The spec is human-approved:** agents change this file and the test plan only in a spec PR, one per grilling, with a plain-English summary of each decision on top. Mi reviews and merges every spec PR; it is never auto-merged. Code PRs auto-merge when every check is green (ADR 0028).
+- **End of a milestone:** a retro and an architecture review (`/retro`, `/improve-codebase-architecture`), written to `docs/retro/<milestone>.md` (ADR 0029).
+- **ADRs and `GLOSSARY.md`:** add an ADR for every new decision, one line of reason each, and every new term to the glossary. The coordinator reserves an ADR number for each worker at dispatch; a worker whose number is taken at rebase takes the next free one. An ADR's open edges become GitHub issues (ADR 0030).
 
 ## 14. References
 
