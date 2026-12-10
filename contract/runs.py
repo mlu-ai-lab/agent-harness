@@ -7,8 +7,9 @@ ports/postgres.py, so `runtimes/langgraph.py` keeps no SQL of its own.
 from collections.abc import Mapping
 from typing import Protocol
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
+from kernel.effects import Decision
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
@@ -43,6 +44,26 @@ class SegmentStore(Protocol):
         raise NotImplementedError
 
 
+class Answer(Decision):
+    """A delivered answer: our `Decision`, validated strictly.
+
+    The kernel reads a decision strictly (ADR 0011); lax validation would turn
+    `"approved": "yes"` into an approval. The LangGraph host also asks with it
+    as each question's response schema.
+    """
+
+    model_config = ConfigDict(strict=True, title="Decision")
+
+
+def typed(answer: object) -> Answer | None:
+    """`answer` read strictly as a decision, or None when it isn't one."""
+    wire = answer.model_dump(mode="json") if isinstance(answer, BaseModel) else answer
+    try:
+        return Answer.model_validate(wire)
+    except ValidationError:
+        return None
+
+
 class AnswerStore(Protocol):
     """Typed answers delivered to a thread's open questions, with their arrival time."""
 
@@ -56,6 +77,8 @@ class AnswerStore(Protocol):
         """Save `given`'s typed answers; every saved answer to a question still open.
 
         `open_ids` maps each open approval id to its interrupt id. An answer
-        whose question closed is dropped.
+        whose question closed is dropped. Only answers that are `typed` are
+        saved; the others are sent on as they are, for the question to reject.
+        One transaction, so a kill saves all of `given` or none of it.
         """
         raise NotImplementedError

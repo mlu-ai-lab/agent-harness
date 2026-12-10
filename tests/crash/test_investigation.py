@@ -8,7 +8,7 @@ from tests.support import ExecutionLog, backends, run_process
 
 # The catalogue runs on SQLite and on Postgres (M1b, ADR 0046): `crash_runner`
 # runs every step on `tmp_stores`' backend.
-pytestmark = pytest.mark.parametrize("tmp_stores", backends("#97"), indirect=True)
+pytestmark = pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 
 
 def status(result):

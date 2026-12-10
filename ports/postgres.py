@@ -7,8 +7,11 @@ Each operation opens its own short-lived connection in autocommit mode, as the
 SQLite stores do (ADR 0009); rows keep the SQLite encodings.
 """
 
+import hashlib
 import json
-from collections.abc import Sequence
+import time
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from typing import LiteralString
 
 import psycopg
@@ -17,7 +20,7 @@ from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
-from contract.fence import ThreadLock
+from contract.fence import ThreadBusy, ThreadLock
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
@@ -28,11 +31,20 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
-from contract.runs import AnswerStore, SegmentStore, StampLog
-from contract.sqlite import _entry, _json, _scope_key
+from contract.runs import AnswerStore, SegmentStore, Stamped, StampLog
+from contract.sqlite import (
+    _entry,
+    _json,
+    _scope_key,
+    answer_rows,
+    stamp_path,
+    stamped,
+    still_open,
+)
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
+from kernel.version import VersionStamp
 
 _CREATED_BY_ANOTHER = (
     errors.UniqueViolation,
@@ -390,27 +402,219 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         ]
 
 
-class PostgresStampLog(StampLog):
-    """Also keeps the `waiting` paths a clean pause saves (#80)."""
+class PostgresStampLog(_Store, StampLog):
+    """The stamps each thread's latest run recorded, as SQLiteStampLog keeps them
+    (K9). Also keeps the `waiting` paths a clean pause saves (#80)."""
 
-    def __init__(self, url: str):
-        raise NotImplementedError("#97: PostgresStampLog")
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS langgraph_runs (thread_id TEXT PRIMARY KEY,"
+        " run_id TEXT NOT NULL, waiting TEXT NOT NULL DEFAULT '[]')",
+        "CREATE TABLE IF NOT EXISTS langgraph_stamps (thread_id TEXT NOT NULL,"
+        " run_id TEXT NOT NULL, path TEXT NOT NULL, idx INTEGER NOT NULL,"
+        " stamp TEXT NOT NULL, PRIMARY KEY (thread_id, run_id, path, idx))",
+    )
+
+    def begin(self, thread_id: str, run_id: str) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO langgraph_runs VALUES (%s, %s, '[]') ON CONFLICT"
+                " (thread_id) DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
+                (thread_id, run_id),
+            )
 
     def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
-        raise NotImplementedError("#97: PostgresStampLog.paused")
+        """The paths of the questions the thread's segment paused on; [] while a
+        segment runs, so a kill leaves none."""
+        with self._db() as db:
+            db.execute(
+                "UPDATE langgraph_runs SET waiting = %s WHERE thread_id = %s",
+                (json.dumps(list(waiting)), thread_id),
+            )
 
     def waiting(self, thread_id: str) -> list[tuple[str, ...]]:
-        raise NotImplementedError("#97: PostgresStampLog.waiting")
+        with self._db() as db:
+            row = db.execute(
+                "SELECT waiting FROM langgraph_runs WHERE thread_id = %s", (thread_id,)
+            ).fetchone()
+        return [] if row is None else [tuple(path) for path in json.loads(row[0])]
+
+    def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO langgraph_stamps VALUES (%s, %s, %s, %s, %s) ON CONFLICT"
+                " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
+                (
+                    scope.thread_id,
+                    scope.run_id,
+                    stamp_path(scope),
+                    index,
+                    stamp.model_dump_json(),
+                ),
+            )
+
+    def latest(self, thread_id: str) -> tuple[str, Stamped] | None:
+        with self._db() as db:
+            run = db.execute(
+                "SELECT run_id FROM langgraph_runs WHERE thread_id = %s", (thread_id,)
+            ).fetchone()
+            if run is None:
+                return None
+            rows = db.execute(
+                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = %s"
+                " AND run_id = %s ORDER BY idx",
+                (thread_id, run[0]),
+            ).fetchall()
+        return run[0], stamped(rows)
 
 
-class PostgresSegmentStore(SegmentStore):
+class PostgresSegmentStore(_Store, SegmentStore):
+    """The segment a thread's current run is in, as SQLiteSegmentStore keeps it."""
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS langgraph_segments"
+        " (thread_id TEXT PRIMARY KEY, segment INTEGER NOT NULL)",
+    )
+
+    def first(self, thread_id: str) -> int:
+        return self._run(
+            thread_id,
+            "INSERT INTO langgraph_segments VALUES (%s, 0) ON CONFLICT (thread_id)"
+            " DO UPDATE SET segment = 0 RETURNING segment",
+        )
+
+    def next(self, thread_id: str) -> int:
+        return self._run(
+            thread_id,
+            "INSERT INTO langgraph_segments VALUES (%s, 0) ON CONFLICT (thread_id)"
+            " DO UPDATE SET segment = langgraph_segments.segment + 1"
+            " RETURNING segment",
+        )
+
+    def _run(self, thread_id: str, upsert: LiteralString) -> int:
+        with self._db() as db:
+            row = db.execute(upsert, (thread_id,)).fetchone()
+        assert row is not None  # an upsert always returns its row
+        return row[0]
+
+
+class PostgresAnswerStore(_Store, AnswerStore):
+    """Typed answers and their arrival times, as SQLiteAnswerStore keeps them.
+
+    `deliver` is one transaction, so a kill saves every answer it was given or
+    none of them. `received_at` is `DOUBLE PRECISION`, SQLite's REAL.
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS langgraph_answers (thread_id TEXT NOT NULL,"
+        " approval_id TEXT NOT NULL, answer TEXT NOT NULL,"
+        " received_at DOUBLE PRECISION NOT NULL,"
+        " PRIMARY KEY (thread_id, approval_id))",
+    )
+
+    def deliver(
+        self,
+        thread_id: str,
+        open_ids: Mapping[str, str],
+        given: Mapping[str, object],
+        now: float,
+    ) -> dict[str, tuple[JsonValue, float]]:
+        rows = answer_rows(thread_id, given, now)
+        with self._db() as db, db.transaction(), db.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO langgraph_answers VALUES (%s, %s, %s, %s) ON CONFLICT"
+                " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
+                " received_at = excluded.received_at",
+                rows,
+            )
+            saved = cursor.execute(
+                "SELECT approval_id, answer, received_at FROM langgraph_answers"
+                " WHERE thread_id = %s",
+                (thread_id,),
+            ).fetchall()
+            closed = [(thread_id, a) for a, _, _ in saved if a not in open_ids]
+            cursor.executemany(
+                "DELETE FROM langgraph_answers"
+                " WHERE thread_id = %s AND approval_id = %s",
+                closed,
+            )
+        return still_open(saved, open_ids)
+
+
+class PostgresThreadHold:
+    """One live execution per thread until #98: a session advisory lock, held
+    on a connection of its own for the whole of `start` or `resume` (ADR 0057).
+
+    The lock is keyed by the schema and the thread, so tests in other schemas
+    on one server never conflict. The server drops it when the connection
+    drops, even while its holder runs on (the `lock-released-while-running`
+    mutant); #98's fencing token makes that safe.
+    """
+
     def __init__(self, url: str):
-        raise NotImplementedError("#97: PostgresSegmentStore")
+        self.url = url
+
+    @contextmanager
+    def hold(self, thread_id: str) -> Generator[None]:
+        """Raises ThreadBusy while another execution holds the thread."""
+        with psycopg.connect(self.url, autocommit=True) as db:
+            key = _lock_key(db, "thread", thread_id)
+            if not _locked(db, key):
+                raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere")
+            with _unlocking(db, key):
+                yield
 
 
-class PostgresAnswerStore(AnswerStore):
-    def __init__(self, url: str):
-        raise NotImplementedError("#97: PostgresAnswerStore")
+def _lock_key(db: psycopg.Connection, kind: str, name: str) -> int:
+    """A signed 64-bit advisory lock key for `name` in the connection's schema."""
+    schema = _fetched(db.execute("SELECT current_schema()"))
+    if schema is None:  # no schema on the search_path exists
+        raise ValueError("The database URL's search_path names no existing schema")
+    digest = hashlib.sha256(json.dumps([kind, schema, name]).encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
+def _fetched(cursor: psycopg.Cursor) -> object:
+    """The one value a one-row, one-column query returned."""
+    row = cursor.fetchone()
+    assert row is not None  # a SELECT of one expression returns one row
+    return row[0]
+
+
+@contextmanager
+def one_at_a_time(url: str, name: str) -> Generator[None]:
+    """Run the block while no other process runs a block of this `name` in the
+    URL's schema: a session advisory lock, for one-off setup such as LangGraph's
+    checkpoint migrations, which two first opens would race.
+
+    A waiter polls with `pg_try_advisory_lock` rather than block in
+    `pg_advisory_lock`: a blocked statement is an open transaction, which the
+    holder's `CREATE INDEX CONCURRENTLY` would wait for, a deadlock through
+    this client that the server can't see.
+    """
+    with psycopg.connect(url, autocommit=True) as db:
+        key = _lock_key(db, "once", name)
+        while not _locked(db, key):
+            time.sleep(0.02)
+        with _unlocking(db, key):
+            yield
+
+
+def _locked(db: psycopg.Connection, key: int) -> bool:
+    """Take the session advisory lock `key` if no other session holds it."""
+    return bool(_fetched(db.execute("SELECT pg_try_advisory_lock(%s)", (key,))))
+
+
+@contextmanager
+def _unlocking(db: psycopg.Connection, key: int) -> Generator[None]:
+    """Release `key` when the block ends, before the connection closes: a closed
+    connection's locks drop only once the server notices, and the next holder
+    must not see them. A connection already lost has dropped them."""
+    try:
+        yield
+    finally:
+        if not db.closed:
+            with suppress(psycopg.OperationalError):
+                db.execute("SELECT pg_advisory_unlock(%s)", (key,))
 
 
 class PostgresThreadLock(ThreadLock):

@@ -271,7 +271,7 @@ def stamp(agent, prompt="p"):
     )
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#97", sqlite="#97"), indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB7_langgraph_host_tables(tmp_stores):
     stamps, other = tmp_stores.stamps, tmp_stores.stamps
     assert stamps.latest(THREAD) is None

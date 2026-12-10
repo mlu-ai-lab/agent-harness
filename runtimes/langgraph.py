@@ -1,6 +1,11 @@
-"""The kernel loop run durably on LangGraph's functional API with SQLite (R1).
+"""The kernel loop run durably on LangGraph's functional API (R1).
 
-The only module that imports LangGraph (invariant 1). The run is one entrypoint
+The only module that imports LangGraph (invariant 1). `database` picks the
+backend (ADR 0046): a `postgresql://` URL is a Postgres database, whose schema
+the URL's `search_path` option names, with LangGraph's `PostgresSaver`;
+anything else is a SQLite file, with its `SqliteSaver`. The host's own tables
+(stamp log, segments, answers) are stores in `contract/runs.py`, built on the
+same backend, so this module keeps no SQL of its own. The run is one entrypoint
 whose input (thread, run id, agent, task, cost cap, run context) is the first
 checkpoint. Every step is its own `@task`, named by its effect path and called
 in the kernel's listed order: model and tool calls, sub-agents (invariant 5), each
@@ -13,17 +18,21 @@ Three things LangGraph doesn't give on its own, and how this module adds them:
 
 - Saves before the next step. LangGraph hands each finished task's writes, and
   the input checkpoint, to a background task, so a kill right after a step can
-  lose its result, and a kill in the first step can lose the run id. The saver
-  here writes inside those calls, which LangGraph starts eagerly, so a step's
-  result is on disk before its caller sees it.
+  lose its result, and a kill in the first step can lose the run id. Either
+  saver here is LangGraph's sync one, writing inside those calls, which
+  LangGraph starts eagerly, so a step's result is committed before its caller
+  sees it: one SQLite transaction, or one synced Postgres pipeline.
 - One pause for every open question. Only the entrypoint's own interrupt
   reaches the thread's state, so the entrypoint re-raises one interrupt that
   carries every question asked in this invocation, sub-agents' included (C2).
-- One live execution per thread. An exclusive `flock` per thread, held for the
-  whole of `start` or `resume`; a second caller, in this process or another,
-  gets `ThreadBusy`. The kernel releases the lock only when the holder returns
-  or its process is gone, so a process that looks dead but still runs is never
-  overlapped by a replay.
+- One live execution per thread, held for the whole of `start` or `resume`; a
+  second caller, in this process or another, gets `ThreadBusy`. On SQLite it is
+  an exclusive `flock` per thread, which the kernel releases only when the
+  holder returns or its process is gone, so a process that looks dead but
+  still runs is never overlapped by a replay. On Postgres it is a session
+  advisory lock on a connection held for the execution, which the server also
+  drops if that connection drops while the holder runs on; #98's fencing token
+  closes that gap (ADR 0057). `_execution` is the one place both are taken.
 
 UI events (C5): each `start`/`resume` call is one segment, one AG-UI run
 `<run_id>.<segment>`. The entrypoint writes RUN_STARTED once the run id is saved
@@ -35,9 +44,6 @@ write nothing, and a step that re-runs writes keys that are already stored.
 """
 
 import asyncio
-import fcntl
-import json
-import os
 import re
 import time
 from collections.abc import (
@@ -49,29 +55,38 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import closing, contextmanager, suppress
-from hashlib import sha256
+from contextlib import AbstractContextManager, closing, contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Protocol
 from uuid import uuid4
 
 from langgraph.checkpoint.base import (
+    BaseCheckpointSaver,
     ChannelVersions,
     Checkpoint,
     CheckpointMetadata,
     CheckpointTuple,
 )
+from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.errors import GraphBubbleUp, GraphInterrupt, is_invalid_resume
 from langgraph.func import entrypoint, task
 from langgraph.pregel import Pregel
 from langgraph.types import Command, Interrupt, interrupt
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from contract.attempts import AttemptStore
 from contract.fence import ThreadBusy
 from contract.pinning import Pinner
-from contract.sqlite import connect
+from contract.runs import Answer, AnswerStore, SegmentStore, StampLog
+from contract.sqlite import (
+    SQLiteAnswerStore,
+    SQLiteSegmentStore,
+    SQLiteStampLog,
+    SQLiteThreadHold,
+    connect,
+)
 from kernel.agent import Agent, Registry, run_cap
 from kernel.brain import Pins
 from kernel.context import CredentialResolver, RunContext
@@ -101,18 +116,16 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.steps import report_settled
-from kernel.version import VersionStamp
-from runtimes.wiring import AgentRuntime, HostBase, Stamped, StampLog
+from ports.postgres import (
+    PostgresAnswerStore,
+    PostgresSegmentStore,
+    PostgresStampLog,
+    PostgresThreadHold,
+    one_at_a_time,
+)
+from runtimes.wiring import AgentRuntime, HostBase
 
-
-class _Answer(Decision):
-    """The interrupt's response schema: our `Decision`, validated strictly.
-
-    The kernel reads a decision strictly (ADR 0011); LangGraph's default lax
-    validation would turn `"approved": "yes"` into an approval.
-    """
-
-    model_config = ConfigDict(strict=True, title="Decision")
+__all__ = ["LangGraphHost", "ThreadBusy"]
 
 
 class LangGraphHost(HostBase, Host):
@@ -132,11 +145,8 @@ class LangGraphHost(HostBase, Host):
         credentials: CredentialResolver | None = None,
     ):
         if database is None:
-            raise ValueError("LangGraphHost needs the SQLite database for checkpoints")
-        if isinstance(database, str) and database.startswith("postgresql://"):
-            raise NotImplementedError("#97: LangGraphHost on Postgres")
-        database = Path(database).resolve()  # one lock path per file
-        self.stamp_log = stamps = _Stamps(database)
+            raise ValueError("LangGraphHost needs a database: a SQLite file or a URL")
+        self.backend = backend = _backend(database)
         super().__init__(
             registry,
             model=model,
@@ -147,13 +157,10 @@ class LangGraphHost(HostBase, Host):
             attempts=attempts,
             observers=observers,
             keep=_kept,
-            versions=stamps,
+            versions=backend.stamps,
             credentials=credentials,
         )
-        self.database = database
-        self.fence = _Fence(database)
-        self.segments = _Segments(database)
-        self.answers = _Answers(database)
+        self.database = backend.database
         # Questions asked in the invocation running each thread (one, by the fence).
         self.asked: dict[str, dict[str, Interrupt]] = {}
         # When each delivered answer arrived, by approval id, for that invocation.
@@ -216,8 +223,7 @@ class LangGraphHost(HostBase, Host):
         context: RunContext,
     ) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved
-        with self.fence.hold(thread_id), self._saver() as saver:
-            graph = self._graph(saver)
+        with self._execution(thread_id) as graph:
             state = await graph.aget_state(_config(thread_id))
             if state.interrupts:
                 raise RuntimeError(f"Thread {thread_id!r} has a paused run: resume it")
@@ -237,24 +243,23 @@ class LangGraphHost(HostBase, Host):
             }
             self.versions.begin(thread_id, run["run_id"])
             return await self._invoke(
-                graph, thread_id, run, self.segments.first(thread_id)
+                graph, thread_id, run, self.backend.segments.first(thread_id)
             )
 
     async def _resume(
         self, thread_id: str, answers: Mapping[str, Decision], accept: bool
     ) -> RunStatus:
-        with self.fence.hold(thread_id), self._saver() as saver:
-            graph = self._graph(saver)
+        with self._execution(thread_id) as graph:
             state = await graph.aget_state(_config(thread_id))
             if not state.next or any(t.error for t in state.tasks):
                 # Nothing left, or a run that raised: replaying won't fix it (K2).
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
             # A killed segment leaves its answered questions in the saved state,
             # so only a pause this host saw end its segment names who waits.
-            self._resumed(thread_id, self.stamp_log.waiting(thread_id), accept)
+            self._resumed(thread_id, self.backend.stamps.waiting(thread_id), accept)
             ids = {_request(i).approval_id: i.id for i in state.interrupts}
             given = {key: value for key, value in answers.items() if key in ids}
-            saved = self.answers.deliver(thread_id, ids, given, time.time())
+            saved = self.backend.answers.deliver(thread_id, ids, given, time.time())
             resume = {ids[key]: _wire(value) for key, value in given.items()}
             resume |= {ids[key]: answer for key, (answer, _) in saved.items()}
             self.received[thread_id] = {key: at for key, (_, at) in saved.items()}
@@ -263,7 +268,7 @@ class LangGraphHost(HostBase, Host):
                     graph,
                     thread_id,
                     Command(resume=resume),
-                    self.segments.next(thread_id),
+                    self.backend.segments.next(thread_id),
                 )
             finally:
                 del self.received[thread_id]
@@ -275,7 +280,7 @@ class LangGraphHost(HostBase, Host):
         config = _config(thread_id)
         self.asked[thread_id] = {}
         self.segment[thread_id] = segment
-        self.stamp_log.paused(thread_id, [])  # until this segment ends in a pause
+        self.backend.stamps.paused(thread_id, [])  # until this segment ends in a pause
         try:
             output = await graph.ainvoke(input, config, durability="sync")
             state = await graph.aget_state(config)
@@ -285,7 +290,7 @@ class LangGraphHost(HostBase, Host):
                 status = Paused(
                     run_id=requests[0].scope.run_id, segment=segment, requests=requests
                 )
-                self.stamp_log.paused(thread_id, [r.scope.path for r in requests])
+                self.backend.stamps.paused(thread_id, [r.scope.path for r in requests])
             else:
                 status = Finished(
                     run_id=output["run_id"],
@@ -298,12 +303,17 @@ class LangGraphHost(HostBase, Host):
             self.runs.pop(thread_id, None)
 
     @contextmanager
-    def _saver(self) -> Generator[SqliteSaver]:
-        with closing(connect(self.database)) as db:
-            db.isolation_level = "DEFERRED"  # each save is one transaction
-            yield _SyncSaver(db)
+    def _execution(self, thread_id: str) -> Generator[Pregel]:
+        """One execution of the thread: the one place it takes the thread's lock
+        and opens its saver, both held until `start` or `resume` returns.
 
-    def _graph(self, saver: SqliteSaver) -> Pregel:
+        #98 takes a `ThreadLock` here instead and hands its `Fence` to this
+        execution's saver and stores, so that every write they make checks it.
+        """
+        with self.backend.threads.hold(thread_id), self.backend.saver() as saver:
+            yield self._graph(saver)
+
+    def _graph(self, saver: BaseCheckpointSaver) -> Pregel:
         @entrypoint(checkpointer=saver)
         async def run(start: dict[str, Any]) -> dict[str, JsonValue]:
             # Replayed from the saved input on every resume: the run id is read
@@ -473,7 +483,7 @@ class _Runtime(AgentRuntime):
                 result := self.desk.settle(emitted, answer, arrived or time.time())
             ) is None:
                 try:
-                    answer = interrupt(request, response_schema=_Answer)
+                    answer = interrupt(request, response_schema=Answer)
                 except GraphInterrupt as pause:
                     asked.update((i.id, i) for i in pause.args[0])
                     observers.human_requested(watch, emitted.request)
@@ -491,13 +501,14 @@ class _Runtime(AgentRuntime):
         return isinstance(exc, GraphBubbleUp)
 
 
-class _SyncSaver(SqliteSaver):
-    """LangGraph's SQLite saver, writing inside the async calls instead of awaiting.
+class _SavesNow(BaseCheckpointSaver):
+    """A sync saver whose async calls write inside the call instead of awaiting.
 
     LangGraph submits each save as a background task it starts eagerly, so with
     this saver the row is committed before the submit returns: a finished
     task's result before its caller resumes, the input checkpoint before the
-    entrypoint runs. SQLite writes here are small and local.
+    entrypoint runs. The writes are small, and each execution has its own saver
+    on its own connection.
     """
 
     async def aget_tuple(self, config: Any) -> CheckpointTuple | None:
@@ -536,198 +547,82 @@ class _SyncSaver(SqliteSaver):
         self.delete_thread(thread_id)
 
 
-class _Fence:
-    """At most one live execution per thread: an exclusive `flock` per thread.
-
-    Held from before the thread's state is read until `start`/`resume` returns,
-    by which time LangGraph has joined every task it started. The OS drops the
-    lock only when its file is closed, which happens on return or when the
-    process is gone, never on a timeout, so no replay can overlap a process
-    that is slow or stopped but alive. SQLite needs a local disk, so every
-    process that can open the database can see these locks.
-    """
-
-    def __init__(self, database: Path):
-        self.folder = database.with_name(database.name + ".threads")
-
-    @contextmanager
-    def hold(self, thread_id: str) -> Generator[None]:
-        self.folder.mkdir(exist_ok=True)
-        name = sha256(thread_id.encode()).hexdigest() + ".lock"
-        # Each open is its own lock owner, so a second call in this process conflicts too.
-        fd = os.open(self.folder / name, os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere") from None
-            yield
-        finally:
-            os.close(fd)  # releases the lock
+class _SQLiteSaver(_SavesNow, SqliteSaver):
+    """LangGraph's SQLite saver; each save is one transaction, committed before
+    `put` or `put_writes` returns."""
 
 
-class _Segments:
-    """The segment a thread's current run is in: one per `start`/`resume` call.
-
-    A pause ends a segment, and so does a kill (the AG-UI run it streamed stays
-    open); either way the next call is the next segment.
-    """
-
-    def __init__(self, database: Path):
-        self.database = database
-        with closing(connect(database)) as db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS langgraph_segments"
-                " (thread_id TEXT PRIMARY KEY, segment INTEGER NOT NULL)"
-            )
-
-    def first(self, thread_id: str) -> int:
-        return self._run(thread_id, "0")
-
-    def next(self, thread_id: str) -> int:
-        return self._run(thread_id, "segment + 1")
-
-    def _run(self, thread_id: str, update: Literal["0", "segment + 1"]) -> int:
-        with closing(connect(self.database)) as db:
-            (segment,) = db.execute(
-                "INSERT INTO langgraph_segments VALUES (?, 0) ON CONFLICT (thread_id)"
-                " DO UPDATE SET segment = " + update + " RETURNING segment",
-                (thread_id,),
-            ).fetchone()
-        return segment
+class _PostgresSaver(_SavesNow, PostgresSaver):
+    """LangGraph's Postgres saver on one autocommit connection; each save is one
+    pipeline, synced (so committed) before `put` or `put_writes` returns."""
 
 
-class _Stamps(StampLog):
-    """The stamps each thread's latest run recorded, saved by the version steps
-    and by an accepted resume (K9). The latest run is noted before it is invoked:
-    a run killed before its first checkpoint can't be resumed, and the next start
-    notes its own."""
-
-    def __init__(self, database: Path):
-        self.database = database
-        with closing(connect(database)) as db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS langgraph_runs (thread_id TEXT PRIMARY KEY,"
-                " run_id TEXT NOT NULL, waiting TEXT NOT NULL DEFAULT '[]')"
-            )
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS langgraph_stamps (thread_id TEXT NOT NULL,"
-                " run_id TEXT NOT NULL, path TEXT NOT NULL, idx INTEGER NOT NULL,"
-                " stamp TEXT NOT NULL, PRIMARY KEY (thread_id, run_id, path, idx))"
-            )
-
-    def begin(self, thread_id: str, run_id: str) -> None:
-        with closing(connect(self.database)) as db:
-            db.execute(
-                "INSERT INTO langgraph_runs VALUES (?, ?, '[]') ON CONFLICT (thread_id)"
-                " DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
-                (thread_id, run_id),
-            )
+class _RunLog(StampLog, Protocol):
+    """The stamp log, with the paths a clean pause leaves waiting (#80)."""
 
     def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
-        """The paths of the questions the thread's segment paused on; [] while a
-        segment runs, so a kill leaves none."""
-        with closing(connect(self.database)) as db:
-            db.execute(
-                "UPDATE langgraph_runs SET waiting = ? WHERE thread_id = ?",
-                (json.dumps(list(waiting)), thread_id),
-            )
+        raise NotImplementedError
 
     def waiting(self, thread_id: str) -> list[tuple[str, ...]]:
-        with closing(connect(self.database)) as db:
-            row = db.execute(
-                "SELECT waiting FROM langgraph_runs WHERE thread_id = ?", (thread_id,)
-            ).fetchone()
-        return [] if row is None else [tuple(path) for path in json.loads(row[0])]
-
-    def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
-        with closing(connect(self.database)) as db:
-            db.execute(
-                "INSERT INTO langgraph_stamps VALUES (?, ?, ?, ?, ?) ON CONFLICT"
-                " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
-                (
-                    scope.thread_id,
-                    scope.run_id,
-                    json.dumps(scope.path),
-                    index,
-                    stamp.model_dump_json(),
-                ),
-            )
-
-    def latest(self, thread_id: str) -> tuple[str, Stamped] | None:
-        with closing(connect(self.database)) as db:
-            run = db.execute(
-                "SELECT run_id FROM langgraph_runs WHERE thread_id = ?", (thread_id,)
-            ).fetchone()
-            if run is None:
-                return None
-            rows = db.execute(
-                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = ?"
-                " AND run_id = ? ORDER BY idx",
-                (thread_id, run[0]),
-            ).fetchall()
-        stamps: Stamped = {}
-        for path, stamp in rows:
-            key = tuple(json.loads(path))
-            stamps.setdefault(key, []).append(VersionStamp.model_validate_json(stamp))
-        return run[0], stamps
+        raise NotImplementedError
 
 
-class _Answers:
-    """Typed answers delivered to a thread's open questions, with their arrival time.
+class _Threads(Protocol):
+    def hold(self, thread_id: str) -> AbstractContextManager[None]:
+        """Held for one execution; raises ThreadBusy while another holds it."""
+        raise NotImplementedError
 
-    Saved before the run continues and replayed by every later resume until
-    their question closes; LangGraph keeps a resume value only in memory.
-    """
 
-    def __init__(self, database: Path):
-        self.database = database
-        with closing(connect(database)) as db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS langgraph_answers (thread_id TEXT NOT NULL,"
-                " approval_id TEXT NOT NULL, answer TEXT NOT NULL, received_at REAL"
-                " NOT NULL, PRIMARY KEY (thread_id, approval_id))"
-            )
+@dataclass(frozen=True)
+class _Backend:
+    """Where the host keeps its checkpoints and its own tables (ADR 0046)."""
 
-    def deliver(
-        self,
-        thread_id: str,
-        open_ids: Mapping[str, str],
-        given: Mapping[str, object],
-        now: float,
-    ) -> dict[str, tuple[JsonValue, float]]:
-        """Save `given`'s typed answers; every saved answer to a question still open."""
-        typed = []
-        for approval_id, answer in given.items():
-            try:
-                decision = _Answer.model_validate(_wire(answer))
-            except ValidationError:
-                continue  # sent on as is, for the response schema to reject
-            typed.append((thread_id, approval_id, decision.model_dump_json(), now))
-        with closing(connect(self.database)) as db:
-            db.isolation_level = "DEFERRED"  # one transaction
-            with db:
-                db.executemany(
-                    "INSERT INTO langgraph_answers VALUES (?, ?, ?, ?) ON CONFLICT"
-                    " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
-                    " received_at = excluded.received_at",
-                    typed,
-                )
-                rows = db.execute(
-                    "SELECT approval_id, answer, received_at FROM langgraph_answers"
-                    " WHERE thread_id = ?",
-                    (thread_id,),
-                ).fetchall()
-                closed = [(thread_id, a) for a, _, _ in rows if a not in open_ids]
-                db.executemany(
-                    "DELETE FROM langgraph_answers WHERE thread_id = ? AND approval_id = ?",
-                    closed,
-                )
-        return {
-            approval_id: (json.loads(answer), at)
-            for approval_id, answer, at in rows
-            if approval_id in open_ids
-        }
+    database: Path | str  # the SQLite file, or the Postgres URL
+    stamps: _RunLog
+    segments: SegmentStore
+    answers: AnswerStore
+    threads: _Threads
+    saver: Callable[[], AbstractContextManager[BaseCheckpointSaver]]
+
+
+def _backend(database: Path | str) -> _Backend:
+    """A `postgresql://` URL is a Postgres database; anything else a SQLite file."""
+    if isinstance(database, str) and database.startswith("postgresql://"):
+        url = database
+        # Checkpoint migrations, one process at a time: two first opens of a
+        # schema would race to create its tables.
+        with one_at_a_time(url, "langgraph checkpoints"), _postgres_saver(url) as saver:
+            saver.setup()
+        return _Backend(
+            database=url,
+            stamps=PostgresStampLog(url),
+            segments=PostgresSegmentStore(url),
+            answers=PostgresAnswerStore(url),
+            threads=PostgresThreadHold(url),
+            saver=lambda: _postgres_saver(url),
+        )
+    path = Path(database).resolve()  # one lock folder per file
+    return _Backend(
+        database=path,
+        stamps=SQLiteStampLog(path),
+        segments=SQLiteSegmentStore(path),
+        answers=SQLiteAnswerStore(path),
+        threads=SQLiteThreadHold(path),
+        saver=lambda: _sqlite_saver(path),
+    )
+
+
+@contextmanager
+def _sqlite_saver(path: Path) -> Generator[BaseCheckpointSaver]:
+    with closing(connect(path)) as db:
+        db.isolation_level = "DEFERRED"  # each save is one transaction
+        yield _SQLiteSaver(db)
+
+
+@contextmanager
+def _postgres_saver(url: str) -> Generator[PostgresSaver]:
+    with _PostgresSaver.from_conn_string(url) as saver:
+        yield saver
 
 
 async def _drained[T](work: Coroutine[Any, Any, T]) -> T:

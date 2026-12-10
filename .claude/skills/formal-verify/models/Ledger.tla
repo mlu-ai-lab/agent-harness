@@ -9,7 +9,7 @@
 (*   contract/sqlite.py   SQLiteLedgerStore.get/start/finish/clear         *)
 (*   ports/postgres.py    PostgresLedgerStore.get/start/finish/clear       *)
 (*   kernel/steps.py      ToolStep.run, _Boundary.run, _Boundary._once     *)
-(*   runtimes/langgraph.py _Fence.hold, LangGraphHost.start/resume         *)
+(*   runtimes/langgraph.py LangGraphHost._execution, SQLiteThreadHold.hold *)
 (*   prd.md               "Durable step" (section 3), C1, K5               *)
 (*                                                                         *)
 (* One action = one atomic thing in the code: one SQLite autocommit        *)
@@ -66,7 +66,7 @@ Init ==
 \* before the step result was saved. Same scope, so same idempotency key.
 \* With Overlap, a replay is tried while an earlier execution still runs: a
 \* worker presumed dead that is slow or stopped. With Fence, LangGraphHost's
-\* start/resume first takes the thread's lock (_Fence.hold, a non-blocking
+\* start/resume first takes the thread's lock (SQLiteThreadHold.hold, a non-blocking
 \* flock); a caller that can't take it gets ThreadBusy and runs nothing.
 StepStarts(e) ==
     /\ pc[e] = "idle"

@@ -4,9 +4,10 @@
     status = await harness.run("lead", "How many words in 'the quick brown fox'?")
 
 `Harness` is a composition root. It loads markdown agent files, builds each agent
-with `make_agent` and `build_registry`, and builds one host with SQLite stores
-under `home`. The only choices it makes are which extensions each agent gets and
-which stores and host to build. Everything it builds is public (`registry`,
+with `make_agent` and `build_registry`, and builds one host with its stores on one
+backend: SQLite under `home`, or the Postgres database `database` names. The
+only choices it makes are which extensions each agent gets and which stores and
+host to build. Everything it builds is public (`registry`,
 `tool_port`, `host`, `outbox`, `database`), and `explain()` prints it.
 
 For an agent it builds (a markdown file or a bare Brain), the layer adds each of
@@ -29,6 +30,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 from agents.agentfile import AgentFile, load_agent_file, resolve
@@ -75,6 +77,14 @@ from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer
+from ports.postgres import (
+    PostgresApprovalStore,
+    PostgresAttemptStore,
+    PostgresLedgerStore,
+    PostgresOutboxStore,
+    PostgresPinStore,
+    PostgresRecordingStore,
+)
 from ports.replay import (
     Diverged,
     RecordedHuman,
@@ -130,21 +140,40 @@ class Harness:
         and the checkpointer. `credentials` resolves a run's secrets (K6); `mcp`
         lists the MCP servers agents name (P3).
         """
-        if database is not None:
-            raise NotImplementedError("#97: Harness(database)")
         if mcp:
             raise NotImplementedError("#102: Harness(mcp)")
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
-        self.runtime, self.database = runtime, home / "harness.sqlite"
-        self.credentials = credentials
+        self.runtime, self.credentials = runtime, credentials
+        if database is not None and not database.startswith("postgresql://"):
+            raise ValueError("database: None for <home>/harness.sqlite, or a URL")
+        self.database: Path | str
+        if database is None:  # every store on one backend (ADR 0046)
+            self.database = path = home / "harness.sqlite"
+            ledger, approvals = SQLiteLedgerStore(path), SQLiteApprovalStore(path)
+            self._pins, self._attempts = SQLitePinStore(path), SQLiteAttemptStore(path)
+            outbox, self._recordings = (
+                SQLiteOutboxStore(path),
+                SQLiteRecordingStore(path),
+            )
+        else:
+            self.database = url = database
+            ledger, approvals = PostgresLedgerStore(url), PostgresApprovalStore(url)
+            self._pins, self._attempts = (
+                PostgresPinStore(url),
+                PostgresAttemptStore(url),
+            )
+            outbox, self._recordings = (
+                PostgresOutboxStore(url),
+                PostgresRecordingStore(url),
+            )
         # What a replay rebuilds the agents from (E2).
         self._tools = list(tools)
         self._extensions, self._skill_sources = dict(extensions or {}), tuple(skills)
         library = SkillLibrary(skills) if skills else None
         self._library = library
-        self._ledger = LedgerExtension(SQLiteLedgerStore(self.database))
-        self._approvals = ApprovalsExtension(SQLiteApprovalStore(self.database))
+        self._ledger = LedgerExtension(ledger)
+        self._approvals = ApprovalsExtension(approvals)
         self._skills = SkillsExtension(library) if library else None
 
         loaded = [
@@ -205,10 +234,9 @@ class Harness:
         for agent in self.registry.agents.values():
             _check_bindings(agent.brain, self.tool_port)
 
-        self.outbox = Outbox(SQLiteOutboxStore(self.database))
+        self.outbox = Outbox(outbox)
         # Every run is recorded (E2). The live ports are metered so a replay can
         # count any call that reaches them (ADR 0039).
-        self._recordings = SQLiteRecordingStore(self.database)
         self._recorder = Recorder(self._recordings)
         self.host: Host = self._host(
             runtime,
@@ -237,7 +265,7 @@ class Harness:
             raise ValueError(f"Unknown runtime {runtime!r}: plain or langgraph")
         library = self._library
         if pinner is None and library is not None:
-            pinner = Pinner(library, SQLitePinStore(self.database))
+            pinner = Pinner(library, self._pins)
         return host_class(
             self.registry,
             model=model,
@@ -246,7 +274,7 @@ class Harness:
             sink=AgUiSink(self.outbox),
             validator=JsonSchemaValidator(),
             pinner=pinner,
-            attempts=SQLiteAttemptStore(self.database),
+            attempts=self._attempts,
             observers=observers,
             database=self.database,
             credentials=self.credentials,
@@ -326,7 +354,9 @@ class Harness:
         """
         started = self._recordings.started(run_id)
         if started is None:
-            raise ValueError(f"There is no recorded run {run_id!r} in {self.database}")
+            raise ValueError(
+                f"There is no recorded run {run_id!r} in {_shown(self.database)}"
+            )
         replaced = {_name(a): a for a in change}
         sources = [*(a for a in self._sources if _name(a) not in replaced), *change]
         extensions = {  # an explicit Agent brings its own
@@ -355,8 +385,8 @@ class Harness:
             if replica._library is not None:
                 pinner = RecordedPins(
                     replica._library,
-                    SQLitePinStore(replica.database),
-                    recorded=SQLitePinStore(self.database),
+                    replica._pins,
+                    recorded=self._pins,
                     thread_id=started.thread_id,
                     run_id=run_id,
                 )
@@ -456,11 +486,20 @@ class Harness:
             }
         return {
             "runtime": self.runtime,
-            "database": str(self.database),
+            "database": _shown(self.database),
             "run_step_budget": self.registry.run_step_budget,
             "tool_port": {n: _qualname(t.fn) for n, t in self.tool_port.tools.items()},
             "agents": agents,
         }
+
+
+def _shown(database: Path | str) -> str:
+    """`database` as explain() and errors show it: a URL without its password."""
+    parts = urlsplit(str(database))
+    if parts.password is None:
+        return str(database)
+    host = parts.netloc.rpartition("@")[2]
+    return urlunsplit(parts._replace(netloc=f"{parts.username}:***@{host}"))
 
 
 class _PureHooks:
