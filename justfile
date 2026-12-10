@@ -82,7 +82,7 @@ langfuse:
     docker compose -f docker/langfuse/compose.yaml up -d --wait
     @echo "# Langfuse UI: http://localhost:${LANGFUSE_PORT:-3000}"
     @echo "export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:${LANGFUSE_PORT:-3000}/api/public/otel"
-    @echo 'export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic%20$(printf %s "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" | base64 | tr -d "\n")"'
+    @printf '%s\n' 'export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic%20$(printf %s "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" | base64 | tr -d "\n")"'
 
 # Everything CI runs
 check: lint fmt-check typecheck test crash
