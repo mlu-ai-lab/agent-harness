@@ -9,6 +9,7 @@ SQLite stores do (ADR 0009); rows keep the SQLite encodings.
 
 import hashlib
 import json
+import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import LiteralString
@@ -557,8 +558,7 @@ class PostgresThreadHold:
         """Raises ThreadBusy while another execution holds the thread."""
         with self._db() as db:
             key = _lock_key(db, "thread", thread_id)
-            row = db.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()
-            if row is None or not row[0]:
+            if not _fetched(db.execute("SELECT pg_try_advisory_lock(%s)", (key,))):
                 raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere")
             yield  # closing the connection releases the lock
 
@@ -574,13 +574,28 @@ def _lock_key(db: psycopg.Connection, kind: str, name: str) -> int:
     return int.from_bytes(digest[:8], "big", signed=True)
 
 
+def _fetched(cursor: psycopg.Cursor) -> object:
+    """The one value a one-row, one-column query returned."""
+    row = cursor.fetchone()
+    assert row is not None  # a SELECT of one expression returns one row
+    return row[0]
+
+
 @contextmanager
 def one_at_a_time(url: str, name: str) -> Generator[None]:
     """Run the block while no other process runs a block of this `name` in the
-    URL's schema: a blocking session advisory lock, for one-off setup such as
-    LangGraph's checkpoint migrations, which two first opens would race."""
+    URL's schema: a session advisory lock, for one-off setup such as LangGraph's
+    checkpoint migrations, which two first opens would race.
+
+    A waiter polls with `pg_try_advisory_lock` rather than block in
+    `pg_advisory_lock`: a blocked statement is an open transaction, which the
+    holder's `CREATE INDEX CONCURRENTLY` would wait for, a deadlock through
+    this client that the server can't see.
+    """
     with psycopg.connect(url, autocommit=True) as db:
-        db.execute("SELECT pg_advisory_lock(%s)", (_lock_key(db, "once", name),))
+        key = _lock_key(db, "once", name)
+        while not _fetched(db.execute("SELECT pg_try_advisory_lock(%s)", (key,))):
+            time.sleep(0.02)
         yield
 
 
