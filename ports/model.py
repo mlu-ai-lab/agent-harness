@@ -20,6 +20,7 @@ so the round trip returns it unchanged.
 """
 
 import inspect
+import os
 from base64 import b64decode, b64encode
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
@@ -75,7 +76,9 @@ class PydanticAIModel(ModelPort):
     Each call goes through `pydantic_ai.direct` to a `FallbackModel` of the picked
     model and then `fallback`, in order, under one `ConcurrencyLimitedModel` limiter
     shared by every call. The other settings go to the provider as Pydantic AI
-    `ModelSettings`. Provider errors raise `ModelFailure` after the SDK's own
+    `ModelSettings`. With `strict`, tools go with strict schemas, except to a model
+    named (or whose provider is named) in HARNESS_STRICT_OFF, read when the port is
+    built (`strict_off`). Provider errors raise `ModelFailure` after the SDK's own
     retries; this adapter retries nothing (invariant 13).
     """
 
@@ -88,7 +91,8 @@ class PydanticAIModel(ModelPort):
         strict: bool = True,
     ):
         self.strict = strict
-        self._fallback = [_Named(f) for f in fallback]
+        self.strict_off = strict_off()
+        self._fallback = [_Named(f, self.strict_off) for f in fallback]
         self._limiter = ConcurrencyLimiter(max_concurrency) if max_concurrency else None
         self._default = self._chain(model)
         self._picked: dict[str, Model] = {}
@@ -145,7 +149,7 @@ class PydanticAIModel(ModelPort):
         return self._picked[name]
 
     def _chain(self, model: str | Model) -> Model:
-        chain = FallbackModel(_Named(model), *self._fallback)
+        chain = FallbackModel(_Named(model, self.strict_off), *self._fallback)
         if self._limiter is None:
             return chain
         return ConcurrencyLimitedModel(chain, limiter=self._limiter)
@@ -153,6 +157,17 @@ class PydanticAIModel(ModelPort):
 
 VERTEX = "anthropic-vertex:"
 ANSWERED = "harness_model"  # the response metadata key naming the model that answered
+STRICT_OFF = "HARNESS_STRICT_OFF"
+
+
+def strict_off() -> tuple[str, ...]:
+    """The providers ("anthropic-vertex") and models ("anthropic-vertex:claude-sonnet-5")
+    named in HARNESS_STRICT_OFF, comma-separated: the ones not allowed strict tool
+    schemas here, such as Claude on a Vertex project whose organisation policy
+    disallows `structured_outputs` (ADR 0042)."""
+    return tuple(
+        n.strip() for n in os.environ.get(STRICT_OFF, "").split(",") if n.strip()
+    )
 
 
 def _build(model: str | Model) -> Model:
@@ -169,14 +184,31 @@ def _build(model: str | Model) -> Model:
 
 class _Named(WrapperModel):
     """A model that writes its name (as configured) into each response's metadata,
-    so `complete` knows which model of a fallback chain answered."""
+    so `complete` knows which model of a fallback chain answered. With `strict`
+    off, its tools go without strict schemas, whatever the port asked."""
 
-    def __init__(self, model: str | Model):
+    def __init__(self, model: str | Model, strict_off: Sequence[str]):
         super().__init__(_build(model))
         self.name = model if isinstance(model, str) else model.model_name
+        self.strict = not any(
+            self.name == off or self.name.startswith(f"{off}:") for off in strict_off
+        )
 
-    async def request(self, *args: Any, **kwargs: Any) -> pai.ModelResponse:
-        response = await self.wrapped.request(*args, **kwargs)
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> pai.ModelResponse:
+        if not self.strict:
+            tools = model_request_parameters.function_tools
+            model_request_parameters = replace(
+                model_request_parameters,
+                function_tools=[replace(t, strict=False) for t in tools],
+            )
+        response = await self.wrapped.request(
+            messages, model_settings, model_request_parameters
+        )
         return replace(
             response, metadata={**(response.metadata or {}), ANSWERED: self.name}
         )

@@ -16,7 +16,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from agents.messages import Msg
 from agents.messages import TextPart as Text
-from kernel.effects import ModelFailure
+from kernel.effects import ModelFailure, ToolSpec
 from kernel.ports import ModelRequest
 from ports.model import PydanticAIModel, _build
 
@@ -122,3 +122,69 @@ async def test_a_model_without_a_price_has_no_cost():
     ).complete(ask())
     assert result.usage.input == 3
     assert result.usage.cost_usd is None
+
+
+TOOL = ToolSpec(
+    name="lookup",
+    description="Look up a metric.",
+    input_schema={"type": "object", "properties": {"metric": {"type": "string"}}},
+)
+
+
+def strict_seen(seen, reply=OK):
+    def fn(messages, info):
+        seen.append([t.strict for t in info.function_tools])
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    return fn
+
+
+def ask_with_tool():
+    return ask().model_copy(update={"tools": [TOOL]})
+
+
+@pytest.mark.parametrize(
+    ("off", "strict"),
+    [
+        ("", True),
+        ("claude-sonnet-4-5", False),
+        ("other, claude-sonnet-4-5", False),
+        ("claude-sonnet", True),
+    ],
+)
+async def test_HARNESS_STRICT_OFF_names_the_models_that_get_no_strict_tools(
+    monkeypatch, off, strict
+):
+    monkeypatch.setenv("HARNESS_STRICT_OFF", off)
+    seen = []
+    await PydanticAIModel(model(strict_seen(seen))).complete(ask_with_tool())
+    assert seen == [[strict]]
+
+
+async def test_a_provider_in_HARNESS_STRICT_OFF_turns_strict_off_only_for_its_models(
+    monkeypatch,
+):
+    monkeypatch.setenv("HARNESS_STRICT_OFF", "anthropic-vertex")
+    vertex, other = [], []
+    port = PydanticAIModel(
+        model(
+            strict_seen(vertex, ModelConnectionError("m", "down", phase="read")),
+            "anthropic-vertex:x",
+        ),
+        fallback=[model(strict_seen(other), "anthropic:x")],
+    )
+    await port.complete(ask_with_tool())
+    assert (vertex, other) == ([[False]], [[True]])
+
+
+async def test_strict_false_turns_strict_off_whatever_HARNESS_STRICT_OFF_says(
+    monkeypatch,
+):
+    monkeypatch.delenv("HARNESS_STRICT_OFF", raising=False)
+    seen = []
+    await PydanticAIModel(model(strict_seen(seen)), strict=False).complete(
+        ask_with_tool()
+    )
+    assert seen == [[False]]
