@@ -530,6 +530,47 @@ async def simple_path(variant, scratch):
     return {"runs": runs, "explain": harness.explain()}
 
 
+# ---- model port (#44) -------------------------------------------------------
+
+
+async def model_port(variant, scratch):
+    """examples/counter's lead and counter.md through PydanticAIModel over a
+    FunctionModel: Msg <-> Pydantic AI conversion, usage and cost on every call."""
+    from agents.harness import Harness
+    from examples.counter.demo import AGENTS, TEXT, count_words
+    from ports.model import PydanticAIModel
+    from ports.recording_observer import RecordingObserver
+    from tests.function_model import counter_model
+
+    fn_model, script = counter_model(TEXT)
+    observer = RecordingObserver()
+    harness = Harness.from_dir(
+        AGENTS,
+        model=PydanticAIModel(fn_model),
+        tools=[count_words],
+        runtime=variant,
+        home=scratch,
+        observers=[observer],
+    )
+    status = await harness.run("lead", f"How many words in '{TEXT}'?")
+    calls = [
+        {
+            "path": "/".join(r["ctx"]["path"]),
+            "model": r["result"]["value"]["model"],
+            "finish_reason": r["result"]["value"]["finish_reason"],
+            "response_id": r["result"]["value"]["response_id"],
+            "usage": r["usage"],
+        }
+        for r in observer.records
+        if r["kind"] == "effect_finished" and r["effect"]["kind"] == "llm"
+    ]
+    return {
+        "status": status.model_dump(mode="json"),
+        "model_calls": calls,
+        "signatures_sent_back": script.sent_back,
+    }
+
+
 # ---- probe (doctor) ---------------------------------------------------------
 
 
@@ -599,6 +640,7 @@ JOURNEYS = {
     "ledger": ledger,
     "subagents": subagents,
     "simple": simple_path,
+    "model": model_port,
     "probe": probe,
 }
 

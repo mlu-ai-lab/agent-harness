@@ -19,8 +19,6 @@ from kernel.ports import ModelRequest
 from ports.model import PydanticAIModel
 from ports.prices import price
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#44")
-
 SIGNATURE = "EqQBCkYIBxgCKkDx9+/w0Q=="
 QUERY = ToolSpec(
     name="query_metrics",
