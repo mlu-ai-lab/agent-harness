@@ -68,7 +68,7 @@ holds = ["TypeOK", "StoredOnce", "DeliveredOnce", "NoneMissed", "EveryEventArriv
 name = "cost-cap"
 spec = "CostCap"
 about = "a root and two concurrent children sharing a cap, calls of unknown cost, batches of up to two model calls, kills at any point, lost calls charged from durable marks"
-constants = { Cap = 4, MaxCost = 2, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 2 }
+constants = { Cap = 5, MaxCost = 2, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3 }
 holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound"]
 
 # Broken variants of the real code. Each one rewrites the model the way the code
@@ -316,3 +316,10 @@ code = "kernel/charges.py lost_charge: with no saved call to estimate from, char
 check = "cost-cap"
 breaks = "BilledWithinBound"
 edits = [['Spends(a, k) == Basis(a) = 0 \/ k * Basis(a) >= Left(a)', 'Spends(a, k) == k * Basis(a) >= Left(a)']]
+
+[[mutant]]
+name = "batch-call-draws-on-shares"
+code = "kernel/agent.py _Gate.plan: the root's own call in a batch of delegations draws on all it has left, the children's shares included, so its re-call after a kill spends money the children own"
+check = "cost-cap"
+breaks = "BilledWithinBound"
+edits = [['Left(a) == IF a = Root /\ phase[Root] = "batch"', 'Left(a) == IF FALSE']]

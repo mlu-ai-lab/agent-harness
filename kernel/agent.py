@@ -292,8 +292,9 @@ class _Gate(Runtime):
             self.usages[effect_id] = failure.lost
             raise
         self.usages[effect_id] = step_cost(result)
-        answered = result.usage.cost_usd  # the call that answered, not lost ones
-        if answered is not None and (self.largest is None or answered > self.largest):
+        # The call that answered, not lost ones; a free call is no basis.
+        answered = result.usage.cost_usd
+        if answered and (self.largest is None or answered > self.largest):
             self.largest = answered
         return result
 

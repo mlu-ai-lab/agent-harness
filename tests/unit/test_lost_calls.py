@@ -254,6 +254,20 @@ async def test_a_capped_call_carries_what_it_may_draw_on_and_its_basis(tmp_path)
     assert [d.basis for d in delegations] == [2 * PRICE, 2 * PRICE]
 
 
+async def test_a_free_call_is_no_basis(tmp_path):
+    # llm:0 costs nothing, so a later lost call has nothing to be charged at:
+    # a basis of 0 would charge it nothing and let every kill call again.
+    parent = ScriptBrain([llm(0), llm(1)])
+    script = {
+        ("llm:0",): response("go", usage=Usage(cost_usd=Decimal(0))),
+        ("llm:1",): response("x"),
+    }
+    observer = Effects()
+    h = host(tmp_path, [parent], model=ScriptedModel(script), observers=[observer])
+    await h.start("t", "test", "task", max_cost_usd=0.05)
+    assert [e["basis"] for e in observer.started("llm")] == [None, None]
+
+
 async def test_an_uncapped_call_reaches_the_host_as_the_brain_made_it(tmp_path):
     observer = Effects()
     h = host(
