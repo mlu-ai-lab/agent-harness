@@ -50,7 +50,7 @@ The messages of one agent's conversation as they happened. Never rewritten.
 _Avoid_: history, model view (the model view is built from it)
 
 **Agent result**:
-What an agent returns when its run ends: done, stopped (step budget spent) or failed (a model failure, or the brain gave up: an answer retry or text nudge limit spent), with its answer or partial answer, the steps taken, and the side effects that ran or have an unknown outcome.
+What an agent returns when its run ends: done, stopped (step or cost budget spent) or failed (a model failure, a model with no price under a cost cap, or the brain gave up: an answer retry or text nudge limit spent), with its answer or partial answer, the steps taken, the usage, and the side effects that ran or have an unknown outcome.
 
 ## Approvals
 
@@ -135,6 +135,12 @@ The most steps a run and its sub-agents may take together.
 **Cost cap**:
 The most a run and its sub-agents may spend on model calls together, in US dollars (`max_cost_usd`). Checked before each model call.
 _Avoid_: spend limit (that is F8's per-user and per-period budgets)
+
+**Spend**:
+What a run and its sub-agents have paid for model calls so far, summed from their saved results. A resumed or replayed run counts the same.
+
+**Cost share**:
+What one sub-agent may spend: what its parent had left when the batch started, split evenly among the batch's delegations. Unused share returns to the parent.
 
 ## Process
 
