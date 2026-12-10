@@ -90,7 +90,6 @@ def check_golden(paths, golden, state_version, upgrades):
     )
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#47")
 async def test_U22_changed_effect_paths_need_a_k9_migration(tmp_path, skill_factory):
     from kernel.brain import Pins
     from kernel.version import stamp
