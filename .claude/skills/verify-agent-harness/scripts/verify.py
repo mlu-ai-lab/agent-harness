@@ -664,6 +664,67 @@ def subagents(run_id, variant, opts):
     return r.finish()
 
 
+def replay(run_id, variant, opts):
+    """Record a run, then replay it unchanged and with one change, each in a fresh
+    process, with a model and tools that raise on any call (E2, ADR 0026)."""
+    r = Run(run_id, f"replay.{variant}")
+
+    def step(mode):
+        return r.step(mode, py(str(DRIVE), "replay", variant, str(r.scratch), mode))
+
+    code, rec = step("record")
+    if r.stub or not r.check("record exit 0", code == 0, code) or rec is None:
+        return r.finish()
+    recorded = (rec.get("status") or {}).get("result") or {}
+    r.check(
+        "the recorded run is done",
+        recorded.get("status") == "done" and recorded.get("answer") == "Published.",
+        recorded,
+    )
+    paths = ["agent:0.1/llm:0", "llm:0", "llm:1", "llm:2", "tool:0.0", "tool:1.0"]
+    r.check(
+        "every model and tool result recorded once, at attempt 1",
+        rec.get("recordings")
+        == sorted([p, 1, "tool" if "tool:" in p else "model"] for p in paths),
+        rec.get("recordings"),
+    )
+    executions = Counter((r.scratch / "executions.log").read_text().splitlines())
+    code, same = step("replay")
+    if r.stub or not r.check("replay exit 0", code == 0, code) or same is None:
+        return r.finish()
+    r.check(
+        "the replay gives the recorded result with no live call",
+        same.get("report")
+        == {"result": recorded, "first_divergence": None, "live_calls": 0},
+        same.get("report"),
+    )
+    code, changed = step("change")
+    if r.stub or not r.check("change exit 0", code == 0, code) or changed is None:
+        return r.finish()
+    r.check(
+        "a changed helper prompt stops at the helper's first model call",
+        changed.get("report")
+        == {
+            "result": None,
+            "first_divergence": ["agent:0.1", "llm:0"],
+            "live_calls": 0,
+        },
+        changed.get("report"),
+    )
+    r.check(
+        "neither replay reached the model",
+        (same.get("model_requests"), changed.get("model_requests")) == (0, 0),
+        [same.get("model_requests"), changed.get("model_requests")],
+    )
+    after = Counter((r.scratch / "executions.log").read_text().splitlines())
+    r.check(
+        "no tool or model ran again (publish ran once, at record)",
+        after == executions and after["tool publish"] == 1,
+        dict(after),
+    )
+    return r.finish()
+
+
 def ledger_rows(scratch):
     db = scratch / "harness.sqlite"
     if not db.exists():
@@ -700,6 +761,7 @@ JOURNEYS = {
     "subagents": (["parallel", "stopped", "crash"], subagents),
     "simple": (["plain", "langgraph"], simple("simple", check_simple)),
     "model": (["plain", "langgraph"], simple("model", check_model)),
+    "replay": (["plain", "langgraph"], replay),
     "investigation": (["approve"], investigation),
 }
 
