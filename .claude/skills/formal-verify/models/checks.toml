@@ -45,7 +45,7 @@ about = "the same, with no thread lock: why LangGraphHost needs one"
 constants = { MaxAttempts = 2, Executions = 2, Overlap = true, Fence = false }
 holds = ["TypeOK", "AtMostOnce", "DoneIsFinal"]
 breaks = ["RetryableMeansNothingSent", "BrainSeesLedger", "SingleLiveExecution"]
-finding = "Without a thread lock, two live executions of one step can tell the brain `retryable` after a send, or a result the ledger doesn't keep. LangGraphHost's _Fence closes this; see SKILL.md, Findings."
+finding = "Without a thread lock, two live executions of one step can tell the brain `retryable` after a send, or a result the ledger doesn't keep. LangGraphHost's thread lock (SQLiteThreadHold) closes this; see SKILL.md, Findings."
 
 [[check]]
 name = "outbox"
@@ -142,7 +142,7 @@ edits = [['''/\ ledger' = IF ledger.status = "started"
 
 [[mutant]]
 name = "lock-released-while-running"
-code = "runtimes/langgraph.py _Fence: a lock or lease that a timeout releases while its holder still runs (e.g. a heartbeat lease with no epoch check)"
+code = "ports/postgres.py PostgresThreadHold (or a contract/sqlite.py SQLiteThreadHold replaced by a lease): a lock that the server or a timeout releases while its holder still runs, with no epoch check (#98)"
 check = "ledger-overlap"
 breaks = "RetryableMeansNothingSent"
 edits = [['''    /\ holder = e
@@ -151,7 +151,7 @@ edits = [['''    /\ holder = e
 
 [[mutant]]
 name = "lock-not-checked"
-code = "runtimes/langgraph.py LangGraphHost.resume: read the thread's state and invoke without taking the thread's lock"
+code = "runtimes/langgraph.py LangGraphHost._execution: read the thread's state and invoke without taking the thread's lock"
 check = "ledger-overlap"
 breaks = "SingleLiveExecution"
 edits = [['''    /\ Fence => holder = 0''', '''    /\ TRUE''']]
@@ -204,7 +204,7 @@ edits = [['Key(ev) == <<ev.run,', 'Key(ev) == <<0,']]
 
 [[mutant]]
 name = "segment-advanced-on-return"
-code = "runtimes/langgraph.py _Segments: advance when a call returns instead of when it begins, so the call after a kill reuses the killed segment"
+code = "runtimes/langgraph.py LangGraphHost._start/_resume (SQLiteSegmentStore, PostgresSegmentStore): advance when a call returns instead of when it begins, so the call after a kill reuses the killed segment"
 check = "outbox"
 breaks = "KilledStaysOpen"
 edits = [

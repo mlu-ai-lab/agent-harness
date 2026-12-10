@@ -11,7 +11,7 @@
 (*   ports/postgres.py     PostgresOutboxStore.append/read                 *)
 (*   kernel/events.py      event_key, Events (which kinds carry a segment) *)
 (*   kernel/steps.py       ToolStep/ModelStep/AgentStep write inside steps *)
-(*   runtimes/langgraph.py _Segments, the entrypoint (RUN_STARTED/FINISHED)*)
+(*   SQLiteSegmentStore/PostgresSegmentStore, the entrypoint (RUN_STARTED) *)
 (*   prd.md                C5, invariant 14; ADR 0014                      *)
 (*                                                                         *)
 (* One action = one atomic thing in the code. `append` is two: its         *)
@@ -29,7 +29,7 @@ CONSTANTS
 
 VARIABLES
     cur,       \* the run in progress (Runs + 1 when all have finished)
-    calls,     \* calls made for each run: `_Segments`, advanced as a call begins
+    calls,     \* calls made for each run: the segment store, advanced as a call begins
     seg,       \* the segment of the live call
     live,      \* a start/resume call is running (one per thread, ADR 0012)
     body,      \* the run's own body: writes RUN_STARTED, then RUN_FINISHED
@@ -85,7 +85,7 @@ Init ==
     /\ delivered = <<>>
     /\ cursor = 0
 
-\* start/resume: _Segments gives the call its segment before anything runs,
+\* start/resume: the segment store gives the call its segment before anything runs,
 \* and LangGraphHost's thread lock admits one call at a time.
 Begin ==
     /\ ~live
