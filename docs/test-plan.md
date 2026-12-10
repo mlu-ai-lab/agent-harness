@@ -26,18 +26,18 @@ tests/
   contract/         protected · R*, P*, O*, V*, RR*, M* suites    marker: contract
   arch/             protected · G* dependency rules               marker: arch
   unit/             agent-written, per ticket                     marker: unit
-  live/             real provider calls, nightly from M1          marker: live
+  live/             real provider calls, nightly from M1a         marker: live
 ```
 
 | Marker | Runs | Command |
 |---|---|---|
 | `spec`, `unit`, `arch`, `contract` | Every PR | `uv run pytest -m "not crash and not live"` |
 | `crash` | Every PR (CI) and by Mi locally for kernel/contract tickets | `uv run pytest -m crash` |
-| `live` | Nightly, from M1 | `uv run pytest -m live` |
+| `live` | Nightly, from M1a | `uv run pytest -m live` |
 
 ## 3. Interface first
 
-Tests import the public interface agreed in the M0 grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
+Tests import the public interface agreed in each milestone's grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox) and "Public interface (M1a)" (message parts, model port, prices, structured answers, version stamps, record and replay, cost cap). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
 
 ## 4. Shared fixtures (adapt from `reference/prototype/step8`)
 
@@ -50,7 +50,7 @@ Tests import the public interface agreed in the M0 grilling session: `prd.md` se
 | `crash_sink` | Wraps the event sink to kill right after events are written | `impl/world.py` `CrashAfterEmit` |
 | `stream_checker` | Validates AG-UI events against `ag-ui-protocol` models and checks completeness | `tests/stream_checks.py` |
 | `skill_factory` | Writes skills into trusted and untrusted source folders, with versions | `impl/world.py` `write_skill` |
-| `tmp_stores` | One fresh SQLite file per test, WAL mode (M0), or a per-test Postgres schema (M1+), for checkpoints, ledger, approvals, pins, attempts, events | — |
+| `tmp_stores` | One fresh SQLite file per test, WAL mode (M0), or a per-test Postgres schema (M1b+), for checkpoints, ledger, approvals, pins, attempts, events | — |
 
 ## 5. Catalogue
 
@@ -79,7 +79,7 @@ Tests import the public interface agreed in the M0 grilling session: `prd.md` se
 | U19 | `make_agent` stops at max steps with a stopped result; the run-wide step budget stops a deep acyclic tree | K2, K4 | new |
 | U20 | Agent state round-trips through JSON; a state at least two versions old is upgraded step by step (v1→v2→v3); the kernel never reads the transcript field | K8 | new |
 | U21 | A brain loads its prompt files; the prompt hash changes when a file changes and is identical otherwise | A2 | new |
-| U22 | Golden test: the reference scenario produces exactly the recorded list of effect paths; a change fails unless it ships with a K9 migration | K1, K9 | new |
+| U22 | Golden test: the reference scenario produces exactly the recorded list of effect paths, stored with the brain's state version. A changed list passes only when the brain's state version is higher than the stored one and `upgrades` has a step from it (the K9 migration); otherwise the test fails and names the first changed path (M1a adds the migration rule) | K1, K9 | new |
 | U23 | A final answer returned together with other tool calls: the other calls run first, then the run finishes with that answer and no extra model call; if any of those calls is denied, errors or is `unknown_outcome`, the answer is discarded and the model is called again | A1, K3 | new |
 | U24 | A typed `Decision` is required at resume: an invalid answer is rejected and the approval asked again; effect results that aren't JSON-serialisable are rejected; a non-JSON result after the side effect ran is stored in the ledger as done with an error and never re-run | C2, R1, K1, C1 | new |
 | U25 | A brain can't bypass the pipeline: a custom brain that emits `CallTool` for an approval-gated tool still pauses for approval, and one that emits an unknown tool name gets `invalid_args`, with no change to the brain | K7 | new |
@@ -92,9 +92,15 @@ Tests import the public interface agreed in the M0 grilling session: `prd.md` se
 | U32 | `ModelFailure` ends the agent `failed` with no kernel retry | K5, P1 | new |
 | U33 | `ToolContext.idempotency_key` = sha256 of (thread id, run id, effect path), identical across a retry and a crash replay | C1, inv 6 | new |
 | U34 | Two runs on one thread don't dedupe each other's outbox events; a resume emits AG-UI `runId` `<run_id>.<n>` with a new segment; `RUN_STARTED` is emitted once per segment and `TOOL_CALL_RESULT` once per run | C5 | new |
+| U35 | (M1a) Structured answers: with an output type, `final_answer` carries its JSON schema and a valid answer reaches `Done.answer` as the model's JSON; an invalid answer gets the validation error back and up to `answer_retries` (default 2) retries, then the run ends `failed` with an error naming the limit and the last validation error; a text-only reply gets up to `text_nudges` (default 1) nudges, then fails the same way; both limits are set per agent, in Python and in markdown; with no output type the answer is a string, as in M0 | A3, A1, K2 | new |
+| U36 | (M1a) Version stamps on LangGraph: every agent that starts, sub-agents included, records its stamp; after a pause, a prompt-only change finishes on the old prompt with the stamp unchanged; a model change and a tool schema change each raise `VersionChanged` with the diff, and `accept_new_version=True` continues on the new version and records both stamps; a higher state version without an `upgrades` step raises `VersionChanged` even when accepted, and with one the run resumes | K9, K8 | new |
+| U37 | (M1a) Replay: a recorded run with a tool call, a sub-agent and an approval replays to an identical `AgentResult` with `live_calls == 0`, through a model port and a tool port that raise on any call; each recording is keyed by (thread, run, path, attempt), a path recorded at attempts 1 and 2 replays from attempt 2, and a replayed completed step writes no second recording | E2 | new |
+| U38 | (M1a) Replay with one change: replacing a sub-agent's prompt file reports that sub-agent's first model call as `first_divergence` and serves every earlier effect from the recording; replacing the model reports the first model call; an unchanged replay reports `None`; no replay makes a live call | E2 | new |
+| U39 | (M1a) Cost recording: every model call's `Usage` (input, output, cache read, cache write, `cost_usd`) reaches `ModelResult` and the observer; `AgentResult.usage` sums the run's calls, sub-agents included; checked with a scripted model's fixed usage and a fixed price | K11, P5 | new |
+| U40 | (M1a) Cost cap: when the spend has reached `max_cost_usd`, the run stops before its next model call with `stopped`, error `cost budget spent`, its partial answer, steps and side effects; a parent and two sub-agents share one cap, each child getting what is left when it starts; the tighter of the agent's and the run's cap applies; a model with no price under a cap fails the run; a replay of a capped run stops at the same step with no live call | K11, K4, E2 | new |
 | A1 | Full investigation scenario on the plain runtime: correct answer, one side effect, valid AG-UI stream | K2, K4, A1, C5 | prototype |
 
-### Crash scenarios: `tests/crash/` (M0 on SQLite, M1 on Postgres)
+### Crash scenarios: `tests/crash/` (M0 on SQLite, M1b on Postgres)
 
 **Setup** (same as prototype): investigator fans out to an analyst (reads a skill, two queries), a fixer (approval-gated, irreversible, idempotent external service) and a data-quality tool. An untrusted source offers a tampered copy of the analyst's skill.
 
@@ -109,18 +115,23 @@ Tests import the public interface agreed in the M0 grilling session: `prd.md` se
 | X6 | After a step's events were written, before its result was saved | Step re-runs; UI sees its events once | C5 |
 | X9 | Right after run start, before any effect | Resume reads back the persisted run id; it is never regenerated; ledger and approval scopes are unchanged | inv 6, C1, C2 |
 | X7 (M2) | Kill a worker mid-run while a second worker is idle | The second worker takes the run after the lease expires and finishes it; same result as X0; nothing finished re-runs; no thread is ever held by two workers; spans from both workers share one trace id | S7, R1 |
-| X8 (M1) | Run X1 and X3 with the OpenTelemetry adapter and an in-memory exporter | Replayed completed steps emit no spans; the in-flight step emits a second span with `harness.attempt` = 2; every span of the run, before and after the kill, shares one trace id and has the right parent; a pause for approval leaves no open span | P4 |
+| X8 (M1b) | Run X1 and X3 with the OpenTelemetry adapter and an in-memory exporter | Replayed completed steps emit no spans; the in-flight step emits a second span with `harness.attempt` = 2; every span of the run, before and after the kill, shares one trace id and has the right parent; a pause for approval leaves no open span | P4 |
 
 ### Contract suites: `tests/contract/`
 
 | ID | Suite | Applies to | Milestone |
 |---|---|---|---|
 | R1 | A1 and X0 behaviour identical on every runtime adapter, including parallel sub-agents: same effect paths, answer, side effects, the same multiset of AG-UI events (nothing missing or duplicated) and each agent's own events in the same order; the interleaving of sibling sub-agents and the order of one batch's results are not compared (invariant 4, ADR 0016); pause boundaries are not compared; the parallel sub-agent case passes on SQLite | plain, LangGraph (and any future engine) | M0 |
-| R2 | Full crash catalogue passes | every durable runtime | M0 / M1 |
-| P1 | Conformance per borrowed piece: same input → same kind of output and error | model port, tool schemas, MCP, tracing | M1 |
-| V1 | Upstream tracking: every vendored file has a header and a `vendor.toml` entry; the upstream-diff job flags a changed source path | `vendor.toml`, T5 job | M1 |
+| R2 | Full crash catalogue passes | every durable runtime | M0 / M1b |
+| P1 | Model port conformance, with Pydantic AI's `FunctionModel` (no network): text, a tool call and thinking come back as the same `Msg` shape; provider errors map to `ModelFailure(retryable \| permanent)`; `Usage` carries tokens and cost; `CallLLM.settings["model"]` picks the model; a fallback answers and is named in `ModelResult.model`; strict mode is requested for tools where the provider supports it | `ports/model.py` | M1a |
+| P2 | Tool schemas: the schemas `@tool` generates for fixed sample functions (scalars, optional and default values, a nested model, a list, an enum, a docstring description, a `ToolContext` parameter left out) equal pinned JSON files | `ports/model.tool_schema` through `agents/tools.py` | M1a |
+| P3 | MCP: same input gives the same kind of output and error as the tool port; a server's tool list is pinned at run start | `mcp` adapter | M1b |
+| P4 | Tracing conformance: same input gives the same kind of spans and errors | OpenTelemetry adapter | M1b |
+| P5 | Prices: `price` matches `genai-prices` for fixed usage on a sample of models, cache tokens included; an unknown model gives `None` | `ports/prices.py` | M1a |
+| P6 | Message parts round trip, one case per part type (text with citations, tool call, tool result with nested parts and `is_error`, thinking with signature, image, document): a `Msg` survives JSON storage unchanged, and `Msg` → Pydantic AI messages → `Msg` is unchanged, with the thinking signature byte-identical; a v1 `ToolLoopState` upgrades to v2 parts | `agents/messages.py`, `ports/model.py` | M1a |
+| V1 | Upstream tracking: every vendored file has a header and a `vendor.toml` entry; the upstream-diff job flags a changed source path | `vendor.toml`, T5 job | M1b |
 | RR1 | Run record (spec E1): schema round-trips; outcome equals the ledger's committed side effects; version stamp present | run record export | M3 |
-| O1 | Observers: callbacks arrive in order with effect paths; after a kill mid-step, the re-run's `EffectContext.attempt` is 2 (`RecordingObserver`, M0); an observer or exporter that raises doesn't change the result, retries or checkpoints; a human wait produces `approval.requested` and `approval.resolved` sharing the approval id; the OpenTelemetry adapter's spans carry the GenAI and `harness.*` attributes, and model spans carry them via the span processor (M1) | test observer, OpenTelemetry adapter | M0 / M1 |
+| O1 | Observers: callbacks arrive in order with effect paths; after a kill mid-step, the re-run's `EffectContext.attempt` is 2 (`RecordingObserver`, M0); an observer or exporter that raises doesn't change the result, retries or checkpoints; a human wait produces `approval.requested` and `approval.resolved` sharing the approval id; the OpenTelemetry adapter's spans carry the GenAI and `harness.*` attributes, and model spans carry them via the span processor (M1b) | test observer, OpenTelemetry adapter | M0 / M1b |
 | M1 | Memory provider: write then read; no duplicate after replay; tenant isolation; delete deletes | built-in and every external provider | M3 |
 
 ### Architecture: `tests/arch/`
@@ -132,11 +143,26 @@ Tests import the public interface agreed in the M0 grilling session: `prd.md` se
 | G3 | Nothing imports `reference/` | AGENTS.md |
 | G4 | Only `runtimes/langgraph.py` calls LangGraph `invoke`/`stream` (sync or async), and every call passes `durability="sync"` | R1 |
 
-### Live: `tests/live/` (M1, nightly)
+### Live: `tests/live/` (M1a, nightly)
 
 | ID | Test |
 |---|---|
-| L1 | One real call per configured provider through the model port: text, a tool call, usage returned. Starts with local Ollama (runs on Mi's machine: `doppler run -- uv run pytest -m live`); hosted providers join when configured |
+| L1 | One real call per configured provider through `PydanticAIModel`: text, a tool call, `Usage` with a cost, and a thinking round trip (the signed thinking part sent back on the next call is accepted). Starts with Claude on Vertex AI, using Google Application Default Credentials and no key file: `doppler run -- uv run pytest -m live` on Mi's machine, nightly in CI once CI has a Google identity. The same run then replays from its recording with zero live calls (M1a done). Ollama joins later |
+
+### M1a owning areas
+
+Each M1a test ID belongs to exactly one area of the draft M1a tickets; T0 comes first and blocks them all.
+
+| Area | Test IDs |
+|---|---|
+| (a) Message parts and round trip (first ticket after T0) | P6 |
+| (b) Model port on Claude via Vertex, and prices | P1, P5 |
+| (c) `@tool` schemas from Pydantic AI | P2 |
+| (d) Structured answers | U35 |
+| (e) Version stamps | U36, U22 |
+| (f) Record and replay | U37, U38 |
+| (g) Cost recording and cap | U39, U40 |
+| (h) Live checks | L1 |
 
 ### Adversarial checklist (use when adding tests for any milestone)
 
@@ -151,7 +177,8 @@ For every guarantee, ask how each of these could break it, and add an outer test
 | Untrusted content | Can a skill, memory entry, tool result or MCP annotation grant a tool or override a trusted source? | U11, U14 |
 | A missing safeguard | What if an extension the agent needs isn't loaded? | U16 |
 | Ordering and concurrency | Does any result depend on which parallel step finished first? | U1 (property-based), X0 |
-| Something changing mid-run | What if a skill, prompt or config changes while a run is paused? | X5, U12 |
+| Something changing mid-run | What if a skill, prompt, model, tool or config changes while a run is paused? | X5, U12, U36 |
+| Runaway spend | Can a loop or a tree of sub-agents spend past the cap? | U40 |
 | Watchers that act | Can tracing or eval code change what the agent does, or break a run when it fails? | O1 |
 | A dead worker | What if the process running a run dies and nobody restarts it by hand? | X7 |
 
@@ -167,11 +194,12 @@ For every guarantee, ask how each of these could break it, and add an outer test
 - **Mutation testing** on `kernel/` and `contract/` after M0 (e.g. `mutmut`), to check the tests actually catch broken logic.
 - **New crash scenarios** for each new guarantee (memory writes in M3, cancellation in M2).
 - **Standing check on the 'own the loop' decision:** re-run `reference/spikes/pydantic_ai_trunk` on major Pydantic AI releases (Temporal and DBOS). It is reference code, not part of CI.
-- **M1:** P3 an MCP server's tool list is pinned at run start (a tool added mid-run is unavailable until the next run) and per-user credentials come from the run context; K9 every run records its version stamp, and a paused run started on an older version is never silently switched; K6 the run context reaches every port; A3 an invalid final answer is sent back as a retry.
+- **M1a:** in the catalogue above (U22, U35–U40, P1, P2, P5, P6, L1).
+- **M1b:** P3 an MCP server's tool list is pinned at run start (a tool added mid-run is unavailable until the next run) and per-user credentials come from the run context; K6 the run context reaches every port; per-user and per-tenant budgets (F8); the crash suite and X8 on Postgres.
 - **M2 server:** a client reconnecting with `Last-Event-ID` receives every later event exactly once (S1); a cancel or timeout during tool calls leaves no open call in the transcript (K10); start, approve, cancel, send new input and resume a run over HTTP (S1, S2, K10); cancelling during an irreversible call gives `unknown_outcome`; one tenant never sees another's runs (S3); per-user tokens never appear in the model context (S4); a schedule starts a run (S5); feedback attaches to a run id (E4).
 - **M3 features** (F2–F10, A4, P7): their tests are added to this catalogue in the M3 grilling session, before its T0. The same applies to any Later component when it is scheduled.
 - **Eval building blocks** get tests in their milestone:
-  - E2 (M1): replaying a recorded run gives an identical result with zero live model or tool calls; replay from step k re-runs only steps after k; replay with one change reports the first divergent effect.
+  - E2 (M1a): U37 and U38. E2 (M3): replay from step k re-runs only steps after k; a production run promoted to an eval case replays in E3.
   - E3 (M3): an eval trial never reaches a real side-effect tool; two trials of one case share no state; pass@k and pass^k computed correctly on a fixed set of outcomes.
   - E5 (M3): code graders on known run records; every score carries the grader and judge versions; a rubric judge's calls appear as effects in the trace.
   - Later: E6 adapters pass the same `Scorer` conformance test; E7 simulated approvers go through C2 like real ones.

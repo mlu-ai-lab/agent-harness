@@ -2,13 +2,15 @@
 
 Every step says exactly what to type (**Terminal** = your Mac terminal or an Orca terminal tab, in the repo root) or where to click (**Orca**). Where `docs/workflow.html` differs, this file wins.
 
-Roles: **Pi** implements (Orca's default agent) · **Claude Code** grills, writes tickets, reviews, and (from M1) coordinates · **Codex** writes each milestone's acceptance tests (T0) · **OpenCode** gives kernel and contract PRs a second review on a third model family (OpenCode Go) · **you** own the spec and merge.
+Roles (from M1a, ADR 0030): a **coordinator** (Claude Code) starts a **worker** (Claude Code in poteto mode) per unblocked ticket, sends difficult tickets to an **arena** (Claude Opus and GPT-6.2-Sol build, Gemini 4 Neon judges) and merges code PRs when every check is green · **Claude Code** in the main workspace grills with you and writes the spec PR and tickets · **Codex** writes each milestone's acceptance tests (T0) · **you** merge every spec PR. `AGENTS.md` has the full table.
 
 `scripts/prompt.sh` prints any prompt from `docs/prompts/` with its placeholders filled in; `| pbcopy` puts it on your clipboard to paste.
 
 ---
 
 ## Part A · One-time setup
+
+A6–A9 also set up Pi and OpenCode, which M0 used. From M1a only the Claude and Codex rows matter.
 
 **A1. Replace the CODEOWNERS placeholder**
 Terminal:
@@ -74,7 +76,7 @@ Update Orca only between milestones; it ships almost daily.
 
 ---
 
-## Part B · Start a milestone (repeat for M0, M1, M2, M3)
+## Part B · Start a milestone (repeat for M0, M1a, M1b, M2, M3)
 
 **B1. Open Claude Code in the main worktree**
 Orca: sidebar → the **main** worktree of agent-harness → **Cmd-T** → agent picker → **Claude** (Pi is the default, so pick Claude on purpose).
@@ -90,8 +92,8 @@ Review the change, then Terminal: `git commit -am "Pocock skills setup" && git p
 Terminal: `scripts/prompt.sh milestone-start 1 M=M0 | pbcopy` → paste into Claude Code.
 Answer its questions one at a time (each comes with a suggested answer). It ends with the public interfaces fixed.
 
-**B4. Apply spec changes yourself**
-If the grilling lists spec changes: edit `prd.md` / `docs/test-plan.md` in your editor, then Terminal: `git commit -am "M0 spec updates" && git push`
+**B4. Review and merge the spec PR**
+The grilling ends with one spec PR (ADR 0028): `prd.md`, `docs/test-plan.md`, ADRs and `GLOSSARY.md`, with a plain-English line per decision on top. Read it, add notes in Orca's diff view if needed, then Terminal: `gh pr merge <pr-number> --squash --delete-branch`. Spec PRs are never auto-merged.
 
 **B5. Create the tickets**
 Terminal: `scripts/prompt.sh milestone-start 2 M=M0 | pbcopy` → paste into Claude Code.
@@ -124,56 +126,32 @@ Terminal: `gh pr merge <pr-number> --squash --delete-branch`
 
 ---
 
-## Part D · Each ticket (one at a time in M0)
+## Part D · Each ticket: the coordinator runs it (from M1a)
 
-**D1. Pick the next unblocked ticket**
-Terminal: `gh issue list --label M0 --state open` → choose one whose blockers are all closed (`gh issue view <n>` shows them).
+**D0. Turn on orchestration** (once)
+Orca: **Orca → Settings** → **Experimental** → turn on **Orchestration**. Check with Terminal: `orca status --json`.
 
-**Shortcut for all of Part D:** `scripts/start-ticket.sh <n> <slug>` (D2), `scripts/review.sh <n>` (D4 and D6), `scripts/finish-ticket.sh <n>` (D7).
+**D1. Start the coordinator**
+Orca: main workspace → **Cmd-T** → **Claude**. Terminal: `scripts/prompt.sh coordinator M=M1a | pbcopy` → paste.
 
-**D2. Pi implements** (replace `12` and the slug). Pi invokes skills as `/skill:<name>`; a bare `/name` is a prompt template in Pi.
-Terminal:
-```bash
-orca worktree create --name issue-12-batch-runner --agent pi --setup run \
-  --prompt "/skill:implement #12. Follow AGENTS.md. Test first; open a PR when CI is green; don't merge." --json
-```
-If the ticket says **Model: gpt-6.1-sol** (kernel/contract tickets, or any ticket that failed review twice): once Pi starts, switch it to `gpt-6.1-sol` (Pi's `/model`, or check `pi --help`).
+**D2. What it does for each ticket**
+1. It starts a worker as soon as every GitHub issue blocking the ticket is closed, several in parallel.
+2. It reserves an ADR number for the worker at dispatch. A worker whose number is taken at rebase takes the next free one.
+3. The worker is Claude Code in poteto mode, in its own Orca workspace `issue-<n>-<slug>`. It writes the failing test first, then the code, runs `just check`, `just verify` and `just formal`, and opens a PR that names the agent.
+4. A difficult ticket goes to an arena: Claude Opus (Agent tool) and GPT-6.2-Sol (`codex -m gpt-6.2-sol`) each build it, and Gemini 4 Neon (XHigh) judges through `agy` (skill `arena-gemini-judge`). The winner's branch becomes the PR.
+5. When every required check is green, it merges the code PR and deletes the workspace. The third-party "Graphify Formal Verification" check never blocks (ADR 0031).
+6. Each open edge in a new ADR becomes a GitHub issue.
 
-**D3. Wait for the PR**
-Orca: the worktree shows Pi's progress and a CI chip once the PR is open. Terminal: `gh pr list` to get the PR number.
-
-**D4. Claude Code reviews in the same worktree**
-Orca: click **issue-12-batch-runner** → **Cmd-T** → agent picker → **Claude**.
-Terminal: `scripts/prompt.sh review n=<pr-number> issue=12 | pbcopy` → paste into Claude Code. It posts one PR comment ending in "approve" or a list of blockers.
-
-**D5. If there are blockers: send them to Pi**
-Orca: in the worktree's diff view, add the blockers as notes on the lines → **Send Review Notes to Agent** → choose Pi's session. When Pi has pushed fixes, repeat D4.
-
-**D6. Kernel or contract ticket: second review by OpenCode**
-Orca: same worktree → **Cmd-T** → **OpenCode** → check `/models` shows DeepSeek V4 Pro, variant high (not GPT, not Claude) → paste the same review prompt.
-If Pi is stuck on a ticket: same worktree → **Cmd-T** → **OpenCode** → `/models` → **GPT 6 Luna (OpenCode Go)**, variant medium → paste the `/implement` prompt from D2. Use Go, not ChatGPT: Pi and Codex share the ChatGPT limit. Before starting any ticket, glance at Orca's usage panel (Codex bar = Pi + Codex; Claude bar = reviews); Go usage is in the OpenCode Console.
-
-**D7. Merge**
-When the review approves and CI plus the crash suite are green:
-Terminal: `gh pr merge <pr-number> --squash --delete-branch`
-Then delete the worktree in Orca (right-click → delete). Back to D1.
+**D3. What you do**
+Answer its decision gates (questions the spec doesn't settle). Merge spec PRs yourself. Never run `orca orchestration reset` while it's running.
 
 ---
 
 ## Part E · End of a milestone
 
-**E1.** Orca: main worktree → Claude Code → `/retro`, then `/improve-codebase-architecture`.
-**E2.** Apply agreed spec changes yourself (B4); record decisions as ADRs in `docs/adr/`.
+**E1.** Orca: main workspace → Claude Code → `/retro`, then `/improve-codebase-architecture`. Both go in `docs/retro/<milestone>.md` (ADR 0029). M0's is in progress: `docs/retro/m0.md`.
+**E2.** Agreed spec changes go in a spec PR (B4); decisions become ADRs in `docs/adr/`.
 **E3.** Check the milestone's "Done when" in `prd.md` section 9. Then Part B for the next milestone.
-
----
-
-## Part F · From M1: a coordinator runs Part D for you
-
-**F0.** Orca: **Orca → Settings** → **Experimental** → turn on **Orchestration**. Check with Terminal: `orca status --json`.
-**F1.** Orca: main worktree → **Cmd-T** → **Claude**.
-**F2.** Terminal: `scripts/prompt.sh coordinator M=M1 | pbcopy` → paste. It starts Pi workers for ready tickets, sends each PR to a Claude Code review, loops fixes up to twice, and opens decision gates for you.
-**F3.** You still review and merge every PR (D7). Never run `orca orchestration reset` while it's running.
 
 ---
 
@@ -184,5 +162,5 @@ Then delete the worktree in Orca (right-click → delete). Back to D1.
 | A new worktree has no `.venv` or Doppler link | In it: `uv sync && doppler setup`; check `orca.yaml` is committed and A4 shows the `orca.yaml` script |
 | Orca commands in a prompt don't exist | Orca renamed them; run `orca skills get orchestration --full` for this version's names |
 | A crash-suite test fails | Claude Code in that worktree: `/diagnosing-bugs`; never weaken the test |
-| An agent changed a protected test or the spec | Don't merge; CODEOWNERS should already require your review |
+| An agent changed a protected test without your approval on the ticket, or the spec outside a spec PR | Don't merge; CODEOWNERS should already require your review |
 | A question the spec doesn't answer | Stop the ticket; decide, edit the spec (B4), then continue |

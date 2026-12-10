@@ -73,3 +73,66 @@ _Avoid_: interrupt (that is the AG-UI event that announces a pause)
 **Unknown outcome**:
 A side effect that may or may not have happened. Never retried blindly; reconciled instead.
 _Avoid_: timeout (a timeout after sending is one cause of it)
+
+## Models and messages
+
+**Message part**:
+One typed piece of a message: text with citations, tool call, tool result, thinking with signature, image or document. The stored transcript is a list of messages made of parts.
+_Avoid_: content block (the provider's word), chunk
+
+**Output type**:
+The Pydantic model an agent's final answer must match. Without one, the answer is a string.
+_Avoid_: response format, schema (when you mean the type)
+
+**Answer retry**:
+Another model turn after a final answer failed validation, with the validation error sent back.
+
+**Text nudge**:
+A message sent after a reply with text and no tool call, asking the model to call `final_answer`.
+_Avoid_: retry (an answer retry follows an invalid answer, a nudge follows no answer)
+
+**Usage**:
+The tokens one model call used (input, output, cache read, cache write) and what it cost in US dollars.
+
+## Versions and replay
+
+**Version stamp**:
+What one agent in a run ran on, recorded at run start: agent, prompt hash, model, tool schema hashes, skill versions and state version.
+_Avoid_: version (alone), pin (a pin fixes skill reads; a stamp records everything)
+
+**Version change**:
+A difference between a run's recorded stamp and the current code when the run continues. A model or tool change stops the run unless the caller accepts it; a prompt change doesn't, because the run keeps its prompt.
+
+**Recording**:
+One model or tool result of a run, stored by thread, run, effect path and attempt, with a hash of its request.
+_Avoid_: trace (traces are for watching, recordings are for replay), cassette
+
+**Replay**:
+Running a recorded run again from its recordings, with no live model or tool calls.
+
+**First divergence**:
+The effect path where a replay with one change first asks for something the recording doesn't hold. The replay stops there.
+
+## Budgets
+
+**Step budget**:
+The most steps a run and its sub-agents may take together.
+
+**Cost cap**:
+The most a run and its sub-agents may spend on model calls together, in US dollars (`max_cost_usd`). Checked before each model call.
+_Avoid_: spend limit (that is F8's per-user and per-period budgets)
+
+## Process
+
+**Spec PR**:
+The one pull request per grilling that changes the spec, the test plan and the ADRs. Mi merges it; it is never auto-merged.
+
+**Coordinator**:
+The Claude Code bot that starts a worker per unblocked ticket and merges code PRs when every check is green.
+
+**Worker**:
+A Claude Code session in poteto mode that implements one ticket in its own Orca workspace.
+
+**Arena**:
+Two candidate implementations of one difficult ticket, by Claude Opus and GPT-6.2-Sol, judged by Gemini 4 Neon.
+_Avoid_: bake-off (a one-off comparison of libraries)

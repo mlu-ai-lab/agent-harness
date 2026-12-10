@@ -1,61 +1,59 @@
 # Agent Harness
 
-Rules for every coding agent working in this repo (Claude Code, Codex, Pi, others).
+Rules for every coding agent working in this repo (Claude Code, Codex, others).
 
 The spec is `prd.md`. Read sections 0–5 before any task. Each GitHub ticket names the spec IDs (K1, C2, …) it implements.
 
 ## Rules
 - The invariants in spec section 4 are binding. If a task seems to need breaking one, stop and ask.
-- Never edit `prd.md` or `docs/test-plan.md`. Propose changes in the conversation; Mi edits them.
+- Change `prd.md` and `docs/test-plan.md` only in a spec PR: one per grilling, with a plain-English summary of each decision on top. Mi reviews and merges every spec PR; it is never auto-merged (ADR 0028).
 - `reference/` (the prototype and spikes) is read-only reference. Read it for how things were solved; never import from it or copy its structure.
 - Test plan: `docs/test-plan.md`. Each ticket names the test IDs it must turn green.
 - Never delete, skip or weaken tests in `tests/spec/`, `tests/crash/`, `tests/contract/` or `tests/arch/`, or eval cases and scorers in `evals/`. The only allowed change is removing an `xfail` marker once the test passes. Changes need Mi's approval.
 - Your own tests go in `tests/unit/`. Test first: write the failing test, then the code.
 - No test hooks in production code; inject crashes through test doubles.
-- One ticket = one worktree = one PR = one agent. Don't work on other tickets' code.
+- One ticket = one Orca workspace = one PR = one worker. Don't work on other tickets' code.
+- Every ticket runs `just check`, `just verify` and `just formal` before its PR, and its PR says what each showed.
 - Say which agent wrote the code in the PR description.
 - When asked to review, report findings only; don't edit.
 - Anything that talks to an external service, API or format is a pinned dependency behind a port; never copy it.
 - Vendored or adapted code: only stable logic. A header naming source, version and licence; an entry in `vendor.toml`; the notice in `THIRD_PARTY_NOTICES`.
 - A dependency bump touches only the adapter module that imports it, and must pass the conformance tests (`tests/contract/`) and the crash suite.
 - Tracing and eval code only watch (invariant 18): go through the `Observer` protocol; never import OpenTelemetry outside its one observer module. Eval cases and scorers live in `evals/<agent>/`; metric libraries are optional extras imported only in their adapter.
-- New decisions: record them as ADRs, one line of reason each.
+- New decisions: record them as ADRs, one line of reason each, and new terms in `GLOSSARY.md`. Use the ADR number the coordinator reserved for your ticket; if it is taken when you rebase, take the next free one. Open each ADR's open edges as GitHub issues (ADR 0030).
 
 ## Roles
 | Agent | Does | Never |
 |---|---|---|
-| **Pi** | Implements tickets: test first, then code, then opens a PR (Pocock's `/implement` and `/tdd`, installed for Pi) | Merge; run unattended outside a sandbox (Pi has no permission prompts) |
-| **Claude Code** | Grilling and tickets with Mi in the main worktree; reviews every implementation PR (report only); from M1 the Orca coordinator | Edit code in a ticket it reviews; merge |
-| **Codex** | Writes T0 (the acceptance tests) once per milestone, so tests, code and review come from three different agents | Implement production logic |
-| **OpenCode** | Second reviewer on kernel and contract PRs (report only), on OpenCode Go with DeepSeek V4 Pro (a third model family); backup implementer on OpenCode Go's GPT 6 Luna when Pi is stuck or the ChatGPT limit is used up (Go has its own budget) | Edit code in a ticket it reviews; merge |
-| **Mi** | Owns `prd.md`, `docs/test-plan.md`, `evals/` and the protected tests; reviews and merges every PR | — |
+| **Coordinator** (Claude Code) | Starts a worker for every ticket whose GitHub blockers are closed, in parallel; reserves an ADR number per worker; sends difficult tickets to an arena; merges a code PR when every check is green | Write code; merge a spec PR |
+| **Worker** (Claude Code, poteto mode) | Implements one ticket in its own Orca workspace: test first, then code, then `just check`, `just verify`, `just formal`, then a PR | Work on another ticket's code; merge |
+| **Arena** | Two players build one difficult ticket each (Claude Opus through the Agent tool, GPT-6.2-Sol through `codex -m gpt-6.2-sol`); Gemini 4 Neon (XHigh) judges through the Antigravity CLI (`agy`, skill `arena-gemini-judge`) | Let the judge's vendor also be a player; let every player be Claude |
+| **Claude Code** (main workspace) | Grilling with Mi, the spec PR, tickets; reviews when asked (report only) | Edit code in a ticket it reviews |
+| **Codex** | Writes T0 (the acceptance tests) once per milestone, so tests and code come from different agents | Implement production logic |
+| **Mi** | Owns `prd.md`, `docs/test-plan.md`, `evals/` and the protected tests; merges every spec PR | — |
 
-Prompts for each role are in `docs/prompts/`.
+Pi and OpenCode, M0's implementer and second reviewer, are out of the loop since M1a (ADR 0030). Prompts for each role are in `docs/prompts/`.
 
 ## Models
 | Agent | Role | Model | Effort |
 |---|---|---|---|
-| Claude Code | Grilling, tickets, reviews | Opus (`--model opus`, currently 5.5) | high |
-| Pi | Implements | `openai-codex/gpt-6-luna` | medium |
-| Pi (escalation) | Kernel and contract tickets, and any ticket that failed review twice; the ticket carries `Model: gpt-6.1-sol` | `openai-codex/gpt-6.1-sol` (Ctrl+P in Pi) | medium |
+| Claude Code | Coordinator, workers, grilling, spec PR | Opus 5.5 (`--model opus`) | high |
+| Claude Code | Arena player | Opus 5.5 (Agent tool) | high |
+| Codex | Arena player | `gpt-6.2-sol` (`codex -m gpt-6.2-sol`) | high |
+| Antigravity | Arena judge | Gemini 4 Neon (XHigh) (`agy --model "Gemini 4 Neon (XHigh)"`) | XHigh |
 | Codex | T0 acceptance tests | `gpt-6.1-sol` | medium |
-| OpenCode | Second review of kernel and contract PRs | DeepSeek V4 Pro on OpenCode Go (challenger: GLM-5.3) | high |
-| OpenCode (backup) | Implements when Pi is stuck or the ChatGPT limit is used up | GPT 6 Luna on OpenCode Go (not ChatGPT: Pi and Codex share that limit) | medium |
 
-- Effort is high only for reviewing and planning; for writing code, more effort doesn't add care. Raise effort or switch models as a retry, not as a default.
-- Never use the "Muse Spark Contributor" models on OpenCode Go: they train on requests.
-- Before every OpenCode review, check the bottom bar shows the review model and "high"; it starts on the last model used.
+- The per-role models live in `~/.claude/rules/pstack-models.md` (written by `/setup-pstack`); this table records them. Raise effort or switch models as a retry, not as a default.
 
 ## Working in Orca
-- One GitHub issue = one Orca worktree, named `issue-<n>-<slug>`. Create it from the issue.
-- Orca's default agent is Pi: a worktree created without `--agent` starts Pi. Grilling, tickets and reviews must pick Claude explicitly.
+- One GitHub issue = one Orca workspace, named `issue-<n>-<slug>`. The coordinator creates it from the issue and starts Claude Code in it explicitly.
 - Keep Orca on one version during a milestone; update only between milestones.
-- Pocock's skills are installed globally (`-g`) for Pi, Codex and Claude Code; OpenCode reads the shared copy in `~/.agents/skills`.
-- OpenCode asks before reading `*.env.*` files. From M1 (when `worktree-db.sh` writes `.env.test`), allow `.env.test` in OpenCode's project config, or an unattended OpenCode run stalls.
-- Every new worktree runs `scripts.setup` from `orca.yaml`: `just setup` and `doppler setup` (reads `doppler.yaml`; skipped with a note when `doppler` isn't installed); from M1 also `./scripts/worktree-db.sh`, which writes `TEST_DATABASE_URL` to `.env.test`.
-- Secrets come only from Doppler: run anything that needs keys as `doppler run -- <command>`. Never write keys to files. M0 needs none (scripted models).
+- Pocock's skills are installed globally (`-g`) for Claude Code and Codex.
+- Every new workspace runs `scripts.setup` from `orca.yaml`: `just setup` and `doppler setup` (reads `doppler.yaml`; skipped with a note when `doppler` isn't installed); from M1b also `./scripts/worktree-db.sh`, which writes `TEST_DATABASE_URL` to `.env.test`.
+- Secrets come only from Doppler: run anything that needs keys as `doppler run -- <command>`. Never write keys to files. Claude on Vertex (M1a) needs no key: it uses Google Application Default Credentials.
 - GitHub issues are the only dependency graph. Start a ticket only when every issue blocking it is closed.
-- Orchestration (from M1): a worker reports `worker_done` exactly once, even on failure, with its task and dispatch ids; questions the spec doesn't settle go to Mi as a decision gate; nobody runs `orca orchestration reset` while a coordinator is active.
+- Orchestration: a worker reports `worker_done` exactly once, even on failure, with its task and dispatch ids; questions the spec doesn't settle go to Mi as a decision gate; nobody runs `orca orchestration reset` while a coordinator is active.
+- Merging: the coordinator merges a code PR when every required check is green. The third-party "Graphify Formal Verification" check is not part of CI and never blocks a merge (ADR 0031). Spec PRs wait for Mi.
 - Review notes from Mi arrive as one bundled prompt from Orca's diff annotations: address each note, then reply with what changed.
 
 ## Layout
@@ -69,7 +67,8 @@ Run everything through `just` (recipes in `justfile`; each calls its tool via `u
 - Crash suite: `just crash` (crash-marked tests in `tests/crash`, `tests/contract`, `tests/unit`; required before any PR merges)
 - End to end: `just verify` (the verify-agent-harness skill drives every journey)
 - Everything CI runs: `just check` (lint, format check, type check, fast suites, crash suite)
-- Live provider checks (nightly, from M1): `uv run pytest -m live`
+- Model checking: `just formal` (the formal-verify skill: TLA+ models of the ledger and outbox)
+- Live provider checks (nightly, from M1a): `doppler run -- uv run pytest -m live`
 
 ## Agent skills
 
