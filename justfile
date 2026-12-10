@@ -72,6 +72,18 @@ postgres:
     @until docker exec harness-postgres pg_isready -h 127.0.0.1 -U harness -d harness >/dev/null 2>&1; do sleep 0.2; done
     @echo "export TEST_DATABASE_URL=postgresql://harness:harness@localhost:{{postgres_port}}/harness"
 
+# The pinned images in docker/langfuse/compose.yaml, on 127.0.0.1 only (P4, ADR 0047). With
+# LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY in the environment (`doppler run -- just
+# langfuse`) the first start makes a project with them; otherwise make one in the UI.
+# `ports.otel.otlp_tracer_provider()` reads the variables this prints; the header is
+# computed in your shell from those keys, never written to a file.
+# Self-hosted Langfuse in Docker for development traces; prints the OTLP/HTTP exports
+langfuse:
+    docker compose -f docker/langfuse/compose.yaml up -d --wait
+    @echo "# Langfuse UI: http://localhost:${LANGFUSE_PORT:-3000}"
+    @echo "export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:${LANGFUSE_PORT:-3000}/api/public/otel"
+    @echo 'export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic%20$(printf %s "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" | base64 | tr -d "\n")"'
+
 # Everything CI runs
 check: lint fmt-check typecheck test crash
 
