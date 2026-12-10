@@ -16,6 +16,7 @@ from contract.pinning import Pinner
 from contract.runs import Stamped, StampLog
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins
+from kernel.context import CredentialResolver, RunContext
 from kernel.events import Events, Keep
 from kernel.ids import RunScope
 from kernel.observer import Observer, Observers
@@ -62,6 +63,7 @@ class HostBase:
         observers: Sequence[Observer],
         keep: Keep | None = None,
         versions: StampLog | None = None,
+        credentials: CredentialResolver | None = None,
     ):
         if pinner is None and any(
             agent.brain.skills for agent in registry.agents.values()
@@ -72,6 +74,7 @@ class HostBase:
         self.tools = tools
         self.pinner = pinner
         self.attempts = attempts
+        self.credentials = credentials  # what `ToolContext.secret` asks (K6)
         self.observers = Observers(observers)
         self.events = Events(sink, keep)
         self.versions = versions or MemoryStamps()
@@ -150,7 +153,7 @@ class HostBase:
         """`body` as this host's step at `scope`, saved where the host saves steps."""
         raise NotImplementedError
 
-    def _runtime(self, agent: Agent, scope: RunScope) -> Runtime:
+    def _runtime(self, agent: Agent, scope: RunScope, context: RunContext) -> Runtime:
         raise NotImplementedError
 
     async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
@@ -158,13 +161,23 @@ class HostBase:
 
 
 class AgentRuntime:
-    """One agent's step bodies under `scope.path`, through its extensions."""
+    """One agent's step bodies under `scope.path`, through its extensions, acting
+    under the run's `context`, which its sub-agents inherit (K6)."""
 
-    def __init__(self, host: HostBase, agent: Agent, scope: RunScope):
-        self.scope = scope
+    def __init__(
+        self, host: HostBase, agent: Agent, scope: RunScope, context: RunContext
+    ):
+        self.scope, self.context = scope, context
         self.specs = {tool.name: tool for tool in agent.brain.tools}
         self.model = ModelStep(
             host.model, agent.extensions, host.observers, host.events, agent.brain
         )
-        self.tools = ToolStep(host.tools, agent.extensions, host.observers, host.events)
+        self.tools = ToolStep(
+            host.tools,
+            agent.extensions,
+            host.observers,
+            host.events,
+            context=context,
+            credentials=host.credentials,
+        )
         self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)

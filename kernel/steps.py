@@ -22,6 +22,7 @@ from pydantic import JsonValue
 
 from kernel.agent import Agent, DelegationError, FailClosed, Registry, run_agent
 from kernel.brain import Brain, Pins
+from kernel.context import CredentialMissing, CredentialResolver, RunContext
 from kernel.effects import (
     AgentResult,
     AskHuman,
@@ -102,16 +103,24 @@ class ModelStep:
 
 
 class ToolStep:
+    """A tool call through the pipeline, for one run: each call's `ToolContext`
+    carries the run's `context` and asks `credentials` for secrets (K6)."""
+
     def __init__(
         self,
         tools: ToolPort,
         extensions: Sequence[Extension],
         observers: Observers | None = None,
         events: Events | None = None,
+        *,
+        context: RunContext | None = None,
+        credentials: CredentialResolver | None = None,
     ):
         self.tools = Pipeline(list(extensions)).wrap_tools(_Boundary(tools))
         self.observers = observers or Observers()
         self.events = events or Events(None)
+        self.context = context or RunContext()
+        self.credentials = credentials
 
     async def run(
         self, effect: CallTool, scope: RunScope, spec: ToolSpec, attempt: int
@@ -124,6 +133,8 @@ class ToolStep:
             idempotency_key=idempotency_key(scope),
             attempt=attempt,
             spec=spec,
+            run_context=self.context,
+            credentials=self.credentials,
         )
         try:
             value = await self.tools.run(effect.call, ctx)
@@ -173,6 +184,10 @@ class _Boundary(ToolPort):
             # The request may have been sent (K5).
             kind = "retryable" if read else "unknown_outcome"
             raise ToolFailure(kind, "tool timed out") from None
+        except CredentialMissing as missing:
+            # Retrying won't create a credential; the message names the handle
+            # and the name, never a value (K6).
+            raise ToolFailure("permanent", str(missing)) from None
         except Exception as exc:
             kind = "permanent" if read else "unknown_outcome"
             raise ToolFailure(kind, f"tool raised {type(exc).__name__}: {exc}") from exc
@@ -186,17 +201,18 @@ class AgentStep:
     """An agent's run at a path: pin and version steps, own context, budget share,
     result mapping.
 
-    The host supplies only what is engine-specific: `runtime(agent, scope)` builds
-    the Runtime whose steps live under `scope.path`, `pin(scope, skills)` runs
-    the durable pin step at `scope` (C3), and `version(scope, first)` the durable
-    version step at `scope`, saving what `first()` returns (K9).
+    The host supplies only what is engine-specific: `runtime(agent, scope,
+    context)` builds the Runtime whose steps live under `scope.path`, acting for
+    the run's context, `pin(scope, skills)` runs the durable pin step at `scope`
+    (C3), and `version(scope, first)` the durable version step at `scope`,
+    saving what `first()` returns (K9).
     """
 
     def __init__(
         self,
         registry: Registry,
         *,
-        runtime: Callable[[Agent, RunScope], Runtime],
+        runtime: Callable[[Agent, RunScope, RunContext], Runtime],
         pin: Callable[[RunScope, Sequence[str]], Awaitable[Pins]],
         version: Callable[[RunScope, Callable[[], Started]], Awaitable[Started]],
         validator: ArgsValidator | None = None,
@@ -219,10 +235,12 @@ class AgentStep:
         scope: RunScope,
         budget: int,
         cost: Decimal | None = None,
+        context: RunContext | None = None,
     ) -> AgentResult:
         """Run `agent` on `task` at `scope.path`: pin, stamp, then its own loop.
 
-        `cost` is the run's cost cap, or a child's share of it. A run that isn't
+        `cost` is the run's cost cap, or a child's share of it. `context` is the
+        run's context, the same for every agent in the run (K6). A run that isn't
         done lists the side effects that ran or are unknown under `scope.path`,
         the root's too: the caller must see which irreversible actions already
         ran (K4, ADR 0027, ADR 0040).
@@ -234,7 +252,7 @@ class AgentStep:
         result = await run_agent(
             agent,
             first.state,
-            self.runtime(agent, scope),
+            self.runtime(agent, scope, context or RunContext()),
             budget=budget,
             cost=cost,
             validator=self.validator,
@@ -247,9 +265,17 @@ class AgentStep:
         return result.model_copy(update={"side_effects": listed})
 
     async def run(
-        self, effect: RunAgent, scope: RunScope, attempt: int, *, segment: int = 0
+        self,
+        effect: RunAgent,
+        scope: RunScope,
+        attempt: int,
+        *,
+        segment: int = 0,
+        context: RunContext | None = None,
     ) -> EffectResult:
         """The sub-agent step at `scope` (the parent's path plus the effect id).
+
+        The child acts under its parent's `context`, unchanged (K6).
 
         `segment` is the run's current segment: the step announces the sub-agent
         once per segment it runs in, and its end once (C5). A host whose step is
@@ -271,7 +297,7 @@ class AgentStep:
             )
         else:
             result = await self.start(
-                agent, effect.task, scope, effect.budget, effect.cost
+                agent, effect.task, scope, effect.budget, effect.cost, context
             )
         reported = outcome(effect.effect_id, result, result.side_effects)
         self.events.subagent_ended(scope, reported)

@@ -1,9 +1,9 @@
 """The kernel loop run durably on LangGraph's functional API with SQLite (R1).
 
 The only module that imports LangGraph (invariant 1). The run is one entrypoint
-whose input (thread, run id, agent, task, cost cap) is the first checkpoint.
-Every step is its own `@task`, named by its effect path and called in the
-kernel's listed order: model and tool calls, sub-agents (invariant 5), each
+whose input (thread, run id, agent, task, cost cap, run context) is the first
+checkpoint. Every step is its own `@task`, named by its effect path and called
+in the kernel's listed order: model and tool calls, sub-agents (invariant 5), each
 question, and each agent's pin step at `<agent path>/pin` (C3) and version step
 right after it at `<agent path>/version` (K9). A task's first action counts its
 attempt (ADR 0009). No task has a retry policy (invariant 13), and every invoke
@@ -72,9 +72,9 @@ from contract.attempts import AttemptStore
 from contract.fence import ThreadBusy
 from contract.pinning import Pinner
 from contract.sqlite import connect
-from kernel.agent import Agent, Registry, cost_cap
+from kernel.agent import Agent, Registry, run_cap
 from kernel.brain import Pins
-from kernel.context import RunContext
+from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -129,6 +129,7 @@ class LangGraphHost(HostBase, Host):
         attempts: AttemptStore | None = None,
         observers: Sequence[Observer] = (),
         database: Path | str | None = None,
+        credentials: CredentialResolver | None = None,
     ):
         if database is None:
             raise ValueError("LangGraphHost needs the SQLite database for checkpoints")
@@ -147,6 +148,7 @@ class LangGraphHost(HostBase, Host):
             observers=observers,
             keep=_kept,
             versions=stamps,
+            credentials=credentials,
         )
         self.database = database
         self.fence = _Fence(database)
@@ -175,10 +177,11 @@ class LangGraphHost(HostBase, Host):
         A killed run may have side effects in flight under its run id, so it is
         resumed, never silently replaced. A run that raised is over (K2).
         """
-        if context not in (None, RunContext()):
-            raise NotImplementedError("#99: Host.start(context)")
-        cost_cap(max_cost_usd)  # a bad cap fails before anything is saved
-        return await _drained(self._start(thread_id, agent, task, max_cost_usd))
+        context = context or RunContext()
+        run_cap(max_cost_usd, context)  # a bad cap fails before anything is saved
+        return await _drained(
+            self._start(thread_id, agent, task, max_cost_usd, context)
+        )
 
     async def resume(
         self,
@@ -205,7 +208,12 @@ class LangGraphHost(HostBase, Host):
         return await _drained(self._resume(thread_id, answers, accept_new_version))
 
     async def _start(
-        self, thread_id: str, agent: str, task: str, max_cost_usd: float | None
+        self,
+        thread_id: str,
+        agent: str,
+        task: str,
+        max_cost_usd: float | None,
+        context: RunContext,
     ) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved
         with self.fence.hold(thread_id), self._saver() as saver:
@@ -223,6 +231,9 @@ class LangGraphHost(HostBase, Host):
                 "agent": agent,
                 "task": task,
                 "max_cost_usd": max_cost_usd,  # read back on every resume (K11)
+                # Read back on every resume, never re-supplied; only the
+                # credentials handle, never a secret (K6).
+                "context": context.model_dump(mode="json"),
             }
             self.versions.begin(thread_id, run["run_id"])
             return await self._invoke(
@@ -301,8 +312,13 @@ class LangGraphHost(HostBase, Host):
                 thread_id=start["thread_id"], run_id=start["run_id"], path=()
             )
             agent = self.registry.agents[start["agent"]]
+            # A run saved before K6 has no context: it acts for nobody.
+            context = RunContext.model_validate(start.get("context", {}))
             run = RunInfo(
-                thread_id=scope.thread_id, run_id=scope.run_id, agent=start["agent"]
+                thread_id=scope.thread_id,
+                run_id=scope.run_id,
+                agent=start["agent"],
+                context=context,
             )
             self.runs[scope.thread_id] = run
             self.observers.run_started(run)  # once per segment, as RUN_STARTED
@@ -317,7 +333,8 @@ class LangGraphHost(HostBase, Host):
                     start["task"],
                     scope,
                     self.registry.run_step_budget,
-                    cost_cap(start.get("max_cost_usd")),
+                    run_cap(start.get("max_cost_usd"), context),
+                    context,
                 )
             except GraphInterrupt:
                 # Only this interrupt reaches the thread's state, so it carries
@@ -335,8 +352,8 @@ class LangGraphHost(HostBase, Host):
 
         return run
 
-    def _runtime(self, agent: Agent, scope: RunScope) -> _Runtime:
-        return _Runtime(self, agent, scope)
+    def _runtime(self, agent: Agent, scope: RunScope, context: RunContext) -> _Runtime:
+        return _Runtime(self, agent, scope, context)
 
     async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
         """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3)."""
@@ -372,8 +389,10 @@ class LangGraphHost(HostBase, Host):
 class _Runtime(AgentRuntime):
     """One agent's steps under `scope.path`, each its own task, registered in call order."""
 
-    def __init__(self, host: LangGraphHost, agent: Agent, scope: RunScope):
-        super().__init__(host, agent, scope)
+    def __init__(
+        self, host: LangGraphHost, agent: Agent, scope: RunScope, context: RunContext
+    ):
+        super().__init__(host, agent, scope, context)
         self.host = host
 
     def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
@@ -408,7 +427,7 @@ class _Runtime(AgentRuntime):
             segment = self.host.segment[scope.thread_id]
             try:
                 result = await self.host.agents.run(
-                    effect, scope, attempt, segment=segment
+                    effect, scope, attempt, segment=segment, context=self.context
                 )
             except GraphInterrupt:
                 # The step ends this segment suspended. Its own questions are

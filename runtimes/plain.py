@@ -13,9 +13,9 @@ from pydantic import JsonValue
 
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
-from kernel.agent import Agent, FailClosed, Registry, cost_cap
+from kernel.agent import Agent, FailClosed, Registry, run_cap
 from kernel.brain import Pins
-from kernel.context import RunContext
+from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
     AskHuman,
     CallLLM,
@@ -55,6 +55,7 @@ class PlainHost(HostBase, Host):
         attempts: AttemptStore | None = None,
         observers: Sequence[Observer] = (),
         database: Path | None = None,
+        credentials: CredentialResolver | None = None,
     ):
         self.human = human
         super().__init__(
@@ -66,6 +67,7 @@ class PlainHost(HostBase, Host):
             pinner=pinner,
             attempts=attempts,
             observers=observers,
+            credentials=credentials,
         )
 
     async def start(
@@ -77,27 +79,28 @@ class PlainHost(HostBase, Host):
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
     ) -> RunStatus:
-        if context not in (None, RunContext()):
-            raise NotImplementedError("#99: Host.start(context)")
-        cost = cost_cap(max_cost_usd)
+        context = context or RunContext()
+        cost = run_cap(max_cost_usd, context)
         configured = self.registry.agents[agent]
         run_id = str(uuid4())
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
-        run = RunInfo(thread_id=thread_id, run_id=run_id, agent=agent)
+        run = RunInfo(thread_id=thread_id, run_id=run_id, agent=agent, context=context)
         self.versions.begin(thread_id, run_id)
         self.observers.run_started(run)
         self.observers.run_input(run, task, max_cost_usd)
         self.events.run_started(scope, 0)
         result = await self.agents.start(
-            configured, task, scope, self.registry.run_step_budget, cost
+            configured, task, scope, self.registry.run_step_budget, cost, context
         )
         self.events.run_finished(scope, 0, result)
         status = Finished(run_id=run_id, result=result)
         self.observers.run_finished(run, status)
         return status
 
-    def _runtime(self, agent: Agent, scope: RunScope) -> _PlainRuntime:
-        return _PlainRuntime(self, agent, scope)
+    def _runtime(
+        self, agent: Agent, scope: RunScope, context: RunContext
+    ) -> _PlainRuntime:
+        return _PlainRuntime(self, agent, scope, context)
 
     async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
         """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3)."""
@@ -129,8 +132,10 @@ class _PlainRuntime(AgentRuntime):
     Each effect is a step whose first action is counting its attempt.
     """
 
-    def __init__(self, host: PlainHost, agent: Agent, scope: RunScope):
-        super().__init__(host, agent, scope)
+    def __init__(
+        self, host: PlainHost, agent: Agent, scope: RunScope, context: RunContext
+    ):
+        super().__init__(host, agent, scope, context)
         self.agents = host.agents
         self.human = host.human
         self.attempts = host.attempts
@@ -153,7 +158,7 @@ class _PlainRuntime(AgentRuntime):
 
     async def agent(self, effect: RunAgent) -> EffectResult:
         scope, attempt = self._begin(effect.effect_id)
-        return await self.agents.run(effect, scope, attempt)
+        return await self.agents.run(effect, scope, attempt, context=self.context)
 
     async def ask(self, effects: list[AskHuman]) -> list[EffectResult]:
         """Questions answered inline, never a pause (R2); C2 rules via the desk.

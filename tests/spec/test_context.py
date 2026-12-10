@@ -121,7 +121,6 @@ def harness(root, log, script, **options):
     )
 
 
-@stub_xfail("#99")
 async def test_U41_run_context_reaches_every_tool_and_observer_across_a_resume(
     tmp_path,
 ):
@@ -163,7 +162,6 @@ class Always(dict):
         return self.answer
 
 
-@stub_xfail("#99")
 @pytest.mark.parametrize(
     ("agent_cap", "run_cap", "budget", "calls"),
     [
