@@ -35,7 +35,6 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.steps import report_settled
-from kernel.version import VersionStamp
 from runtimes.wiring import AgentRuntime, HostBase
 
 
@@ -109,11 +108,6 @@ class PlainHost(HostBase, Host):
         accept_new_version: bool = False,
     ) -> RunStatus:
         raise RuntimeError("PlainHost never pauses; there is no run to resume")
-
-    async def stamps(self, thread_id: str) -> dict[tuple[str, ...], list[VersionStamp]]:
-        """The version stamps the thread's latest run recorded, by agent path,
-        oldest first: one per agent, two after an accepted version change (K9)."""
-        raise NotImplementedError("#47: stamps")
 
 
 class _PlainRuntime(AgentRuntime):

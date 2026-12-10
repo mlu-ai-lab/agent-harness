@@ -17,6 +17,7 @@ from kernel.ids import RunScope
 from kernel.observer import Observer, Observers
 from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
 from kernel.steps import AgentStep, ModelStep, ToolStep
+from kernel.version import VersionStamp
 
 
 class HostBase:
@@ -52,6 +53,11 @@ class HostBase:
             observers=self.observers,
             events=self.events,
         )
+
+    async def stamps(self, thread_id: str) -> dict[tuple[str, ...], list[VersionStamp]]:
+        """The version stamps the thread's latest run recorded, by agent path,
+        oldest first: one per agent, two after an accepted version change (K9)."""
+        raise NotImplementedError("#47: stamps")
 
     def _runtime(self, agent: Agent, scope: RunScope) -> Runtime:
         raise NotImplementedError

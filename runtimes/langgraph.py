@@ -98,7 +98,6 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.steps import report_settled
-from kernel.version import VersionStamp
 from runtimes.wiring import AgentRuntime, HostBase
 
 
@@ -192,11 +191,6 @@ class LangGraphHost(HostBase, Host):
         if accept_new_version:
             raise NotImplementedError("#47: Host.resume(accept_new_version)")
         return await _drained(self._resume(thread_id, answers))
-
-    async def stamps(self, thread_id: str) -> dict[tuple[str, ...], list[VersionStamp]]:
-        """The version stamps the thread's latest run recorded, by agent path,
-        oldest first: one per agent, two after an accepted version change (K9)."""
-        raise NotImplementedError("#47: stamps")
 
     async def _start(self, thread_id: str, agent: str, task: str) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved

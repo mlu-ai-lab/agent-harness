@@ -21,7 +21,7 @@ Status: proposed for Mi's review in the M1a T0 PR (#42), 2026-12-10
 - `ModelResult.model` is the answering model's name as Pydantic AI reports it. `settings["model"] = "test"` selects Pydantic AI's built-in `TestModel`. Reason: both are observable without network.
 - P1 maps HTTP 429 and every 5xx (529 included) to `retryable`, other 4xx to `permanent`. Reason: those are the statuses a provider SDK retries.
 - `price(model, usage)` takes "provider:name" or a bare name. `anthropic-vertex:` is priced as Vertex (genai-prices provider `google`); for Claude, Vertex prices match Anthropic's at 0.1.13. Reason: the harness names models the way Pydantic AI does.
-- `LangGraphHost.stamps(thread_id)` and `PlainHost.stamps(thread_id)` return the latest run's stamps by agent path, oldest first. The `Host` protocol is unchanged. Reason: U36 must see what each agent recorded, and section 7 gives no reader.
+- `stamps(thread_id)` on both hosts (`HostBase` in `runtimes/wiring.py`) returns the latest run's stamps by agent path, oldest first. The `Host` protocol is unchanged. Reason: U36 must see what each agent recorded, and section 7 gives no reader.
 - `VersionChanged.diff` uses `VersionStamp` field names; a changed tool carries both whole `tool_schemas` maps. Reason: one diff shape for every field.
 - `Recorder(store)`, `ReplayModel(store, run_id)`, `ReplayTools(store, run_id)` and `SQLiteRecordingStore(path)`. Reason: the smallest constructors that name what replay serves.
 
