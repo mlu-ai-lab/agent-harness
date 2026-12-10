@@ -25,8 +25,6 @@ from agents.toolloop import ToolLoopBrain, ToolLoopState
 from ports.model import from_pydantic_ai, to_pydantic_ai
 from tests.support import spec
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#43")
-
 # Signatures are opaque provider bytes: padding, slashes and pluses must survive.
 SIGNATURE = "EqQBCkYIBxgCKkDx9+/w0Q==//signature+with/odd=chars=="
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR").decode()

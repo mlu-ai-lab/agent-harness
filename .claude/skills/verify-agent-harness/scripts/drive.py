@@ -39,6 +39,7 @@ from tests.support import (
     call,
     crash_at,
     response,
+    text,
 )
 
 THREAD = "verify"
@@ -69,9 +70,7 @@ class AnswerBrain(ScriptBrain):
 
     def decide(self, state):
         if state.turn == len(self.batches):
-            return [
-                Done(answer=[r["value"]["message"]["content"] for r in state.results])
-            ]
+            return [Done(answer=[text(r["value"]["message"]) for r in state.results])]
         return super().decide(state)
 
 

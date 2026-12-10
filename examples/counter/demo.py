@@ -17,7 +17,7 @@ from typing import Literal
 from pydantic import BaseModel, JsonValue
 
 from agents.harness import Harness
-from agents.toolloop import Msg
+from agents.messages import Msg, Part, TextPart, ToolCallPart, ToolResultPart
 from agents.tools import tool
 from kernel.brain import Brain, Pins
 from kernel.effects import CallTool, Done, Effect, EffectResult, ToolCall
@@ -61,19 +61,28 @@ class RuleCounter(Brain[CounterState]):
         return state.model_copy(update={"count": results[0].value})
 
 
-def reply(text: str = "", **calls: JsonValue) -> ModelResult:
+def reply(text: str = "", **calls: dict[str, JsonValue]) -> ModelResult:
     """A model reply: text, and tool calls as `tool_name={args}`."""
-    made = [{"id": n, "name": n, "args": a} for n, a in calls.items()]
-    return ModelResult(
-        message={"role": "assistant", "content": text, "tool_calls": made}
-    )
+    parts: list[Part] = [TextPart(text=text)] if text else []
+    parts += [ToolCallPart(id=n, name=n, args=a) for n, a in calls.items()]
+    return ModelResult(message=Msg(role="assistant", parts=parts).model_dump())
+
+
+def text_of(message: Msg) -> str:
+    """The text of a message, or of the tool results it carries."""
+    parts = [
+        q
+        for p in message.parts
+        for q in (p.parts if isinstance(p, ToolResultPart) else [p])
+    ]
+    return "".join(p.text for p in parts if isinstance(p, TextPart))
 
 
 class ScriptedModel:
     """The lead delegates, then answers with what the counter said."""
 
     async def complete(self, request: ModelRequest) -> ModelResult:
-        last = Msg.model_validate(request.messages[-1]).content
+        last = text_of(Msg.model_validate(request.messages[-1]))
         match request.path:
             case ("llm:0",):
                 return reply(ask_counter={"task": TEXT})

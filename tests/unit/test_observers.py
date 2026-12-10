@@ -21,6 +21,7 @@ from tests.support import (
     response,
     spec,
     stores,
+    text,
 )
 
 RUNTIMES = [PlainHost, LangGraphHost]
@@ -105,7 +106,7 @@ async def test_effects_report_path_attempt_result_and_usage(tmp_path, runtime):
         "attempt": 1,
     }
     assert llm_end["ctx"] == llm_start["ctx"]
-    assert llm_end["result"]["value"]["message"]["content"] == "hi"
+    assert text(llm_end["result"]["value"]["message"]) == "hi"
     assert llm_end["usage"] == USAGE.model_dump(mode="json")
     assert tool_start["effect"]["call"]["args"] == {"value": "v"}
     assert tool_end["ctx"]["path"] == ["tool:0.0"]
@@ -160,7 +161,7 @@ async def test_observers_cannot_change_results_or_checkpoints(tmp_path, runtime)
         h = make_host(root, [brain], runtime=runtime, observers=observers, tools=tools)
         status = await h.start("t", "test", "task")
         assert [c.args for c, _ in tools.calls] == [{"value": "v"}]
-        assert brain.folded[0][0].value["message"]["content"] == "hi"
+        assert text(brain.folded[0][0].value["message"]) == "hi"
         assert brain.folded[1][0].value == "ok"
         outcomes.append((status.result, brain.folded))
         # The last observer saw the originals, not what the others mutated.

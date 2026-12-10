@@ -47,6 +47,7 @@ from tests.support import (
     response,
     spec,
     stores,
+    text,
 )
 
 
@@ -60,12 +61,15 @@ class Showing(ScriptBrain):
     def show(self, effect_id, message):
         turn = int(effect_id.removeprefix("llm:")) + 1
         calls = []
-        for index, item in enumerate(message["tool_calls"]):
+        for index, item in enumerate(tool_calls(message)):
             kind = "agent" if item["name"] in self.delegates else "tool"
-            calls.append(
-                ShownCall(effect_id=f"{kind}:{turn}.{index}", call=ToolCall(**item))
-            )
-        return Shown(text=message["content"], calls=calls)
+            call = ToolCall(id=item["id"], name=item["name"], args=item["args"])
+            calls.append(ShownCall(effect_id=f"{kind}:{turn}.{index}", call=call))
+        return Shown(text=text(message), calls=calls)
+
+
+def tool_calls(message):
+    return [p for p in message["parts"] if p["type"] == "tool_call"]
 
 
 def llm(turn):
@@ -100,7 +104,7 @@ def brains(*, showing=True, gated=True):
 
 def follow(folded):
     """The child's call, as the model step it folded asked for it."""
-    [asked] = folded["value"]["message"]["tool_calls"]
+    [asked] = tool_calls(folded["value"]["message"])
     return call("pause", effect_id="tool:1.0", call_id=asked["id"], args=asked["args"])
 
 

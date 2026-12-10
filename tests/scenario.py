@@ -62,10 +62,12 @@ GOLDEN_PATHS = [
 
 
 def tool_texts(request):
+    """The text of every tool result the model was sent, in order."""
     return [
-        message["content"]
+        "".join(text["text"] for text in result["parts"])
         for message in request.messages
         if message.get("role") == "tool"
+        for result in message["parts"]
     ]
 
 

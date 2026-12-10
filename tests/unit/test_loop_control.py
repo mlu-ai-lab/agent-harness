@@ -5,7 +5,8 @@ from typing import ClassVar
 import pytest
 from pydantic import BaseModel
 
-from agents.toolloop import FINAL_ANSWER, Msg, Planned, ToolLoopBrain, delegate_spec
+from agents.messages import Msg, TextPart
+from agents.toolloop import FINAL_ANSWER, Planned, ToolLoopBrain, delegate_spec
 from kernel.agent import build_registry, make_agent
 from kernel.brain import Pins
 from kernel.effects import (
@@ -20,7 +21,15 @@ from kernel.events import Shown
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from runtimes.plain import PlainHost
-from tests.support import ScriptedModel, Tools, model_turn, response, spec, stores
+from tests.support import (
+    ScriptedModel,
+    Tools,
+    model_turn,
+    response,
+    spec,
+    stores,
+    text,
+)
 
 
 def ok(effects, value="ok"):
@@ -53,9 +62,9 @@ def test_model_view_override_decides_what_the_model_is_sent():
     assert llm.effect_id == "llm:2"
     sent = view(llm)
     assert [m.role for m in sent] == ["system", "user", "assistant", "tool"]
-    assert sent[1].content == "find it"
-    assert sent[2].tool_calls[0].id == "c1"
-    assert sent[3].content == "second"
+    assert text(sent[1]) == "find it"
+    assert sent[2].parts[0].id == "c1"
+    assert text(sent[3]) == "second"
 
 
 class AnswersClock(ToolLoopBrain):
@@ -76,8 +85,8 @@ def test_plan_call_override_turns_a_call_into_the_brains_own_reply():
     ]  # fmt: skip
     state = b.fold(state, effects, ok(effects, "echoed"))
     [llm] = b.decide(state)
-    tools = [m for m in view(llm) if m.role == "tool"]
-    assert [(m.tool_call_id, m.content) for m in tools] == [
+    tools = [r for m in view(llm) if m.role == "tool" for r in m.parts]
+    assert [(r.call_id, text(r)) for r in tools] == [
         ("c0", "12:00"),
         ("c1", "echoed"),
     ]
@@ -90,7 +99,7 @@ def test_a_turn_the_brain_answers_entirely_goes_straight_back_to_the_model():
     _, decision = model_turn(b, b.start("t", Pins()), calls=[("c0", "clock", {})])
     [llm] = decision
     assert llm.effect_id == "llm:1"
-    assert view(llm)[-1].content == "12:00"
+    assert text(view(llm)[-1]) == "12:00"
 
 
 class Truncated(ToolLoopBrain):
@@ -117,7 +126,7 @@ def test_render_result_override_shapes_the_tool_message():
     ]
     state = b.fold(state, effects, results)
     [llm] = b.decide(state)
-    assert [m.content for m in view(llm) if m.role == "tool"] == [
+    assert [text(r) for m in view(llm) if m.role == "tool" for r in m.parts] == [
         "abcde [truncated]",
         "helpe [truncated]",
         "tiny",
@@ -128,7 +137,9 @@ class InsistOnFinalAnswer(ToolLoopBrain):
     """A text-only reply doesn't end the run: the model is asked to call final_answer."""
 
     def on_text_reply(self, state, reply):
-        nudge = Msg(role="user", content=f"Call {FINAL_ANSWER} to finish.")
+        nudge = Msg(
+            role="user", parts=[TextPart(text=f"Call {FINAL_ANSWER} to finish.")]
+        )
         return state.model_copy(update={"messages": [*state.messages, nudge]})
 
 
@@ -138,7 +149,7 @@ def test_on_text_reply_override_keeps_the_run_going():
     [llm] = decision
     assert llm.effect_id == "llm:1"
     sent = view(llm)
-    assert [m.content for m in sent[-2:]] == ["I think 42", "Call final_answer to finish."]  # fmt: skip
+    assert [text(m) for m in sent[-2:]] == ["I think 42", "Call final_answer to finish."]  # fmt: skip
     _, decision = model_turn(b, state, calls=[("c0", FINAL_ANSWER, {"answer": "42"})])
     assert decision == [Done(answer="42")]
 
@@ -212,7 +223,7 @@ class RelayBrain:
 
 
 def last_tool_message(request):
-    return [m for m in request.messages if m["role"] == "tool"][-1]["content"]
+    return text([m for m in request.messages if m["role"] == "tool"][-1])
 
 
 def finish(prefix):
@@ -282,4 +293,4 @@ async def test_tool_loop_sub_agent_under_a_custom_parent(tmp_path, runtime):
         ("agent:0.0", "llm:0"),
         ("agent:0.0", "llm:1"),
     ]
-    assert model.requests[0].messages[1]["content"] == "go"
+    assert text(model.requests[0].messages[1]) == "go"
