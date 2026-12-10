@@ -1,7 +1,10 @@
 import json
+import math
 from collections import Counter
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
@@ -23,6 +26,7 @@ from kernel.effects import (
     RunAgent,
     ToolFailure,
     ToolSpec,
+    Usage,
 )
 from kernel.events import Events
 from kernel.ids import RunScope, ask_id, child_path, child_scope
@@ -36,9 +40,10 @@ from kernel.pipeline import (
     most_restrictive,
 )
 from kernel.ports import ArgsValidator, ModelResult, Runtime
-from kernel.subagents import Delegation, charge, shares
+from kernel.subagents import Delegation, charge, cost_shares, left, shares, spend
 
 STRIKES = 3  # the third invalid_args per tool per agent run is permanent (K5)
+COST_SPENT = "cost budget spent"
 
 
 class FailClosed(Exception):
@@ -54,6 +59,7 @@ class Agent:
     brain: Brain
     max_steps: int
     extensions: Sequence[Extension]
+    max_cost_usd: Decimal | None = None  # this agent's own cost cap (K11)
 
 
 @dataclass
@@ -80,6 +86,20 @@ def required_capabilities(tools: Sequence[ToolSpec]) -> frozenset[str]:
 _NEEDS = {"ledger": "a ledger", "approvals": "approvals"}
 
 
+def cost_cap(max_cost_usd: float | None) -> Decimal | None:
+    """A caller's `max_cost_usd` as the kernel's Decimal; raises ValueError.
+
+    The float's shortest repr, so 0.02 is 0.02, not the binary 0.0200000000000000004.
+    """
+    if max_cost_usd is None:
+        return None
+    if type(max_cost_usd) not in (int, float) or not math.isfinite(max_cost_usd):
+        raise ValueError("max_cost_usd must be a finite number")
+    if max_cost_usd <= 0:
+        raise ValueError("max_cost_usd must be above 0")
+    return Decimal(repr(max_cost_usd))
+
+
 def make_agent(
     brain: Brain,
     *,
@@ -87,8 +107,7 @@ def make_agent(
     max_cost_usd: float | None = None,
     extensions: Sequence[Extension] = (),
 ) -> Agent:
-    if max_cost_usd is not None:
-        raise NotImplementedError("#49: make_agent(max_cost_usd)")
+    cap = cost_cap(max_cost_usd)
     capabilities = {
         capability for extension in extensions for capability in extension.provides
     }
@@ -97,7 +116,12 @@ def make_agent(
         for capability, needs in _NEEDS.items():
             if capability in missing:
                 raise FailClosed(f"Tool {tool.name!r} requires {needs}")
-    return Agent(brain=brain, max_steps=max_steps, extensions=tuple(extensions))
+    return Agent(
+        brain=brain,
+        max_steps=max_steps,
+        extensions=tuple(extensions),
+        max_cost_usd=cap,
+    )
 
 
 def build_registry(agents: Sequence[Agent], *, run_step_budget: int = 500) -> Registry:
@@ -222,6 +246,9 @@ class _Gate(Runtime):
         self.delegates = frozenset(agent.brain.delegates.values())
         self.shares: dict[str, int] = {}  # this batch's budget share per delegation
         self.charged = 0  # steps this batch's children used, summed as they finish
+        self.costs: dict[str, Decimal | None] = {}  # this batch's cost shares
+        self.order: list[str] = []  # this batch's effect ids, in listed order
+        self.usages: dict[str, Usage] = {}  # each finished call's or child's usage
         self.events = events
 
     def _path(self, effect_id: str) -> tuple[str, ...]:
@@ -234,19 +261,37 @@ class _Gate(Runtime):
 
     def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
         view = self.extensions.model_view(effect.messages)
-        return self.rt.llm(effect.model_copy(update={"messages": view}))
+        pending = self.rt.llm(effect.model_copy(update={"messages": view}))
+        return self._metered(effect.effect_id, pending)
+
+    async def _metered(
+        self, effect_id: str, pending: Awaitable[ModelResult]
+    ) -> ModelResult:
+        result = await pending  # the saved result on a replay or a resume
+        self.usages[effect_id] = result.usage
+        return result
 
     def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
         return self.rt.tool(effect)  # reached only by calls that passed `_screen`
 
-    def plan(self, effects: Sequence[Effect], remaining: int) -> None:
-        """Give this batch's delegations their shares of `remaining`, in listed order."""
+    def plan(
+        self, effects: Sequence[Effect], remaining: int, cost: Decimal | None
+    ) -> None:
+        """Give this batch's delegations their shares of `remaining` steps and of
+        `cost` dollars, in listed order."""
         accepted = [
             e.effect_id
             for e in effects
             if isinstance(e, RunAgent) and e.agent in self.delegates
         ]
         self.shares, self.charged = shares(accepted, remaining), 0
+        self.costs = cost_shares(accepted, cost)
+
+    def spent(self) -> Usage:
+        """What this batch's finished calls and children spent, summed in listed
+        order, so the finish order can't change the sum."""
+        found = (self.usages[i] for i in self.order if i in self.usages)
+        return sum(found, Usage())
 
     def agent(self, effect: RunAgent) -> Awaitable[EffectResult]:
         if effect.agent not in self.delegates:  # like a tool it wasn't given
@@ -263,12 +308,16 @@ class _Gate(Runtime):
             agent=effect.agent,
             task=effect.task,
             budget=self.shares[effect.effect_id],
+            cost=self.costs[effect.effect_id],
         )
-        return self._charged(self.rt.agent(delegation))
+        return self._charged(effect.effect_id, self.rt.agent(delegation))
 
-    async def _charged(self, pending: Awaitable[EffectResult]) -> EffectResult:
+    async def _charged(
+        self, effect_id: str, pending: Awaitable[EffectResult]
+    ) -> EffectResult:
         result = await pending
         self.charged += charge(result)  # a sum: the finish order can't change it
+        self.usages[effect_id] = spend(result)
         return result
 
     def ask(self, effects: list[AskHuman]) -> Awaitable[list[EffectResult]]:
@@ -287,6 +336,7 @@ class _Gate(Runtime):
         run together once every question of the batch is settled.
         """
         effect_ids = check_batch(effects)
+        self.order, self.usages = effect_ids, {}
         for effect in effects:
             if isinstance(effect, (CallTool, RunAgent)):
                 self.events.announce_effect(
@@ -453,6 +503,7 @@ async def run_agent(
     rt: Runtime,
     *,
     budget: int,
+    cost: Decimal | None = None,
     validator: ArgsValidator | None = None,
     scope: RunScope,
     events: Events | None = None,
@@ -462,13 +513,28 @@ async def run_agent(
 
     `budget` caps the steps of this run and its sub-agents. `AgentResult.steps` is
     what the run charged the run-wide budget: its own steps plus every step its
-    sub-agents charged (ADR 0010). `events` receives the UI events the loop
-    writes itself (C5); without it, none.
+    sub-agents charged (ADR 0010). `cost` caps what they spend on model calls
+    (the run's cap, or a child's share); the agent's own cap applies if tighter
+    (K11). `AgentResult.usage` is what they spent, summed from the results the
+    runtime returned, which on a resume are the saved ones (ADR 0040). `events`
+    receives the UI events the loop writes itself (C5); without it, none.
     """
     brain = agent.brain
     gate = _Gate(agent, rt, validator, scope, events or Events(None))
     state = load_state(brain, start)
+    cap = min((c for c in (cost, agent.max_cost_usd) if c is not None), default=None)
     steps = used = 0  # own steps (max_steps); steps charged incl. sub-agents (budget)
+    spent = Usage()
+
+    def ended(status: Literal["stopped", "failed"], error: str) -> AgentResult:
+        return AgentResult(
+            status=status,
+            answer=_partial_answer(brain, state),
+            steps=used,
+            error=error,
+            usage=spent,
+        )
+
     while steps < agent.max_steps and used < budget:
         effects = brain.decide(state)
         if len(effects) == 1 and isinstance(effects[0], Done):
@@ -478,35 +544,51 @@ async def run_agent(
             except (TypeError, ValueError) as exc:
                 raise BrainError("Done answer must be JSON") from exc
             # A `Done` with an error: the brain gave up, and the run fails (K2, A3).
-            status = "done" if done.error is None else "failed"
+            if done.error is not None:
+                return AgentResult(
+                    status="failed",
+                    answer=done.answer,
+                    steps=used,
+                    error=done.error,
+                    usage=spent,
+                )
             return AgentResult(
-                status=status, answer=done.answer, steps=used, error=done.error
+                status="done", answer=done.answer, steps=used, usage=spent
             )
-        gate.plan(effects, budget - used - 1)  # this step itself costs one
+        remaining = left(cap, spent)
+        calls_model = any(isinstance(effect, CallLLM) for effect in effects)
+        if calls_model and remaining is not None and remaining <= 0:
+            return ended("stopped", COST_SPENT)  # the whole batch never starts
+        gate.plan(effects, budget - used - 1, remaining)  # this step itself costs one
         try:
             results = gate.settle(effects, await gate.run(effects))
         except ModelFailure as exc:
             # The failed step dispatched work, and its joined children's charges
             # are final: both count, or a failed child could overspend its share.
             used += 1 + gate.charged
-            return AgentResult(
-                status="failed",
-                answer=_partial_answer(brain, state),
-                steps=used,
-                error=str(exc),
-            )
+            spent += gate.spent()
+            return ended("failed", str(exc))
         steps += 1
         used += 1 + gate.charged
+        spent += gate.spent()
+        if cap is not None and spent.cost_usd is None and spent != Usage():
+            return ended("failed", _no_price(effects, results))
         state = load_state(brain, brain.fold(state, effects, results))
     reason = (
         "max_steps reached" if steps >= agent.max_steps else "run step budget spent"
     )
-    return AgentResult(
-        status="stopped",
-        answer=_partial_answer(brain, state),
-        steps=used,
-        error=reason,
-    )
+    return ended("stopped", reason)
+
+
+def _no_price(effects: Sequence[Effect], results: list[EffectResult]) -> str:
+    """Why a capped run fails: the first call in listed order with no price."""
+    for effect, result in zip(effects, results, strict=True):
+        if isinstance(effect, CallLLM):
+            answered = ModelResult.model_validate(result.value)
+            if answered.usage.cost_usd is None and answered.usage != Usage():
+                model = answered.model or "the model"
+                return f"no price for {model}, so the cost cap can't be enforced"
+    return "a sub-agent called a model with no price, so the cost cap can't be enforced"
 
 
 def _partial_answer(brain: Brain, state: BaseModel) -> JsonValue:

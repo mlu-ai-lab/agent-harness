@@ -1,13 +1,13 @@
 """The kernel loop run durably on LangGraph's functional API with SQLite (R1).
 
 The only module that imports LangGraph (invariant 1). The run is one entrypoint
-whose input (thread, run id, agent, task) is the first checkpoint. Every step is
-its own `@task`, named by its effect path and called in the kernel's listed
-order: model and tool calls, sub-agents (invariant 5), each question, and each
-agent's pin step at `<agent path>/pin` (C3) and version step right after it at
-`<agent path>/version` (K9). A task's first action counts its attempt (ADR
-0009). No task has a retry policy (invariant 13), and every invoke passes
-`durability="sync"`.
+whose input (thread, run id, agent, task, cost cap) is the first checkpoint.
+Every step is its own `@task`, named by its effect path and called in the
+kernel's listed order: model and tool calls, sub-agents (invariant 5), each
+question, and each agent's pin step at `<agent path>/pin` (C3) and version step
+right after it at `<agent path>/version` (K9). A task's first action counts its
+attempt (ADR 0009). No task has a retry policy (invariant 13), and every invoke
+passes `durability="sync"`.
 
 Three things LangGraph doesn't give on its own, and how this module adds them:
 
@@ -71,7 +71,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
 from contract.sqlite import connect
-from kernel.agent import Agent, Registry
+from kernel.agent import Agent, Registry, cost_cap
 from kernel.brain import Pins
 from kernel.effects import (
     AgentResult,
@@ -174,9 +174,8 @@ class LangGraphHost(HostBase, Host):
         A killed run may have side effects in flight under its run id, so it is
         resumed, never silently replaced. A run that raised is over (K2).
         """
-        if max_cost_usd is not None:
-            raise NotImplementedError("#49: Host.start(max_cost_usd)")
-        return await _drained(self._start(thread_id, agent, task))
+        cost_cap(max_cost_usd)  # a bad cap fails before anything is saved
+        return await _drained(self._start(thread_id, agent, task, max_cost_usd))
 
     async def resume(
         self,
@@ -200,7 +199,9 @@ class LangGraphHost(HostBase, Host):
         """
         return await _drained(self._resume(thread_id, answers, accept_new_version))
 
-    async def _start(self, thread_id: str, agent: str, task: str) -> RunStatus:
+    async def _start(
+        self, thread_id: str, agent: str, task: str, max_cost_usd: float | None
+    ) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved
         with self.fence.hold(thread_id), self._saver() as saver:
             graph = self._graph(saver)
@@ -216,6 +217,7 @@ class LangGraphHost(HostBase, Host):
                 "run_id": str(uuid4()),  # saved with the first checkpoint
                 "agent": agent,
                 "task": task,
+                "max_cost_usd": max_cost_usd,  # read back on every resume (K11)
             }
             self.versions.begin(thread_id, run["run_id"])
             return await self._invoke(
@@ -287,7 +289,7 @@ class LangGraphHost(HostBase, Host):
 
     def _graph(self, saver: SqliteSaver) -> Pregel:
         @entrypoint(checkpointer=saver)
-        async def run(start: dict[str, str]) -> dict[str, JsonValue]:
+        async def run(start: dict[str, Any]) -> dict[str, JsonValue]:
             # Replayed from the saved input on every resume: the run id is read
             # back, never regenerated.
             scope = RunScope(
@@ -305,7 +307,11 @@ class LangGraphHost(HostBase, Host):
             self.events.run_started(scope, segment)
             try:
                 result = await self.agents.start(
-                    agent, start["task"], scope, self.registry.run_step_budget
+                    agent,
+                    start["task"],
+                    scope,
+                    self.registry.run_step_budget,
+                    cost_cap(start.get("max_cost_usd")),
                 )
             except GraphInterrupt:
                 # Only this interrupt reaches the thread's state, so it carries

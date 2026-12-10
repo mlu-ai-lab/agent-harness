@@ -13,7 +13,7 @@ from pydantic import JsonValue
 
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
-from kernel.agent import Agent, FailClosed, Registry
+from kernel.agent import Agent, FailClosed, Registry, cost_cap
 from kernel.brain import Pins
 from kernel.effects import (
     AskHuman,
@@ -75,8 +75,7 @@ class PlainHost(HostBase, Host):
         *,
         max_cost_usd: float | None = None,
     ) -> RunStatus:
-        if max_cost_usd is not None:
-            raise NotImplementedError("#49: Host.start(max_cost_usd)")
+        cost = cost_cap(max_cost_usd)
         configured = self.registry.agents[agent]
         run_id = str(uuid4())
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
@@ -85,7 +84,7 @@ class PlainHost(HostBase, Host):
         self.observers.run_started(run)
         self.events.run_started(scope, 0)
         result = await self.agents.start(
-            configured, task, scope, self.registry.run_step_budget
+            configured, task, scope, self.registry.run_step_budget, cost
         )
         self.events.run_finished(scope, 0, result)
         status = Finished(run_id=run_id, result=result)
