@@ -83,6 +83,7 @@ runs it as a parent or a sub-agent next to ToolLoopBrain agents.
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from hashlib import sha256
 from itertools import groupby
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
@@ -196,6 +197,9 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         self.answer_retries, self.text_nudges = answer_retries, text_nudges
         self.answer_type: type[BaseModel] = _TextAnswer if output is None else output
         self.name, self.prompt, self.description = name, prompt, description
+        # The version stamp's prompt hash (K9). A loader that read the prompt from
+        # files sets their A2 hash here instead (agents/harness.py).
+        self.prompt_hash = sha256(prompt.encode()).hexdigest()
         self.settings = dict(settings or {})
         self.skills = tuple(skills)
         self.delegates = dict(delegates or {})
@@ -208,6 +212,12 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         if missing:
             raise ValueError(f"Delegate tools with no tool spec: {missing}")
         self.model_tools = [*self.tools, _answer_spec(output)]
+
+    @property
+    def model(self) -> str | None:
+        """The model every call asks for (`settings["model"]`), for the version stamp."""
+        model = self.settings.get("model")
+        return model if isinstance(model, str) else None
 
     def start(self, task: str, pins: Pins) -> ToolLoopState:
         return ToolLoopState(

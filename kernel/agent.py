@@ -1,13 +1,13 @@
 import json
 from collections import Counter
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from kernel.approval import args_hash, review
 from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
-from kernel.brain import Brain, Pins
+from kernel.brain import Brain
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -158,9 +158,12 @@ def _cycle(graph: dict[str, list[str]]) -> list[str]:
     return []
 
 
-def _state(brain: Brain, state: BaseModel) -> BaseModel:
+def load_state(brain: Brain, state: BaseModel | Mapping[str, JsonValue]) -> BaseModel:
+    """`state` (a brain's own, or its saved JSON) as the brain's current `State`,
+    upgraded one version at a time (K8); anything else is a brain bug."""
     try:
-        data = json.loads(json.dumps(state.model_dump(mode="json"), allow_nan=False))
+        raw = state.model_dump(mode="json") if isinstance(state, BaseModel) else state
+        data = json.loads(json.dumps(raw, allow_nan=False))
         target = brain.State.model_fields["v"].default
         version = data["v"]
         if (
@@ -446,8 +449,7 @@ def _denial(effect: CallTool, decision: Decision) -> EffectResult:
 
 async def run_agent(
     agent: Agent,
-    task: str,
-    pins: Pins,
+    start: Mapping[str, JsonValue],
     rt: Runtime,
     *,
     budget: int,
@@ -455,7 +457,8 @@ async def run_agent(
     scope: RunScope,
     events: Events | None = None,
 ) -> AgentResult:
-    """Run one agent's loop at `scope` (its run scope: thread, run id, own path).
+    """Run one agent's loop at `scope` (its run scope: thread, run id, own path)
+    from `start`, the state its brain started with, as the version step saved it.
 
     `budget` caps the steps of this run and its sub-agents. `AgentResult.steps` is
     what the run charged the run-wide budget: its own steps plus every step its
@@ -464,7 +467,7 @@ async def run_agent(
     """
     brain = agent.brain
     gate = _Gate(agent, rt, validator, scope, events or Events(None))
-    state = _state(brain, brain.start(task, pins))
+    state = load_state(brain, start)
     steps = used = 0  # own steps (max_steps); steps charged incl. sub-agents (budget)
     while steps < agent.max_steps and used < budget:
         effects = brain.decide(state)
@@ -494,7 +497,7 @@ async def run_agent(
             )
         steps += 1
         used += 1 + gate.charged
-        state = _state(brain, brain.fold(state, effects, results))
+        state = load_state(brain, brain.fold(state, effects, results))
     reason = (
         "max_steps reached" if steps >= agent.max_steps else "run step budget spent"
     )

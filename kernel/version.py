@@ -1,12 +1,22 @@
-"""Version stamps (K9, ADR 0025): what each agent ran on, recorded at its start.
+"""Version stamps (K9, ADR 0025, ADR 0038): what each agent ran on, recorded at its start.
 
 A paused or crashed run never silently switches version: on resume the host
 stamps the current code and compares it with the recorded stamp.
+
+Each agent's version step (`<agent path>/version`, right after its pin step)
+saves its stamp together with the state its brain started with (`Started`).
+Every replay goes on from that saved state, never from a fresh `start` with
+the current code: so a run finishes on the prompt it started with, and its
+state is stored in the version its stamp records, for `upgrades` to lift.
 """
+
+import json
+from collections.abc import Sequence
+from hashlib import sha256
 
 from pydantic import BaseModel, JsonValue
 
-from kernel.agent import Agent
+from kernel.agent import Agent, load_state
 from kernel.brain import Pins
 
 
@@ -27,14 +37,74 @@ class VersionChanged(Exception):
         self.diff = diff
 
 
+class Started(BaseModel):
+    """What an agent's version step saves: its stamp and its brain's start state."""
+
+    stamp: VersionStamp
+    state: dict[str, JsonValue]
+
+
+def started(agent: Agent, task: str, pins: Pins) -> Started:
+    """The version step's body: stamp `agent` and start its brain on `task`."""
+    state = load_state(agent.brain, agent.brain.start(task, pins))
+    return Started(stamp=stamp(agent, pins), state=state.model_dump(mode="json"))
+
+
 def stamp(agent: Agent, pins: Pins) -> VersionStamp:
     """`agent`'s stamp under `pins`; prompt_hash and model come from the brain's
     optional `prompt_hash` and `model` ("" and None without them)."""
-    raise NotImplementedError("#47: stamp")
+    brain = agent.brain
+    return VersionStamp(
+        agent=brain.name,
+        prompt_hash=getattr(brain, "prompt_hash", ""),
+        model=getattr(brain, "model", None),
+        tool_schemas={
+            tool.name: schema_hash(tool.input_schema) for tool in brain.tools
+        },
+        skills={name: pin.version for name, pin in pins.skills.items()},
+        state_version=brain.State.model_fields["v"].default,
+    )
+
+
+def schema_hash(schema: dict[str, JsonValue]) -> str:
+    """sha256 hex of the schema's canonical UTF-8 JSON: sorted keys, `(",", ":")`,
+    as C2 hashes arguments. Stored in stamps: never change it."""
+    encoded = json.dumps(
+        schema, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return sha256(encoded.encode()).hexdigest()
+
+
+def resumed(
+    stamps: Sequence[VersionStamp], agent: Agent, *, accept: bool = False
+) -> VersionStamp:
+    """The stamp an agent that recorded `stamps` (oldest first) goes on with on
+    `agent`'s code.
+
+    The prompt hash and skills stay as recorded: the agent goes on from its saved
+    start state, which holds its prompt, and reads its pins (C3). That state is
+    in the first stamp's version, whatever was accepted since, so a state version
+    with no `upgrades` path from it raises `VersionChanged` even when accepted
+    (K8); any other change from the latest stamp raises it unless `accept`.
+    """
+    recorded, stored = stamps[-1], stamps[0].state_version
+    current = stamp(agent, Pins()).model_copy(
+        update={"prompt_hash": recorded.prompt_hash, "skills": recorded.skills}
+    )
+    diff = compare(recorded, current)
+    new = current.state_version
+    upgrades = agent.brain.upgrades
+    readable = stored <= new and all(v in upgrades for v in range(stored, new))
+    if not readable or (diff.keys() - {"state_version"} and not accept):
+        raise VersionChanged(diff)
+    return current
 
 
 def compare(
     recorded: VersionStamp, current: VersionStamp
 ) -> dict[str, tuple[JsonValue, JsonValue]]:
     """Every field that differs: field -> (recorded, current)."""
-    raise NotImplementedError("#47: compare")
+    old, new = recorded.model_dump(mode="json"), current.model_dump(mode="json")
+    return {
+        field: (old[field], new[field]) for field in old if old[field] != new[field]
+    }

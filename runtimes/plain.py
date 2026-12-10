@@ -5,9 +5,11 @@ RUN_STARTED when it starts, RUN_FINISHED when it ends (C5).
 """
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from uuid import uuid4
+
+from pydantic import JsonValue
 
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
@@ -79,6 +81,7 @@ class PlainHost(HostBase, Host):
         run_id = str(uuid4())
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
         run = RunInfo(thread_id=thread_id, run_id=run_id, agent=agent)
+        self.versions.begin(thread_id, run_id)
         self.observers.run_started(run)
         self.events.run_started(scope, 0)
         result = await self.agents.start(
@@ -99,6 +102,12 @@ class PlainHost(HostBase, Host):
         pins = self.pinner.pin(scope, skills)
         self.events.pinned(scope, pins)
         return pins
+
+    async def _saved(
+        self, scope: RunScope, body: Callable[[], Awaitable[JsonValue]]
+    ) -> JsonValue:
+        """Run once, in process, like the pin step: nothing is saved (R2)."""
+        return await body()
 
     async def resume(
         self,

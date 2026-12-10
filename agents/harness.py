@@ -494,6 +494,8 @@ def _markdown_brain(
         )
     if brain.name != file.name:
         raise ValueError(f"{file.path}: its brain is named {brain.name!r}")
+    if isinstance(brain, ToolLoopBrain) and not _is_brain(named):
+        brain.prompt_hash = file.prompts.hash  # the file is its prompt (A2, K9)
     return brain
 
 

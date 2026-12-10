@@ -5,11 +5,12 @@ inside the step it saves: ledger → tool through the pipeline's port wrappers,
 with timeouts, classification and the only retry loop (invariant 13) at the tool.
 A model call is `ModelStep.run`. A sub-agent is one step of its own (invariant
 5): the host calls `AgentStep.run` inside it, and `AgentStep.start` for the root
-agent. Each body reports its effect to the observers as it starts and finishes,
-so a replayed finished step reports nothing (invariant 18). Each also writes its
-effect's UI events inside the step (C5, invariant 14): a model's text and calls,
-a tool's result after the whole tool pipeline (events come last, invariant 8), a
-sub-agent's start and end.
+agent. Every agent starts with its pin step, then its version step (K9), whose
+saved start state its loop goes on from. Each body reports its effect to the
+observers as it starts and finishes, so a replayed finished step reports nothing
+(invariant 18). Each also writes its effect's UI events inside the step (C5,
+invariant 14): a model's text and calls, a tool's result after the whole tool
+pipeline (events come last, invariant 8), a sub-agent's start and end.
 """
 
 import asyncio
@@ -35,7 +36,7 @@ from kernel.effects import (
     Usage,
 )
 from kernel.events import Events
-from kernel.ids import PIN, RunScope, child_scope, idempotency_key
+from kernel.ids import PIN, VERSION, RunScope, child_scope, idempotency_key
 from kernel.observer import EffectContext, Observers
 from kernel.pipeline import Extension, Pipeline
 from kernel.ports import (
@@ -48,6 +49,7 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.subagents import Delegation, outcome
+from kernel.version import Started, started
 
 
 class ModelStep:
@@ -180,11 +182,13 @@ class _Boundary(ToolPort):
 
 
 class AgentStep:
-    """An agent's run at a path: pin step, own context, budget share, result mapping.
+    """An agent's run at a path: pin and version steps, own context, budget share,
+    result mapping.
 
     The host supplies only what is engine-specific: `runtime(agent, scope)` builds
-    the Runtime whose steps live under `scope.path`, and `pin(scope, skills)` runs
-    the durable pin step at `scope` (C3).
+    the Runtime whose steps live under `scope.path`, `pin(scope, skills)` runs
+    the durable pin step at `scope` (C3), and `version(scope, first)` the durable
+    version step at `scope`, saving what `first()` returns (K9).
     """
 
     def __init__(
@@ -193,11 +197,13 @@ class AgentStep:
         *,
         runtime: Callable[[Agent, RunScope], Runtime],
         pin: Callable[[RunScope, Sequence[str]], Awaitable[Pins]],
+        version: Callable[[RunScope, Callable[[], Started]], Awaitable[Started]],
         validator: ArgsValidator | None = None,
         observers: Observers | None = None,
         events: Events | None = None,
     ):
         self.registry, self.runtime, self.pin = registry, runtime, pin
+        self.version = version
         self.validator = validator
         self.observers = observers or Observers()
         self.events = events or Events(None)
@@ -208,12 +214,14 @@ class AgentStep:
     async def start(
         self, agent: Agent, task: str, scope: RunScope, budget: int
     ) -> AgentResult:
-        """Run `agent` on `task` at `scope.path`: pin first, then its own loop."""
+        """Run `agent` on `task` at `scope.path`: pin, stamp, then its own loop."""
         pins = await self.pin(child_scope(scope, PIN), agent.brain.skills)
+        first = await self.version(
+            child_scope(scope, VERSION), lambda: started(agent, task, pins)
+        )
         return await run_agent(
             agent,
-            task,
-            pins,
+            first.state,
             self.runtime(agent, scope),
             budget=budget,
             validator=self.validator,

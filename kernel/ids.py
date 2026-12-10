@@ -35,6 +35,7 @@ def content_hash(files: Mapping[str, bytes]) -> str:
 
 
 PIN = "pin"  # the pin step's effect id under its agent's path (C3)
+VERSION = "version"  # the version step's, right after the pin step (K9)
 
 
 def llm_id(turn: int) -> str:
