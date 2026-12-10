@@ -31,6 +31,7 @@ from tests.support import (
     ROOT,
     AutoHuman,
     ExecutionLog,
+    FakeCredentials,
     FakeService,
     ScriptBrain,
     ScriptedModel,
@@ -374,6 +375,34 @@ def test_a_kill_repeats_only_the_step_in_flight(tmp_path, crash, repeats):
     assert log(tmp_path) == expected + Counter([repeats])
     # The repeated write reaches the service under its key once (C1).
     assert len(FakeService(tmp_path / "service.sqlite").actions()) == 1
+
+
+@pytest.mark.crash
+@pytest.mark.parametrize(
+    "crash,runs",
+    [
+        ("after_secret:/tool:1.0", 2),  # killed inside the step: it runs again
+        ("after_llm:/llm:2", 1),  # the step was saved: the replay serves its result
+    ],
+)
+def test_a_secret_is_looked_up_inside_the_tool_step(tmp_path, crash, runs):
+    """K6: the lookup belongs to the tool's durable step, so it happens exactly as
+    often as the step runs, each time with the handle saved at start."""
+    assert drive(tmp_path, "secret", "start", crash=crash) is None
+    done = drive(tmp_path, "secret", "resume")  # nothing re-supplied
+    assert done["status"]["result"]["status"] == "done"
+    lines = (tmp_path / "executions.log").read_text().splitlines()
+    steps = [i for i, line in enumerate(lines) if line == "tool /tool:1.0"]
+    lookups = [i for i, line in enumerate(lines) if line.startswith("secret ")]
+    assert len(steps) == runs
+    assert lookups == [i + 1 for i in steps]  # each right after its step began
+    assert {lines[i] for i in lookups} == {"secret user:42 token"}
+    sentinel = FakeCredentials.sentinel("token", "user:42")
+    assert not [
+        p
+        for p in tmp_path.rglob("*")
+        if p.is_file() and sentinel in p.read_text("latin-1")
+    ]
 
 
 @pytest.mark.crash

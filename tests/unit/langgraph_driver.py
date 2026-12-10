@@ -18,12 +18,14 @@ from contract.ledger import LedgerExtension
 from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore, SQLiteLedgerStore
 from kernel.agent import Registry, make_agent
 from kernel.brain import Pins
+from kernel.context import CredentialsHandle, RunContext
 from kernel.effects import CallLLM, Done, ModelFailure, RunAgent
 from kernel.version import VersionChanged
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from tests.support import (
     ExecutionLog,
+    FakeCredentials,
     FakeService,
     ScriptBrain,
     ScriptedModel,
@@ -54,6 +56,9 @@ class Tools:
     async def _run(self, call, ctx, where):
         self.log.append(f"tool {where}")
         crash_at("before_tool:" + where)
+        if call.name == "fetch":
+            await ctx.secret("token")  # used, never returned
+            crash_at("after_secret:" + where)
         if call.name == "block":
             await self._block(where)
         value = call.args.get("value", "")
@@ -87,6 +92,18 @@ class Answering(ScriptBrain):
             v["answer"] if isinstance(v, dict) and "answer" in v else v for v in last
         ]
         return [Done(answer=answers)]
+
+
+class LoggedCredentials(FakeCredentials):
+    """FakeCredentials whose lookups survive a kill: one log line each."""
+
+    def __init__(self, log: ExecutionLog):
+        super().__init__()
+        self.log = log
+
+    async def resolve(self, handle, name):
+        self.log.append(f"secret {None if handle is None else handle.ref} {name}")
+        return await super().resolve(handle, name)
 
 
 class CrashAfterRecord:
@@ -147,6 +164,13 @@ def build(folder: Path, scenario: str) -> LangGraphHost:
         ]
         if scenario == "steps_new_model":
             brains[0].model = "new"  # a deploy between the kill and the resume
+    elif scenario == "secret":
+        brains = [
+            Answering(
+                [llm(0), [call("fetch", effect_id="tool:1.0")], llm(2)],
+                tools=[spec("fetch")],
+            )
+        ]
     elif scenario == "children":
         names = ["left", "right"]
         # Right's second step outlasts all of left's steps.
@@ -244,6 +268,7 @@ def build(folder: Path, scenario: str) -> LangGraphHost:
         attempts=SQLiteAttemptStore(db),
         pinner=pinner,
         database=db,
+        credentials=LoggedCredentials(log),
     )
 
 
@@ -251,7 +276,8 @@ async def main(folder: Path, scenario: str, mode: str, answers: str = "{}"):
     host = build(folder, scenario)
     try:
         if mode == "start":
-            status = await host.start("thread", "test", "task")
+            context = RunContext(credentials=CredentialsHandle(ref="user:42"))
+            status = await host.start("thread", "test", "task", context=context)
         else:
             accept = mode == "resume-accept"
             status = await host.resume(
