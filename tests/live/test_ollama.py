@@ -1,13 +1,15 @@
 """L2 (M1b, #54): Ollama, built by config only, through `PydanticAIModel`.
 
-    just live    # with Ollama serving the pinned model at OLLAMA_BASE_URL
+    just ollama && just live tests/live/test_ollama.py
 
-Out of `just check` (marker `live`). The model name comes from
-HARNESS_OLLAMA_MODEL until #54 pins it in one place for `just live` and the
-nightly workflow (#55). Ollama models have no price, so `cost_usd` is None.
+Out of `just check` (marker `live`). The model is pinned once, in the justfile,
+which hands it to these tests as HARNESS_OLLAMA_MODEL (ADR 0056), so run them
+through `just live`. Ollama models have no price, so `cost_usd` is None.
 """
 
 import os
+
+import pytest
 
 from agents.harness import Harness
 from agents.messages import Msg, TextPart, ToolCallPart
@@ -15,9 +17,15 @@ from agents.tools import tool
 from kernel.ports import Finished
 from ports.model import PydanticAIModel
 from tests.live.test_vertex import LOOKUP, ask
-from tests.support import LiveCall, RaisingModel, stub_xfail
+from tests.support import LiveCall, RaisingModel
 
-MODEL = os.environ.get("HARNESS_OLLAMA_MODEL", "ollama:qwen3:1.7b")
+MODEL = os.environ.get("HARNESS_OLLAMA_MODEL", "")
+
+
+@pytest.fixture(autouse=True)
+def pinned_model():
+    if not MODEL:
+        pytest.fail("HARNESS_OLLAMA_MODEL is unset: run L2 through `just live`")
 
 
 def assert_unpriced(result):
@@ -26,7 +34,6 @@ def assert_unpriced(result):
     assert result.model
 
 
-@stub_xfail("#54")
 async def test_L2_text():
     result = await PydanticAIModel(MODEL).complete(
         ask("Reply with exactly one word: ready")
@@ -37,7 +44,6 @@ async def test_L2_text():
     assert_unpriced(result)
 
 
-@stub_xfail("#54")
 async def test_L2_tool_call():
     result = await PydanticAIModel(MODEL).complete(
         ask("Use the lookup tool to check the metric 'signups'.", tools=[LOOKUP])
@@ -51,7 +57,6 @@ async def test_L2_tool_call():
     assert_unpriced(result)
 
 
-@stub_xfail("#54")
 async def test_L2_a_real_run_replays_with_no_live_call(tmp_path):
     def tools(live):
         @tool
