@@ -11,7 +11,7 @@ nothing and a step re-entered after a crash reports its next attempt.
 import copy
 import logging
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -73,7 +73,21 @@ class Observer(Protocol):
         raise NotImplementedError
 
 
-class Observers(Observer):
+@runtime_checkable
+class RunInputs(Protocol):
+    """Optional beside `Observer`: what each run was started with (ADR 0044).
+
+    Hosts call it right after `run_started`, on every segment, with the task and
+    cost cap `Host.start` was given, so an observer that needs them (the E2
+    `Recorder`) gets them however the run was started. `RunInfo` keeps the
+    fields fixed in prd.md section 7.
+    """
+
+    def run_input(self, run: RunInfo, task: str, max_cost_usd: float | None) -> None:
+        raise NotImplementedError
+
+
+class Observers(Observer, RunInputs):
     """Every observer behind one call: copies in, nothing out, errors dropped."""
 
     def __init__(self, observers: Sequence[Observer] = ()):
@@ -81,15 +95,15 @@ class Observers(Observer):
 
     def _each(self, callback: str, *args: object) -> None:
         for observer in self.observers:
-            try:
-                getattr(observer, callback)(*copy.deepcopy(args))
-            except Exception:
-                _log.warning(
-                    "observer %r failed in %s", observer, callback, exc_info=True
-                )
+            _call(observer, callback, args)
 
     def run_started(self, run: RunInfo) -> None:
         self._each("run_started", run)
+
+    def run_input(self, run: RunInfo, task: str, max_cost_usd: float | None) -> None:
+        for observer in self.observers:
+            if isinstance(observer, RunInputs):
+                _call(observer, "run_input", (run, task, max_cost_usd))
 
     def effect_started(self, ctx: EffectContext, effect: Effect) -> None:
         self._each("effect_started", ctx, effect)
@@ -113,3 +127,11 @@ class Observers(Observer):
         self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
     ) -> None:
         self._each("human_resolved", ctx, request, decision)
+
+
+def _call(observer: object, callback: str, args: tuple[object, ...]) -> None:
+    """One callback with its own copy of `args`; an exception is logged, not raised."""
+    try:
+        getattr(observer, callback)(*copy.deepcopy(args))
+    except Exception:
+        _log.warning("observer %r failed in %s", observer, callback, exc_info=True)

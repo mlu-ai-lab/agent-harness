@@ -45,7 +45,7 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope
-from kernel.observer import EffectContext, Observer, RunInfo
+from kernel.observer import EffectContext, Observer, RunInfo, RunInputs
 from kernel.ports import (
     HumanPort,
     ModelPort,
@@ -56,10 +56,6 @@ from kernel.ports import (
     ToolPort,
 )
 
-# What `Recorder.starting` was given, for the run that starts in this context.
-_STARTING: ContextVar[tuple[str, float | None] | None] = ContextVar(
-    "harness_recorder_starting", default=None
-)
 # The paths at which the replay running in this context diverged, if any.
 _DIVERGED: ContextVar[list[tuple[str, ...]] | None] = ContextVar(
     "harness_replay_diverged", default=None
@@ -109,43 +105,31 @@ def _position(path: tuple[str, ...]) -> tuple[tuple[int, ...], ...]:
     return tuple(tuple(int(n) for n in re.findall(r"\d+", part)) for part in path)
 
 
-class Recorder(Observer):
+class Recorder(Observer, RunInputs):
     """Writes every model and tool result to `store`; the other callbacks are unused.
 
-    With a store that also keeps `RunRecords`, it records each run's start (from
-    `run_started`, with what `starting` was given) and every decision that
-    settled a question (from `human_resolved`): what a replay needs besides the
-    results.
+    With a store that also keeps `RunRecords`, it records each run's input (from
+    `run_input`, which every host calls) and how each ask settled (from the ask's
+    `effect_finished`, stale ones too): what a replay needs besides the results.
     """
 
     def __init__(self, store: RecordingStore):
         self.store = store
 
-    @contextmanager
-    def starting(
-        self, task: str, *, max_cost_usd: float | None = None
-    ) -> Generator[None]:
-        """The run started inside this block was asked `task` under `max_cost_usd`."""
-        token = _STARTING.set((task, max_cost_usd))
-        try:
-            yield
-        finally:
-            _STARTING.reset(token)
-
     def run_started(self, run: RunInfo) -> None:
-        start = _STARTING.get()
-        if start is None or not isinstance(self.store, RunRecords):
-            return  # a resumed segment: its run was recorded when it started
-        task, max_cost_usd = start
-        self.store.begin(
-            RecordedRun(
-                thread_id=run.thread_id,
-                run_id=run.run_id,
-                agent=run.agent,
-                task=task,
-                max_cost_usd=max_cost_usd,
+        pass
+
+    def run_input(self, run: RunInfo, task: str, max_cost_usd: float | None) -> None:
+        if isinstance(self.store, RunRecords):  # every segment; the first is kept
+            self.store.begin(
+                RecordedRun(
+                    thread_id=run.thread_id,
+                    run_id=run.run_id,
+                    agent=run.agent,
+                    task=task,
+                    max_cost_usd=max_cost_usd,
+                )
             )
-        )
 
     def effect_started(self, ctx: EffectContext, effect: Effect) -> None:
         pass

@@ -15,8 +15,8 @@
 "kernel/effects.py" = "41699e75d594c32df6513fd0f76a7e4c6f5f6c5077af2f1b7dbb4457d668b773"
 "kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
 "kernel/ids.py" = "fe60cbd4ff7e4eed77bb888d3f98e8558dc78fc27f14e27cb04ce59b5b21f1e1"
-"runtimes/plain.py" = "d05c0ab1fced1652babda80cb413c94d7de985fe691247fa23a2cf3f0778ef97"
-"runtimes/langgraph.py" = "a07dd0d019bea6d8292430db027a1da08cd9c8315c53376a8c5f0a8dadd56ef0"
+"runtimes/plain.py" = "59427d2f7582ee770ad4ee42c49e94662c57491dbc44d8d21edc6ae381681d0f"
+"runtimes/langgraph.py" = "70b0d2855f906a90bc60c6f476b3c3464054a56fc96810dca84876fb3a0ba0fc"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]

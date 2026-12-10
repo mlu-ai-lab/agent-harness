@@ -263,10 +263,9 @@ class Harness:
         `max_cost_usd` caps the run's model spend; the agent's own cap, if tighter,
         wins (K11).
         """
-        with self._recorder.starting(task, max_cost_usd=max_cost_usd):
-            return await self.host.start(
-                thread or str(uuid4()), agent, task, max_cost_usd=max_cost_usd
-            )
+        return await self.host.start(
+            thread or str(uuid4()), agent, task, max_cost_usd=max_cost_usd
+        )
 
     async def resume(
         self,
