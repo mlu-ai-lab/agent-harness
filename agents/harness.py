@@ -297,7 +297,8 @@ class Harness:
         The replay runs on a PlainHost of its own, over agents rebuilt from this
         harness's sources, with stores in a temporary directory: it writes nothing
         to `home`, is not recorded, and your observers don't see it. Recorded
-        decisions answer its questions (ADR 0039).
+        decisions answer its questions (ADR 0039). Of the extensions you passed
+        by agent name, only the pure hooks run (ADR 0044).
         """
         started = self._recordings.started(run_id)
         if started is None:
@@ -305,7 +306,7 @@ class Harness:
         replaced = {_name(a): a for a in change}
         sources = [*(a for a in self._sources if _name(a) not in replaced), *change]
         extensions = {  # an explicit Agent brings its own
-            name: given
+            name: [_replayed(extension) for extension in given]
             for name, given in self._extensions.items()
             if not isinstance(replaced.get(name), Agent)
         }
@@ -436,6 +437,30 @@ class Harness:
             "tool_port": {n: _qualname(t.fn) for n, t in self.tool_port.tools.items()},
             "agents": agents,
         }
+
+
+class _PureHooks:
+    """An extension as a replay runs it: its pure hooks, `check` and `model_view`.
+
+    Its port wrappers would wrap the replay ports, under results the recording
+    already holds after them, and could do I/O. It provides nothing, so the
+    harness adds its own ledger and approvals, in the replay's scratch stores.
+    """
+
+    provides: frozenset[str] = frozenset()
+
+    def __init__(self, extension: Extension):
+        self.stage = extension.stage
+        for hook in ("check", "model_view"):
+            if hasattr(extension, hook):
+                setattr(self, hook, getattr(extension, hook))
+
+
+def _replayed(extension: Extension) -> Any:
+    """`extension` as a replay runs it: without port wrappers (ADR 0044)."""
+    if hasattr(extension, "wrap_tools") or hasattr(extension, "wrap_model"):
+        return _PureHooks(extension)
+    return extension
 
 
 def _markdown_brain(

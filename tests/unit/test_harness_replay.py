@@ -10,6 +10,7 @@ from agents.tools import tool
 from contract.ledger import LedgerExtension
 from contract.sqlite import SQLiteLedgerStore, SQLiteRecordingStore
 from features.skills import SkillSource
+from kernel.agent import make_agent
 from kernel.effects import CallLLM, CallTool, ModelFailure, RunAgent, ToolCall
 from kernel.pipeline import Allow, Block, Stage
 from kernel.ports import Finished, Paused
@@ -263,8 +264,10 @@ async def test_the_first_divergence_is_the_first_in_listed_order(tmp_path):
     assert isinstance(recorded, Finished) and recorded.result.status == "done"
     model = RaisingModel()
     again = Harness([lead(), first(), second()], model=model, **options)
+    # Your wrappers don't run on a replay; an explicit Agent is taken as built.
+    slow = make_agent(first("first, changed"), extensions=[Slow()])
     report = await again.replay(
-        recorded.run_id, change=[first("first, changed"), second("second, changed")]
+        recorded.run_id, change=[slow, second("second, changed")]
     )
     assert report == ReplayReport(
         result=None, first_divergence=("agent:0.0", "llm:1"), live_calls=0
