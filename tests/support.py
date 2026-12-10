@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -504,8 +504,8 @@ class FakeCredentials:
 class SpanCapture:
     """OpenTelemetry's in-memory exporter behind a tracer provider (M1b)."""
 
-    provider: object
-    exporter: object
+    provider: Any
+    exporter: Any
 
     def spans(self):
         """Every finished span as JSON (`span_record`), in finishing order."""

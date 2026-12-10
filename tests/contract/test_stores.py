@@ -9,6 +9,7 @@ import threading
 
 import psycopg
 import pytest
+from psycopg import sql
 
 from agents.harness import Harness
 from agents.tools import tool
@@ -371,7 +372,10 @@ def rows(url):
         ]
         return {
             table: sorted(
-                repr(row) for row in db.execute(f'SELECT * FROM "{table}"').fetchall()
+                repr(row)
+                for row in db.execute(
+                    sql.SQL("SELECT * FROM {}").format(sql.Identifier(table))
+                ).fetchall()
             )
             for table in tables
         }
