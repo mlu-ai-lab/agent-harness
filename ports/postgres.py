@@ -11,7 +11,7 @@ import hashlib
 import json
 import time
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import LiteralString
 
 import psycopg
@@ -556,20 +556,19 @@ class PostgresThreadHold:
     @contextmanager
     def hold(self, thread_id: str) -> Generator[None]:
         """Raises ThreadBusy while another execution holds the thread."""
-        with self._db() as db:
+        with psycopg.connect(self.url, autocommit=True) as db:
             key = _lock_key(db, "thread", thread_id)
-            if not _fetched(db.execute("SELECT pg_try_advisory_lock(%s)", (key,))):
+            if not _locked(db, key):
                 raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere")
-            yield  # closing the connection releases the lock
-
-    def _db(self) -> psycopg.Connection:
-        return psycopg.connect(self.url, autocommit=True)
+            with _unlocking(db, key):
+                yield
 
 
 def _lock_key(db: psycopg.Connection, kind: str, name: str) -> int:
     """A signed 64-bit advisory lock key for `name` in the connection's schema."""
-    row = db.execute("SELECT current_schema()").fetchone()
-    schema = None if row is None else row[0]
+    schema = _fetched(db.execute("SELECT current_schema()"))
+    if schema is None:  # no schema on the search_path exists
+        raise ValueError("The database URL's search_path names no existing schema")
     digest = hashlib.sha256(json.dumps([kind, schema, name]).encode()).digest()
     return int.from_bytes(digest[:8], "big", signed=True)
 
@@ -594,9 +593,28 @@ def one_at_a_time(url: str, name: str) -> Generator[None]:
     """
     with psycopg.connect(url, autocommit=True) as db:
         key = _lock_key(db, "once", name)
-        while not _fetched(db.execute("SELECT pg_try_advisory_lock(%s)", (key,))):
+        while not _locked(db, key):
             time.sleep(0.02)
+        with _unlocking(db, key):
+            yield
+
+
+def _locked(db: psycopg.Connection, key: int) -> bool:
+    """Take the session advisory lock `key` if no other session holds it."""
+    return bool(_fetched(db.execute("SELECT pg_try_advisory_lock(%s)", (key,))))
+
+
+@contextmanager
+def _unlocking(db: psycopg.Connection, key: int) -> Generator[None]:
+    """Release `key` when the block ends, before the connection closes: a closed
+    connection's locks drop only once the server notices, and the next holder
+    must not see them. A connection already lost has dropped them."""
+    try:
         yield
+    finally:
+        if not db.closed:
+            with suppress(psycopg.OperationalError):
+                db.execute("SELECT pg_advisory_unlock(%s)", (key,))
 
 
 class PostgresThreadLock(ThreadLock):
