@@ -2,7 +2,7 @@ import json
 import math
 from collections import Counter
 from collections.abc import Awaitable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_FLOOR, Decimal, localcontext
 from typing import Literal
 
@@ -10,7 +10,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from kernel.approval import args_hash, review
 from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
-from kernel.brain import Brain
+from kernel.brain import Brain, Pins
 from kernel.charges import ChargedFailure, MeteredCall, step_cost
 from kernel.context import RunContext
 from kernel.effects import (
@@ -62,6 +62,54 @@ class Agent:
     max_steps: int
     extensions: Sequence[Extension]
     max_cost_usd: Decimal | None = None  # this agent's own cost cap (K11)
+    pins: Pins = field(default_factory=Pins)  # this run's pin (C3); MCP tools join
+
+    @property
+    def tools(self) -> list[ToolSpec]:
+        """The run's tools: the brain's, then those pinned from its MCP servers (P3)."""
+        return [
+            *self.brain.tools,
+            *(t for tools in self.pins.mcp.values() for t in tools),
+        ]
+
+    @property
+    def mcp_servers(self) -> dict[str, str]:
+        """Each pinned MCP tool -> the server it was pinned from (routing, C4)."""
+        return {
+            tool.name: name for name, tools in self.pins.mcp.items() for tool in tools
+        }
+
+    def with_pins(self, pins: Pins) -> Agent:
+        """This agent for one run under `pins`, keeping only its own servers' tools.
+
+        Raises FailClosed for a pinned tool named like another of its tools
+        (prefixes are F21) or one whose guarantee no extension provides
+        (invariant 9): a server's list is only known at the pin step.
+        """
+        servers = getattr(self.brain, "mcp", ())
+        pins = pins.model_copy(
+            update={"mcp": {n: pins.mcp.get(n, []) for n in servers}}
+        )
+        pinned = [tool for tools in pins.mcp.values() for tool in tools]
+        used = {
+            tool.name
+            for specs in (self.brain.tools, getattr(self.brain, "model_tools", ()))
+            for tool in specs
+        }
+        used.update(self.brain.delegates)
+        for tool in pinned:
+            if tool.name in used:
+                raise FailClosed(
+                    f"{self.brain.name!r}: tool name {tool.name!r} used twice"
+                )
+            used.add(tool.name)
+        have = {c for extension in self.extensions for c in extension.provides}
+        missing = required_capabilities(pinned) - have
+        if missing:
+            raise FailClosed(
+                f"{self.brain.name!r}: pinned MCP tools require {sorted(missing)}"
+            )
+        return replace(self, pins=pins)
 
 
 @dataclass
@@ -122,6 +170,8 @@ def make_agent(
     capabilities = {
         capability for extension in extensions for capability in extension.provides
     }
+    if getattr(brain, "mcp", ()) and "ledger" not in capabilities:
+        raise FailClosed(f"{brain.name!r} names MCP servers and requires a ledger")
     for tool in brain.tools:
         missing = required_capabilities([tool]) - capabilities
         for capability, needs in _NEEDS.items():
@@ -156,7 +206,9 @@ def build_registry(agents: Sequence[Agent], *, run_step_budget: int = 500) -> Re
         raise DelegationError("Delegation cycle: " + " -> ".join(cycle))
     for name in sorted({target for targets in graph.values() for target in targets}):
         agent = registry[name]
-        writes = "ledger" in required_capabilities(agent.brain.tools)
+        writes = getattr(agent.brain, "mcp", ()) or "ledger" in required_capabilities(
+            agent.brain.tools
+        )
         if writes and not any(hasattr(e, "side_effects") for e in agent.extensions):
             raise DelegationError(
                 f"Delegate {name!r} has side-effecting tools but no extension that"
@@ -245,7 +297,8 @@ class _Gate(Runtime):
             validator,
             scope,
         )
-        self.specs = {tool.name: tool for tool in agent.brain.tools}
+        self.specs = {tool.name: tool for tool in agent.tools}
+        self.mcp_servers = agent.mcp_servers
         self.extensions = Pipeline(list(agent.extensions))
         self.allowlist = Pipeline(
             [e for e in agent.extensions if e.stage == Stage.ALLOWLIST]
@@ -464,6 +517,7 @@ class _Gate(Runtime):
             agent=self.configured.brain.name,
             path=self._path(effect.effect_id),
             call_counts=dict(self.calls),
+            mcp_server=self.mcp_servers.get(call.name),
         )
         allowed = self.allowlist.check(effect, ctx)
         if isinstance(allowed, Block):  # invariant 11: not given means invalid_args

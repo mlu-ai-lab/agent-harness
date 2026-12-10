@@ -93,7 +93,6 @@ from contract.sqlite import (
 )
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
-from kernel.brain import Pins
 from kernel.charges import ChargedFailure, model_failure, model_result
 from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
@@ -386,19 +385,6 @@ class LangGraphHost(HostBase, Host):
 
     def _runtime(self, agent: Agent, scope: RunScope, context: RunContext) -> _Runtime:
         return _Runtime(self, agent, scope, context)
-
-    async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
-        """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3)."""
-        pinner = self.pinner
-        if pinner is None:
-            return Pins()  # nothing to read, so no step
-
-        async def body(attempt: int) -> JsonValue:
-            pins = pinner.pin(scope, skills)
-            self.events.pinned(scope, pins)
-            return pins.model_dump(mode="json")
-
-        return Pins.model_validate(await self.step(scope, body))
 
     def _saved(
         self, scope: RunScope, body: Callable[[], Awaitable[JsonValue]]

@@ -15,7 +15,7 @@ pipeline (events come last, invariant 8), a sub-agent's start and end.
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from decimal import Decimal
 
 from pydantic import JsonValue
@@ -166,12 +166,14 @@ class ToolStep:
         *,
         context: RunContext | None = None,
         credentials: CredentialResolver | None = None,
+        mcp_servers: Mapping[str, str] | None = None,
     ):
         self.tools = Pipeline(list(extensions)).wrap_tools(_Boundary(tools))
         self.observers = observers or Observers()
         self.events = events or Events(None)
         self.context = context or RunContext()
         self.credentials = credentials
+        self.mcp_servers = mcp_servers or {}
 
     async def run(
         self, effect: CallTool, scope: RunScope, spec: ToolSpec, attempt: int
@@ -186,6 +188,7 @@ class ToolStep:
             spec=spec,
             run_context=self.context,
             credentials=self.credentials,
+            mcp_server=self.mcp_servers.get(spec.name),
         )
         try:
             value = await self.tools.run(effect.call, ctx)
@@ -254,9 +257,10 @@ class AgentStep:
 
     The host supplies only what is engine-specific: `runtime(agent, scope,
     context)` builds the Runtime whose steps live under `scope.path`, acting for
-    the run's context, `pin(scope, skills)` runs the durable pin step at `scope`
-    (C3), and `version(scope, first)` the durable version step at `scope`,
-    saving what `first()` returns (K9).
+    the run's context, `pin(scope, agent, context)` runs the durable pin step at
+    `scope`, pinning the agent's skills and its MCP servers' tool lists with the
+    run's credentials (C3, P3), and `version(scope, first)` the durable version
+    step at `scope`, saving what `first()` returns (K9).
     """
 
     def __init__(
@@ -264,7 +268,7 @@ class AgentStep:
         registry: Registry,
         *,
         runtime: Callable[[Agent, RunScope, RunContext], Runtime],
-        pin: Callable[[RunScope, Sequence[str]], Awaitable[Pins]],
+        pin: Callable[[RunScope, Agent, RunContext], Awaitable[Pins]],
         version: Callable[[RunScope, Callable[[], Started]], Awaitable[Started]],
         validator: ArgsValidator | None = None,
         observers: Observers | None = None,
@@ -298,14 +302,16 @@ class AgentStep:
         unknown under `scope.path`, the root's too: the caller must see which
         irreversible actions already ran (K4, ADR 0027, ADR 0040).
         """
-        pins = await self.pin(child_scope(scope, PIN), agent.brain.skills)
+        context = context or RunContext()
+        pins = await self.pin(child_scope(scope, PIN), agent, context)
+        agent = agent.with_pins(pins)  # its MCP tools join; a clash fails closed
         first = await self.version(
             child_scope(scope, VERSION), lambda: started(agent, task, pins)
         )
         result = await run_agent(
             agent,
             first.state,
-            self.runtime(agent, scope, context or RunContext()),
+            self.runtime(agent, scope, context),
             budget=budget,
             cost=cost,
             validator=self.validator,

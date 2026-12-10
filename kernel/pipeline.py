@@ -25,6 +25,7 @@ class CheckContext(BaseModel):
     agent: str
     path: tuple[str, ...]
     call_counts: dict[str, int]
+    mcp_server: str | None = None  # the MCP server the run pinned this tool from (P3)
 
 
 class Allow(BaseModel):

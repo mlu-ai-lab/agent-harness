@@ -306,7 +306,7 @@ async def test_a_run_agent_that_bypassed_the_gate_never_runs(tmp_path):
     step = AgentStep(
         registry,
         runtime=lambda agent, scope, context: None,
-        pin=lambda s, k: Pins(),
+        pin=lambda s, a, c: Pins(),
         version=unsaved_version,
     )
     scope = RunScope(thread_id="t", run_id="r", path=("agent:0.0",))
@@ -583,7 +583,7 @@ class Kill(BaseException):
     """The process dies: every step not yet saved is lost (no handler may catch it)."""
 
 
-async def no_pins(at, skills):
+async def no_pins(at, agent, context):
     return Pins()
 
 

@@ -68,20 +68,19 @@ def stamp(agent: Agent, pins: Pins) -> VersionStamp:
     None and "" without them)."""
     brain = agent.brain
     answer = getattr(brain, "answer_schema", None)
+    tools = agent.with_pins(pins).tools if pins.mcp else list(brain.tools)
     return VersionStamp(
         agent=brain.name,
         prompt_hash=getattr(brain, "prompt_hash", ""),
         model=getattr(brain, "model", None),
-        tool_schemas={
-            tool.name: schema_hash(tool.input_schema) for tool in brain.tools
-        },
+        tool_schemas={tool.name: schema_hash(tool.input_schema) for tool in tools},
         skills={name: pin.version for name, pin in pins.skills.items()},
         state_version=brain.State.model_fields["v"].default,
         tool_policies={
             tool.name: ToolPolicy(
                 risk=tool.risk, requires_approval=tool.requires_approval
             )
-            for tool in brain.tools
+            for tool in tools
         },
         answer_schema="" if answer is None else schema_hash(answer),
     )
@@ -97,7 +96,11 @@ def schema_hash(schema: dict[str, JsonValue]) -> str:
 
 
 def resumed(
-    stamps: Sequence[VersionStamp], agent: Agent, *, accept: bool = False
+    stamps: Sequence[VersionStamp],
+    agent: Agent,
+    *,
+    accept: bool = False,
+    pins: Pins | None = None,
 ) -> VersionStamp:
     """The stamp an agent that recorded `stamps` (oldest first) goes on with on
     `agent`'s code.
@@ -109,7 +112,7 @@ def resumed(
     (K8); any other change from the latest stamp raises it unless `accept`.
     """
     recorded, stored = stamps[-1], stamps[0].state_version
-    current = stamp(agent, Pins()).model_copy(
+    current = stamp(agent, pins or Pins()).model_copy(
         update={"prompt_hash": recorded.prompt_hash, "skills": recorded.skills}
     )
     diff = compare(recorded, current)

@@ -32,6 +32,7 @@ from contract.recording import (
 )
 from kernel.brain import Pins
 from kernel.charges import model_failure, model_result
+from kernel.context import RunContext
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -43,6 +44,7 @@ from kernel.effects import (
     EffectResult,
     ToolCall,
     ToolFailure,
+    ToolSpec,
     Usage,
 )
 from kernel.ids import RunScope
@@ -288,7 +290,7 @@ class RecordedHuman(HumanPort):
 
 
 class RecordedPins(Pinner):
-    """The replay's pin step: each agent reads the skills its recorded run pinned.
+    """The replay's pin step: each agent reads skills and tools it previously pinned.
 
     Pins hold every skill file, so a replay reads what the run read, whatever
     changed on disk since (C3). A skill the recorded pin lacks, which only a
@@ -297,7 +299,7 @@ class RecordedPins(Pinner):
 
     def __init__(
         self,
-        library: SkillCatalogue,
+        library: SkillCatalogue | None,
         store: PinStore,
         *,
         recorded: PinStore,
@@ -308,17 +310,23 @@ class RecordedPins(Pinner):
         self.recorded = recorded
         self.source = RunScope(thread_id=thread_id, run_id=run_id, path=())
 
-    def pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
-        pinned = self.store.get(scope)
-        if pinned is not None:
-            return pinned
-        original = self.source.model_copy(update={"path": scope.path})
-        kept = (self.recorded.get(original) or Pins()).skills
-        added = self.library.snapshot([name for name in skills if name not in kept])
+    def _skills(self, scope: RunScope, skills: Sequence[str]) -> Pins:
+        kept = self._original(scope).skills
+        added = super()._skills(scope, [name for name in skills if name not in kept])
         available = {**kept, **added.skills}
-        pins = Pins(skills={name: available[name] for name in skills})
-        self.store.put(scope, pins)
-        return self.store.get(scope) or pins
+        return Pins(skills={name: available[name] for name in skills})
+
+    async def _list_tools(
+        self, scope: RunScope, servers: Sequence[str], context: RunContext
+    ) -> dict[str, list[ToolSpec]]:
+        kept = self._original(scope).mcp
+        if set(servers) - kept.keys():
+            raise _diverged(scope.path, "No recorded pin for the requested MCP servers")
+        return {name: kept[name] for name in servers}
+
+    def _original(self, scope: RunScope) -> Pins:
+        original = self.source.model_copy(update={"path": scope.path})
+        return self.recorded.get(original) or Pins()
 
 
 class ReplayReport(BaseModel):
