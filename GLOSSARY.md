@@ -59,6 +59,21 @@ _Avoid_: event log, stream (the stream is what a UI reads from it)
 What the kernel tells the event sink about one thing that happened, in its own terms: one fact per AG-UI event, named by the event's type, carrying run data (effect paths, tool calls, results, approval requests, segments). `ports/agui.py` turns each fact into the AG-UI event the outbox stores.
 _Avoid_: event (the AG-UI event made from a fact), message
 
+**Backend**:
+The database every store and the checkpointer of one harness use: SQLite (a file, for unit tests and local runs) or Postgres (a `postgresql://` URL). One harness never mixes them.
+_Avoid_: driver, engine (that is the runtime)
+
+**Thread lock**:
+What keeps a thread to one live execution at a time: a `flock` on SQLite, a session advisory lock on Postgres. Taking it gives a fence.
+_Avoid_: lease (that is S7's timed claim on a run, M2), mutex
+
+**Fence**:
+The thread id and fencing token an execution got when it took the thread's lock. The token grows by one on every acquire, and every write the execution makes checks it in the same transaction.
+_Avoid_: epoch (the same idea; use one name), lock
+
+**Stale fence**:
+A fence whose token is older than the thread's current one, because its holder lost the lock and another execution took it. A write under it raises `StaleFence` and changes nothing.
+
 ## Pipeline
 
 **Extension**:
@@ -179,6 +194,41 @@ _Avoid_: args hash (that one binds an approval to one call's arguments)
 **Live call**:
 A call that reaches one of the harness's real model or tool ports. A replay counts them as `live_calls`; a correct replay makes none.
 
+## Run context and credentials
+
+**Run context**:
+Who a run acts for and with what: user id, tenant id, budget, credentials handle, and (empty until M2 and M3) permissions and memory scope. Saved at run start with the run id; a resume reads it back and never changes it; sub-agents inherit it.
+_Avoid_: request context, session (a run context belongs to one run)
+
+**Credentials handle**:
+A reference in the run context to a user's or tenant's credentials. Saved with the run; never the secret itself.
+_Avoid_: token, key (those are secrets)
+
+**Credential resolver**:
+What looks a secret up by credentials handle and name at the moment a tool or MCP connection needs it, inside its durable step. The secret is never stored, recorded, traced or shown to the model.
+_Avoid_: vault, broker (S4, M2, is one resolver)
+
+## MCP
+
+**MCP server**:
+A server a tool call reaches over the Model Context Protocol (stdio or streamable HTTP), configured by name in `MCPServer` or `mcp.yaml`. An agent names the servers it uses.
+
+**Tool config**:
+The agent author's per-tool settings for an MCP tool: risk (`read`, `write`, `irreversible`), `idempotent` and `approval`. A tool without one is a non-idempotent write.
+_Avoid_: annotation (that is what the server says about its tool)
+
+**Annotation**:
+What an MCP server says about its own tool (`readOnlyHint`, `destructiveHint`, `idempotentHint`). Untrusted: `explain()` shows it, and it never changes behaviour.
+
+**Pinned tool list**:
+An MCP server's tools and schemas as the run's pin step fetched them at run start. The run sees only these; a tool added mid-run reaches the next run.
+
+## Tracing
+
+**Trace content**:
+Prompts, model responses, tool arguments and tool results on a span. Off by default, so spans carry metadata only; on only with `OpenTelemetryObserver(content=True)`.
+_Avoid_: payload, body
+
 ## Budgets
 
 **Step budget**:
@@ -186,10 +236,13 @@ The most steps a run and its sub-agents may take together.
 
 **Cost cap**:
 The most a run and its sub-agents may spend on model calls together, in US dollars (`max_cost_usd`). Checked before each model call.
-_Avoid_: spend limit (that is F8's per-user and per-period budgets)
+_Avoid_: spend limit (that is F8's per-period budgets); budget (that is the run context's cap)
 
 **Spend**:
 What a run and its sub-agents have paid for model calls so far, summed from their saved results. A resumed or replayed run counts the same.
+
+**Budget**:
+The run context's cap for one run, in US dollars (`budget_usd`), set by the caller for the run's user and tenant. The kernel applies it as one more cost cap; the tightest cap wins.
 
 **Cost share**:
 What one sub-agent may spend: what its parent had left when the batch started, split evenly among the batch's delegations. Unused share returns to the parent.

@@ -33,11 +33,13 @@ tests/
 |---|---|---|
 | `spec`, `unit`, `arch`, `contract` | Every PR | `uv run pytest -m "not crash and not live"` |
 | `crash` | Every PR (CI) and by Mi locally for kernel/contract tickets | `uv run pytest -m crash` |
-| `live` | Nightly, from M1a | `uv run pytest -m live` |
+| `live` | On Mi's machine from M1a; nightly in CI from M1b (#55) | `just live` |
+
+**Backends (from M1b).** The store contract suites (DB1–DB8), the crash catalogue, R2 and X8 run on SQLite and on Postgres, with the same assertions. Postgres cases read `TEST_DATABASE_URL`: `just postgres` starts the pinned Postgres image in Docker, and CI runs GitHub's Postgres service container on the same image. Each test gets a fresh schema. Without `TEST_DATABASE_URL` the Postgres cases skip locally, with a reason naming `just postgres`; CI always sets it, so they never skip there (ADR 0046).
 
 ## 3. Interface first
 
-Tests import the public interface agreed in each milestone's grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox) and "Public interface (M1a)" (message parts, model port, prices, structured answers, version stamps, record and replay, cost cap). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
+Tests import the public interface agreed in each milestone's grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox) "Public interface (M1a)" (message parts, model port, prices, structured answers, version stamps, record and replay, cost cap) and "Public interface (M1b)" (Postgres stores, fencing, run context and credentials, OpenTelemetry observer, MCP, Ollama). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
 
 ## 4. Shared fixtures (adapt from `reference/prototype/step8`)
 
@@ -50,7 +52,10 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | `crash_sink` | Wraps the event sink to kill right after events are written | `impl/world.py` `CrashAfterEmit` |
 | `stream_checker` | Validates AG-UI events against `ag-ui-protocol` models and checks completeness | `tests/stream_checks.py` |
 | `skill_factory` | Writes skills into trusted and untrusted source folders, with versions | `impl/world.py` `write_skill` |
-| `tmp_stores` | One fresh SQLite file per test, WAL mode (M0), or a per-test Postgres schema (M1b+), for checkpoints, ledger, approvals, pins, attempts, events | — |
+| `tmp_stores` | One fresh SQLite file per test, WAL mode (M0), or a fresh Postgres schema per test (M1b+), for checkpoints, ledger, approvals, pins, attempts, events, recordings and the LangGraph host's tables; parametrised by backend | — |
+| `span_exporter` | (M1b) OpenTelemetry's in-memory span exporter behind a tracer provider, for `OpenTelemetryObserver` and Pydantic AI's model spans | — |
+| `fake_mcp_server` | (M1b) An in-process server built with the `mcp` SDK, on stdio and streamable HTTP: configurable tools, annotations and errors; can add a tool or change a schema mid-run and send `tools/list_changed`; counts calls | — |
+| `fake_credentials` | (M1b) A `CredentialResolver` that returns a sentinel secret per name and logs each lookup with its handle | — |
 
 ## 5. Catalogue
 
@@ -98,9 +103,13 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | U38 | (M1a) Replay with one change: replacing a sub-agent's prompt file reports that sub-agent's first model call as `first_divergence` and serves every earlier effect from the recording; replacing the model reports the first model call; an unchanged replay reports `None`; no replay makes a live call | E2 | new |
 | U39 | (M1a) Cost recording: every model call's `Usage` (input, output, cache read, cache write, `cost_usd`) reaches `ModelResult` and the observer; `AgentResult.usage` sums the run's calls, sub-agents included; checked with a scripted model's fixed usage and a fixed price | K11, P5 | new |
 | U40 | (M1a) Cost cap: when the spend has reached `max_cost_usd`, the run stops before its next model call with `stopped`, error `cost budget spent`, its partial answer, steps and side effects; a parent and two sub-agents share one cap, each child getting what is left when it starts; the tighter of the agent's and the run's cap applies; a model with no price under a cap fails the run; a replay of a capped run stops at the same step with no live call | K11, K4, E2 | new |
+| U41 | (M1b) Run context on LangGraph: `Harness.run(context=RunContext(user_id, tenant_id, credentials=...))` gives every tool call, in the parent and in a sub-agent, the same `ToolContext.run_context`, and observers the same `RunInfo.context`; after a pause and resume it is the context saved at start, with nothing re-supplied; with no context tools see `RunContext()`; `budget_usd` stops a run like `max_cost_usd`, and the tightest of the agent's, the run's and the context's caps applies; `permissions` and `memory_scope` are empty | K6, K11, F8 | new |
+| U42 | (M1b) Credentials: a tool calls `ctx.secret("token")` and gets the sentinel from `fake_credentials`, looked up with the run's handle inside the tool's durable step, and looked up again after a pause and resume; the sentinel appears nowhere in checkpoints, store rows (ledger, recordings, run records, outbox), exported spans (content off and on), AG-UI events, the model view or `explain()`, for a tool that doesn't return it; a missing secret gives a `permanent` tool failure naming the handle and the name | K6, S4 | new |
+| U43 | (M1b) MCP risk defaults: an unconfigured tool of `fake_mcp_server` becomes a `ToolSpec` with risk `write` and `idempotent=False`; an agent that names the server without the ledger fails closed at build; a crash mid-call gives `unknown_outcome` with no second call; per-tool config `read`, `irreversible`, `idempotent` and `approval` gives the matching spec, and `approval` pauses for approval; `readOnlyHint` and `idempotentHint` on an unconfigured tool leave it a non-idempotent write, and `explain()` shows them next to the configured risk; a tool name that clashes across servers or with a `@tool` fails at build | P3, C1, C2, K7, inv 12 | new |
+| U44 | (M1b) MCP pinning: `fake_mcp_server` adds a tool and changes another's schema mid-run and sends `tools/list_changed`; the running run, across a pause, sees only the tools and schemas pinned at its start, and a call to the new tool gets `invalid_args`; the next run sees the new list; the pinned schemas are in the version stamp's `tool_schemas`; each run connects with secrets resolved for its own run context, never another run's | P3, C3, K9, K6 | new |
 | A1 | Full investigation scenario on the plain runtime: correct answer, one side effect, valid AG-UI stream | K2, K4, A1, C5 | prototype |
 
-### Crash scenarios: `tests/crash/` (M0 on SQLite, M1b on Postgres)
+### Crash scenarios: `tests/crash/` (M0 on SQLite; from M1b on SQLite and Postgres)
 
 **Setup** (same as prototype): investigator fans out to an analyst (reads a skill, two queries), a fixer (approval-gated, irreversible, idempotent external service) and a data-quality tool. An untrusted source offers a tampered copy of the analyst's skill.
 
@@ -115,7 +124,8 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | X6 | After a step's events were written, before its result was saved | Step re-runs; UI sees its events once | C5 |
 | X9 | Right after run start, before any effect | Resume reads back the persisted run id; it is never regenerated; ledger and approval scopes are unchanged | inv 6, C1, C2 |
 | X7 (M2) | Kill a worker mid-run while a second worker is idle | The second worker takes the run after the lease expires and finishes it; same result as X0; nothing finished re-runs; no thread is ever held by two workers; spans from both workers share one trace id | S7, R1 |
-| X8 (M1b) | Run X1 and X3 with the OpenTelemetry adapter and an in-memory exporter | Replayed completed steps emit no spans; the in-flight step emits a second span with `harness.attempt` = 2; every span of the run, before and after the kill, shares one trace id and has the right parent; a pause for approval leaves no open span | P4 |
+| X8 (M1b) | Run X1 and X3 with the OpenTelemetry adapter and an in-memory exporter, on both backends | Replayed completed steps emit no spans; the in-flight step emits a second span with `harness.attempt` = 2; every span of the run, before and after the kill, shares one trace id and has the right parent; a pause for approval leaves no open span | P4 |
+| X10 (M1b) | A run capped with `max_cost_usd`, a parent and two parallel sub-agents, on a scripted model with a fixed cost per call, killed during model calls three times, then resumed to the end | The calls the scripted model served (counted across processes) cost at most the cap plus one call per running agent; the run ends `stopped` with error `cost budget spent` or `done` under the cap; `just formal`'s `cost-cap` check reports no expected break | K11, #83 |
 
 ### Contract suites: `tests/contract/`
 
@@ -125,13 +135,22 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | R2 | Full crash catalogue passes | every durable runtime | M0 / M1b |
 | P1 | Model port conformance, with Pydantic AI's `FunctionModel` (no network): text, a tool call and thinking come back as the same `Msg` shape; provider errors map to `ModelFailure(retryable \| permanent)`; `Usage` carries tokens and cost; `CallLLM.settings["model"]` picks the model; a fallback answers and is named in `ModelResult.model`; strict mode is requested for tools where the provider supports it | `ports/model.py` | M1a |
 | P2 | Tool schemas: the schemas `@tool` generates for fixed sample functions (scalars, optional and default values, a nested model, a list, an enum, a docstring description, a `ToolContext` parameter left out) equal pinned JSON files | `ports/model.tool_schema` through `agents/tools.py` | M1a |
-| P3 | MCP: same input gives the same kind of output and error as the tool port; a server's tool list is pinned at run start | `mcp` adapter | M1b |
-| P4 | Tracing conformance: same input gives the same kind of spans and errors | OpenTelemetry adapter | M1b |
+| P3 | MCP client against `fake_mcp_server` on stdio and streamable HTTP: text, image and resource content give the same result parts as an equivalent `@tool`; an `isError` result is `permanent`; a failure before the request is sent is `retryable`, one after it is `unknown_outcome` for a write; the `ToolSpec`s built from a fixed tool list, with and without per-tool config, equal pinned JSON files | `ports/mcp.py` | M1b |
+| P4 | Tracing conformance: a fixed scripted run with a tool call, a sub-agent and an approval, exported to `span_exporter`, gives span names, parent links and attribute keys equal to a pinned JSON file, Pydantic AI's model spans included | `ports/otel.py` | M1b |
 | P5 | Prices: `price` matches `genai-prices` for fixed usage on a sample of models, cache tokens included; an unknown model gives `None` | `ports/prices.py` | M1a |
 | P6 | Message parts round trip, one case per part type (text with citations, tool call, tool result with nested parts and `is_error`, thinking with signature, image, document): a `Msg` survives JSON storage unchanged, and `Msg` → Pydantic AI messages → `Msg` is unchanged, with the thinking signature byte-identical; a v1 `ToolLoopState` upgrades to v2 parts | `agents/messages.py`, `ports/model.py` | M1a |
-| V1 | Upstream tracking: every vendored file has a header and a `vendor.toml` entry; the upstream-diff job flags a changed source path | `vendor.toml`, T5 job | M1b |
+| V1 | Upstream tracking: every vendored file has a header and a `vendor.toml` entry; the upstream-diff job flags a changed source path | `vendor.toml`, T5 job | after M2 (ADR 0051) |
+| DB1 | Ledger store: `start`, `finish`, `clear` and `get` behave the same on both backends; a finished entry keeps its result; a cleared key is gone; `under(scope)` lists the scope's side effects and their status; a second connection sees every committed write | SQLite and Postgres ledger stores | M1b |
+| DB2 | Approval store: a decision put under one run scope reads back unchanged; another run or path sees none; a repeated put changes nothing | SQLite and Postgres approval stores | M1b |
+| DB3 | Pin store: pins (skills and MCP tool lists) round-trip by run scope; a repeated put changes nothing | SQLite and Postgres pin stores | M1b |
+| DB4 | Attempt store: `increment` returns 1, 2, 3 per scope; two connections incrementing one scope at once lose no count | SQLite and Postgres attempt stores | M1b |
+| DB5 | Outbox store: `append` dedupes by key and returns the stored sequence number; with two writers committing out of order, a reader reading after N never misses a later commit with a lower number; `read(after)` returns events in sequence order | SQLite and Postgres outbox stores | M1b |
+| DB6 | Recording store and run records: `put` is idempotent per (thread, run, path, attempt); `run` returns a run's recordings in order; `begin`, `started`, `decide` and `decisions` round-trip | SQLite and Postgres recording stores | M1b |
+| DB7 | The LangGraph host's tables (#80): the stamp log's `begin`, `put` (idempotent per index), `latest`, and the `waiting` paths a clean pause saves; the segment store's first and next segment; the answer store keeps typed answers and their arrival times until their question closes | `contract/runs.py` on SQLite and Postgres | M1b |
+| DB8 | Fencing: a second `acquire` while the thread is held raises `ThreadBusy`; tokens grow by one per acquire; on Postgres, after the holder's lock connection is terminated (`pg_terminate_backend`) and a second execution acquires, every write under the first fence, to each store and to the checkpointer, raises `StaleFence` and leaves every row unchanged; on SQLite a held fence never goes stale | `SQLiteThreadLock`, `PostgresThreadLock`, every store | M1b |
 | RR1 | Run record (spec E1): schema round-trips; outcome equals the ledger's committed side effects; version stamp present | run record export | M3 |
 | O1 | Observers: callbacks arrive in order with effect paths; after a kill mid-step, the re-run's `EffectContext.attempt` is 2 (`RecordingObserver`, M0); an observer or exporter that raises doesn't change the result, retries or checkpoints; a human wait produces `approval.requested` and `approval.resolved` sharing the approval id; the OpenTelemetry adapter's spans carry the GenAI and `harness.*` attributes, and model spans carry them via the span processor (M1b) | test observer, OpenTelemetry adapter | M0 / M1b |
+| O2 | Tracing content: with defaults, no exported span attribute or event carries the prompt, a model response, a tool argument or a tool result (sentinel strings checked over every span); with `content=True` they appear | OpenTelemetry adapter | M1b |
 | M1 | Memory provider: write then read; no duplicate after replay; tenant isolation; delete deletes | built-in and every external provider | M3 |
 
 ### Architecture: `tests/arch/`
@@ -143,11 +162,18 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | G3 | Nothing imports `reference/` | AGENTS.md |
 | G4 | Only `runtimes/langgraph.py` calls LangGraph `invoke`/`stream` (sync or async), and every call passes `durability="sync"` | R1 |
 
-### Live: `tests/live/` (M1a, nightly)
+### Live: `tests/live/` (from M1a; nightly in CI from M1b)
 
 | ID | Test |
 |---|---|
-| L1 | One real call per configured provider through `PydanticAIModel`: text, a tool call, `Usage` with a cost, and a thinking round trip (the signed thinking part sent back on the next call is accepted). Starts with Claude on Vertex AI, using Google Application Default Credentials and no key file: `doppler run -- uv run pytest -m live` on Mi's machine, nightly in CI once CI has a Google identity. The same run then replays from its recording with zero live calls (M1a done). Ollama joins later |
+| L1 | One real call per configured provider through `PydanticAIModel`: text, a tool call, `Usage` with a cost, and a thinking round trip (the signed thinking part sent back on the next call is accepted). Starts with Claude on Vertex AI, using Google Application Default Credentials and no key file: `just live` on Mi's machine, and nightly in CI from M1b with a Google identity through Workload Identity Federation (CI1). The same run then replays from its recording with zero live calls (M1a done) |
+| L2 | (M1b) Ollama, built by config only (#54): through `PydanticAIModel("ollama:<model>")` against a local Ollama with a small, pinned tool-calling model: text, a tool call, `Usage` with tokens and `cost_usd` `None`; the run replays from its recording with zero live calls |
+
+### CI checks (M1b)
+
+| ID | Check |
+|---|---|
+| CI1 | `.github/workflows/nightly.yml` runs `just live` (L1 on Vertex, L2 on Ollama in Docker) every night and on manual dispatch, with a Google identity from Workload Identity Federation: no key file in the repo or in GitHub secrets. Done when one manual run is green and linked in the PR (#55) |
 
 ### M1a owning areas
 
@@ -164,6 +190,21 @@ Each M1a test ID belongs to exactly one area of the draft M1a tickets; T0 comes 
 | (g) Cost recording and cap | U39, U40 |
 | (h) Live checks | L1 |
 
+### M1b owning areas
+
+Each M1b test ID belongs to exactly one area of the draft M1b tickets; T0 comes first and blocks them all. (b), and the Postgres legs of X8 and X10, build on (a).
+
+| Area | Test IDs |
+|---|---|
+| (a) Postgres stores, the stamp log (#80) and the checkpointer (first ticket after T0) | DB1–DB7; R2 and the crash catalogue (X0–X6, X9) on Postgres |
+| (b) Fencing (arena) | DB8; formal property `StaleFenceNeverWrites` |
+| (c) Run context and credentials | U41, U42 |
+| (d) OpenTelemetry tracing and Langfuse (arena) | X8, P4, O1 (M1b part), O2 |
+| (e) MCP (arena) | P3, U43, U44 |
+| (f) Ollama provider (#54) | L2 |
+| (g) No re-billing after a kill (#83) | X10 |
+| (h) Nightly live CI (#55) | CI1 |
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
@@ -171,16 +212,18 @@ For every guarantee, ask how each of these could break it, and add an outer test
 | Adversary | Ask | Existing tests |
 |---|---|---|
 | A wrong or malicious model output | Can it call a tool it wasn't given, pass bad arguments, or request a hidden host tool? | U14, U9 |
-| A crash at the worst moment | What if the process dies mid-step, after an external commit, after events were sent? | X1, X3, X4, X6 |
+| A crash at the worst moment | What if the process dies mid-step, after an external commit, after events were sent? | X1, X3, X4, X6, X10 |
 | A second run or replay | Can anything from one run (approval, ledger entry, memory) leak into another? | X5, U7 |
 | A stale or mismatched human decision | Can an approval for other arguments, another run or an expired time authorise this call? | X2, X5, U6 |
-| Untrusted content | Can a skill, memory entry, tool result or MCP annotation grant a tool or override a trusted source? | U11, U14 |
+| Untrusted content | Can a skill, memory entry, tool result or MCP annotation grant a tool or override a trusted source? | U11, U14, U43 |
 | A missing safeguard | What if an extension the agent needs isn't loaded? | U16 |
 | Ordering and concurrency | Does any result depend on which parallel step finished first? | U1 (property-based), X0 |
-| Something changing mid-run | What if a skill, prompt, model, tool or config changes while a run is paused? | X5, U12, U36 |
-| Runaway spend | Can a loop or a tree of sub-agents spend past the cap? | U40 |
-| Watchers that act | Can tracing or eval code change what the agent does, or break a run when it fails? | O1 |
+| Something changing mid-run | What if a skill, prompt, model, tool, MCP tool list or config changes while a run is paused? | X5, U12, U36, U44 |
+| Runaway spend | Can a loop, a tree of sub-agents or a run killed mid-call spend past the cap? | U40, U41, X10 |
+| Watchers that act | Can tracing or eval code change what the agent does, or break a run when it fails? | O1, X8 |
 | A dead worker | What if the process running a run dies and nobody restarts it by hand? | X7 |
+| A stale executor | What if a process that lost its thread's lock keeps running and writing? | DB8 |
+| A leaked secret | Can a credential reach run state, a store, a recording, a trace, an event or the model? | U42, O2 |
 
 ## 6. Tickets
 
@@ -195,7 +238,7 @@ For every guarantee, ask how each of these could break it, and add an outer test
 - **New crash scenarios** for each new guarantee (memory writes in M3, cancellation in M2).
 - **Standing check on the 'own the loop' decision:** re-run `reference/spikes/pydantic_ai_trunk` on major Pydantic AI releases (Temporal and DBOS). It is reference code, not part of CI.
 - **M1a:** in the catalogue above (U22, U35–U40, P1, P2, P5, P6, L1).
-- **M1b:** P3 an MCP server's tool list is pinned at run start (a tool added mid-run is unavailable until the next run) and per-user credentials come from the run context; K6 the run context reaches every port; per-user and per-tenant budgets (F8); the crash suite and X8 on Postgres.
+- **M1b:** in the catalogue above (U41–U44, DB1–DB8, X8, X10, P3, P4, O1's M1b part, O2, L2, CI1), plus R2 and the crash catalogue on Postgres.
 - **M2 server:** a client reconnecting with `Last-Event-ID` receives every later event exactly once (S1); a cancel or timeout during tool calls leaves no open call in the transcript (K10); start, approve, cancel, send new input and resume a run over HTTP (S1, S2, K10); cancelling during an irreversible call gives `unknown_outcome`; one tenant never sees another's runs (S3); per-user tokens never appear in the model context (S4); a schedule starts a run (S5); feedback attaches to a run id (E4).
 - **M3 features** (F2–F10, A4, P7): their tests are added to this catalogue in the M3 grilling session, before its T0. The same applies to any Later component when it is scheduled.
 - **Eval building blocks** get tests in their milestone:

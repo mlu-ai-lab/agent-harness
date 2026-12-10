@@ -49,7 +49,7 @@ Pi and OpenCode, M0's implementer and second reviewer, are out of the loop since
 - One GitHub issue = one Orca workspace, named `issue-<n>-<slug>`. The coordinator creates it from the issue and starts Claude Code in it explicitly.
 - Keep Orca on one version during a milestone; update only between milestones.
 - Pocock's skills are installed globally (`-g`) for Claude Code and Codex.
-- Every new workspace runs `scripts.setup` from `orca.yaml`: `just setup` and `doppler setup` (reads `doppler.yaml`; skipped with a note when `doppler` isn't installed); from M1b also `./scripts/worktree-db.sh`, which writes `TEST_DATABASE_URL` to `.env.test`.
+- Every new workspace runs `scripts.setup` from `orca.yaml`: `just setup` and `doppler setup` (reads `doppler.yaml`; skipped with a note when `doppler` isn't installed); from M1b, Postgres tests use the Docker Postgres that `just postgres` starts, through `TEST_DATABASE_URL`, with a fresh schema per test (ADR 0046).
 - Secrets come only from Doppler: run anything that needs keys as `doppler run -- <command>`. Never write keys to files. Claude on Vertex (M1a) needs no key: it uses Google Application Default Credentials.
 - GitHub issues are the only dependency graph. Start a ticket only when every issue blocking it is closed.
 - Orchestration: a worker reports `worker_done` exactly once, even on failure, with its task and dispatch ids; questions the spec doesn't settle go to Mi as a decision gate; nobody runs `orca orchestration reset` while a coordinator is active.
