@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from hashlib import sha256
 
 from pydantic import BaseModel
@@ -18,6 +19,19 @@ def idempotency_key(scope: RunScope) -> str:
     payload = [scope.thread_id, scope.run_id, list(scope.path)]
     encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
     return sha256(encoded.encode()).hexdigest()
+
+
+def content_hash(files: Mapping[str, bytes]) -> str:
+    """sha256 over sorted (POSIX path, bytes) pairs, each part framed by its eight-byte
+    big-endian length (A2, ADR 0004).
+
+    Prompt hashes (K9) and skill versions (C3) are stored: never change it.
+    """
+    digest = sha256()
+    for name in sorted(files):
+        for part in (name.encode(), files[name]):
+            digest.update(len(part).to_bytes(8, "big") + part)
+    return digest.hexdigest()
 
 
 PIN = "pin"  # the pin step's effect id under its agent's path (C3)

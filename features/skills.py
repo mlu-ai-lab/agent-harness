@@ -5,7 +5,6 @@ run reads what it pinned even after the folder changes, and a pin whose files no
 longer match their hash is rejected. The only module that imports yaml.
 """
 
-import hashlib
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,7 +15,7 @@ from pydantic import BaseModel
 from contract.pinning import PinStore
 from kernel.brain import Pins, SkillPin
 from kernel.effects import JsonValue, ToolCall, ToolFailure, ToolSpec
-from kernel.ids import PIN, RunScope, child_path
+from kernel.ids import PIN, RunScope, child_path, content_hash
 from kernel.pipeline import Stage
 from kernel.ports import ToolContext, ToolPort
 
@@ -225,9 +224,5 @@ def _files(folder: Path) -> dict[str, str]:
 
 
 def _version(files: dict[str, str]) -> str:
-    """sha256 of sorted (path, content) pairs, each length-framed as in prompt hashes (ADR 0004)."""
-    digest = hashlib.sha256()
-    for name in sorted(files):
-        for part in (name.encode(), files[name].encode()):
-            digest.update(len(part).to_bytes(8, "big") + part)
-    return digest.hexdigest()
+    """A2's prompt hash of the skill's files: the same folder gives the same value."""
+    return content_hash({name: text.encode() for name, text in files.items()})

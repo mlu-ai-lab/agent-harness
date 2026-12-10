@@ -1,18 +1,17 @@
 """Prompts as versioned files (A2): every file under `agents/<agent>/prompts/`, or
 one markdown agent file `<agent>.md` hashed the same way (`prompts_of`).
 
-The hash is what the version stamp records (K9): sha256 over the sorted (POSIX
-relative path, raw bytes) pairs, each part framed by its eight-byte big-endian
-length (ADR 0004). A file `tools/<tool name>.md` overrides that tool's description.
+The hash is what the version stamp records (K9): `kernel.ids.content_hash` over
+each file's POSIX relative path and raw bytes. A file `tools/<tool name>.md` overrides that tool's description.
 """
 
-import hashlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
 
 from kernel.effects import ToolSpec
+from kernel.ids import content_hash
 
 TOOL_DESCRIPTIONS = "tools/"
 
@@ -46,13 +45,10 @@ def load_prompts(folder: Path) -> Prompts:
 
 def prompts_of(raw: Mapping[str, bytes]) -> Prompts:
     """Prompt files by POSIX relative path, hashed as `load_prompts` hashes a folder."""
-    digest = hashlib.sha256()
     files = {}
     for name in sorted(raw):
-        for part in (name.encode(), raw[name]):
-            digest.update(len(part).to_bytes(8, "big") + part)
         try:
             files[name] = raw[name].decode()
         except UnicodeDecodeError as exc:
             raise ValueError(f"Prompt file {name} is not UTF-8") from exc
-    return Prompts(files=files, hash=digest.hexdigest())
+    return Prompts(files=files, hash=content_hash(raw))
