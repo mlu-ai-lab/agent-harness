@@ -1,11 +1,11 @@
 ---
 name: formal-verify
-description: Model-check the harness's side-effect promises with TLA+ (TLC) through `just formal`. Today it covers the idempotency ledger (no write or irreversible tool call takes effect twice, whichever step a crash or retry hits) and the AG-UI outbox (a UI tailing it gets each event once, across kills, segments and runs on one thread). Use when a change touches contract/ledger.py, contract/outbox.py, the ledger or outbox in contract/sqlite.py, kernel/steps.py (ToolStep, _Boundary), kernel/events.py (event keys), idempotency keys, segments, or how a runtime replays a durable step. Also use to add the next property (approvals, sub-agents).
+description: Model-check the harness's side-effect promises with TLA+ (TLC) through `just formal`. Today it covers the idempotency ledger (no write or irreversible tool call takes effect twice, whichever step a crash or retry hits), the AG-UI outbox (a UI tailing it gets each event once, across kills, segments and runs on one thread) and the cost cap (no model call starts over its agent's budget, and concurrent children's shares never sum above what is left, across kills). Use when a change touches contract/ledger.py, contract/outbox.py, the ledger or outbox in contract/sqlite.py, kernel/steps.py (ToolStep, _Boundary, AgentStep), kernel/events.py (event keys), kernel/agent.py (run_agent, _Gate), kernel/subagents.py (shares, cost_shares), idempotency keys, segments, or how a runtime replays a durable step. Also use to add the next property (approvals, sub-agents).
 ---
 
-# Formal verification of the ledger and the outbox
+# Formal verification of the ledger, the outbox and the cost cap
 
-Tests check the crash points someone thought to write. This skill checks every order of steps in a small TLA+ model of one tool call. The model covers a crash between any two store operations, every outcome the tool can return, and every `max_attempts` up to 3. It checks both idempotent and non-idempotent tools. A second model, `models/Outbox.tla`, covers the AG-UI outbox of one thread: two runs, segments from pauses and kills, steps that write events concurrently, and a UI that tails the outbox. TLC, the TLA+ model checker, explores all of those orders and reports the shortest path to any broken promise.
+Tests check the crash points someone thought to write. This skill checks every order of steps in a small TLA+ model of one tool call. The model covers a crash between any two store operations, every outcome the tool can return, and every `max_attempts` up to 3. It checks both idempotent and non-idempotent tools. A second model, `models/Outbox.tla`, covers the AG-UI outbox of one thread: two runs, segments from pauses and kills, steps that write events concurrently, and a UI that tails the outbox. A third, `models/CostCap.tla`, covers the cost cap of one run: a root agent and its concurrent children, model calls whose cost is known only when they return, and kills at any point. TLC, the TLA+ model checker, explores all of those orders and reports the shortest path to any broken promise.
 
 All commands run from the repo root.
 
@@ -37,6 +37,17 @@ The outbox promises are definitions in `models/Outbox.tla`:
 
 These come from prd.md C5 and invariant 14, and from ADR 0014.
 
+The cost cap promises are definitions in `models/CostCap.tla`:
+
+| Property | In one sentence | Harm when it breaks |
+|---|---|---|
+| `NoCallOverBudget` | A model call starts only while its agent's saved spend is under its budget: the cap for the root, its share for a child. | A run keeps paying for model calls after its cap is spent. |
+| `SharesWithinRemaining` | A batch's cost shares never sum above what the parent had left when the batch started. | Concurrent children together spend more than the run had left. |
+| `Bounded` | The run's saved spend stays within the cap plus one model call per running agent. | The cap stops nothing: a tree of agents overspends without limit. |
+| `BilledWithinBound` | What the provider bills stays within the same bound. An open finding: see Findings. | A kill during model calls is paid for twice. |
+
+These come from prd.md K11 and K4, and from ADR 0027 and ADR 0040.
+
 ## Does your change touch the verified code?
 
 The model describes the functions below. If your diff changes any of them, or changes how a runtime saves or replays a step, rerun the check and read the "Keep it in step" section. `just formal stale` lists the covered files whose content no longer matches the sha256 recorded for it in `models/checks.toml` `[coverage]`. `just formal` fails while any covered file is stale.
@@ -64,6 +75,15 @@ One model action is one atomic thing in the code: one SQLite statement, one tool
 | `runtimes/langgraph.py` `_Segments`, `LangGraphHost._start/_resume` | each call takes its segment before anything runs; one call per thread at a time (the `flock`) | `Begin` |
 | `runtimes/langgraph.py` the entrypoint, `runtimes/plain.py` `PlainHost.start` | `RUN_STARTED` before any step, `RUN_FINISHED` with the result or the pause | `Begin`, `End`, `Return` |
 | `kernel/steps.py` `ToolStep`, `ModelStep`, `AgentStep.run` | write their events inside the step, before the runtime saves it; a saved step never runs again | `StepRuns`, `Save` |
+
+| Code | What it does | Model action in `CostCap.tla` |
+|---|---|---|
+| `kernel/agent.py` `run_agent` | before a batch that calls a model, stops the agent with `cost budget spent` once `left(cap, spent) <= 0`; a batch without a model call runs | `Call`, `Delegate` (the `withCall` guard) |
+| `kernel/agent.py` `run_agent`, `_Gate._metered`, `_Gate._charged`, `_Gate.spent` | sums the usage of the results the runtime returned (saved ones on a resume), in listed order, after the batch joins | `Counted`, `SpendOf`, `Join` |
+| `kernel/agent.py` `_Gate.plan`, `kernel/subagents.py` `left`, `cost_shares` | splits what the parent has left evenly among the batch's delegations, rounding down, the rest to the earliest | `Delegate`, `Split` |
+| `kernel/subagents.py` `spend`, `kernel/steps.py` `AgentStep.start/run` | a child runs with its share as its cap and reports its subtree's usage in its saved result | `Return`, `End`, `Join` |
+| `runtimes/langgraph.py` `_Runtime.llm`, `LangGraphHost.step` | one `@task` per model call; its result is saved before the caller sees it | `Return` |
+| `runtimes/langgraph.py` the entrypoint | reads the run's cap back from the saved input on every resume | `Cap` is a constant |
 
 ## Run the check
 
@@ -130,6 +150,12 @@ These bounds and assumptions hold for every check:
 - **The lock.** `flock` is released by the OS when the process exits, and SQLite needs a local disk, so every process that can open the database sees the same lock. A lock that can be lost while its holder runs, such as a Postgres session the server drops (M1) or an expiring lease (M2), is the `lock-released-while-running` mutant and needs an epoch check on every fenced write first.
 - **Not modeled.** These are not modeled: `read` tools (they pass through the ledger), approvals, the batch runner, sub-agents, events (the outbox model covers them), the attempt counter (it changes no ledger decision), and extensions at `Stage.TOOL` (invariant 13 forbids retries there). Reconciliation after `unknown_outcome` is also out. So is liveness: a non-idempotent call whose claim crashed stays `unknown_outcome` forever, which is safe and by design.
 
+For the cost cap model:
+
+- **Bounds.** The `cost-cap` check uses a cap of 4 units, calls of 1 or 2 units, a root with up to 3 calls, one batch of 2 concurrent children with up to 3 calls each, the root's own call in that batch or not, and up to 2 kills.
+- **Abstracted.** Dollars are whole units; `cost_shares` rounds down in `Decimal` the same way the model's `\div` does. One level of children: a child's share is its cap, so a grandchild repeats the same split one level down. A kill keeps phases and shares because the resumed loop re-derives them from the same saved results.
+- **Trusted.** A model port reports every call's usage, and a capped agent fails on a call with no price before it calls again (ADR 0040), so spend is always a number. The batch joins before the parent decides again (invariant 4).
+
 For the outbox model:
 
 - **Bounds.** The `outbox` check uses 2 runs on one thread, 2 steps per run that write concurrently, and 2 calls per run, so segments come from a pause, a kill, or both. A kill can happen between any two actions, including inside an `append`.
@@ -143,11 +169,13 @@ Two promises break when two executions of one step run at the same time. That ha
 1. **`RetryableMeansNothingSent` breaks.** Take an idempotent tool. Execution 1's `_claim` starts the row. Its tool call fails with `retryable` and `nothing_sent=True`. Execution 2's `get` then reads `started`, and the tool is idempotent, so execution 2 calls the tool too. Execution 1 has `entry is None`, so it calls `clear` and returns `retryable`, and the runtime saves that result. Execution 2's request then reaches the service. The brain is told nothing happened, but the service received one request, and the ledger has no row. A non-idempotent tool breaks in the same way: execution 2 reads the ledger after the `clear`, claims the key and sends.
 2. **`BrainSeesLedger` breaks.** Take an idempotent tool. Execution 1 claims the key and sends, and the service says ok. Execution 2 reads `started` and sends too. Execution 1's `finish` stores `done ok`, and then execution 1 dies before the runtime saves its result. Execution 2's call fails with `permanent`, for example a 409 for a duplicate that is in flight. Its `finish` changes nothing because the row is `done`. Execution 2 returns `permanent`, and the runtime saves that. The brain is told the call failed, while the ledger, and every later replay, says it succeeded.
 
-`AtMostOnce` and `DoneIsFinal` still hold in that scenario. The `KeyError` loop in `_claim` and the `WHERE status='started'` guards in `SQLiteLedgerStore` are what keep them true, and the `start-overwrites` and `finish-overwrites-done` mutants show it.
+`AtMostOnce` and `DoneIsFinal` still hold in that scenario.
+
+3. **`BilledWithinBound` breaks (cost cap).** The cap counts the spend of saved results, as K11 says. A kill while model calls are in flight loses their usage: the provider charged them, but no result was saved, and the resumed run calls again. Each kill can add one unrecorded call per running agent. `cost-cap` keeps it visible as an expected break; `tests/unit/test_cost_cap.py` shows it on LangGraphHost (the killed call runs twice and is counted once). Closing it needs the provider's request id saved before the call, or a reconciliation from billing (F8). The `KeyError` loop in `_claim` and the `WHERE status='started'` guards in `SQLiteLedgerStore` are what keep them true, and the `start-overwrites` and `finish-overwrites-done` mutants show it.
 
 ## Broken variants it catches
 
-`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, `finish` overwriting a `done` row, a thread lock released while its holder still runs, and a resume that doesn't take the lock. For the outbox: an append that takes its number outside one write transaction, a duplicate that consumes a number, a duplicate that replaces the stored event, a once-per-run event keyed by segment, a per-segment event keyed without it, a key without the run id, and a segment counter advanced when a call returns instead of when it begins.
+`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, `finish` overwriting a `done` row, a thread lock released while its holder still runs, and a resume that doesn't take the lock. For the outbox: an append that takes its number outside one write transaction, a duplicate that consumes a number, a duplicate that replaces the stored event, a once-per-run event keyed by segment, a per-segment event keyed without it, a key without the run id, and a segment counter advanced when a call returns instead of when it begins. For the cost cap: a check after the model call instead of before, a model call batched with delegations that skips the check, every concurrent child given all that is left, shares of the whole cap instead of what is left, and spend counted in memory instead of from the saved results.
 
 ## Next properties
 
@@ -156,4 +184,5 @@ Add each one as its own module next to `Ledger.tla`, with `[[check]]` and `[[mut
 - **Approvals (#5).** An approval authorises only its exact call, once. It is bound to the arguments' hash and the run scope, and it is recorded before the resume (invariant 7). The approval stage runs before the ledger in the same step, so the first step of the model is to add an approval check in front of `Get`.
 - **Parallel sub-agents (#6).** Parallel sub-agent results never swap after a kill. A batch joins results by effect id in listed order (invariant 4), and each sub-agent has its own durable namespace (invariant 5). Model the siblings, a kill at any point, and the resume.
 - **One live execution per step, M1 and M2.** LangGraphHost's `flock` is modeled (`Fence`, `Release`). A Postgres advisory lock (M1) or a heartbeat lease (S7, M2) can be lost while its holder runs, which is the `lock-released-while-running` mutant. Model the epoch they need: a per-thread counter bumped on every acquire, checked by every write a step makes (checkpoint writes, ledger `start`/`finish`/`clear`, approval `put`). Check that `ledger-overlap` still holds with lock loss allowed.
+- **Cost cap: nested children and per-tenant budgets.** `CostCap.tla` has one level of children. Add a grandchild batch if the split ever differs by depth, and model F8's per-user and per-tenant budgets (M1b) as a second cap checked at the same point.
 - **The outbox on Postgres, M1.** Postgres hands out sequence numbers before commit, so concurrent writers commit out of order: the `append-without-write-lock` mutant, which breaks `NoneMissed`. Before `ports/postgres.py` stores events, choose how numbers follow commit order (one writer lock per outbox, or a reader that waits for gaps), model it in `Outbox.tla`, and check that `outbox` still holds.

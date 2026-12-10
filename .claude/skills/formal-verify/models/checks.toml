@@ -8,13 +8,15 @@
 [coverage]
 "contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
-"contract/sqlite.py" = "0bbc761f63c388dc3747bda423d61141e480336b9477e393ab90de9470dca546"
-"kernel/steps.py" = "f81738f2a008ff0226a3f70f6572175ac5f37f97b58f10deef2c9c81b648a5e9"
-"kernel/effects.py" = "59aca3f4f36cea3ec27b5c5efec8d138bf09977cea0c2f95065bce71ee63bac8"
+"contract/sqlite.py" = "885d1ffe4ef4b7fa64b2b6087d7e85dfb53171c07b947ff5f259ef004ae6a868"
+"kernel/agent.py" = "e206bfb4c8b0f7ee33d251aee212f1ace567d249b1a1e1ab54b6089cdd8a2577"
+"kernel/subagents.py" = "c34d91447c5028fd6085a6a6b6aba25235dba7d3d8ce94f172e120c1b939d52d"
+"kernel/steps.py" = "e0ddde896f7f185882dfaf7182b8fbbad5914e040f0edd531e0bb9e1e2c5e6eb"
+"kernel/effects.py" = "41699e75d594c32df6513fd0f76a7e4c6f5f6c5077af2f1b7dbb4457d668b773"
 "kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
-"kernel/ids.py" = "fe60cbd4ff7e4eed77bb888d3f98e8558dc78fc27f14e27cb04ce59b5b21f1e1"
-"runtimes/plain.py" = "20b065dcf86eaf126aa33785baa6d5153a898f66bcfe782403124816ba7e1fc2"
-"runtimes/langgraph.py" = "bb3452940fcfdff20e29e8b46ad76f2da2d4dfc4c8156a47ffc36622c9a03167"
+"kernel/ids.py" = "e406ae96628fc9486dbd16721b00433b28251e5da4b624f54f54e8fa02cb33b6"
+"runtimes/plain.py" = "7533a7fd5dfa46e1826fbe548fc3503a2018e316784de819cdbb7c850399e384"
+"runtimes/langgraph.py" = "5f06345bd0cc4f2c3ef29f4918d47b4220ba9ff827a99e7ef5eb6331cd038243"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]
@@ -50,6 +52,15 @@ spec = "Outbox"
 about = "two runs on one thread, segments from pauses and kills, concurrent steps, a tailing UI"
 constants = { Runs = 2, Steps = 2, MaxCalls = 2 }
 holds = ["TypeOK", "StoredOnce", "DeliveredOnce", "NoneMissed", "EveryEventArrives", "InsideStartedSegment", "KilledStaysOpen", "FirstWins"]
+
+[[check]]
+name = "cost-cap"
+spec = "CostCap"
+about = "a root and two concurrent children sharing a cap, calls of unknown cost, kills at any point"
+constants = { Cap = 4, MaxCost = 2, Kids = 2, MaxCalls = 3, MaxCrashes = 2 }
+holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "Bounded"]
+breaks = ["BilledWithinBound"]
+finding = "The cap bounds the spend of saved results. A kill loses the usage of each model call in flight, and the resumed run calls again, so the provider can bill one more call per running agent per kill. See SKILL.md, Findings."
 
 # Broken variants of the real code. Each one rewrites the model the way the code
 # change would, and must make `breaks` fail on its check. `edits` are exact
@@ -200,3 +211,39 @@ edits = [
     ['''/\ UNCHANGED <<calls, seg, rows, nextSeq, holding, killed, delivered, cursor>>''', '''/\ calls' = [calls EXCEPT ![cur] = @ + 1]
     /\ UNCHANGED <<seg, rows, nextSeq, holding, killed, delivered, cursor>>'''],
 ]
+
+[[mutant]]
+name = "check-after-the-call"
+code = "kernel/agent.py run_agent: make the model call and check the spend after it, so an agent at its budget calls once more"
+check = "cost-cap"
+breaks = "NoCallOverBudget"
+edits = [['''    /\ calls[a] < MaxCalls
+    /\ Counted(a) < Budget(a)''', '''    /\ calls[a] < MaxCalls''']]
+
+[[mutant]]
+name = "mixed-batch-unchecked"
+code = "kernel/agent.py run_agent: check only a batch that is one lone model call, so a model call batched with delegations starts after the cap is spent"
+check = "cost-cap"
+breaks = "NoCallOverBudget"
+edits = [['withCall => (r > 0 /\ calls[Root] < MaxCalls)', 'withCall => calls[Root] < MaxCalls']]
+
+[[mutant]]
+name = "whole-remainder-to-each-child"
+code = "kernel/subagents.py cost_shares: give every concurrent child all that is left instead of an even split"
+check = "cost-cap"
+breaks = "Bounded"
+edits = [['Split(r) == [k \in KidIds |-> (r \div Kids) + (IF k = 1 THEN r % Kids ELSE 0)]', 'Split(r) == [k \in KidIds |-> r]']]
+
+[[mutant]]
+name = "shares-of-the-whole-cap"
+code = "kernel/agent.py run_agent: plan the batch with the cap instead of `left(cap, spent)`, ignoring what the root already spent"
+check = "cost-cap"
+breaks = "SharesWithinRemaining"
+edits = [["/\\ share' = Split(r)", "/\\ share' = Split(Cap)"]]
+
+[[mutant]]
+name = "spend-from-memory"
+code = "kernel/agent.py: count spend in a live-call counter (e.g. a model port wrapper) instead of from the results the runtime returns, so a resumed run forgets what its saved steps cost"
+check = "cost-cap"
+breaks = "NoCallOverBudget"
+edits = [['Counted(a) == SpendOf(paid, a)', 'Counted(a) == SpendOf(mem, a)']]
