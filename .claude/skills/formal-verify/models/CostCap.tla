@@ -2,9 +2,10 @@
 (***************************************************************************)
 (* The cost cap of one run (K11): a root agent that makes model calls,     *)
 (* then delegates one batch of concurrent children, each with a share of   *)
-(* what the root has left, then calls again. A batch may hold up to        *)
-(* BatchCalls model calls (#84). Calls cost 1..MaxCost units               *)
-(* that are known only when the call returns. A kill can hit at any point; *)
+(* what the root has left, then calls again. A brain may put up to         *)
+(* BatchCalls model calls in a batch; a capped agent fails such a batch    *)
+(* before it starts unless it holds one (ADR 0045). Calls cost 1..MaxCost  *)
+(* units, known only when the call returns. A kill can hit at any point;   *)
 (* the resumed run re-derives every spend from the saved results.          *)
 (*                                                                         *)
 (* Code this model follows (see SKILL.md for the coverage record):         *)
@@ -13,7 +14,7 @@
 (*                       _Gate.plan/_metered/_charged/spent                *)
 (*   kernel/subagents.py left, cost_shares, spend                          *)
 (*   kernel/steps.py     AgentStep.start/run pass the share to the child   *)
-(*   prd.md              K11, K4; ADR 0027, ADR 0040                       *)
+(*   prd.md              K11, K4; ADR 0027, ADR 0040, ADR 0045             *)
 (*                                                                         *)
 (* One action = one atomic thing in the code: the loop's check and the     *)
 (* start of a batch (Python between awaits), or a model step returning,    *)
@@ -89,9 +90,10 @@ Init ==
 
 Calling(a) == IF a = Root THEN phase[Root] \in {"before", "after"} ELSE phase[a] = "running"
 
-\* The model calls a batch may hold: run_agent checks the spend once per batch,
-\* so all `n` start together.
-Batch(a, n) == calls[a] + n <= MaxCalls
+\* The model calls a batch may hold. run_agent checks the spend once per batch
+\* and starts all `n` together, so a capped agent's batch with more than one
+\* fails before it starts (ADR 0045); every agent here is capped.
+Batch(a, n) == n <= 1 /\ calls[a] + n <= MaxCalls
 
 \* run_agent: `left(cap, spent) <= 0` stops the agent before a batch that
 \* calls a model; otherwise the batch starts and its `n` calls are in flight.

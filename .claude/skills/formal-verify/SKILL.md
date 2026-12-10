@@ -43,6 +43,7 @@ The cost cap promises are definitions in `models/CostCap.tla`:
 |---|---|---|
 | `NoCallOverBudget` | A model call starts only while its agent's saved spend is under its budget: the cap for the root, its share for a child. | A run keeps paying for model calls after its cap is spent. |
 | `SharesWithinRemaining` | A batch's cost shares never sum above what the parent had left when the batch started. | Concurrent children together spend more than the run had left. |
+| `OneCallInFlight` | A capped agent has at most one model call in flight. | The bound below no longer holds: each call of a batch can overshoot (#84). |
 | `Bounded` | The run's saved spend stays within the cap plus one model call per running agent. | The cap stops nothing: a tree of agents overspends without limit. |
 | `BilledWithinBound` | What the provider bills stays within the same bound. An open finding: see Findings. | A kill during model calls is paid for twice. |
 
@@ -78,7 +79,7 @@ One model action is one atomic thing in the code: one SQLite statement, one tool
 
 | Code | What it does | Model action in `CostCap.tla` |
 |---|---|---|
-| `kernel/agent.py` `run_agent` | before a batch that calls a model, stops the agent with `cost budget spent` once `left(cap, spent) <= 0`; a batch without a model call runs | `Call`, `Delegate` (the `withCall` guard) |
+| `kernel/agent.py` `run_agent` | before a batch that calls a model, fails a capped agent whose batch holds more than one model call (ADR 0045), and stops the agent with `cost budget spent` once `left(cap, spent) <= 0`; a batch without a model call runs | `Call`, `Delegate` (the `Batch` and `n > 0` guards) |
 | `kernel/agent.py` `run_agent`, `_Gate._metered`, `_Gate._charged`, `_Gate.spent` | sums the usage of the results the runtime returned (saved ones on a resume), in listed order, after the batch joins | `Counted`, `SpendOf`, `Join` |
 | `kernel/agent.py` `_Gate.plan`, `kernel/subagents.py` `left`, `cost_shares` | splits what the parent has left into equal shares for the batch's delegations, each rounded down; the rest stays with the parent | `Delegate`, `Split` |
 | `kernel/subagents.py` `spend`, `kernel/steps.py` `AgentStep.start/run` | a child runs with its share as its cap and reports its subtree's usage in its saved result | `Return`, `End`, `Join` |
@@ -152,8 +153,8 @@ These bounds and assumptions hold for every check:
 
 For the cost cap model:
 
-- **Bounds.** The `cost-cap` check uses a cap of 4 units, calls of 1 or 2 units, a root with up to 3 calls, one batch of 2 concurrent children with up to 3 calls each, the root's own call in that batch or not, and up to 2 kills.
-- **Abstracted.** Dollars are whole units; `cost_shares` rounds down in `Decimal` the same way the model's `\div` does. One level of children: a child's share is its cap, so a grandchild repeats the same split one level down. A kill keeps phases and shares because the resumed loop re-derives them from the same saved results.
+- **Bounds.** The `cost-cap` check uses a cap of 4 units, calls of 1 or 2 units, a root with up to 3 calls, one batch of 2 concurrent children with up to 3 calls each, the root's own calls in that batch or not, brains that put up to 2 model calls in one batch, and up to 2 kills.
+- **Abstracted.** Dollars are whole units; `cost_shares` rounds down in `Decimal` the same way the model's `\div` does. One level of children: a child's share is its cap, so a grandchild repeats the same split one level down. A kill keeps phases and shares because the resumed loop re-derives them from the same saved results. A batch a kill cut short is decided and checked again from saved spend.
 - **Trusted.** A model port reports every call's usage, and a capped agent fails on a call with no price before it calls again (ADR 0040), so spend is always a number. The batch joins before the parent decides again (invariant 4).
 
 For the outbox model:
@@ -175,7 +176,7 @@ Two promises break when two executions of one step run at the same time. That ha
 
 ## Broken variants it catches
 
-`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, `finish` overwriting a `done` row, a thread lock released while its holder still runs, and a resume that doesn't take the lock. For the outbox: an append that takes its number outside one write transaction, a duplicate that consumes a number, a duplicate that replaces the stored event, a once-per-run event keyed by segment, a per-segment event keyed without it, a key without the run id, and a segment counter advanced when a call returns instead of when it begins. For the cost cap: a check after the model call instead of before, a model call batched with delegations that skips the check, every concurrent child given all that is left, shares of the whole cap instead of what is left, and spend counted in memory instead of from the saved results.
+`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, `finish` overwriting a `done` row, a thread lock released while its holder still runs, and a resume that doesn't take the lock. For the outbox: an append that takes its number outside one write transaction, a duplicate that consumes a number, a duplicate that replaces the stored event, a once-per-run event keyed by segment, a per-segment event keyed without it, a key without the run id, and a segment counter advanced when a call returns instead of when it begins. For the cost cap: a check after the model call instead of before, a model call batched with delegations that skips the check, a capped batch whose several model calls start after one check, every concurrent child given all that is left, shares of the whole cap instead of what is left, and spend counted in memory instead of from the saved results.
 
 ## Next properties
 

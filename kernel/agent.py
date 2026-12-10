@@ -558,10 +558,17 @@ async def run_agent(
                 status="done", answer=done.answer, steps=used, usage=spent
             )
         remaining = left(cap, spent)
-        calls_model = any(isinstance(effect, CallLLM) for effect in effects)
-        if calls_model and remaining is not None and remaining <= 0:
-            check_batch(effects)  # a spent cap never hides a brain bug
-            return ended("stopped", COST_SPENT)  # the whole batch never starts
+        model_calls = sum(isinstance(effect, CallLLM) for effect in effects)
+        if model_calls and remaining is not None:
+            check_batch(effects)  # a cap never hides a brain bug
+            if model_calls > 1:  # each could overshoot, not one (ADR 0045)
+                return ended(
+                    "failed",
+                    f"a batch with {model_calls} model calls can't be held to the"
+                    " cost cap; a capped agent makes one model call per batch",
+                )
+            if remaining <= 0:
+                return ended("stopped", COST_SPENT)  # the whole batch never starts
         gate.plan(effects, budget - used - 1, remaining)  # this step itself costs one
         try:
             results = gate.settle(effects, await gate.run(effects))

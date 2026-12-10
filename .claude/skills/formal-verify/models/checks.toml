@@ -9,7 +9,7 @@
 "contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
 "contract/sqlite.py" = "885d1ffe4ef4b7fa64b2b6087d7e85dfb53171c07b947ff5f259ef004ae6a868"
-"kernel/agent.py" = "b84436f6cd6116af2ba900f9fcf21c448648eea031786acb22bf41e480289f42"
+"kernel/agent.py" = "23b54108264594c967dc9b3f8691b8c3b01bd93b42ec15dd7e13167003dc9c89"
 "kernel/subagents.py" = "81ede9fca4f06b8ff0d9d532a949e8f33037b4787472edbb49e62fcb560b194e"
 "kernel/steps.py" = "2233410a479bb01f07359d66385a37b8fda721fb0170b69ff7ae9a093dda07fb"
 "kernel/effects.py" = "41699e75d594c32df6513fd0f76a7e4c6f5f6c5077af2f1b7dbb4457d668b773"
@@ -217,8 +217,8 @@ name = "check-after-the-call"
 code = "kernel/agent.py run_agent: make the model call and check the spend after it, so an agent at its budget calls once more"
 check = "cost-cap"
 breaks = "NoCallOverBudget"
-edits = [['''    /\ calls[a] < MaxCalls
-    /\ Counted(a) < Budget(a)''', '''    /\ calls[a] < MaxCalls''']]
+edits = [['''    /\ Batch(a, n)
+    /\ Counted(a) < Budget(a)''', '''    /\ Batch(a, n)''']]
 
 [[mutant]]
 name = "mixed-batch-unchecked"
@@ -247,3 +247,10 @@ code = "kernel/agent.py: count spend in a live-call counter (e.g. a model port w
 check = "cost-cap"
 breaks = "NoCallOverBudget"
 edits = [['Counted(a) == SpendOf(paid, a)', 'Counted(a) == SpendOf(mem, a)']]
+
+[[mutant]]
+name = "several-calls-in-a-capped-batch"
+code = "kernel/agent.py run_agent: drop the one-model-call rule for a capped batch, so its calls start together after one check and each can overshoot (#84)"
+check = "cost-cap"
+breaks = "Bounded"
+edits = [['Batch(a, n) == n <= 1 /\ calls[a] + n <= MaxCalls', 'Batch(a, n) == calls[a] + n <= MaxCalls']]
