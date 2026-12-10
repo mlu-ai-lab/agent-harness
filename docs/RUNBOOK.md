@@ -162,5 +162,5 @@ Answer its decision gates (questions the spec doesn't settle). Merge spec PRs yo
 | A new worktree has no `.venv` or Doppler link | In it: `uv sync && doppler setup`; check `orca.yaml` is committed and A4 shows the `orca.yaml` script |
 | Orca commands in a prompt don't exist | Orca renamed them; run `orca skills get orchestration --full` for this version's names |
 | A crash-suite test fails | Claude Code in that worktree: `/diagnosing-bugs`; never weaken the test |
-| An agent changed a protected test, or the spec outside a spec PR | Don't merge; CODEOWNERS should already require your review |
+| An agent changed a protected test without your approval on the ticket, or the spec outside a spec PR | Don't merge; CODEOWNERS should already require your review |
 | A question the spec doesn't answer | Stop the ticket; decide, edit the spec (B4), then continue |
