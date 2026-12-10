@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from kernel.ports import ModelRequest
-from tests.support import ROOT, response
+from tests.support import ROOT, response, text
 
 
 def test_service_dedupes_and_log_survives_process(tmp_path, fake_service, exec_log):
@@ -46,7 +46,7 @@ async def test_scripted_model_keys_by_effect_path_and_asserts_view(scripted_mode
     result = await model.complete(
         ModelRequest(path=("llm:0",), messages=[{"role": "user", "content": "hello"}])
     )
-    assert result.message["content"] == "answer"
+    assert text(result.message) == "answer"
     with pytest.raises(KeyError):
         await model.complete(ModelRequest(path=("llm:1",), messages=[]))
 

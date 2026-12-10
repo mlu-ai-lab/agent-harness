@@ -14,7 +14,7 @@ from kernel.effects import (
     RunAgent,
 )
 from kernel.events import Shown
-from tests.support import model_turn, response, spec
+from tests.support import model_turn, response, spec, text
 
 
 def brain(**options):
@@ -40,7 +40,13 @@ def failed(effect, kind="permanent"):
 
 
 def tool_messages(llm):
-    return [Msg.model_validate(m) for m in llm.messages if m["role"] == "tool"]
+    """The tool results the model is sent, one per call."""
+    return [
+        result
+        for m in llm.messages
+        if m["role"] == "tool"
+        for result in Msg.model_validate(m).parts
+    ]
 
 
 def test_first_decision_is_one_model_call_with_system_task_and_tools():
@@ -48,8 +54,8 @@ def test_first_decision_is_one_model_call_with_system_task_and_tools():
     [llm] = b.decide(b.start("find it", Pins()))
     assert llm.effect_id == "llm:0"
     assert [Msg.model_validate(m).role for m in llm.messages] == ["system", "user"]
-    assert llm.messages[0]["content"] == "Be brief."
-    assert llm.messages[1]["content"] == "find it"
+    assert text(llm.messages[0]) == "Be brief."
+    assert text(llm.messages[1]) == "find it"
     assert [t.name for t in llm.tools] == ["echo", "ask_helper", FINAL_ANSWER]
     final = llm.tools[-1]
     assert final.input_schema["required"] == ["answer"]
@@ -64,7 +70,7 @@ def test_skills_add_read_skill_and_put_the_pinned_catalogue_in_the_view():
     b = ToolLoopBrain("a", "Analyse.", [spec()], skills=["funnel"])
     assert [t.name for t in b.tools] == ["echo", "read_skill"]
     [llm] = b.decide(b.start("t", Pins(skills={"funnel": pin})))
-    system = Msg.model_validate(llm.messages[0]).content
+    system = text(llm.messages[0])
     assert system.startswith("Analyse.")
     assert "funnel: Decompose metrics" in system
     assert "secret body" not in str(llm.messages)
@@ -96,10 +102,12 @@ def test_a_turn_becomes_one_batch_delegates_run_agents_others_call_tools():
     [llm] = b.decide(state)
     assert llm.effect_id == "llm:1"
     messages = tool_messages(llm)
-    assert [m.tool_call_id for m in messages] == ["c0", "c1", "c2"]
-    assert messages[0].content == "found"
-    assert messages[1].content == '{"n": 1}'
-    assert "permanent" in messages[2].content and "boom" in messages[2].content
+    assert [m.call_id for m in messages] == ["c0", "c1", "c2"]
+    assert text(messages[0]) == "found"
+    assert text(messages[1]) == '{"n": 1}'
+    assert "permanent" in text(messages[2]) and "boom" in text(messages[2])
+    assert [m.is_error for m in messages] == [False, False, True]
+    assert [m["role"] for m in llm.messages].count("tool") == 1  # one per turn
 
 
 def test_text_only_reply_ends_the_run():
@@ -140,8 +148,8 @@ def test_a_failed_sibling_discards_the_final_answer(kind):
     [llm] = b.decide(state)
     assert llm.effect_id == "llm:1"
     messages = tool_messages(llm)
-    assert [m.tool_call_id for m in messages] == ["c0", "c1"]
-    assert "discarded" in messages[0].content
+    assert [m.call_id for m in messages] == ["c0", "c1"]
+    assert "discarded" in text(messages[0])
 
 
 def test_invalid_final_answer_is_sent_back_and_the_model_asked_again():
@@ -152,7 +160,7 @@ def test_invalid_final_answer_is_sent_back_and_the_model_asked_again():
     [llm] = decision
     assert llm.effect_id == "llm:1"
     [message] = tool_messages(llm)
-    assert message.tool_call_id == "c0" and "invalid_args" in message.content
+    assert message.call_id == "c0" and "invalid_args" in text(message)
 
 
 def test_malformed_delegate_call_is_answered_by_the_brain_and_fails_siblings():
@@ -170,9 +178,9 @@ def test_malformed_delegate_call_is_answered_by_the_brain_and_fails_siblings():
     state = b.fold(state, effects, [ok(effects[0])])
     [llm] = b.decide(state)
     messages = tool_messages(llm)
-    assert [m.tool_call_id for m in messages] == ["c0", "c1", "c2"]
-    assert "invalid_args" in messages[0].content
-    assert "discarded" in messages[2].content
+    assert [m.call_id for m in messages] == ["c0", "c1", "c2"]
+    assert "invalid_args" in text(messages[0])
+    assert "discarded" in text(messages[2])
 
 
 def test_failed_subagent_reaches_the_model_with_its_partial_answer():
@@ -189,7 +197,7 @@ def test_failed_subagent_reaches_the_model_with_its_partial_answer():
     )
     state = b.fold(state, effects, [result])
     [message] = tool_messages(b.decide(state)[0])
-    assert "sub-agent stopped" in message.content and "half" in message.content
+    assert "sub-agent stopped" in text(message) and "half" in text(message)
 
 
 def test_show_names_each_call_by_the_effect_it_becomes():

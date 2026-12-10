@@ -19,6 +19,7 @@ from typing import ClassVar
 from ag_ui.core import Event
 from pydantic import BaseModel, Field, TypeAdapter
 
+from agents.messages import Msg, Part, TextPart, ToolCallPart, ToolResultPart
 from kernel.effects import (
     CallLLM,
     CallTool,
@@ -107,15 +108,23 @@ UNPRICED = Usage(input=100, output=20)  # a model with no price
 
 
 def response(text="", calls=(), *, usage=USAGE):
+    parts: list[Part] = [TextPart(text=text)] if text else []
+    parts += [ToolCallPart(id=i, name=n, args=a) for i, n, a in calls]
     return ModelResult(
-        message={
-            "role": "assistant",
-            "content": text,
-            "tool_calls": [{"id": i, "name": n, "args": a} for i, n, a in calls],
-        },
+        message=Msg(role="assistant", parts=parts).model_dump(mode="json"),
         finish_reason="tool_use" if calls else "end_turn",
         usage=usage,
     )
+
+
+def text(message):
+    """The text in a message (a `Msg`, its JSON or a tool result), its results' too."""
+    if isinstance(message, dict):
+        message = Msg.model_validate(message)
+    parts = []
+    for part in message.parts:
+        parts += part.parts if isinstance(part, ToolResultPart) else [part]
+    return "".join(p.text for p in parts if isinstance(p, TextPart))
 
 
 class LiveCall(AssertionError):

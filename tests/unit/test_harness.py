@@ -4,7 +4,8 @@ import pytest
 
 from agents.agentfile import load_agent_file
 from agents.harness import Harness
-from agents.toolloop import Msg, ToolLoopBrain, ToolLoopState, delegate_spec
+from agents.messages import Msg
+from agents.toolloop import ToolLoopBrain, ToolLoopState, delegate_spec
 from agents.tools import tool
 from contract.approvals import ApprovalsExtension
 from contract.ledger import LedgerExtension
@@ -15,7 +16,7 @@ from kernel.agent import DelegationError, FailClosed, make_agent
 from kernel.effects import ToolSpec
 from kernel.ports import Finished, Paused, ToolContext
 from ports.recording_observer import RecordingObserver
-from tests.support import ScriptedModel, response, write_skill
+from tests.support import ScriptedModel, response, text, write_skill
 
 SENT: list[str] = []
 
@@ -37,7 +38,7 @@ class Shouting(ToolLoopBrain):
     """Overrides one loop decision (ADR 0017): a text reply ends the run upper-cased."""
 
     def on_text_reply(self, state: ToolLoopState, reply: Msg) -> ToolLoopState:
-        return state.model_copy(update={"answer": reply.content.upper()})
+        return state.model_copy(update={"answer": text(reply).upper()})
 
 
 QUIET = Shouting("quiet", "Speak.", [lookup], description="A prebuilt brain")
@@ -200,7 +201,7 @@ async def test_python_parent_with_a_markdown_child_that_names_its_brain(tmp_path
     assert isinstance(h.registry.agents["child"].brain, Shouting)
     child_request = model.requests[1]
     assert child_request.settings == {"model": "small"}  # model: from the file
-    assert model.requests[-1].messages[-1]["content"] == "QUIET"  # the override ran
+    assert text(model.requests[-1].messages[-1]) == "QUIET"  # the override ran
 
 
 async def test_a_markdown_file_can_name_a_prebuilt_brain_instance(tmp_path):
