@@ -18,7 +18,6 @@ from tests.support import (
     ScriptedModel,
     final,
     response,
-    stub_xfail,
     text,
 )
 
@@ -242,7 +241,6 @@ def files_with(root: Path, needle: str) -> list[str]:
     ]
 
 
-@stub_xfail("#100")
 @pytest.mark.parametrize("content", [False, True], ids=["content_off", "content_on"])
 async def test_U42_a_secret_never_leaves_the_tool_that_asked_for_it(
     tmp_path, fake_credentials, span_exporter, content

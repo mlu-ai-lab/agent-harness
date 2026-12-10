@@ -1,21 +1,401 @@
-"""Tracing (P4, ADR 0047): the one module that imports OpenTelemetry.
+"""Tracing (P4, ADR 0047, ADR 0061): the one module that imports OpenTelemetry.
 
 `OpenTelemetryObserver` writes the harness's spans to the tracer provider it is
-given; metadata only by default, and `content=True` adds prompts, responses,
-tool arguments and tool results. `HarnessSpanProcessor` adds `harness.*`
-attributes to Pydantic AI's model spans as they start.
+given: `invoke_agent <agent>` per agent and sub-agent, `execute_tool <tool>` per
+physical tool attempt, and the point spans `approval.requested` and
+`approval.resolved`. Model `chat` spans come from Pydantic AI's instrumentation
+in `PydanticAIModel(instrument=...)`; while a model step runs, the observer makes
+its agent's span the current parent, and `HarnessSpanProcessor` copies the
+step's `harness.*` attributes onto the spans started under it.
+
+One trace per run, across pauses, kills, retries and workers: the host saves a
+random trace id with the run and each agent's span id and start time in the
+agent's version step, and hands them over through `AgentSpans` (`AgentSpan`).
+Every child names its agent's saved span id as its parent, in whichever process
+runs it; the agent's own span is emitted once, when the agent finishes, with
+that id and start time, so no span stays open across a pause. Effect callbacks
+fire inside durable steps, so a replayed finished step emits nothing.
+
+Spans carry metadata only (names, ids, effect paths, attempts, models, token
+usage, cost, status). `content=True` adds the task and answer of each agent,
+each tool call's arguments and result, an approval's arguments, and, through
+`TRACE_CONTENT`, the prompts and responses on the model spans of the calls it
+watches (O2). `otlp_tracer_provider()` builds a provider that exports over
+OTLP/HTTP to the endpoint the standard `OTEL_EXPORTER_OTLP_*` variables name
+(Langfuse in development: `just langfuse`).
+
+Langfuse needs no mapping of its own: it reads the GenAI attributes Pydantic AI
+puts on model spans (`gen_ai.request.model`, token usage) and shows those spans
+as generations.
 """
 
-from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+import json
+import logging
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
+from copy import copy
+from dataclasses import dataclass
 
-from kernel.observer import Observer
+from opentelemetry import context as otel_context
+from opentelemetry import trace
+from opentelemetry.context import Context
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import Span, SpanProcessor, Tracer, TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace.id_generator import IdGenerator
+from opentelemetry.trace import (
+    NonRecordingSpan,
+    SpanContext,
+    SpanKind,
+    Status,
+    StatusCode,
+    TraceFlags,
+)
+from opentelemetry.util.types import AttributeValue
+from pydantic import JsonValue
+
+from kernel.effects import (
+    AgentResult,
+    ApprovalRequest,
+    CallLLM,
+    CallTool,
+    Decision,
+    Effect,
+    EffectResult,
+    RunAgent,
+    Usage,
+)
+from kernel.ids import RunScope
+from kernel.observer import (
+    AgentSpan,
+    AgentSpans,
+    EffectContext,
+    Observer,
+    RunInfo,
+    RunInputs,
+)
+from kernel.ports import Finished, RunStatus
+from kernel.version import VersionStamp
+from ports.model import TRACE_CONTENT
+
+_log = logging.getLogger(__name__)
+
+SCOPE = "agent-harness"  # the instrumentation scope of the observer's spans
+
+# The `harness.*` attributes of the model step running in this context, for
+# `HarnessSpanProcessor` to copy onto the model spans started under it.
+_STEP = otel_context.create_key("harness.step")
+
+# The ids the observer's next span must have: an agent span allocated earlier.
+_PINNED: ContextVar[tuple[int, int] | None] = ContextVar(
+    "harness_pinned_ids", default=None
+)
+
+type Attributes = dict[str, AttributeValue]
+type _Key = tuple[str, str, tuple[str, ...]]  # thread, run, effect path
 
 
-class OpenTelemetryObserver(Observer):
+@dataclass
+class _Agent:
+    span: AgentSpan
+    stamp: VersionStamp
+    sampled: bool
+
+
+@dataclass
+class _Step:
+    """A tool or model step in flight in this process: its span, if any, and
+    what it made current."""
+
+    span: trace.Span | None
+    attached: Token[Context]
+    content: Token[tuple[object, ...]] | None = None
+
+
+class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
+    """The harness's spans on `tracer_provider`; metadata only unless `content`."""
+
     def __init__(self, tracer_provider: TracerProvider, *, content: bool = False):
-        raise NotImplementedError("#101: OpenTelemetryObserver")
+        self.provider = tracer_provider
+        self.content = content
+        self.tracer = _pinnable(tracer_provider.get_tracer(SCOPE))
+        self.agents: dict[_Key, _Agent] = {}  # each running agent's span and stamp
+        self.tasks: dict[_Key, str] = {}  # with content: each agent's task
+        self.steps: dict[tuple[_Key, int], _Step] = {}  # by key and attempt
+
+    # Runs and agents
+
+    def run_started(self, run: RunInfo) -> None:
+        self._forget(run)  # a segment that raised or was killed left these
+
+    def run_input(self, run: RunInfo, task: str, max_cost_usd: float | None) -> None:
+        if self.content:
+            self.tasks[(run.thread_id, run.run_id, ())] = task
+
+    def agent_span(self, scope: RunScope, span: AgentSpan, stamp: VersionStamp) -> None:
+        # The sampler's decision for the run's root, so that every process
+        # samples a run's spans alike (every trace by default).
+        decision = self.provider.sampler.should_sample(
+            Context(), int(span.trace_id, 16), "invoke_agent"
+        )
+        self.agents[_key(scope)] = _Agent(span, stamp, decision.decision.is_sampled())
+
+    def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
+        """The root agent's span when the run finished; nothing when it paused."""
+        try:
+            if isinstance(outcome, Finished):
+                key = (run.thread_id, run.run_id, ())
+                self._agent_ended(key, run.agent, outcome.result)
+        finally:
+            self._forget(run)
+
+    # Effects
+
+    def effect_started(self, ctx: EffectContext, effect: Effect) -> None:
+        key = _key(ctx)
+        if isinstance(effect, CallTool):
+            call = effect.call
+            attributes: Attributes = {
+                **_common(key),
+                "gen_ai.operation.name": "execute_tool",
+                "gen_ai.tool.name": call.name,
+                "gen_ai.tool.call.id": call.id,
+                "harness.attempt": ctx.attempt,
+            }
+            if self.content:
+                attributes["gen_ai.tool.call.arguments"] = _json(call.args)
+            parent = self._parent(key)
+            span = self.tracer.start_span(
+                f"execute_tool {call.name}",
+                context=parent,
+                kind=SpanKind.INTERNAL,
+                attributes=attributes,
+            )
+            # Current while the tool runs, so its own instrumentation nests here.
+            attached = otel_context.attach(trace.set_span_in_context(span, parent))
+            self.steps[(key, ctx.attempt)] = _Step(span, attached)
+        elif isinstance(effect, CallLLM):
+            step = {**_common(key), "harness.attempt": ctx.attempt}
+            current = otel_context.set_value(_STEP, step, self._parent(key))
+            attached = otel_context.attach(current)
+            content = (
+                TRACE_CONTENT.set((*TRACE_CONTENT.get(), self.provider))
+                if self.content
+                else None
+            )
+            self.steps[(key, ctx.attempt)] = _Step(None, attached, content)
+        elif isinstance(effect, RunAgent) and self.content:
+            self.tasks[key] = effect.task
+
+    def effect_finished(
+        self,
+        ctx: EffectContext,
+        effect: Effect,
+        result: EffectResult,
+        usage: Usage,
+    ) -> None:
+        key = _key(ctx)
+        if isinstance(effect, RunAgent):
+            ended = AgentResult.model_validate(result.value)
+            self._agent_ended(key, effect.agent, ended)
+            return
+        step = self.steps.pop((key, ctx.attempt), None)
+        if step is None:
+            return
+        try:
+            if step.span is not None:
+                self._tool_ended(step.span, result)
+        finally:
+            if step.content is not None:
+                TRACE_CONTENT.reset(step.content)
+            otel_context.detach(step.attached)
+
+    def _tool_ended(self, span: trace.Span, result: EffectResult) -> None:
+        if result.error_kind is None:
+            if self.content:
+                span.set_attribute("gen_ai.tool.call.result", _json(result.value))
+        else:
+            span.set_attribute("error.type", result.error_kind)
+            shown = result.error if self.content else None
+            span.set_status(Status(StatusCode.ERROR, shown or result.error_kind))
+        span.end()
+
+    # Human waits
+
+    def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None:
+        attributes = self._approval(ctx, request)
+        if self.content:
+            attributes["gen_ai.tool.call.arguments"] = _json(request.args)
+        self._point("approval.requested", _key(ctx), attributes)
+
+    def human_resolved(
+        self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
+    ) -> None:
+        attributes = self._approval(ctx, request)
+        attributes["harness.approved"] = decision.approved
+        self._point("approval.resolved", _key(ctx), attributes)
+
+    def _approval(self, ctx: EffectContext, request: ApprovalRequest) -> Attributes:
+        return {
+            **_common(_key(ctx)),
+            "gen_ai.tool.name": request.tool,
+            "harness.approval_id": request.approval_id,
+        }
+
+    def _point(self, name: str, key: _Key, attributes: Attributes) -> None:
+        now = time.time_ns()
+        parent = self._parent(key)
+        span = self.tracer.start_span(
+            name, context=parent, attributes=attributes, start_time=now
+        )
+        span.end(end_time=now)
+
+    # Agent spans
+
+    def _agent_ended(self, key: _Key, name: str, result: AgentResult) -> None:
+        """Emit the agent's span once, with the id and start time its host saved."""
+        agent = self.agents.pop(key, None)
+        task = self.tasks.pop(key, None)
+        attributes: Attributes = {
+            **_common(key),
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": name,
+        }
+        if agent is not None:
+            attributes["harness.prompt_hash"] = agent.stamp.prompt_hash
+            attributes["harness.version_stamp"] = agent.stamp.model_dump_json()
+        if self.content:
+            if task is not None:
+                attributes["gen_ai.input.messages"] = _messages("user", task)
+            attributes["gen_ai.output.messages"] = _messages("assistant", result.answer)
+        parent = self._parent(key) if key[2] else Context()
+        if agent is None:
+            if not key[2]:
+                return  # a root this observer never saw start: no trace to join
+            span = self.tracer.start_span(
+                f"invoke_agent {name}", context=parent, attributes=attributes
+            )  # a sub-agent that never started (no budget left) has no saved span
+        else:
+            with _pinned(agent.span):
+                span = self.tracer.start_span(
+                    f"invoke_agent {name}",
+                    context=parent,
+                    attributes=attributes,
+                    start_time=agent.span.started_at,
+                )
+        if result.status != "done":
+            span.set_status(Status(StatusCode.ERROR, f"agent {result.status}"))
+        span.end()
+
+    def _parent(self, key: _Key) -> Context:
+        """A context whose current span is the saved span of the agent that
+        runs the effect at `key`; empty if this observer never saw it start."""
+        thread, run, path = key
+        agent = self.agents.get((thread, run, path[:-1]))
+        if agent is None:
+            return Context()
+        span = agent.span
+        flags = TraceFlags(TraceFlags.SAMPLED if agent.sampled else TraceFlags.DEFAULT)
+        parent = SpanContext(
+            int(span.trace_id, 16), int(span.span_id, 16), False, flags
+        )
+        return trace.set_span_in_context(NonRecordingSpan(parent), Context())
+
+    def _forget(self, run: RunInfo) -> None:
+        """Drop what this observer kept about the run's last segment."""
+        mine = (run.thread_id, run.run_id)
+        for table in (self.agents, self.tasks):
+            for key in [k for k in table if k[:2] == mine]:
+                del table[key]
 
 
 class HarnessSpanProcessor(SpanProcessor):
+    """Adds the running model step's `harness.*` attributes (thread id, run id,
+    effect path, attempt) to every span started under it, such as Pydantic AI's
+    `chat` spans; spans started anywhere else are left as they are."""
+
     def __init__(self) -> None:
-        raise NotImplementedError("#101: HarnessSpanProcessor")
+        super().__init__()
+
+    def on_start(self, span: Span, parent_context: Context | None = None) -> None:
+        try:
+            step = otel_context.get_value(_STEP, parent_context)
+            if isinstance(step, dict):
+                span.set_attributes(step)
+        except Exception:  # a tracer never breaks a run (invariant 18)
+            _log.warning("HarnessSpanProcessor failed", exc_info=True)
+
+
+def otlp_tracer_provider() -> TracerProvider:
+    """A tracer provider that exports in batches over OTLP/HTTP, to the endpoint
+    and with the headers the standard `OTEL_EXPORTER_OTLP_*` variables name, and
+    samples as `OTEL_TRACES_SAMPLER` says (every trace by default), with a
+    `HarnessSpanProcessor`. Keys come from the environment, never a file."""
+    provider = TracerProvider()
+    provider.add_span_processor(HarnessSpanProcessor())
+    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    return provider
+
+
+class _PinnedIds(IdGenerator):
+    """A tracer's own id generator, except for a span the observer emits with
+    ids its host allocated earlier."""
+
+    def __init__(self, inner: IdGenerator):
+        self.inner = inner
+
+    def generate_span_id(self) -> int:
+        pinned = _PINNED.get()
+        return self.inner.generate_span_id() if pinned is None else pinned[1]
+
+    def generate_trace_id(self) -> int:
+        pinned = _PINNED.get()
+        return self.inner.generate_trace_id() if pinned is None else pinned[0]
+
+    def is_trace_id_random(self) -> bool:
+        return True  # trace ids come from `secrets` (runtimes/wiring.py)
+
+
+def _pinnable(tracer: trace.Tracer) -> trace.Tracer:
+    """A private copy of `tracer` (the SDK's, cached per scope by its provider)
+    that can emit spans with pinned ids; the provider's own tracer is left as it
+    is, and a disabled provider's no-op tracer needs nothing."""
+    if not isinstance(tracer, Tracer):
+        return tracer
+    mine = copy(tracer)
+    mine.id_generator = _PinnedIds(tracer.id_generator)
+    return mine
+
+
+@contextmanager
+def _pinned(span: AgentSpan) -> Generator[None]:
+    token = _PINNED.set((int(span.trace_id, 16), int(span.span_id, 16)))
+    try:
+        yield
+    finally:
+        _PINNED.reset(token)
+
+
+def _key(scope: RunScope | EffectContext) -> _Key:
+    return (scope.thread_id, scope.run_id, tuple(scope.path))
+
+
+def _common(key: _Key) -> Attributes:
+    thread, run, path = key
+    return {
+        "harness.thread_id": thread,
+        "harness.run_id": run,
+        "harness.effect_path": list(path),
+    }
+
+
+def _json(value: JsonValue) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _messages(role: str, value: JsonValue) -> str:
+    """One GenAI message (`gen_ai.input.messages` / `gen_ai.output.messages`)."""
+    text = value if isinstance(value, str) else _json(value)
+    return _json([{"role": role, "parts": [{"type": "text", "content": text}]}])

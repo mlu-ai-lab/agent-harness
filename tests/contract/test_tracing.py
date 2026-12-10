@@ -23,7 +23,7 @@ from agents.harness import Harness
 from agents.tools import tool
 from kernel.ports import Finished, Paused
 from ports.model import PydanticAIModel
-from tests.support import span_capture, stub_xfail
+from tests.support import span_capture
 
 GOLDEN = Path(__file__).with_name("spans") / "p4_run.json"
 MODEL = "claude-sonnet-4-5"
@@ -137,7 +137,6 @@ def tree(spans):
     return [node(root) for root in by_parent.get(None, [])]
 
 
-@stub_xfail("#101")
 async def test_P4_span_tree_equals_the_pinned_file(tmp_path, span_exporter):
     await traced_run(tmp_path, span_exporter)
     spans = span_exporter.spans()
@@ -149,7 +148,6 @@ def by_name(spans, name):
     return [s for s in spans if s["name"] == name]
 
 
-@stub_xfail("#101")
 async def test_O1_otel_spans_carry_genai_and_harness_attributes(
     tmp_path, span_exporter
 ):
@@ -205,7 +203,6 @@ class Raising:
         return True
 
 
-@stub_xfail("#101")
 async def test_O1_a_raising_exporter_changes_nothing(tmp_path, span_exporter):
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -220,7 +217,6 @@ async def test_O1_a_raising_exporter_changes_nothing(tmp_path, span_exporter):
 SENTINELS = ["SENTINEL-PROMPT", "SENTINEL-RESPONSE", "SENTINEL-ARGS", "SENTINEL-RESULT"]
 
 
-@stub_xfail("#101")
 @pytest.mark.parametrize("content", [False, True], ids=["default", "content_on"])
 async def test_O2_content_only_when_asked(tmp_path, span_exporter, content):
     await traced_run(tmp_path, span_exporter, content=content)

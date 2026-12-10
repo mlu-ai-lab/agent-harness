@@ -2,13 +2,19 @@
 
 `HostBase` refuses agents with skills but no Pinner (invariant 10) and builds the
 observers, the event writer and the kernel's `AgentStep`. It runs every agent's
-version step and keeps the stamps it records (K9). `AgentRuntime` is the shared
-half of one agent's Runtime: its tool specs, step bodies and approval desk.
+version step and keeps the stamps it records (K9). The version step also saves
+the agent's span id and start time, and the host reports them, with the run's
+trace id, to observers that take them (P4, ADR 0061). `AgentRuntime` is the
+shared half of one agent's Runtime: its tool specs, step bodies and approval desk.
 """
 
+import secrets
+import time
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import suppress
+from hashlib import sha256
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
@@ -19,7 +25,7 @@ from kernel.brain import Pins
 from kernel.context import CredentialResolver, RunContext
 from kernel.events import Events, Keep
 from kernel.ids import RunScope
-from kernel.observer import Observer, Observers
+from kernel.observer import AgentSpan, Observer, Observers
 from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
 from kernel.steps import AgentStep, ModelStep, ToolStep
 from kernel.version import Started, VersionChanged, VersionStamp, resumed
@@ -78,6 +84,8 @@ class HostBase:
         self.observers = Observers(observers)
         self.events = Events(sink, keep)
         self.versions = versions or MemoryStamps()
+        # The trace id of the run each thread's execution is running (P4).
+        self.traces: dict[str, str] = {}
         self.agents = AgentStep(
             registry,
             runtime=self._runtime,
@@ -143,9 +151,27 @@ class HostBase:
         async def body() -> JsonValue:
             began = first()
             self.versions.put(agent, 0, began.stamp)
-            return began.model_dump(mode="json")
+            # The agent's span, allocated where its start is saved, so every
+            # process that runs the agent's steps parents them on it (P4).
+            return {**began.model_dump(mode="json"), "span": allocated_span()}
 
-        return Started.model_validate(await self._saved(scope, body))
+        saved = await self._saved(scope, body)
+        began = Started.model_validate(saved)
+        span = saved.get("span") if isinstance(saved, dict) else None
+        self.observers.agent_span(agent, self._span(agent, span), began.stamp)
+        return began
+
+    def _span(self, agent: RunScope, saved: JsonValue) -> AgentSpan:
+        """The agent's span in its run's trace: as its version step saved it, or,
+        for an agent started before #101, an id derived from its path. Never
+        raises: tracing can't stop a run (invariant 18)."""
+        trace_id = self.traces.get(agent.thread_id) or derived_trace_id(agent.run_id)
+        if isinstance(saved, dict):
+            with suppress(ValidationError):
+                return AgentSpan.model_validate({**saved, "trace_id": trace_id})
+        path = "/".join(agent.path)
+        span_id = sha256(f"{trace_id}/{path}".encode()).hexdigest()[:16]
+        return AgentSpan(trace_id=trace_id, span_id=span_id, started_at=time.time_ns())
 
     def _saved(
         self, scope: RunScope, body: Callable[[], Awaitable[JsonValue]]
@@ -158,6 +184,25 @@ class HostBase:
 
     async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
         raise NotImplementedError
+
+
+def new_trace_id() -> str:
+    """A random trace id, generated once when a run starts (P4)."""
+    while int(trace_id := secrets.token_hex(16), 16) == 0:
+        pass
+    return trace_id
+
+
+def derived_trace_id(run_id: str) -> str:
+    """The trace id of a run saved before #101, which has none: from its run id."""
+    return sha256(run_id.encode()).hexdigest()[:32]
+
+
+def allocated_span() -> dict[str, JsonValue]:
+    """A new agent span's id and start time, for its version step to save."""
+    while int(span_id := secrets.token_hex(8), 16) == 0:
+        pass
+    return {"span_id": span_id, "started_at": time.time_ns()}
 
 
 class AgentRuntime:

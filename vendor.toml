@@ -28,3 +28,12 @@ upstream = "reference/prototype/step8/acceptance.py"
 version = "step8"
 commit = "83fab9e"
 licence = "NOASSERTION (repository-owned reference)"
+
+[[file]]
+path = "docker/langfuse/compose.yaml"
+mode = "adapted"
+source = "https://github.com/langfuse/langfuse"
+upstream = "docker-compose.yml"
+version = "langfuse v4.96.0"
+commit = "c22e956fed012c75f08a11b85da4a4fdc2b7958a"
+licence = "MIT"
