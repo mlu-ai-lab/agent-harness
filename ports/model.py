@@ -2,7 +2,8 @@
 and the one that imports anthropic (for the Vertex client).
 
 `PydanticAIModel` converts `Msg` (agents/messages.py) to and from Pydantic AI
-messages inside; nothing else sees Pydantic AI types (ADR 0021). `tool_schema`
+messages inside; nothing else sees Pydantic AI types (ADR 0021). How it names
+models, falls back, maps failures and prices calls is ADR 0036. `tool_schema`
 is the schema `@tool` uses (ADR 0023), and `tool_args` checks a call against it
 (ADR 0034).
 
@@ -25,11 +26,29 @@ from dataclasses import replace
 from itertools import groupby
 from typing import Any, Literal, cast, get_args
 
+from anthropic import AsyncAnthropicVertex
 from pydantic import JsonValue
-from pydantic_ai import Tool
+from pydantic_ai import ConcurrencyLimiter, ModelSettings, Tool, ToolDefinition
 from pydantic_ai import messages as pai
+from pydantic_ai.direct import model_request
+from pydantic_ai.exceptions import (
+    AgentRunError,
+    FallbackExceptionGroup,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelRateLimitError,
+    ModelRequestTimeout,
+    ModelServerError,
+    ModelUnavailableError,
+    UserError,
+)
 from pydantic_ai.messages import ModelMessage
-from pydantic_ai.models import Model
+from pydantic_ai.models import Model, ModelRequestParameters, infer_model
+from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
+from pydantic_ai.models.fallback import FallbackModel
+from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_core import to_jsonable_python
 
 from agents.messages import (
@@ -43,13 +62,22 @@ from agents.messages import (
     ToolCallPart,
     ToolResultPart,
 )
-from kernel.ports import ModelPort, ModelRequest, ModelResult, ToolContext
+from kernel.effects import ModelFailure
+from kernel.ports import ModelPort, ModelRequest, ModelResult, ToolContext, Usage
+from ports.prices import price
 
 
 class PydanticAIModel(ModelPort):
     """`model`, e.g. "anthropic-vertex:claude-sonnet-5-5"; `CallLLM.settings["model"]`,
     when set, picks the model per call. A Pydantic AI `Model` instance stands in for
-    a name (tests pass a `FunctionModel`)."""
+    a name (tests pass a `FunctionModel`).
+
+    Each call goes through `pydantic_ai.direct` to a `FallbackModel` of the picked
+    model and then `fallback`, in order, under one `ConcurrencyLimitedModel` limiter
+    shared by every call. The other settings go to the provider as Pydantic AI
+    `ModelSettings`. Provider errors raise `ModelFailure` after the SDK's own
+    retries; this adapter retries nothing (invariant 13).
+    """
 
     def __init__(
         self,
@@ -59,11 +87,122 @@ class PydanticAIModel(ModelPort):
         max_concurrency: int | None = None,
         strict: bool = True,
     ):
-        self.model, self.fallback = model, tuple(fallback)
-        self.max_concurrency, self.strict = max_concurrency, strict
+        self.strict = strict
+        self._fallback = [_Named(f) for f in fallback]
+        self._limiter = ConcurrencyLimiter(max_concurrency) if max_concurrency else None
+        self._default = self._chain(model)
+        self._picked: dict[str, Model] = {}
 
     async def complete(self, request: ModelRequest) -> ModelResult:
-        raise NotImplementedError("#44: PydanticAIModel.complete")
+        model = self._pick(request.settings.get("model"))
+        messages = to_pydantic_ai([Msg.model_validate(m) for m in request.messages])
+        settings = {k: v for k, v in request.settings.items() if k != "model"}
+        tools = [
+            ToolDefinition(
+                name=spec.name,
+                description=spec.description,
+                parameters_json_schema=spec.input_schema,
+                strict=self.strict,
+            )
+            for spec in request.tools
+        ]
+        try:
+            response = await model_request(
+                model,
+                messages,
+                model_settings=cast(ModelSettings, settings),
+                model_request_parameters=ModelRequestParameters(function_tools=tools),
+            )
+        except (AgentRunError, FallbackExceptionGroup) as error:
+            raise _failure(error) from error
+        answered = (response.metadata or {}).get(ANSWERED, response.model_name)
+        [message] = from_pydantic_ai([response])
+        tokens = response.usage
+        usage = Usage(
+            input=tokens.input_tokens,
+            output=tokens.output_tokens,
+            cache_read=tokens.cache_read_tokens,
+            cache_write=tokens.cache_write_tokens,
+        )
+        return ModelResult(
+            message=message.model_dump(mode="json"),
+            finish_reason=response.finish_reason,
+            usage=usage.model_copy(update={"cost_usd": price(answered, usage)}),
+            response_id=response.provider_response_id,
+            model=answered,
+        )
+
+    def _pick(self, name: JsonValue) -> Model:
+        if name is None:
+            return self._default
+        if not isinstance(name, str):
+            raise ModelFailure("permanent", f"settings model {name!r} isn't a name")
+        if name not in self._picked:
+            try:
+                self._picked[name] = self._chain(name)
+            except (UserError, ValueError) as error:
+                raise ModelFailure("permanent", f"model {name!r}: {error}") from error
+        return self._picked[name]
+
+    def _chain(self, model: str | Model) -> Model:
+        chain = FallbackModel(_Named(model), *self._fallback)
+        if self._limiter is None:
+            return chain
+        return ConcurrencyLimitedModel(chain, limiter=self._limiter)
+
+
+VERTEX = "anthropic-vertex:"
+ANSWERED = "harness_model"  # the response metadata key naming the model that answered
+
+
+def _build(model: str | Model) -> Model:
+    """A model by name. "anthropic-vertex:<model>" is Claude through the Anthropic
+    SDK's Vertex client, which reads Google Application Default Credentials, the
+    project from ANTHROPIC_VERTEX_PROJECT_ID (else the credentials' project) and the
+    region from CLOUD_ML_REGION. Any other name is Pydantic AI's."""
+    if isinstance(model, str) and model.startswith(VERTEX):
+        client = AsyncAnthropicVertex()
+        provider = AnthropicProvider(anthropic_client=client)
+        return AnthropicModel(model.removeprefix(VERTEX), provider=provider)
+    return infer_model(model)
+
+
+class _Named(WrapperModel):
+    """A model that writes its name (as configured) into each response's metadata,
+    so `complete` knows which model of a fallback chain answered."""
+
+    def __init__(self, model: str | Model):
+        super().__init__(_build(model))
+        self.name = model if isinstance(model, str) else model.model_name
+
+    async def request(self, *args: Any, **kwargs: Any) -> pai.ModelResponse:
+        response = await self.wrapped.request(*args, **kwargs)
+        return replace(
+            response, metadata={**(response.metadata or {}), ANSWERED: self.name}
+        )
+
+
+def _failure(error: Exception) -> ModelFailure:
+    """Retryable when any model's failure is one a later call may not hit."""
+    errors = error.exceptions if isinstance(error, ExceptionGroup) else (error,)
+    kind = "retryable" if any(map(_retryable, errors)) else "permanent"
+    return ModelFailure(kind, "; ".join(map(str, errors)))
+
+
+def _retryable(error: Exception) -> bool:
+    """The statuses and failures the Anthropic SDK itself retries."""
+    if isinstance(error, ModelHTTPError):
+        return error.status_code in (408, 409, 429) or error.status_code >= 500
+    return isinstance(error, RETRYABLE)
+
+
+RETRYABLE = (
+    ModelRateLimitError,
+    ModelUnavailableError,
+    ModelServerError,
+    ModelConnectionError,
+    ModelRequestTimeout,
+)
 
 
 def tool_schema(
