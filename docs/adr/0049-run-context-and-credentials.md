@@ -1,6 +1,6 @@
 # 0049 · Run context saved at run start, and secrets looked up at use
 
-Status: proposed for Mi's review in the M1b spec PR, 2026-12-10 (M1b grilling)
+Status: proposed for Mi's review in #89, 2026-12-10 (M1b grilling)
 
 - `RunContext` (`kernel/context.py`) holds `user_id`, `tenant_id`, `budget_usd`, a `credentials` handle, and `permissions` and `memory_scope` as empty typed fields for M2 and M3. Reason: the fields exist now, so M2 and M3 fill them without a migration.
 - The run context is saved at run start with the run id, read back on every resume and given unchanged to every sub-agent. Reason: a resumed run must act for the same user and tenant it started for.

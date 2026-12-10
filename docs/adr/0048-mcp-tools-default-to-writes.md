@@ -1,6 +1,6 @@
 # 0048 · MCP tools are non-idempotent writes unless configured, and pinned at run start
 
-Status: proposed for Mi's review in the M1b spec PR, 2026-12-10 (M1b grilling)
+Status: proposed for Mi's review in #89, 2026-12-10 (M1b grilling)
 
 - Every MCP tool is a non-idempotent `write` by default, so the ledger covers it and a crash mid-call gives `unknown_outcome`. Reason: an unknown remote tool may change something, and the safe default fails closed (invariant 9).
 - Per-tool config in `mcp.yaml` (or `MCPServer.tools`) can mark a tool `read`, `write` or `irreversible`, `idempotent`, or `approval`. Reason: the agent author, who reviewed the tool, is the only trusted source of its risk.

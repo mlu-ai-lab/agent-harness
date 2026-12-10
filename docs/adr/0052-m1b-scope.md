@@ -1,6 +1,6 @@
 # 0052 · M1b scope: storage and visibility, plus four open issues
 
-Status: proposed for Mi's review in the M1b spec PR, 2026-12-10 (M1b grilling)
+Status: proposed for Mi's review in #89, 2026-12-10 (M1b grilling)
 
 - M1b is Postgres for every store and the checkpointer (ADR 0046), fencing (ADR 0050), K6 run context and credentials (ADR 0049), P4 OpenTelemetry tracing (ADR 0047), P3 MCP (ADR 0048), T3 for P3 and P4, and F8 as the run context's budget. Reason: the M1a grilling (ADR 0020) set this scope; this grilling fixed how.
 - M1b also takes #80 (the Postgres stamp log), #83 (a kill must not re-bill model calls past the cost cap), #55 (a Google identity for CI through Workload Identity Federation, so `just live` runs nightly) and #54 (Ollama as the second provider). Reason: each is an open edge of M1a that the Postgres host, the cost cap or L1 needs before M2.
