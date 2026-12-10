@@ -160,7 +160,6 @@ class PydanticAIModel(ModelPort):
 
 
 VERTEX = "anthropic-vertex:"
-OLLAMA = "ollama:"  # base URL from OLLAMA_BASE_URL (#54)
 ANSWERED = "harness_model"  # the response metadata key naming the model that answered
 STRICT_OFF = "HARNESS_STRICT_OFF"
 
@@ -179,9 +178,9 @@ def _build(model: str | Model) -> Model:
     """A model by name. "anthropic-vertex:<model>" is Claude through the Anthropic
     SDK's Vertex client, which reads Google Application Default Credentials, the
     project from ANTHROPIC_VERTEX_PROJECT_ID (else the credentials' project) and the
-    region from CLOUD_ML_REGION. Any other name is Pydantic AI's."""
-    if isinstance(model, str) and model.startswith(OLLAMA):
-        raise NotImplementedError("#54: ollama:<model> names")
+    region from CLOUD_ML_REGION. Any other name is Pydantic AI's: "ollama:<model>" is
+    its Ollama provider, which reads the base URL (http://host:11434/v1) from
+    OLLAMA_BASE_URL and sends tools without strict schemas, which Ollama doesn't take."""
     if isinstance(model, str) and model.startswith(VERTEX):
         client = AsyncAnthropicVertex()
         provider = AnthropicProvider(anthropic_client=client)
