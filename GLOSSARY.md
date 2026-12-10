@@ -235,6 +235,14 @@ An MCP server's tools and schemas as the run's pin step fetched them at run star
 
 ## Tracing
 
+**Trace**:
+Every span of one run, across its segments, kills and workers. Its id is generated when the run starts and saved with the run, never in brain state.
+_Avoid_: trace per segment
+
+**Agent span**:
+The `invoke_agent` span of one agent or sub-agent. Its id and start time are saved in the agent's version step; its effects name it as their parent, and it is emitted once, when the agent finishes.
+_Avoid_: open span (no span stays open across a pause)
+
 **Trace content**:
 Prompts, model responses, tool arguments and tool results on a span. Off by default, so spans carry metadata only; on only with `OpenTelemetryObserver(content=True)`.
 _Avoid_: payload, body
