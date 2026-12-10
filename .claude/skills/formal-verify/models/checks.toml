@@ -2,21 +2,19 @@
 # A run passes only when every result matches: each `holds` property holds, each
 # `breaks` property breaks (an open finding), and each mutant breaks its property.
 
-# The code the models describe. Move sync_commit forward only after you have
-# confirmed that every model still describes the covered code at the new commit.
+# The code the models describe, each file with its sha256 as last confirmed
+# against the models. After you change covered code, bring the models in step,
+# then run `just formal sync` in the same commit (SKILL.md, Keep it in step).
 [coverage]
-sync_commit = "1d50cc6a96fbd17663fb394da8ebf8d9956ee4c0"
-files = [
-    "contract/ledger.py",
-    "contract/outbox.py",
-    "contract/sqlite.py",
-    "kernel/steps.py",
-    "kernel/effects.py",
-    "kernel/events.py",
-    "kernel/ids.py",
-    "runtimes/plain.py",
-    "runtimes/langgraph.py",
-]
+"contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
+"contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
+"contract/sqlite.py" = "0a00dfeec642adbd260a14589cebe32c584808df7a6d86fa113668327b45173c"
+"kernel/steps.py" = "93043e9793be27cd00c427765b92c90525840f1307f5ab495f4363ff07d546bb"
+"kernel/effects.py" = "8a333e02420213ad4ff8c9d9883ceb1117092b1b25c66de3319b5e2a20dcb8b1"
+"kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
+"kernel/ids.py" = "416ebb1a795091c4346ed43ddf1efb988c0c965f99ef44997d8826b6c805862b"
+"runtimes/plain.py" = "d69daef8148005ec3a0141f97cf4510b58504f39293309e2546a8c15a93e0ff6"
+"runtimes/langgraph.py" = "6ef17ff181efc6812b7d0ca75849b5b128ffd89b407a84a79ab1f84d5609fb5d"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]
