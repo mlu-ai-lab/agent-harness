@@ -12,3 +12,4 @@ Goal: remove the duplication the M0 review found (`docs/retro/m0.md`, findings 1
 - `AgentStep.ledgers` is renamed `AgentStep.listings`. Reason: it holds every agent's extensions, not only ledgers.
 - `kernel/effects.py` loses the T0 docstring "execution belongs to later tickets". Reason: it stopped being true when #14 merged.
 - `kernel/agent.py` `_ready` stays. Reason: making `_Gate.agent` a coroutine would write a rejected delegation's UI event when the batch awaits it, not when the batch registers it, which can reorder the outbox.
+- `kernel/ids.py` `content_hash(files)` is A2's prompt hash, moved unchanged from `agents/prompts.py`. Skill versions call it too. Reason: two copies of one stored encoding could drift. `features/` can't import `agents/`, so the one copy sits beside the other fixed encodings. `tests/unit/test_content_hash.py` pins both values, which were already equal for the same folder, so no stored hash changes.
