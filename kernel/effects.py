@@ -51,6 +51,8 @@ class Usage(BaseModel):
 
     `input` counts every input token, cache reads and writes included, as Pydantic
     AI and genai-prices count them. `cost_usd` is None when the model has no price.
+    In a sum, one call with tokens and no price makes the cost unknown (None); the
+    empty `Usage()`, the sum of no calls, adds nothing (ADR 0040).
     """
 
     input: int = 0
@@ -60,7 +62,26 @@ class Usage(BaseModel):
     cost_usd: Decimal | None = None
 
     def __add__(self, other: Usage) -> Usage:
-        raise NotImplementedError("#49: Usage.__add__")
+        if not isinstance(other, Usage):
+            return NotImplemented
+        if self.cost_usd is not None and other.cost_usd is not None:
+            cost = self.cost_usd + other.cost_usd
+        elif other == _EMPTY:
+            cost = self.cost_usd
+        elif self == _EMPTY:
+            cost = other.cost_usd
+        else:
+            cost = None
+        return Usage(
+            input=self.input + other.input,
+            output=self.output + other.output,
+            cache_read=self.cache_read + other.cache_read,
+            cache_write=self.cache_write + other.cache_write,
+            cost_usd=cost,
+        )
+
+
+_EMPTY = Usage()
 
 
 class AgentResult(BaseModel):

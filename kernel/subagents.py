@@ -1,22 +1,26 @@
 """Sub-agent semantics shared by the loop and every host (K4, ADR 0010).
 
-Pure: the run-wide budget split, what a child's step charges its parent, and
-how a child's `AgentResult` reaches the parent's `fold`.
+Pure: the run-wide budget split, the cost cap's split (K11, ADR 0040), what a
+child's step charges its parent, and how a child's `AgentResult` reaches the
+parent's `fold`.
 """
 
 from collections.abc import Sequence
+from decimal import ROUND_FLOOR, Decimal, localcontext
 
-from kernel.effects import AgentResult, EffectResult, RunAgent, SideEffect
+from kernel.effects import AgentResult, EffectResult, RunAgent, SideEffect, Usage
 
 
 class Delegation(RunAgent):
-    """A `RunAgent` the kernel's gate screened, carrying the child's budget share.
+    """A `RunAgent` the kernel's gate screened, carrying the child's budget shares.
 
     Brains emit plain `RunAgent`; only the gate builds a `Delegation`, so a host
-    runs a sub-agent only for a delegation the parent declared.
+    runs a sub-agent only for a delegation the parent declared. `cost` is the
+    most the child may spend on model calls; None when the run has no cap.
     """
 
     budget: int
+    cost: Decimal | None = None
 
 
 def shares(effect_ids: Sequence[str], remaining: int) -> dict[str, int]:
@@ -34,6 +38,42 @@ def shares(effect_ids: Sequence[str], remaining: int) -> dict[str, int]:
     }
 
 
+def left(cap: Decimal | None, spent: Usage) -> Decimal | None:
+    """What `cap` leaves after `spent`, which may be below 0; None without a cap.
+
+    The cost is never unknown here: a capped agent fails on the first call with
+    no price (ADR 0040). Rounds down, so it never grants more than is left.
+    """
+    if cap is None:
+        return None
+    with localcontext(rounding=ROUND_FLOOR):
+        return cap - (spent.cost_usd or Decimal(0))
+
+
+def cost_shares(
+    effect_ids: Sequence[str], remaining: Decimal | None
+) -> dict[str, Decimal | None]:
+    """Split `remaining` dollars among a batch's delegations, in listed order.
+
+    Even shares rounded down; what rounding leaves goes to the earliest listed,
+    as `shares` does with steps. Every division and product rounds down, so the
+    shares never sum above `remaining`. Depends only on the effects, their order
+    and `remaining` (summed from saved results), never on timing.
+    """
+    if remaining is None:
+        return dict.fromkeys(effect_ids)
+    if not effect_ids:
+        return {}
+    with localcontext(rounding=ROUND_FLOOR):
+        whole = max(Decimal(0), remaining)
+        base = whole / len(effect_ids)
+        first = whole - base * (len(effect_ids) - 1)
+    return {
+        effect_id: first if index == 0 else base
+        for index, effect_id in enumerate(effect_ids)
+    }
+
+
 def charge(result: EffectResult) -> int:
     """Steps a delegation's result charges the parent: the child's whole subtree."""
     value = result.value
@@ -42,6 +82,14 @@ def charge(result: EffectResult) -> int:
         if type(steps) is int and steps > 0:
             return steps
     return 0
+
+
+def spend(result: EffectResult) -> Usage:
+    """What a delegation's result spent: the child's whole subtree's usage."""
+    value = result.value
+    if isinstance(value, dict) and isinstance(value.get("usage"), dict):
+        return Usage.model_validate(value["usage"])
+    return Usage()
 
 
 def merge(lists: Sequence[Sequence[SideEffect]]) -> list[SideEffect]:
