@@ -2,16 +2,15 @@
 
 `@tool` turns a function into a `FunctionTool`: a `ToolSpec` that also carries the
 function, so a brain lists it like any spec and the kernel sees only the spec. The
-input schema comes from the type hints (a pydantic model, extra keys forbidden) and
-the description from the docstring. A parameter annotated `ToolContext` receives
-the call's context (its idempotency key, for a write tool) and is not in the schema.
+input schema is `pydantic_ai.Tool(fn).tool_def`'s, from the type hints, built in
+the model adapter (P2, `ports.model.tool_schema`); the same adapter checks each
+call's arguments against it (ADR 0034). The description is the docstring. A
+parameter annotated `ToolContext` receives the call's context (its idempotency
+key, for a write tool) and is not in the schema.
 
     @tool(risk="write", approval=True)
     def send(to: str, body: str) -> str:
         "Send an email."
-
-In M1, P2 derives the schema through `pydantic_ai.Tool(fn).tool_def` in its one
-adapter module, behind this same signature.
 
 `FunctionTools` is a host's ToolPort: it runs each call with the function its tool
 name names, one function per name across every agent. The kernel's allowlist
@@ -19,22 +18,16 @@ name names, one function per name across every agent. The kernel's allowlist
 """
 
 import inspect
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal, overload
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    JsonValue,
-    PrivateAttr,
-    ValidationError,
-    create_model,
-)
+from pydantic import JsonValue, PrivateAttr, ValidationError
 
 from agents.toolloop import FINAL_ANSWER
 from features.skills import READ_SKILL
 from kernel.effects import ToolCall, ToolFailure, ToolSpec
 from kernel.ports import ToolContext, ToolPort
+from ports.model import tool_args, tool_schema
 
 type Risk = Literal["read", "write", "irreversible"]
 RESERVED = frozenset({FINAL_ANSWER, READ_SKILL.name})  # brains answer these themselves
@@ -44,7 +37,7 @@ class FunctionTool(ToolSpec):
     """A ToolSpec with the function that runs it; calling it calls the function."""
 
     _fn: Callable[..., Any] = PrivateAttr()
-    _args: type[BaseModel] = PrivateAttr()
+    _args: Callable[[Mapping[str, JsonValue]], dict[str, Any]] = PrivateAttr()
     _context: str | None = PrivateAttr(default=None)  # the ToolContext parameter
 
     @property
@@ -55,9 +48,9 @@ class FunctionTool(ToolSpec):
         return self._fn(*args, **kwargs)
 
     async def invoke(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
-        """Run the function on `call.args`, checked against its pydantic model."""
+        """Run the function on `call.args`, checked against its schema."""
         try:
-            args = dict(self._args.model_validate(call.args))
+            args = self._args(call.args)
         except ValidationError as exc:
             raise ToolFailure("invalid_args", str(exc), nothing_sent=True) from exc
         if self._context:
@@ -109,7 +102,6 @@ def tool(
         text = description or inspect.getdoc(fn)
         if not text:
             raise ValueError(f"Tool {tool_name!r} needs a docstring or description")
-        fields: dict[str, Any] = {}
         context = None
         for param in inspect.signature(fn, eval_str=True).parameters.values():
             if param.annotation is ToolContext:
@@ -121,28 +113,18 @@ def tool(
                 raise ValueError(
                     f"Tool {tool_name!r}: {param.name} needs a type and a keyword"
                 )
-            else:
-                default = param.default
-                fields[param.name] = (
-                    param.annotation,
-                    ... if default is inspect.Parameter.empty else default,
-                )
-        args = create_model(
-            f"{tool_name}_args", __config__=ConfigDict(extra="forbid"), **fields
-        )
-        schema = args.model_json_schema()
-        schema.pop("title", None)
         spec = FunctionTool(
             name=tool_name,
             description=text,
-            input_schema=schema,
+            input_schema=tool_schema(fn, name=tool_name, description=text),
             risk=risk,
             requires_approval=approval,
             idempotent=idempotent,
             timeout_s=timeout_s,
             max_attempts=max_attempts,
         )
-        spec._fn, spec._args, spec._context = fn, args, context
+        spec._fn, spec._context = fn, context
+        spec._args = tool_args(fn, name=tool_name)
         return spec
 
     return build(fn) if fn is not None else build
