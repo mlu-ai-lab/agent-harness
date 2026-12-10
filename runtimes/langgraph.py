@@ -67,11 +67,10 @@ from langgraph.pregel import Pregel
 from langgraph.types import Command, Interrupt, interrupt
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
-from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
 from contract.sqlite import connect
-from kernel.agent import Agent, FailClosed, Registry
+from kernel.agent import Agent, Registry
 from kernel.brain import Pins
 from kernel.effects import (
     AgentResult,
@@ -84,9 +83,8 @@ from kernel.effects import (
     ModelFailure,
     RunAgent,
 )
-from kernel.events import Events
 from kernel.ids import RunScope, child_scope
-from kernel.observer import EffectContext, Observer, Observers, RunInfo
+from kernel.observer import EffectContext, Observer, RunInfo
 from kernel.ports import (
     ArgsValidator,
     EventSink,
@@ -99,7 +97,8 @@ from kernel.ports import (
     RunStatus,
     ToolPort,
 )
-from kernel.steps import AgentStep, ModelStep, ToolStep, report_settled
+from kernel.steps import report_settled
+from runtimes.wiring import AgentRuntime, HostBase
 
 
 class ThreadBusy(RuntimeError):
@@ -116,7 +115,7 @@ class _Answer(Decision):
     model_config = ConfigDict(strict=True, title="Decision")
 
 
-class LangGraphHost(Host):
+class LangGraphHost(HostBase, Host):
     def __init__(
         self,
         registry: Registry,
@@ -133,26 +132,18 @@ class LangGraphHost(Host):
     ):
         if database is None:
             raise ValueError("LangGraphHost needs the SQLite database for checkpoints")
-        if pinner is None and any(
-            agent.brain.skills for agent in registry.agents.values()
-        ):
-            raise FailClosed("Agents with skills need a Pinner (invariant 10)")
-        self.registry = registry
-        self.model = model
-        self.tools = tools
-        self.pinner = pinner
-        self.attempts = attempts
-        self.database = database = database.resolve()  # one lock path per file
-        self.observers = Observers(observers)
-        self.events = Events(sink, keep=_kept)
-        self.agents = AgentStep(
+        super().__init__(
             registry,
-            runtime=self._runtime,
-            pin=self._pin,
+            model=model,
+            tools=tools,
+            sink=sink,
             validator=validator,
-            observers=self.observers,
-            events=self.events,
+            pinner=pinner,
+            attempts=attempts,
+            observers=observers,
+            keep=_kept,
         )
+        self.database = database = database.resolve()  # one lock path per file
         self.fence = _Fence(database)
         self.segments = _Segments(database)
         self.answers = _Answers(database)
@@ -331,17 +322,12 @@ class LangGraphHost(Host):
         return _task(scope.path, counted)
 
 
-class _Runtime:
+class _Runtime(AgentRuntime):
     """One agent's steps under `scope.path`, each its own task, registered in call order."""
 
     def __init__(self, host: LangGraphHost, agent: Agent, scope: RunScope):
-        self.host, self.scope = host, scope
-        self.specs = {tool.name: tool for tool in agent.brain.tools}
-        self.model = ModelStep(
-            host.model, agent.extensions, host.observers, host.events, agent.brain
-        )
-        self.tools = ToolStep(host.tools, agent.extensions, host.observers, host.events)
-        self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)
+        super().__init__(host, agent, scope)
+        self.host = host
 
     def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
         scope = child_scope(self.scope, effect.effect_id)
