@@ -10,9 +10,7 @@ import pytest
 from tests.crash.test_investigation import assert_answer
 from tests.support import backends, read_spans
 
-pytestmark = pytest.mark.parametrize(
-    "tmp_stores", backends("#101", sqlite="#101"), indirect=True
-)
+pytestmark = pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 QUERY_1 = ["agent:0.0", "tool:1.0"]
 QUERY_2 = ["agent:0.0", "tool:2.0"]  # in flight at the X1 kill
 PAUSE = ["agent:0.1", "tool:0.0"]  # committed at the X3 kill
