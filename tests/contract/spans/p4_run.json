@@ -1,0 +1,151 @@
+[
+  {
+    "name": "invoke_agent lead",
+    "attributes": [
+      "gen_ai.agent.name",
+      "gen_ai.operation.name",
+      "harness.effect_path",
+      "harness.prompt_hash",
+      "harness.run_id",
+      "harness.thread_id",
+      "harness.version_stamp"
+    ],
+    "children": [
+      {
+        "name": "invoke_agent helper",
+        "attributes": [
+          "gen_ai.agent.name",
+          "gen_ai.operation.name",
+          "harness.effect_path",
+          "harness.prompt_hash",
+          "harness.run_id",
+          "harness.thread_id",
+          "harness.version_stamp"
+        ],
+        "children": [
+          {
+            "name": "chat claude-sonnet-4-5",
+            "attributes": [
+              "gen_ai.input.messages",
+              "gen_ai.operation.name",
+              "gen_ai.output.messages",
+              "gen_ai.provider.name",
+              "gen_ai.request.model",
+              "gen_ai.response.finish_reasons",
+              "gen_ai.response.model",
+              "gen_ai.system",
+              "gen_ai.tool.definitions",
+              "gen_ai.usage.input_tokens",
+              "gen_ai.usage.output_tokens",
+              "harness.attempt",
+              "harness.effect_path",
+              "harness.run_id",
+              "harness.thread_id",
+              "logfire.json_schema",
+              "model_request_parameters",
+              "operation.cost"
+            ],
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "chat claude-sonnet-4-5",
+        "attributes": [
+          "gen_ai.input.messages",
+          "gen_ai.operation.name",
+          "gen_ai.output.messages",
+          "gen_ai.provider.name",
+          "gen_ai.request.model",
+          "gen_ai.response.finish_reasons",
+          "gen_ai.response.model",
+          "gen_ai.system",
+          "gen_ai.tool.definitions",
+          "gen_ai.usage.input_tokens",
+          "gen_ai.usage.output_tokens",
+          "harness.attempt",
+          "harness.effect_path",
+          "harness.run_id",
+          "harness.thread_id",
+          "logfire.json_schema",
+          "model_request_parameters",
+          "operation.cost"
+        ],
+        "children": []
+      },
+      {
+        "name": "chat claude-sonnet-4-5",
+        "attributes": [
+          "gen_ai.input.messages",
+          "gen_ai.operation.name",
+          "gen_ai.output.messages",
+          "gen_ai.provider.name",
+          "gen_ai.request.model",
+          "gen_ai.response.finish_reasons",
+          "gen_ai.response.model",
+          "gen_ai.system",
+          "gen_ai.tool.definitions",
+          "gen_ai.usage.input_tokens",
+          "gen_ai.usage.output_tokens",
+          "harness.attempt",
+          "harness.effect_path",
+          "harness.run_id",
+          "harness.thread_id",
+          "logfire.json_schema",
+          "model_request_parameters",
+          "operation.cost"
+        ],
+        "children": []
+      },
+      {
+        "name": "execute_tool lookup",
+        "attributes": [
+          "gen_ai.operation.name",
+          "gen_ai.tool.call.id",
+          "gen_ai.tool.name",
+          "harness.attempt",
+          "harness.effect_path",
+          "harness.run_id",
+          "harness.thread_id"
+        ],
+        "children": []
+      },
+      {
+        "name": "execute_tool publish",
+        "attributes": [
+          "gen_ai.operation.name",
+          "gen_ai.tool.call.id",
+          "gen_ai.tool.name",
+          "harness.attempt",
+          "harness.effect_path",
+          "harness.run_id",
+          "harness.thread_id"
+        ],
+        "children": []
+      },
+      {
+        "name": "approval.resolved",
+        "attributes": [
+          "gen_ai.tool.name",
+          "harness.approval_id",
+          "harness.approved",
+          "harness.effect_path",
+          "harness.run_id",
+          "harness.thread_id"
+        ],
+        "children": []
+      },
+      {
+        "name": "approval.requested",
+        "attributes": [
+          "gen_ai.tool.name",
+          "harness.approval_id",
+          "harness.effect_path",
+          "harness.run_id",
+          "harness.thread_id"
+        ],
+        "children": []
+      }
+    ]
+  }
+]

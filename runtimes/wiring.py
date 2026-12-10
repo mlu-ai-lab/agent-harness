@@ -7,13 +7,13 @@ half of one agent's Runtime: its tool specs, step bodies and approval desk.
 """
 
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Protocol
 
 from pydantic import JsonValue
 
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
+from contract.runs import Stamped, StampLog
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins
 from kernel.events import Events, Keep
@@ -22,24 +22,6 @@ from kernel.observer import Observer, Observers
 from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
 from kernel.steps import AgentStep, ModelStep, ToolStep
 from kernel.version import Started, VersionChanged, VersionStamp, resumed
-
-type Stamped = dict[tuple[str, ...], list[VersionStamp]]  # agent path -> oldest first
-
-
-class StampLog(Protocol):
-    """The stamps each thread's latest run recorded (K9)."""
-
-    def begin(self, thread_id: str, run_id: str) -> None:
-        """`run_id` is now the thread's latest run."""
-        raise NotImplementedError
-
-    def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
-        """The `index`th stamp of the agent at `scope.path`; idempotent per index."""
-        raise NotImplementedError
-
-    def latest(self, thread_id: str) -> tuple[str, Stamped] | None:
-        """The thread's latest run id and its stamps; None before any run."""
-        raise NotImplementedError
 
 
 class MemoryStamps(StampLog):

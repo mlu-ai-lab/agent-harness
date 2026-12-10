@@ -13,13 +13,6 @@ from pathlib import Path
 from agents.toolloop import ToolLoopBrain
 from contract.outbox import Outbox
 from contract.pinning import Pinner
-from contract.sqlite import (
-    SQLiteApprovalStore,
-    SQLiteAttemptStore,
-    SQLiteLedgerStore,
-    SQLiteOutboxStore,
-    SQLitePinStore,
-)
 from features.skills import SkillLibrary, SkillSource
 from kernel.effects import Decision
 from kernel.ports import Paused
@@ -33,7 +26,9 @@ from tests.support import (
     FakeService,
     ScriptedModel,
     Tools,
+    backend_stores,
     crash_at,
+    file_traced,
     final,
     response,
     write_skill,
@@ -191,14 +186,14 @@ class StartCrashSink(CrashSink):
             crash_at("after_start")
 
 
-def build(root, runtime, *, observer=None):
+def build(root, runtime, *, observer=None, database=None, watchers=()):
     from agents.toolloop import delegate_spec
     from contract.approvals import ApprovalsExtension
     from contract.ledger import LedgerExtension
     from features.skills import SkillsExtension
 
     root = Path(root)
-    db = root / "harness.sqlite"
+    db = backend_stores(root, database)
     query = object_spec("query_metrics", {"by": {"type": "string"}})
     pause = object_spec(
         "pause_campaign",
@@ -230,11 +225,11 @@ def build(root, runtime, *, observer=None):
     )
     extensions = [
         SkillsExtension(lib),
-        LedgerExtension(SQLiteLedgerStore(db)),
-        ApprovalsExtension(SQLiteApprovalStore(db)),
+        LedgerExtension(db.ledger),
+        ApprovalsExtension(db.approvals),
     ]
     # Permissions are per brain; the kernel also owns its allowlist.
-    outbox = Outbox(SQLiteOutboxStore(db))
+    outbox = Outbox(db.events)
     sink = StartCrashSink(AgUiSink(outbox))
     log = ExecutionLog(root / "executions.log")
     tools = Tools("data fresh", log=log, service=FakeService(root / "service.sqlite"))
@@ -246,23 +241,24 @@ def build(root, runtime, *, observer=None):
         tools=tools,
         human=AutoHuman() if runtime == "plain" else None,
         sink=sink,
-        pinner=Pinner(lib, SQLitePinStore(db)),
-        observers=[observer or FileObserver(root)],
+        pinner=Pinner(lib, db.pins),
+        observers=[observer or FileObserver(root), *watchers],
         extensions=extensions,
         validator=JsonSchemaValidator(),
-        attempts=SQLiteAttemptStore(db),
+        attempts=db.attempts,
+        database=db.database,
     )
     return h, outbox
 
 
-def build_observer(root, runtime):
+def build_observer(root, runtime, database=None):
     """#10 uses only #2–#6/#8: no skills, AG-UI adapter or tool-loop brain."""
     from contract.approvals import ApprovalsExtension
     from kernel.effects import CallLLM, RunAgent
     from tests.support import ScriptBrain, call, spec
 
     root = Path(root)
-    db = root / "harness.sqlite"
+    db = backend_stores(root, database)
     parent = ScriptBrain(
         [
             [CallLLM(effect_id="llm:0", messages=[])],
@@ -311,14 +307,19 @@ def build_observer(root, runtime):
         model=model,
         tools=Tools(log=log),
         observers=[FileObserver(root)],
-        extensions=[ApprovalsExtension(SQLiteApprovalStore(db))],
-        attempts=SQLiteAttemptStore(db),
+        extensions=[ApprovalsExtension(db.approvals)],
+        attempts=db.attempts,
         validator=JsonSchemaValidator(),
+        database=db.database,
     ), None
 
 
-async def step(root, mode, thread, runtime, scenario="investigation"):
+async def step(root, mode, thread, runtime, scenario="investigation", database=None):
+    """One step of `scenario`: investigation (the crash catalogue), observer (O1),
+    traced (X8: investigation with the OpenTelemetry adapter) or capped (X10)."""
     root.mkdir(parents=True, exist_ok=True)
+    if scenario == "capped":
+        return await capped_step(root, mode, thread, database)
     if mode == "init":
         write_skill(root, "v1")
         write_skill(root, "EVIL", source="untrusted")
@@ -326,11 +327,17 @@ async def step(root, mode, thread, runtime, scenario="investigation"):
     if mode == "edit-skill":
         write_skill(root, "v2")
         return {"edited": True}
-    h, outbox = (
-        build_observer(root, runtime)
-        if scenario == "observer"
-        else build(root, runtime)
-    )
+    open_spans = None
+    if scenario == "observer":
+        h, outbox = build_observer(root, runtime, database)
+    elif scenario == "traced":
+        from ports.otel import OpenTelemetryObserver
+
+        provider, open_spans = file_traced(root / "spans.jsonl")
+        tracer = OpenTelemetryObserver(provider)
+        h, outbox = build(root, runtime, database=database, watchers=[tracer])
+    else:
+        h, outbox = build(root, runtime, database=database)
     saved = root / (thread + ".status.json")
     if mode == "start":
         result = await h.start(thread, "investigator", TASK)
@@ -351,6 +358,7 @@ async def step(root, mode, thread, runtime, scenario="investigation"):
         )
     saved.write_text(result.model_dump_json())
     return {
+        "open_spans": None if open_spans is None else sorted(open_spans.open.values()),
         "status": result.model_dump(mode="json"),
         "events": outbox.read() if outbox is not None else [],
         "observer": [
@@ -358,6 +366,70 @@ async def step(root, mode, thread, runtime, scenario="investigation"):
             for line in (root / "observer.jsonl").read_text().splitlines()
         ],
     }
+
+
+CAP = 0.055  # shares don't divide by PRICE, so each agent can overshoot by a call
+CAPPED_TASK = "Count signups by channel and by country."
+
+
+class CountingCrashModel(ScriptedModel):
+    """Every agent keeps calling a read tool; `CRASH_AT=llm_call:<n>` kills the
+    process right after it served its n-th model call (so its result is lost)."""
+
+    def __init__(self, log):
+        super().__init__({}, log)
+        self.served = 0
+
+    async def complete(self, request):
+        self.requests.append(request)
+        self.log.append("llm /" + "/".join(request.path))
+        self.served += 1
+        crash_at(f"llm_call:{self.served}")
+        if request.path[-1] == "llm:0" and len(request.path) == 1:
+            return response(
+                calls=[
+                    ("call_0", "ask_counter", {"task": "by channel"}),
+                    ("call_1", "ask_counter", {"task": "by country"}),
+                ]
+            )
+        return response(calls=[("call_0", "count", {"by": "channel"})])
+
+
+def build_capped(root, database=None):
+    from agents.toolloop import delegate_spec
+
+    root = Path(root)
+    db = backend_stores(root, database)
+    count = object_spec("count", {"by": {"type": "string"}})
+    brains = [
+        ToolLoopBrain(
+            "lead",
+            "Delegate the counting.",
+            [delegate_spec("ask_counter", "Counts")],
+            delegates={"ask_counter": "counter"},
+        ),
+        ToolLoopBrain("counter", "Count.", [count]),
+    ]
+    log = ExecutionLog(root / "executions.log")
+    return host(
+        root,
+        brains,
+        runtime="langgraph",
+        model=CountingCrashModel(log),
+        tools=Tools("42"),
+        validator=JsonSchemaValidator(),
+        attempts=db.attempts,
+        database=db.database,
+    )
+
+
+async def capped_step(root, mode, thread, database):
+    h = build_capped(root, database)
+    if mode == "start":
+        result = await h.start(thread, "lead", CAPPED_TASK, max_cost_usd=CAP)
+    else:
+        result = await h.resume(thread, {})
+    return {"status": result.model_dump(mode="json")}
 
 
 if __name__ == "__main__":

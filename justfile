@@ -1,5 +1,9 @@
 # Dev commands. Every tool runs through `uv run`, pinned by uv.lock.
 
+# The one Postgres image for tests; CI's service container uses the same tag (ADR 0046)
+postgres_image := "postgres:18.1-alpine"
+postgres_port := "54329"
+
 # List recipes
 default:
     @just --list
@@ -40,6 +44,15 @@ verify *args:
 # Strict tool schemas stay off on Vertex until the project allows structured_outputs; `HARNESS_STRICT_OFF= just live` turns them on (ADR 0042)
 live *args:
     HARNESS_LIVE_MODEL="${HARNESS_LIVE_MODEL:-anthropic-vertex:claude-sonnet-4-6}" HARNESS_STRICT_OFF="${HARNESS_STRICT_OFF-anthropic-vertex}" uv run pytest -m live -rxXs {{args}}
+
+# Postgres in Docker for the backend-parametrised tests (ADR 0046): one server for every
+# worktree, a fresh schema per test. Export the URL it prints as TEST_DATABASE_URL.
+postgres:
+    @docker start harness-postgres >/dev/null 2>&1 || docker run -d --name harness-postgres \
+        -e POSTGRES_USER=harness -e POSTGRES_PASSWORD=harness -e POSTGRES_DB=harness \
+        -p {{postgres_port}}:5432 {{postgres_image}} >/dev/null
+    @until docker exec harness-postgres pg_isready -h 127.0.0.1 -U harness -d harness >/dev/null 2>&1; do sleep 0.2; done
+    @echo "export TEST_DATABASE_URL=postgresql://harness:harness@localhost:{{postgres_port}}/harness"
 
 # Everything CI runs
 check: lint fmt-check typecheck test crash

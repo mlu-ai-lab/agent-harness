@@ -1,8 +1,9 @@
 from collections.abc import Awaitable, Mapping
 from typing import Protocol
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue, SecretStr
 
+from kernel.context import RunContext
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -39,6 +40,11 @@ class ToolContext(BaseModel):
     idempotency_key: str
     attempt: int
     spec: ToolSpec
+    run_context: RunContext = Field(default_factory=RunContext)  # K6
+
+    async def secret(self, name: str) -> SecretStr:
+        """The host's resolver for `run_context.credentials`, at the moment of use."""
+        raise NotImplementedError("#99: ToolContext.secret")
 
 
 class Finished(BaseModel):
@@ -107,6 +113,7 @@ class Host(Protocol):
         task: str,
         *,
         max_cost_usd: float | None = None,
+        context: RunContext | None = None,  # None: RunContext(); saved with the run id
     ) -> RunStatus:
         raise NotImplementedError
 

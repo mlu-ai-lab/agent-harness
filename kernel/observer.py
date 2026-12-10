@@ -13,8 +13,9 @@ import logging
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from kernel.context import RunContext
 from kernel.effects import ApprovalRequest, Decision, Effect, EffectResult, Usage
 from kernel.ids import RunScope
 from kernel.ports import RunStatus
@@ -43,6 +44,7 @@ class RunInfo(BaseModel):
     thread_id: str
     run_id: str
     agent: str
+    context: RunContext = Field(default_factory=RunContext)  # K6
 
 
 class Observer(Protocol):

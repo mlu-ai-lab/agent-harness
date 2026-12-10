@@ -69,10 +69,12 @@ from langgraph.types import Command, Interrupt, interrupt
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from contract.attempts import AttemptStore
+from contract.fence import ThreadBusy
 from contract.pinning import Pinner
 from contract.sqlite import connect
 from kernel.agent import Agent, Registry, cost_cap
 from kernel.brain import Pins
+from kernel.context import RunContext
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -103,10 +105,6 @@ from kernel.version import VersionStamp
 from runtimes.wiring import AgentRuntime, HostBase, Stamped, StampLog
 
 
-class ThreadBusy(RuntimeError):
-    """Another `start` or `resume` is running this thread, here or in another process."""
-
-
 class _Answer(Decision):
     """The interrupt's response schema: our `Decision`, validated strictly.
 
@@ -130,11 +128,13 @@ class LangGraphHost(HostBase, Host):
         pinner: Pinner | None = None,
         attempts: AttemptStore | None = None,
         observers: Sequence[Observer] = (),
-        database: Path | None = None,
+        database: Path | str | None = None,
     ):
         if database is None:
             raise ValueError("LangGraphHost needs the SQLite database for checkpoints")
-        database = database.resolve()  # one lock path per file
+        if isinstance(database, str) and database.startswith("postgresql://"):
+            raise NotImplementedError("#97: LangGraphHost on Postgres")
+        database = Path(database).resolve()  # one lock path per file
         self.stamp_log = stamps = _Stamps(database)
         super().__init__(
             registry,
@@ -168,12 +168,15 @@ class LangGraphHost(HostBase, Host):
         task: str,
         *,
         max_cost_usd: float | None = None,
+        context: RunContext | None = None,
     ) -> RunStatus:
         """Start a new run; refused while the thread's run is paused or was killed.
 
         A killed run may have side effects in flight under its run id, so it is
         resumed, never silently replaced. A run that raised is over (K2).
         """
+        if context not in (None, RunContext()):
+            raise NotImplementedError("#99: Host.start(context)")
         cost_cap(max_cost_usd)  # a bad cap fails before anything is saved
         return await _drained(self._start(thread_id, agent, task, max_cost_usd))
 

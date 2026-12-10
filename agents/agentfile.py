@@ -13,6 +13,7 @@
     answer_retries: 2            # default 2
     text_nudges: 1               # default 1
     max_cost_usd: 0.50           # default no cap
+    mcp: [github]                # MCP servers from <folder>/mcp.yaml
     ---
     You count words.
 
@@ -47,6 +48,7 @@ class Frontmatter(BaseModel):
     answer_retries: int | None = Field(None, strict=True, ge=0)  # None: the brain's
     text_nudges: int | None = Field(None, strict=True, ge=0)  # default
     max_cost_usd: float | None = None  # this agent's cost cap (K11)
+    mcp: list[str] = Field(default_factory=list)  # MCP servers by name (P3)
 
 
 class AgentFile(Frontmatter):

@@ -2,6 +2,8 @@
 
 import pytest
 
+from tests.support import backends
+
 pytestmark = pytest.mark.contract
 
 
@@ -35,10 +37,11 @@ def test_O1_crash_replay_counts_physical_attempts(crash_runner):
 
 
 @pytest.mark.crash
+@pytest.mark.parametrize("tmp_stores", backends("#97"), indirect=True)
 @pytest.mark.parametrize(
     "case", ["X0", "X1", "X2", "X3", "X4", "X5_same", "X5_other", "X6", "X9"]
 )
-def test_R2_full_crash_catalogue_on_durable_runtime(case, request):
+def test_R2_full_crash_catalogue_on_durable_runtime(case, tmp_stores, request):
     import inspect
 
     from tests.crash import test_investigation as scenarios

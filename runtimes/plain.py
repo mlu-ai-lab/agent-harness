@@ -15,6 +15,7 @@ from contract.attempts import AttemptStore
 from contract.pinning import Pinner
 from kernel.agent import Agent, FailClosed, Registry, cost_cap
 from kernel.brain import Pins
+from kernel.context import RunContext
 from kernel.effects import (
     AskHuman,
     CallLLM,
@@ -74,7 +75,10 @@ class PlainHost(HostBase, Host):
         task: str,
         *,
         max_cost_usd: float | None = None,
+        context: RunContext | None = None,
     ) -> RunStatus:
+        if context not in (None, RunContext()):
+            raise NotImplementedError("#99: Host.start(context)")
         cost = cost_cap(max_cost_usd)
         configured = self.registry.agents[agent]
         run_id = str(uuid4())

@@ -5,6 +5,7 @@ import pytest
 from contract.approvals import ApprovalsExtension
 from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore
 from kernel.agent import Registry, make_agent
+from kernel.context import RunContext
 from kernel.effects import CallLLM, Decision, ModelFailure, RunAgent, ToolFailure
 from kernel.ports import Finished, Paused, Usage
 from ports.jsonschema import JsonSchemaValidator
@@ -94,7 +95,12 @@ async def test_effects_report_path_attempt_result_and_usage(tmp_path, runtime):
         "effect_finished",
         "run_finished",
     ]
-    run = {"thread_id": "t", "run_id": status.run_id, "agent": "test"}
+    run = {
+        "thread_id": "t",
+        "run_id": status.run_id,
+        "agent": "test",
+        "context": RunContext().model_dump(mode="json"),  # K6: none given
+    }
     assert observer.records[0]["run"] == run
     assert observer.records[-1]["run"] == run
     assert observer.records[-1]["outcome"] == status.model_dump(mode="json")
