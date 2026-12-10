@@ -1,9 +1,9 @@
 from collections.abc import Awaitable, Mapping
-from typing import Protocol
+from typing import Any, Protocol
 
-from pydantic import BaseModel, Field, JsonValue, SecretStr
+from pydantic import BaseModel, Field, JsonValue, PrivateAttr, SecretStr
 
-from kernel.context import RunContext
+from kernel.context import CredentialMissing, CredentialResolver, RunContext
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -41,10 +41,29 @@ class ToolContext(BaseModel):
     attempt: int
     spec: ToolSpec
     run_context: RunContext = Field(default_factory=RunContext)  # K6
+    # The host's resolver: never dumped or shown, so never saved (K6).
+    _credentials: CredentialResolver | None = PrivateAttr(default=None)
+
+    def __init__(self, *, credentials: CredentialResolver | None = None, **data: Any):
+        super().__init__(**data)
+        self._credentials = credentials
 
     async def secret(self, name: str) -> SecretStr:
-        """The host's resolver for `run_context.credentials`, at the moment of use."""
-        raise NotImplementedError("#99: ToolContext.secret")
+        """The host's resolver for `run_context.credentials`, at the moment of use.
+
+        Raises `CredentialMissing` naming the handle and `name`, never the
+        resolver's own message, which could quote what it found.
+        """
+        handle = self.run_context.credentials
+        whose = (
+            "no credentials handle" if handle is None else f"credentials {handle.ref!r}"
+        )
+        if self._credentials is None:
+            raise CredentialMissing(f"no credential resolver for {name!r} ({whose})")
+        try:
+            return await self._credentials.resolve(handle, name)
+        except CredentialMissing:
+            raise CredentialMissing(f"no secret {name!r} for {whose}") from None
 
 
 class Finished(BaseModel):

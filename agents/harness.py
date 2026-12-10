@@ -132,13 +132,12 @@ class Harness:
         """
         if database is not None:
             raise NotImplementedError("#97: Harness(database)")
-        if not isinstance(credentials, EnvCredentials):
-            raise NotImplementedError("#99: Harness(credentials)")
         if mcp:
             raise NotImplementedError("#102: Harness(mcp)")
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.database = runtime, home / "harness.sqlite"
+        self.credentials = credentials
         # What a replay rebuilds the agents from (E2).
         self._tools = list(tools)
         self._extensions, self._skill_sources = dict(extensions or {}), tuple(skills)
@@ -250,6 +249,7 @@ class Harness:
             attempts=SQLiteAttemptStore(self.database),
             observers=observers,
             database=self.database,
+            credentials=self.credentials,
         )
 
     @classmethod
@@ -279,12 +279,16 @@ class Harness:
         """Start `agent` on `task` in `thread`, a fresh one when None.
 
         `max_cost_usd` caps the run's model spend; the agent's own cap, if tighter,
-        wins (K11). `context` is who the run acts for (K6); None is RunContext().
+        wins (K11). `context` is who the run acts for (K6), saved with the run and
+        never re-supplied on resume; None is RunContext(). Its `budget_usd` is a
+        third cap: the tightest of the three applies.
         """
-        if context not in (None, RunContext()):
-            raise NotImplementedError("#99: Harness.run(context)")
         return await self.host.start(
-            thread or str(uuid4()), agent, task, max_cost_usd=max_cost_usd
+            thread or str(uuid4()),
+            agent,
+            task,
+            max_cost_usd=max_cost_usd,
+            context=context,
         )
 
     async def resume(

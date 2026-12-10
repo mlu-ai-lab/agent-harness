@@ -11,6 +11,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from kernel.approval import args_hash, review
 from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
 from kernel.brain import Brain
+from kernel.context import RunContext
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -86,18 +87,27 @@ def required_capabilities(tools: Sequence[ToolSpec]) -> frozenset[str]:
 _NEEDS = {"ledger": "a ledger", "approvals": "approvals"}
 
 
-def cost_cap(max_cost_usd: float | None) -> Decimal | None:
-    """A caller's `max_cost_usd` as the kernel's Decimal; raises ValueError.
+def cost_cap(max_cost_usd: float | None, name: str = "max_cost_usd") -> Decimal | None:
+    """A caller's cap in dollars as the kernel's Decimal; raises ValueError.
 
     The float's shortest repr, so 0.02 is 0.02, not the binary 0.0200000000000000004.
+    `name` is the argument the caller set, for the error.
     """
     if max_cost_usd is None:
         return None
     if type(max_cost_usd) not in (int, float) or not math.isfinite(max_cost_usd):
-        raise ValueError("max_cost_usd must be a finite number")
+        raise ValueError(f"{name} must be a finite number")
     if max_cost_usd <= 0:
-        raise ValueError("max_cost_usd must be above 0")
+        raise ValueError(f"{name} must be above 0")
     return Decimal(repr(max_cost_usd))
+
+
+def run_cap(max_cost_usd: float | None, context: RunContext) -> Decimal | None:
+    """The root agent's cost cap: the tighter of the run's and its context's
+    `budget_usd`; `run_agent` adds the agent's own, so the tightest of the three
+    applies (K11, K6). Raises ValueError for either."""
+    caps = (cost_cap(max_cost_usd), cost_cap(context.budget_usd, "budget_usd"))
+    return min((cap for cap in caps if cap is not None), default=None)
 
 
 def make_agent(

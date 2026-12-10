@@ -305,7 +305,7 @@ async def test_a_run_agent_that_bypassed_the_gate_never_runs(tmp_path):
     registry = Registry({"child": make_agent(child)}, 10)
     step = AgentStep(
         registry,
-        runtime=lambda agent, scope: None,
+        runtime=lambda agent, scope, context: None,
         pin=lambda s, k: Pins(),
         version=unsaved_version,
     )
@@ -607,7 +607,7 @@ class DurableHost:
         self.replayed = []
         self.subagents = AgentStep(
             self.registry,
-            runtime=lambda agent, at: DurableRuntime(self, agent, at),
+            runtime=lambda agent, at, context: DurableRuntime(self, agent, at),
             pin=no_pins,
             version=unsaved_version,
             validator=JsonSchemaValidator(),

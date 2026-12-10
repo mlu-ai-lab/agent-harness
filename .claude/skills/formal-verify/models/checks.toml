@@ -10,14 +10,14 @@
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
 "ports/postgres.py" = "8f2492765f4c3b0c1a21280d798eed28b508d4b907ac219e8f5e6dec0379b2ad"
 "contract/sqlite.py" = "d7f942859c90013a4f5e0a78fa8adf44e82aeaa190af8dda15d4eda019451c50"
-"kernel/agent.py" = "23b54108264594c967dc9b3f8691b8c3b01bd93b42ec15dd7e13167003dc9c89"
+"kernel/agent.py" = "2988a0383502c7f570046388bd653d635a06ce6c8a7832c3bb4a075f74a8e98e"
 "kernel/subagents.py" = "81ede9fca4f06b8ff0d9d532a949e8f33037b4787472edbb49e62fcb560b194e"
-"kernel/steps.py" = "2233410a479bb01f07359d66385a37b8fda721fb0170b69ff7ae9a093dda07fb"
+"kernel/steps.py" = "06756cd1770ad742b687db4776f3462df99a27fd1c8b250fa4997cea89580357"
 "kernel/effects.py" = "41699e75d594c32df6513fd0f76a7e4c6f5f6c5077af2f1b7dbb4457d668b773"
 "kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
 "kernel/ids.py" = "fe60cbd4ff7e4eed77bb888d3f98e8558dc78fc27f14e27cb04ce59b5b21f1e1"
-"runtimes/plain.py" = "9fef692e1d5265474202415add3f1529750e504c3da4fdef36410cd5f4e57510"
-"runtimes/langgraph.py" = "101feb939a2631bb166da166b6eb3d6decbeb97707c290538de752a3c7cfadfd"
+"runtimes/plain.py" = "15e2685cc5d63b647811eaefff924c5242d90b422aaa7f0bea4b9584709c5d03"
+"runtimes/langgraph.py" = "3285ca50959cca5e55c33c594724913149724d6968cf8075456b6a5fd0fb8160"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]
