@@ -18,8 +18,6 @@ from agents.toolloop import ToolLoopBrain
 from tests.harness import host
 from tests.support import ScriptedModel, response
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#46")
-
 TASK = "Why did signups drop?"
 
 

@@ -469,13 +469,16 @@ async def run_agent(
     while steps < agent.max_steps and used < budget:
         effects = brain.decide(state)
         if len(effects) == 1 and isinstance(effects[0], Done):
-            if effects[0].error is not None:
-                raise NotImplementedError("#46: Done.error ends the run failed")
+            done = effects[0]
             try:
-                json.dumps(effects[0].answer, allow_nan=False)
+                json.dumps(done.answer, allow_nan=False)
             except (TypeError, ValueError) as exc:
                 raise BrainError("Done answer must be JSON") from exc
-            return AgentResult(status="done", answer=effects[0].answer, steps=used)
+            # A `Done` with an error: the brain gave up, and the run fails (K2, A3).
+            status = "done" if done.error is None else "failed"
+            return AgentResult(
+                status=status, answer=done.answer, steps=used, error=done.error
+            )
         gate.plan(effects, budget - used - 1)  # this step itself costs one
         try:
             results = gate.settle(effects, await gate.run(effects))

@@ -11,10 +11,16 @@ every other call a `CallTool` (`tool:<turn>.<i>`), unknown names included, since
 the kernel answers those (K7). The brain answers two kinds of call itself, as
 they become no effect: `final_answer`, and a delegate call without a task string.
 
-The run ends with a `final_answer` call or a reply with no tool calls. A final
-answer that comes with other calls waits for them: if every one is ok, the next
-decision is `Done` with that answer and no model call; otherwise the answer is
-discarded and the model sees every result.
+The run ends with a valid `final_answer` call (A1, A3). Its arguments are the
+output type's fields (`output=`, a Pydantic model; the answer is their
+`model_dump(mode="json")`), or `{answer: string}` without one (the answer is the
+string). A final answer that comes with other calls waits for them: if every one
+is ok, the next decision is `Done` with that answer and no model call; otherwise
+the answer is discarded and the model sees every result. An invalid answer is
+a failed call: its tool message is the validation error, and the model may try
+again `answer_retries` times in the run. A reply with no tool calls gets a nudge
+to call `final_answer`, `text_nudges` times in the run. Once either limit is
+passed, the next decision is `Done(error=...)` and the run ends `failed` (ADR 0037).
 
 Override points (ADR 0017). Subclass and override a method to change one loop
 decision without forking the loop. Each one must stay pure (invariant 2) and give
@@ -48,23 +54,26 @@ again on every replay. Call `super()` for the default.
               return super().render_result(effect, result)[:2000]
 
 - `on_text_reply(state, reply) -> ToolLoopState`: a reply with no tool calls,
-  already in the transcript. By default it ends the run with its text. Ask for
-  `final_answer` instead:
+  already in the transcript. By default it counts the reply in `text_replies`
+  and adds a nudge to call `final_answer` while `text_nudges` lasts; `stop` ends
+  the run failed after that. End the run with the text instead, as M0 did:
 
-      class InsistOnFinalAnswer(ToolLoopBrain):
+      class TextEnds(ToolLoopBrain):
           def on_text_reply(self, state, reply):
-              nudge = Msg(role="user", parts=[TextPart(text="Call final_answer to finish.")])
-              return state.model_copy(update={"messages": [*state.messages, nudge]})
+              text = "".join(p.text for p in reply.parts if isinstance(p, TextPart))
+              return state.model_copy(update={"answer": text})
 
 - `stop(state) -> Done | None`: checked first by every `decide`. A `Done` ends the
-  run there, pending calls unrun. By default it returns the state's answer. Stop
+  run there, pending calls unrun. By default it returns `Done(error=...)` once
+  `answer_retries` or `text_nudges` is spent, else the state's answer. Stop
   after three model calls:
 
       class MaxTurns(ToolLoopBrain):
           def stop(self, state):
-              if state.answer is None and state.turn >= 3:
+              done = super().stop(state)
+              if done is None and state.turn >= 3:
                   return Done(answer="Out of turns.")
-              return super().stop(state)
+              return done
 
 `final_answer` and the join that accepts or discards it stay private (A1). For
 other semantics, override `decide` and `fold`, or write any `Brain`: the kernel
@@ -76,7 +85,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from agents.messages import Msg, TextPart, ToolCallPart, ToolResultPart
 from features.skills import READ_SKILL, SkillsExtension
@@ -110,6 +119,8 @@ FINAL_ANSWER_SPEC = ToolSpec(
 )
 
 ACCEPTED = "Final answer accepted."
+INVALID = "Invalid final answer: {}. Call final_answer again with an answer that matches its schema."
+NUDGE = "Your reply did not end your run. To finish, call final_answer."
 DISCARDED = (
     "Final answer discarded: another call in the same turn did not succeed."
     " Review the results, then answer again."
@@ -122,7 +133,18 @@ class ToolLoopState(BaseModel):
     prompt: str = ""  # the prompt text at start; the run finishes on it (ADR 0025)
     catalogue: str = ""  # the pinned skills' catalogue, fixed at start (C3)
     messages: list[Msg] = Field(default_factory=list)  # the transcript
-    answer: str | None = None  # set once the run has its answer
+    answer: JsonValue = None  # set once the run has its answer
+    # A3 (ADR 0037): totals per run; `stop` ends the run once one passes its limit.
+    invalid_answers: int = 0  # settled model turns whose final answer was invalid
+    answer_error: str | None = None  # the last invalid answer's validation error
+    text_replies: int = 0  # model replies with no tool calls
+
+
+class _TextAnswer(BaseModel):
+    """The answer of an agent without an output type: `{answer: string}`."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    answer: str
 
 
 @dataclass(frozen=True)
@@ -131,14 +153,16 @@ class Planned:
 
     `plan_call` returns one with either `effect`, or `reply` (the tool message the
     brain answers with; `failed=True` counts it as a failed call, which discards a
-    final answer in the same turn). `answer` is set only for `final_answer`.
+    final answer in the same turn). `answer` and `answer_error` are set only for
+    `final_answer`: a valid answer, as JSON, or why the answer is invalid.
     """
 
     call: ToolCall
     effect: CallTool | RunAgent | None = None
     reply: str = ""
     failed: bool = False
-    answer: str | None = None  # a well-formed final answer
+    answer: JsonValue = None  # a valid final answer
+    answer_error: str | None = None  # an invalid final answer's validation error
 
 
 class ToolLoopBrain(Brain[ToolLoopState]):
@@ -161,10 +185,16 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         """`settings` go with every model call (`CallLLM.settings`, e.g. `model`);
         `description` describes this agent to a parent (its delegate tool, ADR 0018).
         `output` is the answer's type (A3); `answer_retries` and `text_nudges` are
-        how often an invalid answer and a text-only reply are sent back (ADR 0024).
+        how often an invalid answer and a text-only reply are sent back, in total
+        per run (ADR 0024, ADR 0037).
         """
-        if output is not None or answer_retries != 2 or text_nudges != 1:
-            raise NotImplementedError("#46: output, answer_retries, text_nudges")
+        limits = {"answer_retries": answer_retries, "text_nudges": text_nudges}
+        for limit, value in limits.items():
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{limit} must be an int >= 0, not {value!r}")
+        self.output = output
+        self.answer_retries, self.text_nudges = answer_retries, text_nudges
+        self.answer_type: type[BaseModel] = _TextAnswer if output is None else output
         self.name, self.prompt, self.description = name, prompt, description
         self.settings = dict(settings or {})
         self.skills = tuple(skills)
@@ -177,7 +207,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         missing = sorted(set(self.delegates) - set(names))
         if missing:
             raise ValueError(f"Delegate tools with no tool spec: {missing}")
-        self.model_tools = [*self.tools, FINAL_ANSWER_SPEC]
+        self.model_tools = [*self.tools, _answer_spec(output)]
 
     def start(self, task: str, pins: Pins) -> ToolLoopState:
         return ToolLoopState(
@@ -227,7 +257,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         """The message a model step returned, as a UI shows it (ADR 0014)."""
         reply = _reply(message)
         plan = self._plan(int(effect_id.removeprefix("llm:")), reply)
-        answers = [p.answer for p in plan if p.answer is not None]
+        answers = [_shown(p.answer) for p in plan if p.answer is not None]
         return Shown(
             text="\n\n".join(t for t in (_text(reply), *answers) if t),
             calls=[
@@ -240,7 +270,20 @@ class ToolLoopBrain(Brain[ToolLoopState]):
     # Override points (ADR 0017). Each is pure and is called again on replay.
 
     def stop(self, state: ToolLoopState) -> Done | None:
-        """The `Done` that ends the run now, or None to go on: by default, the answer."""
+        """The `Done` that ends the run now, or None to go on: by default, the
+        answer, or a failed `Done` once `answer_retries` or `text_nudges` is spent."""
+        last = f"the last final answer was invalid: {state.answer_error}"
+        if state.invalid_answers > self.answer_retries:
+            error = f"answer_retries ({self.answer_retries}) spent: {last}"
+            return Done(answer=None, error=error)
+        if state.text_replies > self.text_nudges:
+            error = (
+                f"text_nudges ({self.text_nudges}) spent: the model replied with"
+                f" text instead of calling {FINAL_ANSWER}"
+            )
+            if state.answer_error is not None:
+                error += f"; {last}"
+            return Done(answer=None, error=error)
         return Done(answer=state.answer) if state.answer is not None else None
 
     def model_view(self, state: ToolLoopState) -> list[Msg]:
@@ -272,8 +315,13 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         return _content(effect, result)
 
     def on_text_reply(self, state: ToolLoopState, reply: Msg) -> ToolLoopState:
-        """A model reply with no tool calls, already in the transcript: ends the run."""
-        return state.model_copy(update={"answer": _text(reply)})
+        """A model reply with no tool calls, already in the transcript: counted, and
+        nudged to call `final_answer` while `text_nudges` lasts (`stop` ends the run
+        after that)."""
+        count = state.text_replies + 1
+        nudge = [Msg(role="user", parts=[TextPart(text=NUDGE)])]
+        messages = [*state.messages, *(nudge if count <= self.text_nudges else [])]
+        return state.model_copy(update={"text_replies": count, "messages": messages})
 
     def _upgrade_v1(self, state: dict) -> dict:
         """ToolLoopState v1 -> v2: messages in parts, plus the prompt. v1 kept none,
@@ -286,10 +334,12 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         has_answer = False
         for index, call in enumerate(_calls(reply)):
             if call.name == FINAL_ANSWER:
-                answer = call.args.get("answer")
-                if set(call.args) != {"answer"} or not isinstance(answer, str):
-                    error = f"{FINAL_ANSWER} takes one argument, answer: a string"
-                    planned.append(Planned(call, reply=_error(error), failed=True))
+                answer, error = self._validate(call.args)
+                if error is not None:
+                    text = _error(INVALID.format(error))
+                    planned.append(
+                        Planned(call, reply=text, failed=True, answer_error=error)
+                    )
                 elif has_answer:
                     planned.append(Planned(call, reply="Ignored: one final answer."))
                 else:
@@ -298,6 +348,20 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             else:
                 planned.append(self.plan_call(turn, index, call))
         return planned
+
+    def _validate(self, args: dict[str, JsonValue]) -> tuple[JsonValue, str | None]:
+        """A final answer's arguments: (the answer as JSON, None) or (None, why not).
+
+        Both paths validate the JSON the model sent, as JSON: the output type, or
+        `{answer: string}` whose answer is the string, as in M0.
+        """
+        try:
+            value = self.answer_type.model_validate_json(_json(args))
+        except ValidationError as exc:
+            return None, _problems(exc)
+        if isinstance(value, _TextAnswer):
+            return value.answer, None
+        return value.model_dump(mode="json"), None
 
     def _settled(
         self,
@@ -311,6 +375,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             for p in plan
         )
         answer = next((p.answer for p in plan if p.answer is not None), None)
+        invalid = [p.answer_error for p in plan if p.answer_error is not None]
         replies = []
         for p in plan:
             is_error = p.failed
@@ -326,12 +391,54 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             replies.append(
                 ToolResultPart(call_id=p.call.id, parts=text, is_error=is_error)
             )
+        counted = {}  # one model turn is one try, however many answers it holds
+        if invalid:
+            counted = {
+                "invalid_answers": state.invalid_answers + 1,
+                "answer_error": invalid[-1],
+            }
         return state.model_copy(
             update={
                 "messages": [*state.messages, Msg(role="tool", parts=replies)],
                 "answer": None if failed else answer,
+                **counted,
             }
         )
+
+
+def _answer_spec(output: type[BaseModel] | None) -> ToolSpec:
+    """`final_answer`'s spec: `{answer: string}`, or the output type's JSON schema.
+
+    The schema goes as Pydantic writes it. The model port asks for strict mode, and
+    Pydantic AI shapes the schema for each provider's strict mode (ADR 0037).
+    """
+    if output is None:
+        return FINAL_ANSWER_SPEC
+    if (
+        not isinstance(output, type)
+        or not issubclass(output, BaseModel)
+        or (output is BaseModel)
+    ):
+        raise ValueError(f"output must be a Pydantic model class, not {output!r}")
+    schema = output.model_json_schema()
+    root = schema  # a recursive model's root is a reference to its definition
+    if isinstance(ref := schema.get("$ref"), str):
+        root = schema["$defs"][ref.removeprefix("#/$defs/")]
+    if root.get("type") != "object":
+        raise ValueError(f"output {output.__name__} must have an object schema")
+    return FINAL_ANSWER_SPEC.model_copy(update={"input_schema": schema})
+
+
+def _problems(exc: ValidationError) -> str:
+    """A validation error as one line: `<field>: <message>`, joined by "; "."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in error['loc']) or 'answer'}: {error['msg']}"
+        for error in exc.errors(include_url=False)
+    )
+
+
+def _shown(answer: JsonValue) -> str:
+    return answer if isinstance(answer, str) else _json(answer)
 
 
 def _content(effect: CallTool | RunAgent, result: EffectResult) -> str:

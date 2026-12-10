@@ -44,8 +44,8 @@ class Frontmatter(BaseModel):
     max_steps: int = Field(50, gt=0)
     brain: str | None = None
     output: str | None = None  # module:Class, the answer's type (A3)
-    answer_retries: int | None = None  # None: the brain's default
-    text_nudges: int | None = None  # None: the brain's default
+    answer_retries: int | None = Field(None, strict=True, ge=0)  # None: the brain's
+    text_nudges: int | None = Field(None, strict=True, ge=0)  # default
     max_cost_usd: float | None = None  # this agent's cost cap (K11)
 
 

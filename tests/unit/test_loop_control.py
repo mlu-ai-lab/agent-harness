@@ -176,7 +176,9 @@ def test_stop_override_ends_the_run():
 
 def test_stop_override_keeps_the_default_answer_before_the_limit():
     b = MaxTurns("a", "p", [spec("echo")])
-    _, decision = model_turn(b, b.start("t", Pins()), text="done early")
+    _, decision = model_turn(
+        b, b.start("t", Pins()), calls=[("c0", FINAL_ANSWER, {"answer": "done early"})]
+    )
     assert decision == [Done(answer="done early")]
 
 

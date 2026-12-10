@@ -117,6 +117,11 @@ def response(text="", calls=(), *, usage=USAGE):
     )
 
 
+def final(answer, call_id="call_0"):
+    """A model reply that ends the run with `answer`; a text-only reply doesn't (A3)."""
+    return response(calls=[(call_id, "final_answer", {"answer": answer})])
+
+
 def text(message):
     """The text in a message (a `Msg`, its JSON or a tool result), its results' too."""
     if isinstance(message, dict):
@@ -331,6 +336,7 @@ class SQLiteTestStores:
 
 
 def stores(root):
+    Path(root).mkdir(parents=True, exist_ok=True)
     database = Path(root) / "harness.sqlite"
     with sqlite3.connect(database) as db:
         db.execute("pragma journal_mode=WAL")

@@ -50,7 +50,7 @@ The messages of one agent's conversation as they happened. Never rewritten.
 _Avoid_: history, model view (the model view is built from it)
 
 **Agent result**:
-What an agent returns when its run ends: done, stopped (step budget spent) or failed, with its answer or partial answer, the steps taken, and the side effects that ran or have an unknown outcome.
+What an agent returns when its run ends: done, stopped (step budget spent) or failed (a model failure, or the brain gave up: an answer retry or text nudge limit spent), with its answer or partial answer, the steps taken, and the side effects that ran or have an unknown outcome.
 
 ## Approvals
 

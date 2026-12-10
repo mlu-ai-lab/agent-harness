@@ -90,8 +90,8 @@ class ScriptedModel:
                 return reply(final_answer={"answer": f"Counter said: {last}"})
             case (_, "llm:0"):  # the LLM counter
                 return reply(count_words={"text": TEXT})
-            case _:
-                return reply(f"[LLM counter] {last} words")
+            case _:  # a text-only reply wouldn't end the run (A3)
+                return reply(final_answer={"answer": f"[LLM counter] {last} words"})
 
 
 async def run(
