@@ -29,4 +29,4 @@ jobs:
       - uses: extractions/setup-just@v3
       - run: uv sync --locked
       - run: just check
-# The nightly `just live` workflow is #55 (CI1); T5's Renovate and upstream-diff job wait until after M2 (ADR 0051).
+# The nightly `just live` workflow is nightly.yml (CI1, ADR 0058); T5's Renovate and upstream-diff job wait until after M2 (ADR 0051).
