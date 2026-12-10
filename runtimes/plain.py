@@ -9,7 +9,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from uuid import uuid4
 
-from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
 from kernel.agent import Agent, FailClosed, Registry
@@ -22,9 +21,8 @@ from kernel.effects import (
     EffectResult,
     RunAgent,
 )
-from kernel.events import Events
 from kernel.ids import RunScope, child_scope
-from kernel.observer import EffectContext, Observer, Observers, RunInfo
+from kernel.observer import EffectContext, Observer, RunInfo
 from kernel.ports import (
     ArgsValidator,
     EventSink,
@@ -36,10 +34,11 @@ from kernel.ports import (
     RunStatus,
     ToolPort,
 )
-from kernel.steps import AgentStep, ModelStep, ToolStep, report_settled
+from kernel.steps import report_settled
+from runtimes.wiring import AgentRuntime, HostBase
 
 
-class PlainHost(Host):
+class PlainHost(HostBase, Host):
     def __init__(
         self,
         registry: Registry,
@@ -54,25 +53,16 @@ class PlainHost(Host):
         observers: Sequence[Observer] = (),
         database: Path | None = None,
     ):
-        if pinner is None and any(
-            agent.brain.skills for agent in registry.agents.values()
-        ):
-            raise FailClosed("Agents with skills need a Pinner (invariant 10)")
-        self.registry = registry
-        self.pinner = pinner
-        self.model = model
-        self.tools = tools
         self.human = human
-        self.attempts = attempts
-        self.observers = Observers(observers)
-        self.events = Events(sink)
-        self.agents = AgentStep(
+        super().__init__(
             registry,
-            runtime=self._runtime,
-            pin=self._pin,
+            model=model,
+            tools=tools,
+            sink=sink,
             validator=validator,
-            observers=self.observers,
-            events=self.events,
+            pinner=pinner,
+            attempts=attempts,
+            observers=observers,
         )
 
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus:
@@ -91,17 +81,7 @@ class PlainHost(Host):
         return status
 
     def _runtime(self, agent: Agent, scope: RunScope) -> _PlainRuntime:
-        return _PlainRuntime(
-            agent,
-            scope,
-            self.model,
-            self.tools,
-            self.human,
-            self.attempts,
-            self.agents,
-            self.observers,
-            self.events,
-        )
+        return _PlainRuntime(self, agent, scope)
 
     async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
         """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3)."""
@@ -117,33 +97,18 @@ class PlainHost(Host):
         raise RuntimeError("PlainHost never pauses; there is no run to resume")
 
 
-class _PlainRuntime:
+class _PlainRuntime(AgentRuntime):
     """Runs effects the kernel's gate already screened, through the wrapped ports.
 
     Each effect is a step whose first action is counting its attempt.
     """
 
-    def __init__(
-        self,
-        agent: Agent,
-        scope: RunScope,
-        model: ModelPort,
-        tools: ToolPort,
-        human: HumanPort | None,
-        attempts: AttemptStore | None,
-        agents: AgentStep,
-        observers: Observers,
-        events: Events,
-    ):
-        self.specs = {tool.name: tool for tool in agent.brain.tools}
-        self.agents = agents
-        self.scope = scope
-        self.model = ModelStep(model, agent.extensions, observers, events, agent.brain)
-        self.tools = ToolStep(tools, agent.extensions, observers, events)
-        self.human = human
-        self.attempts = attempts
-        self.observers = observers
-        self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)
+    def __init__(self, host: PlainHost, agent: Agent, scope: RunScope):
+        super().__init__(host, agent, scope)
+        self.agents = host.agents
+        self.human = host.human
+        self.attempts = host.attempts
+        self.observers = host.observers
 
     def _begin(self, effect_id: str) -> tuple[RunScope, int]:
         """The step's scope and attempt; without a store every step is attempt 1."""
