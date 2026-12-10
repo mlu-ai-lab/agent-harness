@@ -103,6 +103,13 @@ _Avoid_: version (alone), pin (a pin fixes skill reads; a stamp records everythi
 **Version change**:
 A difference between a run's recorded stamp and the current code when the run continues. A model or tool change stops the run unless the caller accepts it; a prompt change doesn't, because the run keeps its prompt.
 
+**Version step**:
+The durable step at `<agent path>/version`, right after the pin step, that saves an agent's version stamp and the state its brain started with. Every replay goes on from that saved state.
+_Avoid_: start step
+
+**Accepted version change**:
+A resume with `accept_new_version=True` that goes on with a changed model or tool schema. The host records the new stamp next to the old one; a state version with no upgrade path is never accepted.
+
 **Recording**:
 One model or tool result of a run, stored by thread, run, effect path and attempt, with a hash of its request.
 _Avoid_: trace (traces are for watching, recordings are for replay), cassette
