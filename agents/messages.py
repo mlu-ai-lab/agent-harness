@@ -61,7 +61,7 @@ def _check_file(part: ImagePart | DocumentPart) -> None:
 
 class ImagePart(BaseModel):
     type: Literal["image"] = "image"
-    media_type: str
+    media_type: str = Field(min_length=1)
     data: str | None = None  # canonical base64; exactly one of data and url
     url: str | None = None
 
@@ -73,7 +73,7 @@ class ImagePart(BaseModel):
 
 class DocumentPart(BaseModel):
     type: Literal["document"] = "document"
-    media_type: str
+    media_type: str = Field(min_length=1)
     data: str | None = None  # canonical base64; exactly one of data and url
     url: str | None = None
     title: str | None = None

@@ -7,12 +7,13 @@ is the schema `@tool` uses (ADR 0023), and `tool_args` checks a call against it
 (ADR 0034).
 
 One `Msg` is one Pydantic AI message: an assistant `Msg` a `ModelResponse`, any
-other a `ModelRequest` (system text as `SystemPromptPart`s, user parts as one
-`UserPromptPart` each, tool results as `ToolReturnPart`s, whose `tool_name` comes
-from the call earlier in the transcript). Every part field goes to a native field.
+other a `ModelRequest` (system text as `SystemPromptPart`s, a user message as one
+`UserPromptPart`, tool results as `ToolReturnPart`s, whose `tool_name` comes from
+the call earlier in the transcript). Every part field goes to a native field.
 What has none rides in `provider_raw`: the response's own fields (response id,
 finish reason, model and provider names, provider details) and, per part, the
-`id`, `provider_name` and `provider_details` the provider may need sent back. The
+`id`, `provider_name` and `provider_details` the provider may need sent back,
+restored only onto a part of the same kind and only with values of the right type. The
 whole `provider_raw` travels in the message's `metadata`, which no provider sees,
 so the round trip returns it unchanged.
 """
@@ -22,7 +23,7 @@ from base64 import b64decode, b64encode
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from itertools import groupby
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, get_args
 
 from pydantic import JsonValue
 from pydantic_ai import Tool
@@ -113,6 +114,7 @@ RESPONSE_FIELDS = (
 PART_FIELDS = ("id", "provider_name", "provider_details")
 # A thinking part's provider_name is ThinkingPart.provider.
 THINKING_FIELDS = ("id", "provider_details")
+FINISH_REASONS = get_args(pai.FinishReason)
 
 
 def to_pydantic_ai(messages: Sequence[Msg]) -> list[ModelMessage]:
@@ -127,7 +129,7 @@ def to_pydantic_ai(messages: Sequence[Msg]) -> list[ModelMessage]:
                 p.id: p.name for p in message.parts if isinstance(p, ToolCallPart)
             }
         else:
-            parts = [_request_part(message.role, p, names) for p in message.parts]
+            parts = _request_parts(message, names)
             converted.append(pai.ModelRequest(parts=parts, metadata=metadata))
     return converted
 
@@ -165,11 +167,28 @@ def _response(message: Msg, metadata: dict[str, Any]) -> pai.ModelResponse:
     parts = []
     for part, extra in zip(message.parts, extras, strict=True):
         native = _response_part(part)
-        if isinstance(extra, dict):
-            native = replace(native, **{k: extra[k] for k in PART_FIELDS if k in extra})
+        if isinstance(extra, dict) and extra.get("kind") == native.part_kind:
+            native = replace(native, **_fitting(extra, _part_fields(native)))
         parts.append(native)
     response = pai.ModelResponse(parts=parts, metadata=metadata)
-    return replace(response, **{k: raw[k] for k in RESPONSE_FIELDS if k in raw})
+    return replace(response, **_fitting(raw, RESPONSE_FIELDS))
+
+
+def _part_fields(part: pai.ModelResponsePart) -> tuple[str, ...]:
+    return THINKING_FIELDS if isinstance(part, pai.ThinkingPart) else PART_FIELDS
+
+
+def _fitting(raw: dict[str, Any], fields: Sequence[str]) -> dict[str, Any]:
+    """The fields of `raw` whose values Pydantic AI takes there; others stay put."""
+    return {k: raw[k] for k in fields if k in raw and _fits(k, raw[k])}
+
+
+def _fits(field: str, value: object) -> bool:
+    if field == "provider_details":
+        return isinstance(value, dict)
+    if field == "finish_reason":
+        return value in FINISH_REASONS
+    return isinstance(value, str)
 
 
 def _response_part(part: Part) -> pai.ModelResponsePart:
@@ -188,27 +207,36 @@ def _response_part(part: Part) -> pai.ModelResponsePart:
 
 def _citation(citation: Citation) -> pai.Citation:
     quote = [] if citation.quote is None else [citation.quote]
-    source = pai.DocumentCitationSource(document_id=citation.source_id, excerpts=quote)
+    source: pai.CitationSource
+    if citation.source_id.startswith(("https://", "http://")):
+        source = pai.WebCitationSource(citation.source_id, excerpts=quote)
+    else:
+        source = pai.DocumentCitationSource(
+            document_id=citation.source_id, excerpts=quote
+        )
     anchor = None
     if citation.start is not None and citation.end is not None:
         anchor = pai.ContentCitationAnchor(start=citation.start, end=citation.end)
     return pai.Citation(sources=[source], anchor=anchor)
 
 
+def _request_parts(message: Msg, names: dict[str, str]) -> list[pai.ModelRequestPart]:
+    """A system message's text parts, a user message as one prompt, or tool results."""
+    if message.role == "user":
+        items = [_item(p) for p in message.parts if not isinstance(p, ToolResultPart)]
+        text_only = len(items) == 1 and isinstance(items[0], str)
+        return [pai.UserPromptPart(items[0] if text_only else items)]
+    return [_request_part(message.role, p, names) for p in message.parts]
+
+
 def _request_part(role: str, part: Part, names: dict[str, str]) -> pai.ModelRequestPart:
     match part:
         case TextPart() if role == "system":
             return pai.SystemPromptPart(part.text)
-        case TextPart():
-            return pai.UserPromptPart(part.text)
-        case ImagePart() | DocumentPart():
-            return pai.UserPromptPart([_file(part)])
         case ToolResultPart():
             if part.call_id not in names:
                 raise ValueError(f"tool result {part.call_id!r} has no earlier call")
-            items = [
-                p.text if isinstance(p, TextPart) else _file(p) for p in part.parts
-            ]
+            items = [_item(p) for p in part.parts]
             text_only = len(items) == 1 and isinstance(items[0], str)
             return pai.ToolReturnPart(
                 names[part.call_id],
@@ -217,6 +245,15 @@ def _request_part(role: str, part: Part, names: dict[str, str]) -> pai.ModelRequ
                 outcome="failed" if part.is_error else "success",
             )
     raise ValueError(f"a {role} message can't hold a {part.type} part")
+
+
+def _item(part: Part) -> str | pai.BinaryContent | pai.ImageUrl | pai.DocumentUrl:
+    match part:
+        case TextPart():
+            return part.text
+        case ImagePart() | DocumentPart():
+            return _file(part)
+    raise ValueError(f"a prompt can't hold a {part.type} part")
 
 
 def _file(
@@ -239,10 +276,9 @@ def _raw(response: pai.ModelResponse) -> JsonValue:
     }
     extras = []
     for part in response.parts:
-        fields = THINKING_FIELDS if isinstance(part, pai.ThinkingPart) else PART_FIELDS
-        extras.append(
-            {k: v for k in fields if (v := getattr(part, k, None)) is not None}
-        )
+        fields = _part_fields(part)
+        extra = {k: v for k in fields if (v := getattr(part, k, None)) is not None}
+        extras.append({"kind": part.part_kind, **extra} if extra else {})
     if any(extras):
         raw["parts"] = extras
     return to_jsonable_python(raw) if raw else None

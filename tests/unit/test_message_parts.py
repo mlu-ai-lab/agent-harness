@@ -8,7 +8,7 @@ and a run saved on the M0 `Msg` still upgrades and resumes.
 import base64
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from pydantic_ai.messages import Citation as ProviderCitation
 from pydantic_ai.messages import (
     DocumentCitationSource,
@@ -38,8 +38,10 @@ from agents.toolloop import ToolLoopBrain, ToolLoopState
 from agents.tools import tool
 from kernel.brain import Pins
 from kernel.ports import Finished, ModelResult, Paused, ToolContext
+from ports.jsonschema import JsonSchemaValidator
 from ports.model import from_pydantic_ai, to_pydantic_ai
-from tests.support import ScriptedModel, response, spec
+from tests.harness import host
+from tests.support import ScriptedModel, Tools, response, spec
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
 
@@ -71,6 +73,8 @@ def test_a_document_needs_exactly_one_source_and_is_not_an_image():
         DocumentPart(media_type="application/pdf")
     with pytest.raises(ValidationError):
         DocumentPart(media_type="image/png", url="https://x/a.png")
+    with pytest.raises(ValidationError):
+        DocumentPart(media_type="", url="https://x/a")
     assert DocumentPart(media_type="text/plain", url="https://x/a.txt").url
 
 
@@ -173,9 +177,10 @@ def test_a_provider_response_becomes_parts_and_provider_raw():
         "finish_reason": "tool_call",
         "provider_details": {"stop_reason": "tool_use"},
         "parts": [
-            {"id": "redacted_thinking"},
+            {"kind": "thinking", "id": "redacted_thinking"},
             {},
             {
+                "kind": "tool-call",
                 "id": "fc_1",
                 "provider_name": "openai",
                 "provider_details": {"status": "completed"},
@@ -219,6 +224,48 @@ def test_edited_parts_drop_the_per_part_provider_fields():
     assert [getattr(p, "id", None) for p in again.parts] == [None, None]
 
 
+THOUGHT = ThinkingPart(text="t", signature="s", provider="anthropic")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"parts": [{"kind": "text", "id": "t1"}, {}]},  # another part's fields
+        {"parts": [{"kind": "thinking", "id": 7, "provider_name": "openai"}, {}]},
+        {"finish_reason": "done", "model_name": ["x"], "provider_details": "x"},
+    ],
+)
+def test_provider_raw_that_does_not_fit_stays_out_of_the_provider_fields(raw):
+    message = Msg(
+        role="assistant", parts=[THOUGHT, TextPart(text="hi")], provider_raw=raw
+    )
+    [again] = to_pydantic_ai([message])
+    assert isinstance(again, ModelResponse)
+    thinking = again.parts[0]
+    assert isinstance(thinking, ProviderThinking)
+    assert (thinking.id, thinking.provider_name) == (None, "anthropic")
+    assert (again.finish_reason, again.model_name, again.provider_details) == (
+        None,
+        None,
+        None,
+    )
+    assert from_pydantic_ai([again]) == [message]
+
+
+def test_a_web_citation_goes_out_as_a_web_source():
+    cited = TextPart(
+        text="Fell.", citations=[Citation(source_id="https://x/r", quote="fell")]
+    )
+    message = Msg(role="assistant", parts=[cited])
+    [again] = to_pydantic_ai([message])
+    assert isinstance(again, ModelResponse)
+    assert isinstance(again.parts[0], ProviderText)
+    [citation] = again.parts[0].citations or []
+    [source] = citation.sources
+    assert isinstance(source, WebCitationSource) and source.url == "https://x/r"
+    assert from_pydantic_ai([again]) == [message]
+
+
 def test_unknown_provider_parts_fail_loudly():
     from pydantic_ai.messages import NativeToolCallPart
 
@@ -226,6 +273,18 @@ def test_unknown_provider_parts_fail_loudly():
         from_pydantic_ai(
             [ModelResponse(parts=[NativeToolCallPart("web_search", {"q": "x"})])]
         )
+
+
+def test_a_user_message_is_one_user_prompt():
+    message = Msg(
+        role="user",
+        parts=[TextPart(text="Compare."), ImagePart(media_type="image/png", data=PNG)],
+    )
+    [request] = to_pydantic_ai([message])
+    assert isinstance(request, ModelRequest)
+    [prompt] = request.parts
+    assert isinstance(prompt, UserPromptPart) and len(prompt.content) == 2
+    assert from_pydantic_ai([request]) == [message]
 
 
 def test_a_mixed_pydantic_ai_request_splits_by_role():
@@ -361,3 +420,40 @@ async def test_a_run_paused_on_the_m0_msg_resumes(tmp_path):
     assert sent[3].parts == [
         ToolResultPart(call_id="s", parts=[TextPart(text="sent to mi")])
     ]
+
+
+async def test_a_v1_state_runs_through_the_kernels_upgrade(tmp_path):
+    class V1(BaseModel):  # what an M0 ToolLoopState looked like
+        v: int
+        turn: int
+        messages: list[dict]
+
+    class FromCheckpoint(ToolLoopBrain):
+        def start(self, task, pins):
+            return V1(
+                v=1,
+                turn=1,
+                messages=[
+                    {"role": "user", "content": "task"},
+                    {
+                        "role": "assistant",
+                        "tool_calls": [{"id": "c", "name": "echo", "args": {}}],
+                    },
+                ],
+            )
+
+    model = ScriptedModel({("llm:1",): response("done")})
+    tools = Tools("from tool")
+    brain = FromCheckpoint("test", "prompt", [spec()])
+    finished = await host(
+        tmp_path, [brain], model=model, tools=tools, validator=JsonSchemaValidator()
+    ).start("t", "test", "unused")
+    assert isinstance(finished, Finished) and finished.result.answer == "done"
+    assert [context.scope.path for _, context in tools.calls] == [("tool:0.0",)]
+    [request] = model.requests
+    sent = [Msg.model_validate(m) for m in request.messages]
+    assert sent[0] == text("system", "prompt")
+    assert sent[-1] == Msg(
+        role="tool",
+        parts=[ToolResultPart(call_id="c", parts=[TextPart(text="from tool")])],
+    )
