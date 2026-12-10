@@ -656,6 +656,12 @@ class FakeMCPServer:
         """Log these stdio environment variables or HTTP headers with every call."""
         (self.folder / "credentials.json").write_text(json.dumps(list(names)))
 
+    def down(self):
+        """Every server stops: HTTP servers are killed, and a new stdio server exits
+        before it reads a request."""
+        (self.folder / "down").touch()
+        self.close()
+
     def calls(self, tool=None):
         path = self.folder / "calls.jsonl"
         calls = (
@@ -708,6 +714,7 @@ class FakeMCPServer:
         for process in self.processes:
             process.kill()
             process.wait()
+        self.processes.clear()
 
 
 def check_stream(events, *, finished, dangling=0):

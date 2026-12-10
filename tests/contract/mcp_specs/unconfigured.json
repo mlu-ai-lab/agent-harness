@@ -1,0 +1,73 @@
+[
+  {
+    "name": "lookup",
+    "description": "Look up a metric",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "metric": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric"
+      ]
+    },
+    "risk": "write",
+    "requires_approval": false,
+    "idempotent": false,
+    "timeout_s": null,
+    "max_attempts": 1,
+    "approval_ttl_s": 3600
+  },
+  {
+    "name": "send",
+    "description": "Send a message",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "body",
+        "to"
+      ]
+    },
+    "risk": "write",
+    "requires_approval": false,
+    "idempotent": false,
+    "timeout_s": null,
+    "max_attempts": 1,
+    "approval_ttl_s": 3600
+  },
+  {
+    "name": "pay",
+    "description": "Pay an invoice",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "amount",
+        "invoice"
+      ]
+    },
+    "risk": "write",
+    "requires_approval": false,
+    "idempotent": false,
+    "timeout_s": null,
+    "max_attempts": 1,
+    "approval_ttl_s": 3600
+  }
+]

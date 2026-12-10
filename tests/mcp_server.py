@@ -18,6 +18,7 @@ sends `tools/list_changed` to every client listening. Each entry:
 request arrived and before it answers. Every call is appended to
 `<folder>/calls.jsonl` with its arguments and the credentials it arrived with:
 the environment variables and HTTP headers named in `<folder>/credentials.json`.
+While `<folder>/down` exists, a new stdio server exits before it reads anything.
 """
 
 import contextlib
@@ -152,6 +153,8 @@ async def serve_http(folder: Path, port: int) -> None:
 
 if __name__ == "__main__":
     root, transport = Path(sys.argv[1]), sys.argv[2]
+    if (root / "down").exists():
+        sys.exit(3)  # down: no request ever reaches it
     with contextlib.suppress(KeyboardInterrupt):
         if transport == "stdio":
             anyio.run(serve_stdio, root)
