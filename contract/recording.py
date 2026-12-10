@@ -4,7 +4,7 @@ Keyed by (thread, run, effect path, attempt) and written inside the effect's
 durable step by the `Recorder` observer (ports/replay.py), so a replayed
 completed step records nothing twice.
 
-A replay also needs what a run was asked and how its questions were answered,
+A replay also needs what a run was asked and how each question was answered,
 which no model or tool result holds: `RunRecords` keeps both (ADR 0039). A store
 that has them implements it too, as `SQLiteRecordingStore` does.
 """
@@ -48,12 +48,18 @@ class RecordedRun(BaseModel):
 
 
 class RecordedDecision(BaseModel):
-    """The decision that settled a gated call, by the call's run scope."""
+    """How one ask settled: a decision, or stale (ADR 0044).
+
+    A stale ask (expired, or answered for other arguments) is asked again under
+    the next approval id, so each ask of a gated call is kept apart.
+    """
 
     thread_id: str
     run_id: str
-    path: tuple[str, ...]  # the gated tool call's effect path (the request's scope)
-    decision: Decision
+    path: tuple[str, ...]  # the request's scope: the gated tool call's effect path
+    approval_id: str
+    args_hash: str  # the request's: the arguments it asked about
+    decision: Decision | None  # None: the ask went stale
 
 
 @runtime_checkable
@@ -68,7 +74,7 @@ class RunRecords(Protocol):
         raise NotImplementedError
 
     def decide(self, decided: RecordedDecision) -> None:
-        """Record a decision; the first one recorded for a run scope is kept."""
+        """Record how an ask settled; the first per run scope and approval id is kept."""
         raise NotImplementedError
 
     def decisions(self, run_id: str) -> list[RecordedDecision]:

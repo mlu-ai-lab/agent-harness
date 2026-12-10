@@ -8,9 +8,9 @@ A replayed request whose hash differs from the recording's, or that has no
 recording, raises `Diverged` with its path. `Diverged` is control flow, not an
 error: it passes every `except Exception` on its way (the tool boundary turns
 exceptions into tool errors), so the replay stops at the effect, before any port
-below it could run. `RecordedHuman` answers each question with the decision the
-run recorded for it. `live_calls` counts the calls that reach a live port while
-a replay runs; `metered_model` and `metered_tools` are the live ports' counters.
+below it could run. `RecordedHuman` settles each ask as the recorded run did.
+`live_calls` counts the calls that reach a live port while a replay runs;
+`metered_model` and `metered_tools` are the live ports' counters.
 """
 
 import re
@@ -34,6 +34,7 @@ from kernel.brain import Pins
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
+    AskHuman,
     CallLLM,
     CallTool,
     Decision,
@@ -45,7 +46,7 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope
-from kernel.observer import EffectContext, Observer, RunInfo
+from kernel.observer import EffectContext, Observer, RunInfo, RunInputs
 from kernel.ports import (
     HumanPort,
     ModelPort,
@@ -56,10 +57,6 @@ from kernel.ports import (
     ToolPort,
 )
 
-# What `Recorder.starting` was given, for the run that starts in this context.
-_STARTING: ContextVar[tuple[str, float | None] | None] = ContextVar(
-    "harness_recorder_starting", default=None
-)
 # The paths at which the replay running in this context diverged, if any.
 _DIVERGED: ContextVar[list[tuple[str, ...]] | None] = ContextVar(
     "harness_replay_diverged", default=None
@@ -109,43 +106,31 @@ def _position(path: tuple[str, ...]) -> tuple[tuple[int, ...], ...]:
     return tuple(tuple(int(n) for n in re.findall(r"\d+", part)) for part in path)
 
 
-class Recorder(Observer):
+class Recorder(Observer, RunInputs):
     """Writes every model and tool result to `store`; the other callbacks are unused.
 
-    With a store that also keeps `RunRecords`, it records each run's start (from
-    `run_started`, with what `starting` was given) and every decision that
-    settled a question (from `human_resolved`): what a replay needs besides the
-    results.
+    With a store that also keeps `RunRecords`, it records each run's input (from
+    `run_input`, which every host calls) and how each ask settled (from the ask's
+    `effect_finished`, stale ones too): what a replay needs besides the results.
     """
 
     def __init__(self, store: RecordingStore):
         self.store = store
 
-    @contextmanager
-    def starting(
-        self, task: str, *, max_cost_usd: float | None = None
-    ) -> Generator[None]:
-        """The run started inside this block was asked `task` under `max_cost_usd`."""
-        token = _STARTING.set((task, max_cost_usd))
-        try:
-            yield
-        finally:
-            _STARTING.reset(token)
-
     def run_started(self, run: RunInfo) -> None:
-        start = _STARTING.get()
-        if start is None or not isinstance(self.store, RunRecords):
-            return  # a resumed segment: its run was recorded when it started
-        task, max_cost_usd = start
-        self.store.begin(
-            RecordedRun(
-                thread_id=run.thread_id,
-                run_id=run.run_id,
-                agent=run.agent,
-                task=task,
-                max_cost_usd=max_cost_usd,
+        pass
+
+    def run_input(self, run: RunInfo, task: str, max_cost_usd: float | None) -> None:
+        if isinstance(self.store, RunRecords):  # every segment; the first is kept
+            self.store.begin(
+                RecordedRun(
+                    thread_id=run.thread_id,
+                    run_id=run.run_id,
+                    agent=run.agent,
+                    task=task,
+                    max_cost_usd=max_cost_usd,
+                )
             )
-        )
 
     def effect_started(self, ctx: EffectContext, effect: Effect) -> None:
         pass
@@ -161,7 +146,10 @@ class Recorder(Observer):
         elif isinstance(effect, CallTool):
             kind = "tool"
             request_hash = tool_request_hash(effect.call.name, effect.call.args)
-        else:  # a sub-agent is its effects; a question is its decision
+        elif isinstance(effect, AskHuman):
+            self._settled(effect.request, result)
+            return
+        else:  # a sub-agent is its effects
             return
         self.store.put(
             Recording(
@@ -184,16 +172,25 @@ class Recorder(Observer):
     def human_resolved(
         self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
     ) -> None:
-        if isinstance(self.store, RunRecords):
-            scope = request.scope
-            self.store.decide(
-                RecordedDecision(
-                    thread_id=scope.thread_id,
-                    run_id=scope.run_id,
-                    path=scope.path,
-                    decision=decision,
-                )
+        pass
+
+    def _settled(self, request: ApprovalRequest, result: EffectResult) -> None:
+        """How one ask settled: its decision, or stale when the result is an error."""
+        if not isinstance(self.store, RunRecords):
+            return
+        scope = request.scope
+        self.store.decide(
+            RecordedDecision(
+                thread_id=scope.thread_id,
+                run_id=scope.run_id,
+                path=scope.path,
+                approval_id=request.approval_id,
+                args_hash=request.args_hash,
+                decision=None
+                if result.error_kind is not None
+                else Decision.model_validate(result.value),
             )
+        )
 
 
 class _Served:
@@ -260,26 +257,33 @@ class ReplayTools(ToolPort):
 
 
 class RecordedHuman(HumanPort):
-    """Answers each question with the decision the recorded run settled it with.
+    """Settles each ask as the recorded run did, found by its scope and approval id.
 
-    Decisions are found by the gated call's effect path, so a recorded denial is
-    denied again with the same approver and message. A question with no recorded
-    decision, or for other arguments, is a divergence at that call.
+    A recorded denial is denied again with the same approver and message. A
+    recorded stale ask gets an answer for other arguments, so it goes stale
+    again and the kernel asks again under the next id, as it did on the run. An
+    ask with no recording, or for other arguments, is a divergence at the gated
+    call.
     """
 
     def __init__(self, decisions: Sequence[RecordedDecision]):
-        self.decisions = {d.path: d.decision for d in decisions}
+        self.asks = {(d.path, d.approval_id): d for d in decisions}
 
     async def ask(self, requests: list[ApprovalRequest]) -> dict[str, Decision]:
         answers = {}
         for request in requests:
             path = request.scope.path
-            decision = self.decisions.get(path)
-            if decision is None:
-                raise _diverged(path, "no recorded decision")
-            if decision.args_hash != request.args_hash:
-                raise _diverged(path, "the decision was recorded for other arguments")
-            answers[request.approval_id] = decision
+            recorded = self.asks.get((path, request.approval_id))
+            if recorded is None:
+                raise _diverged(path, f"no recorded answer to {request.approval_id}")
+            if recorded.args_hash != request.args_hash:
+                raise _diverged(path, "the question was recorded for other arguments")
+            answers[request.approval_id] = recorded.decision or Decision(
+                approved=False,
+                args_hash=f"stale:{request.args_hash}",  # never the request's own
+                approver="replay",
+                message="stale in the recorded run",
+            )
         return answers
 
 

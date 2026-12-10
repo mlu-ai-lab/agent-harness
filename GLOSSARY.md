@@ -195,6 +195,9 @@ The effect path where a replay with one change first asks for something the reco
 The sha256 of what an effect asked for, in compact, key-sorted UTF-8 JSON: a model call's messages, tools and settings, or a tool call's name and arguments. A replay compares it with the recording's to find the first divergence.
 _Avoid_: args hash (that one binds an approval to one call's arguments)
 
+**Run input**:
+What a run was started with: its task and cost cap. Hosts hand it to observers that implement `RunInputs`, right after `run_started`; the Recorder keeps it so the run can be replayed.
+
 **Live call**:
 A call that reaches one of the harness's real model or tool ports. A replay counts them as `live_calls`; a correct replay makes none.
 

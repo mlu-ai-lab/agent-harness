@@ -82,6 +82,7 @@ class PlainHost(HostBase, Host):
         run = RunInfo(thread_id=thread_id, run_id=run_id, agent=agent)
         self.versions.begin(thread_id, run_id)
         self.observers.run_started(run)
+        self.observers.run_input(run, task, max_cost_usd)
         self.events.run_started(scope, 0)
         result = await self.agents.start(
             configured, task, scope, self.registry.run_step_budget, cost

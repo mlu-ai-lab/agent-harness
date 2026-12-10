@@ -303,6 +303,7 @@ class LangGraphHost(HostBase, Host):
             )
             self.runs[scope.thread_id] = run
             self.observers.run_started(run)  # once per segment, as RUN_STARTED
+            self.observers.run_input(run, start["task"], start.get("max_cost_usd"))
             segment = self.segment[scope.thread_id]
             # The run id is saved by now (it is the saved input), so a kill from
             # here on is resumed under the run id this event names (X9).
