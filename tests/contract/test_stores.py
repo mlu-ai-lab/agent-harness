@@ -320,7 +320,7 @@ def test_DB7_langgraph_host_tables(tmp_stores):
     assert answers.deliver(THREAD, open_ids, {}, 40.0) == {}
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#98", sqlite="#98"), indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB8_one_holder_per_thread_and_tokens_grow(tmp_stores):
     first, second = tmp_stores.lock, tmp_stores.lock
     fence = first.acquire(THREAD)
@@ -401,7 +401,7 @@ def advisory_holders(url):
         }
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#98")[1:], indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None)[1:], indirect=True)
 async def test_DB8_a_stale_fence_never_writes_on_postgres(tmp_path, tmp_stores):
     url = tmp_stores.database
     lock = tmp_stores.lock  # the second execution's lock
@@ -423,7 +423,7 @@ async def test_DB8_a_stale_fence_never_writes_on_postgres(tmp_path, tmp_stores):
     lock.release(fence)
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#98", sqlite="#98")[:1], indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None)[:1], indirect=True)
 async def test_DB8_a_held_fence_never_goes_stale_on_sqlite(tmp_path, tmp_stores):
     lock = tmp_stores.lock
     harness, entered, release = blocking_harness(tmp_path, None)

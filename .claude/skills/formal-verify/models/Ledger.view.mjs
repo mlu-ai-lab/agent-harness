@@ -9,6 +9,7 @@ const where = {
   return: "returned, not saved yet",
   done: "result saved",
   crashed: "crashed",
+  fenced: "stopped by StaleFence",
 };
 
 const row = (l) => (l.status === "done" ? `done (${l.result.kind})` : l.status === "absent" ? "no row" : "started");
@@ -46,6 +47,12 @@ export const step = (action, from, to) => {
       return `${who} clears the key`;
     case "Save":
       return `the runtime saves ${who}'s result`;
+    case "Refuse":
+      return `${who}'s token is stale: StaleFence, nothing written`;
+    case "Release":
+      return ["done", "crashed", "fenced"].includes(from.pc[e])
+        ? `${who} releases the thread's lock`
+        : `${who} loses the thread's lock while it runs`;
     case "Crash":
       return `${who} crashes`;
     default:

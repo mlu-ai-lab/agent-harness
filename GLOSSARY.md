@@ -74,6 +74,9 @@ _Avoid_: epoch (the same idea; use one name), lock
 **Stale fence**:
 A fence whose token is older than the thread's current one, because its holder lost the lock and another execution took it. A write under it raises `StaleFence` and changes nothing.
 
+**Fence in force**:
+The fence the code running now writes under: `LangGraphHost` puts its execution's fence in force (`fenced`) for the whole of `start` or `resume`, and every store write, and the ledger read that decides a send, checks it. With none in force, as in PlainHost, nothing is checked.
+
 ## Pipeline
 
 **Extension**:

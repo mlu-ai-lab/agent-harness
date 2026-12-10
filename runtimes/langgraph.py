@@ -26,13 +26,16 @@ Three things LangGraph doesn't give on its own, and how this module adds them:
   reaches the thread's state, so the entrypoint re-raises one interrupt that
   carries every question asked in this invocation, sub-agents' included (C2).
 - One live execution per thread, held for the whole of `start` or `resume`; a
-  second caller, in this process or another, gets `ThreadBusy`. On SQLite it is
-  an exclusive `flock` per thread, which the kernel releases only when the
+  second caller, in this process or another, gets `ThreadBusy`. `_execution`
+  takes the thread's fence (`ThreadLock.acquire`) and runs the execution
+  inside it, so every write it makes, to a store or a checkpoint, checks the
+  fence's token in that write's transaction (C6, ADR 0060). On SQLite the lock
+  is an exclusive `flock` per thread, which the kernel releases only when the
   holder returns or its process is gone, so a process that looks dead but
   still runs is never overlapped by a replay. On Postgres it is a session
   advisory lock on a connection held for the execution, which the server also
-  drops if that connection drops while the holder runs on; #98's fencing token
-  closes that gap (ADR 0057). `_execution` is the one place both are taken.
+  drops if that connection drops while the holder runs on; the next acquire
+  bumps the token, and the stale holder's next write raises `StaleFence`.
 
 UI events (C5): each `start`/`resume` call is one segment, one AG-UI run
 `<run_id>.<segment>`. The entrypoint writes RUN_STARTED once the run id is saved
@@ -77,16 +80,17 @@ from langgraph.types import Command, Interrupt, interrupt
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from contract.attempts import AttemptStore
-from contract.fence import ThreadBusy
+from contract.fence import ThreadBusy, ThreadLock, fenced
 from contract.pinning import Pinner
 from contract.runs import Answer, AnswerStore, SegmentStore, StampLog
 from contract.sqlite import (
     SQLiteAnswerStore,
     SQLiteSegmentStore,
     SQLiteStampLog,
-    SQLiteThreadHold,
+    SQLiteThreadLock,
     connect,
 )
+from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
 from kernel.brain import Pins
 from kernel.context import CredentialResolver, RunContext
@@ -120,9 +124,10 @@ from ports.postgres import (
     PostgresAnswerStore,
     PostgresSegmentStore,
     PostgresStampLog,
-    PostgresThreadHold,
+    PostgresThreadLock,
     one_at_a_time,
 )
+from ports.postgres import fenced_transaction as postgres_fenced
 from runtimes.wiring import AgentRuntime, HostBase
 
 __all__ = ["LangGraphHost", "ThreadBusy"]
@@ -304,14 +309,20 @@ class LangGraphHost(HostBase, Host):
 
     @contextmanager
     def _execution(self, thread_id: str) -> Generator[Pregel]:
-        """One execution of the thread: the one place it takes the thread's lock
-        and opens its saver, both held until `start` or `resume` returns.
+        """One execution of the thread: the one place it takes the thread's
+        fence and opens its saver, both held until `start` or `resume` returns.
 
-        #98 takes a `ThreadLock` here instead and hands its `Fence` to this
-        execution's saver and stores, so that every write they make checks it.
+        The execution runs inside the fence (`fenced`), so every write it and
+        the tasks LangGraph starts for it make, to the host's stores, the
+        kernel's and the saver, checks the fence's token (C6).
         """
-        with self.backend.threads.hold(thread_id), self.backend.saver() as saver:
-            yield self._graph(saver)
+        threads = self.backend.threads
+        fence = threads.acquire(thread_id)
+        try:
+            with fenced(fence), self.backend.saver() as saver:
+                yield self._graph(saver)
+        finally:
+            threads.release(fence)
 
     def _graph(self, saver: BaseCheckpointSaver) -> Pregel:
         @entrypoint(checkpointer=saver)
@@ -549,12 +560,38 @@ class _SavesNow(BaseCheckpointSaver):
 
 class _SQLiteSaver(_SavesNow, SqliteSaver):
     """LangGraph's SQLite saver; each save is one transaction, committed before
-    `put` or `put_writes` returns."""
+    `put` or `put_writes` returns, that first checks the fence in force (C6)."""
+
+    @contextmanager
+    def cursor(self, transaction: bool = True) -> Generator[Any]:
+        # The fenced transaction is the save's only one: LangGraph's own commit
+        # is skipped, and the connection stays in autocommit (`connect`).
+        with super().cursor(transaction=False) as cursor:
+            if not transaction:  # a read
+                yield cursor
+                return
+            with sqlite_fenced(self.conn):
+                yield cursor
 
 
 class _PostgresSaver(_SavesNow, PostgresSaver):
     """LangGraph's Postgres saver on one autocommit connection; each save is one
-    pipeline, synced (so committed) before `put` or `put_writes` returns."""
+    transaction, committed before `put` or `put_writes` returns, that first
+    checks the fence in force (C6).
+
+    LangGraph runs a save as one pipeline; a pipeline can't read the token and
+    decide before its writes, so a save runs as LangGraph's own fallback for a
+    connection without pipelines does: a transaction on a plain cursor.
+    """
+
+    @contextmanager
+    def _cursor(self, *, pipeline: bool = False) -> Generator[Any]:
+        with super()._cursor() as cursor:
+            if not pipeline:  # a read
+                yield cursor
+                return
+            with postgres_fenced(cursor.connection):
+                yield cursor
 
 
 class _RunLog(StampLog, Protocol):
@@ -567,12 +604,6 @@ class _RunLog(StampLog, Protocol):
         raise NotImplementedError
 
 
-class _Threads(Protocol):
-    def hold(self, thread_id: str) -> AbstractContextManager[None]:
-        """Held for one execution; raises ThreadBusy while another holds it."""
-        raise NotImplementedError
-
-
 @dataclass(frozen=True)
 class _Backend:
     """Where the host keeps its checkpoints and its own tables (ADR 0046)."""
@@ -581,7 +612,7 @@ class _Backend:
     stamps: _RunLog
     segments: SegmentStore
     answers: AnswerStore
-    threads: _Threads
+    threads: ThreadLock
     saver: Callable[[], AbstractContextManager[BaseCheckpointSaver]]
 
 
@@ -598,7 +629,7 @@ def _backend(database: Path | str) -> _Backend:
             stamps=PostgresStampLog(url),
             segments=PostgresSegmentStore(url),
             answers=PostgresAnswerStore(url),
-            threads=PostgresThreadHold(url),
+            threads=PostgresThreadLock(url),
             saver=lambda: _postgres_saver(url),
         )
     path = Path(database).resolve()  # one lock folder per file
@@ -607,7 +638,7 @@ def _backend(database: Path | str) -> _Backend:
         stamps=SQLiteStampLog(path),
         segments=SQLiteSegmentStore(path),
         answers=SQLiteAnswerStore(path),
-        threads=SQLiteThreadHold(path),
+        threads=SQLiteThreadLock(path),
         saver=lambda: _sqlite_saver(path),
     )
 
@@ -615,7 +646,6 @@ def _backend(database: Path | str) -> _Backend:
 @contextmanager
 def _sqlite_saver(path: Path) -> Generator[BaseCheckpointSaver]:
     with closing(connect(path)) as db:
-        db.isolation_level = "DEFERRED"  # each save is one transaction
         yield _SQLiteSaver(db)
 
 

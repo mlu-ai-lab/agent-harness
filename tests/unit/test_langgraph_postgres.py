@@ -18,7 +18,7 @@ from features.skills import SkillSource
 from kernel.agent import Registry, make_agent
 from kernel.ports import Finished, Paused
 from ports.jsonschema import JsonSchemaValidator
-from ports.postgres import PostgresApprovalStore, PostgresThreadHold
+from ports.postgres import PostgresApprovalStore, PostgresThreadLock
 from ports.replay import ReplayReport
 from runtimes.langgraph import LangGraphHost, ThreadBusy
 from tests.support import (
@@ -152,22 +152,17 @@ def test_hosts_opened_at_once_on_a_new_schema_all_open(url):
 
 def test_a_released_thread_is_free_at_once_on_postgres(url):
     # Closing a connection doesn't wait for the server to drop its locks, so
-    # the hold unlocks before it closes; the next execution never sees it.
-    first, second = PostgresThreadHold(url), PostgresThreadHold(url)
+    # release unlocks before it closes; the next execution never sees it.
+    first, second = PostgresThreadLock(url), PostgresThreadLock(url)
     for _ in range(50):
-        with first.hold("t"):
-            pass
-        with second.hold("t"):
-            pass
+        first.release(first.acquire("t"))
+        second.release(second.acquire("t"))
 
 
 def test_a_url_whose_schema_is_missing_is_refused(url):
     missing = with_search_path(url, "no_such_schema")
-    with (
-        pytest.raises(ValueError, match="search_path"),
-        PostgresThreadHold(missing).hold("t"),
-    ):
-        pass
+    with pytest.raises(ValueError, match="search_path"):
+        PostgresThreadLock(missing)
 
 
 LEAD = """---

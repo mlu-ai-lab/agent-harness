@@ -7,9 +7,10 @@
 # then run `just formal sync` in the same commit (SKILL.md, Keep it in step).
 [coverage]
 "contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
+"contract/fence.py" = "b6069ddeffd6222c14e0a2599ad512dd0ae2f608ee1bdb3090e5375ede37c5c0"
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
-"ports/postgres.py" = "86eca5d08a70d52c48230326c51fb512d615bedda9ee8e4250b8bf75dfd330b9"
-"contract/sqlite.py" = "2206d1031c6c6b3f026d4559599813d1a01cf56c59a03a6cdd2db212d5bee1b9"
+"ports/postgres.py" = "6b47df2f3a96b91259568e73c51987cb638a95d4d9c5971ab4e9f685014d3f22"
+"contract/sqlite.py" = "948d614f115deebafb7d2db7e63001b2dfb43710915f36d10053e9e86bb7bb4c"
 "kernel/agent.py" = "2988a0383502c7f570046388bd653d635a06ce6c8a7832c3bb4a075f74a8e98e"
 "kernel/subagents.py" = "81ede9fca4f06b8ff0d9d532a949e8f33037b4787472edbb49e62fcb560b194e"
 "kernel/steps.py" = "06756cd1770ad742b687db4776f3462df99a27fd1c8b250fa4997cea89580357"
@@ -17,35 +18,42 @@
 "kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
 "kernel/ids.py" = "fe60cbd4ff7e4eed77bb888d3f98e8558dc78fc27f14e27cb04ce59b5b21f1e1"
 "runtimes/plain.py" = "063d0cb178d51067274950d620d6dae759510bebe6fd74ba4dbfdcdf54c3aa03"
-"runtimes/langgraph.py" = "b40af213b4e820a9ba9ea20e58d796ce54838ac3e50c13219281ea03efc652d0"
+"runtimes/langgraph.py" = "fc6f7b7fe0e0012a9bf085ceae62acc025b40476806c8c93e2f45217b8fbf38e"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]
-Ledger = ["DoneIsFinal"]
+Ledger = ["DoneIsFinal", "StaleFenceNeverWrites"]
 Outbox = ["FirstWins"]
 
 [[check]]
 name = "ledger"
 spec = "Ledger"
-about = "crash and replay under LangGraphHost's thread lock"
-constants = { MaxAttempts = 3, Executions = 3, Overlap = false, Fence = true }
-holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "SingleLiveExecution"]
+about = "crash and replay under LangGraphHost's thread lock, every write checking its token"
+constants = { MaxAttempts = 3, Executions = 3, Overlap = false, Fence = true, Tokens = true, LockLoss = false }
+holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "SingleLiveExecution", "StaleFenceNeverWrites"]
 
 [[check]]
 name = "ledger-overlap"
 spec = "Ledger"
-about = "a replay is tried while an earlier execution still runs (a worker presumed dead); the thread lock refuses it"
-constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true }
-holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "SingleLiveExecution"]
+about = "a replay is tried while an earlier execution still runs (a worker presumed dead); a lock never lost refuses it with no token (SQLite's flock)"
+constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true, Tokens = false, LockLoss = false }
+holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "SingleLiveExecution", "StaleFenceNeverWrites"]
+
+[[check]]
+name = "ledger-lock-lost"
+spec = "Ledger"
+about = "the same, with a lock that drops while its holder runs (a Postgres session) and a replay that takes it; the token keeps the stale holder from writing, though both run"
+constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true, Tokens = true, LockLoss = true }
+holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "StaleFenceNeverWrites"]
 
 [[check]]
 name = "ledger-unfenced"
 spec = "Ledger"
 about = "the same, with no thread lock: why LangGraphHost needs one"
-constants = { MaxAttempts = 2, Executions = 2, Overlap = true, Fence = false }
+constants = { MaxAttempts = 2, Executions = 2, Overlap = true, Fence = false, Tokens = false, LockLoss = false }
 holds = ["TypeOK", "AtMostOnce", "DoneIsFinal"]
 breaks = ["RetryableMeansNothingSent", "BrainSeesLedger", "SingleLiveExecution"]
-finding = "Without a thread lock, two live executions of one step can tell the brain `retryable` after a send, or a result the ledger doesn't keep. LangGraphHost's thread lock (SQLiteThreadHold) closes this; see SKILL.md, Findings."
+finding = "Without a thread lock, two live executions of one step can tell the brain `retryable` after a send, or a result the ledger doesn't keep. LangGraphHost's thread lock (ThreadLock, with its token) closes this; see SKILL.md, Findings."
 
 [[check]]
 name = "outbox"
@@ -142,12 +150,44 @@ edits = [['''/\ ledger' = IF ledger.status = "started"
 
 [[mutant]]
 name = "lock-released-while-running"
-code = "ports/postgres.py PostgresThreadHold (or a contract/sqlite.py SQLiteThreadHold replaced by a lease): a lock that the server or a timeout releases while its holder still runs, with no epoch check (#98)"
+code = "ports/postgres.py PostgresThreadLock (or a lease, M2): a lock that the server or a timeout releases while its holder still runs, with writes that check no token. ledger-lock-lost is the same lock loss with the token (#98)"
 check = "ledger-overlap"
 breaks = "RetryableMeansNothingSent"
 edits = [['''    /\ holder = e
-    /\ pc[e] \in {"done", "crashed"}''', '''    /\ holder = e
+    /\ LockLoss \/ pc[e] \in Over''', '''    /\ holder = e
     /\ pc[e] # "idle"''']]
+
+[[mutant]]
+name = "write-skips-token"
+code = "contract/sqlite.py or ports/postgres.py fenced_transaction (or a saver's write): write without reading the thread's token first"
+check = "ledger-lock-lost"
+breaks = "StaleFenceNeverWrites"
+edits = [['Current(e) == Tokens => ~Stale(e)', 'Current(e) == TRUE']]
+
+[[mutant]]
+name = "checkpoint-skips-token"
+code = "runtimes/langgraph.py _SQLiteSaver.cursor or _PostgresSaver._cursor: save a step's result without the fenced transaction"
+check = "ledger-lock-lost"
+breaks = "StaleFenceNeverWrites"
+edits = [['''Save(e) ==
+    /\ pc[e] = "return"
+    /\ Current(e)''', '''Save(e) ==
+    /\ pc[e] = "return"''']]
+
+[[mutant]]
+name = "ledger-read-unfenced"
+code = "contract/sqlite.py SQLiteLedgerStore.get or ports/postgres.py PostgresLedgerStore.get: read the row outside a fenced transaction, so a stale holder sends on the new holder's claim, which the new holder then clears"
+check = "ledger-lock-lost"
+breaks = "RetryableMeansNothingSent"
+edits = [['''    /\ pc[e] = "get"
+    /\ Current(e)''', '''    /\ pc[e] = "get"''']]
+
+[[mutant]]
+name = "token-not-bumped"
+code = "contract/sqlite.py SQLiteThreadLock.acquire or ports/postgres.py PostgresThreadLock.acquire: take the lock without bumping the thread's token, so a stale fence still matches"
+check = "ledger-lock-lost"
+breaks = "RetryableMeansNothingSent"
+edits = [["token' = IF Fence THEN token + 1 ELSE token", "token' = token"]]
 
 [[mutant]]
 name = "lock-not-checked"

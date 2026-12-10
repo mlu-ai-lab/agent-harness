@@ -4,23 +4,26 @@ Each class implements the contract/ protocol its SQLite twin does, and every
 one takes the same URL. The URL names the database; its `search_path` option
 names the schema (tests: a fresh schema each). Tables are created if missing.
 Each operation opens its own short-lived connection in autocommit mode, as the
-SQLite stores do (ADR 0009); rows keep the SQLite encodings.
+SQLite stores do (ADR 0009); rows keep the SQLite encodings. Each write, and
+the ledger read that decides a send, is one transaction that first checks the
+fence in force (C6, `fenced_transaction`).
 """
 
 import hashlib
 import json
 import time
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from typing import LiteralString
 
 import psycopg
 from psycopg import errors
+from psycopg.rows import tuple_row
 from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
-from contract.fence import ThreadBusy, ThreadLock
+from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
@@ -53,15 +56,25 @@ _CREATED_BY_ANOTHER = (
 )
 
 
+# The token of each thread's latest acquire (C6): the one every write checks.
+_FENCES = (
+    "CREATE TABLE IF NOT EXISTS thread_fences (thread_id TEXT PRIMARY KEY,"
+    " token BIGINT NOT NULL)"
+)
+
+
 class _Store:
-    """`SCHEMA` is created when a store opens, as the SQLite stores' is."""
+    """`SCHEMA` is created when a store opens, as the SQLite stores' is, with
+    the thread tokens every write checks. A URL whose `search_path` names no
+    existing schema is refused."""
 
     SCHEMA: tuple[LiteralString, ...] = ()
 
     def __init__(self, url: str):
         self.url = url
         with self._db() as db:
-            for statement in self.SCHEMA:
+            _schema(db)
+            for statement in (_FENCES, *self.SCHEMA):
                 try:
                     db.execute(statement)
                 except _CREATED_BY_ANOTHER:
@@ -71,6 +84,35 @@ class _Store:
 
     def _db(self) -> psycopg.Connection:
         return psycopg.connect(self.url, autocommit=True)
+
+    @contextmanager
+    def _fenced(self) -> Generator[psycopg.Connection]:
+        with self._db() as db, fenced_transaction(db):
+            yield db
+
+
+@contextmanager
+def fenced_transaction(db: psycopg.Connection) -> Generator[None]:
+    """The block as one transaction that first checks the fence in force, if
+    any, against its thread's token (C6).
+
+    The check reads the token row `FOR SHARE`, held to the commit: an acquire's
+    bump waits for every write that read the old token to commit, and a write
+    that reads after a bump sees the new token (READ COMMITTED re-reads a row
+    it waited on). So no acquire lands between the check and the commit.
+    Anything raised, `StaleFence` included, rolls the whole block back.
+    """
+    with db.transaction():
+        fence = in_force()
+        if fence is not None:
+            # A cursor of its own: the saver's connection returns dict rows.
+            with db.cursor(row_factory=tuple_row) as cursor:
+                row = cursor.execute(
+                    "SELECT token FROM thread_fences WHERE thread_id = %s FOR SHARE",
+                    (fence.thread_id,),
+                ).fetchone()
+            check(fence, None if row is None else row[0])
+        yield
 
 
 class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
@@ -94,14 +136,16 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
     )
 
     def get(self, key: str) -> LedgerEntry | None:
-        with self._db() as db:
+        """Fenced like a write: `_claim` reads the row to decide whether to send
+        (C6, ADR 0060). With no fence in force it is a plain read."""
+        with self._fenced() if in_force() else self._db() as db:
             row = db.execute(
                 "SELECT status, result FROM ledger WHERE key=%s", (key,)
             ).fetchone()
         return None if row is None else _entry(*row)
 
     def start(self, key: str) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             inserted = db.execute(
                 "INSERT INTO ledger VALUES (%s, 'started', NULL)"
                 " ON CONFLICT DO NOTHING RETURNING key",
@@ -111,7 +155,7 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
             raise KeyError(key)
 
     def finish(self, key: str, result: EffectResult) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "UPDATE ledger SET status='done', result=%s"
                 " WHERE key=%s AND status='started'",
@@ -119,11 +163,11 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
             )
 
     def clear(self, key: str) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute("DELETE FROM ledger WHERE key=%s AND status='started'", (key,))
 
     def record(self, key: str, scope: RunScope, tool: str) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO ledger_scopes VALUES (%s, %s, %s, %s, %s)"
                 " ON CONFLICT DO NOTHING",
@@ -174,7 +218,7 @@ class PostgresApprovalStore(_Store, ApprovalStore):
         )
 
     def put(self, scope: RunScope, decision: Decision) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO approvals VALUES (%s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT DO NOTHING",
@@ -205,7 +249,7 @@ class PostgresPinStore(_Store, PinStore):
         return None if row is None else Pins.model_validate_json(row[0])
 
     def put(self, scope: RunScope, pins: Pins) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO pins VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
                 (*_scope_key(scope), pins.model_dump_json()),
@@ -221,7 +265,7 @@ class PostgresAttemptStore(_Store, AttemptStore):
     )
 
     def increment(self, scope: RunScope) -> int:
-        with self._db() as db:
+        with self._fenced() as db:
             row = db.execute(
                 "INSERT INTO attempts VALUES (%s, %s, %s, 1) ON CONFLICT"
                 " (thread_id, run_id, path) DO UPDATE"
@@ -249,7 +293,7 @@ class PostgresOutboxStore(_Store, OutboxStore):
     )
 
     def append(self, key: str, event: dict[str, JsonValue]) -> int:
-        with self._db() as db, db.transaction():
+        with self._fenced() as db:
             db.execute("LOCK TABLE outbox IN EXCLUSIVE MODE")
             row = db.execute("SELECT seq FROM outbox WHERE key=%s", (key,)).fetchone()
             if row is None:
@@ -302,7 +346,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
             run_id=recording.run_id,
             path=recording.path,
         )
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO recordings VALUES (%s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT DO NOTHING",
@@ -336,7 +380,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         ]
 
     def begin(self, run: RecordedRun) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO recorded_runs VALUES (%s, %s, %s, %s, %s)"
                 " ON CONFLICT DO NOTHING",
@@ -366,7 +410,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
             thread_id=decided.thread_id, run_id=decided.run_id, path=decided.path
         )
         decision = decided.decision
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO recorded_asks"
                 " (thread_id, run_id, path, approval_id, args_hash, decision)"
@@ -415,7 +459,7 @@ class PostgresStampLog(_Store, StampLog):
     )
 
     def begin(self, thread_id: str, run_id: str) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO langgraph_runs VALUES (%s, %s, '[]') ON CONFLICT"
                 " (thread_id) DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
@@ -425,7 +469,7 @@ class PostgresStampLog(_Store, StampLog):
     def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
         """The paths of the questions the thread's segment paused on; [] while a
         segment runs, so a kill leaves none."""
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "UPDATE langgraph_runs SET waiting = %s WHERE thread_id = %s",
                 (json.dumps(list(waiting)), thread_id),
@@ -439,7 +483,7 @@ class PostgresStampLog(_Store, StampLog):
         return [] if row is None else [tuple(path) for path in json.loads(row[0])]
 
     def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO langgraph_stamps VALUES (%s, %s, %s, %s, %s) ON CONFLICT"
                 " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
@@ -491,7 +535,7 @@ class PostgresSegmentStore(_Store, SegmentStore):
         )
 
     def _run(self, thread_id: str, upsert: LiteralString) -> int:
-        with self._db() as db:
+        with self._fenced() as db:
             row = db.execute(upsert, (thread_id,)).fetchone()
         assert row is not None  # an upsert always returns its row
         return row[0]
@@ -519,7 +563,7 @@ class PostgresAnswerStore(_Store, AnswerStore):
         now: float,
     ) -> dict[str, tuple[JsonValue, float]]:
         rows = answer_rows(thread_id, given, now)
-        with self._db() as db, db.transaction(), db.cursor() as cursor:
+        with self._fenced() as db, db.cursor() as cursor:
             cursor.executemany(
                 "INSERT INTO langgraph_answers VALUES (%s, %s, %s, %s) ON CONFLICT"
                 " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
@@ -540,35 +584,17 @@ class PostgresAnswerStore(_Store, AnswerStore):
         return still_open(saved, open_ids)
 
 
-class PostgresThreadHold:
-    """One live execution per thread until #98: a session advisory lock, held
-    on a connection of its own for the whole of `start` or `resume` (ADR 0057).
-
-    The lock is keyed by the schema and the thread, so tests in other schemas
-    on one server never conflict. The server drops it when the connection
-    drops, even while its holder runs on (the `lock-released-while-running`
-    mutant); #98's fencing token makes that safe.
-    """
-
-    def __init__(self, url: str):
-        self.url = url
-
-    @contextmanager
-    def hold(self, thread_id: str) -> Generator[None]:
-        """Raises ThreadBusy while another execution holds the thread."""
-        with psycopg.connect(self.url, autocommit=True) as db:
-            key = _lock_key(db, "thread", thread_id)
-            if not _locked(db, key):
-                raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere")
-            with _unlocking(db, key):
-                yield
+def _schema(db: psycopg.Connection) -> object:
+    """The connection's schema; a URL whose search_path names none is refused."""
+    schema = _fetched(db.execute("SELECT current_schema()"))
+    if schema is None:  # no schema on the search_path exists
+        raise ValueError("The database URL's search_path names no existing schema")
+    return schema
 
 
 def _lock_key(db: psycopg.Connection, kind: str, name: str) -> int:
     """A signed 64-bit advisory lock key for `name` in the connection's schema."""
-    schema = _fetched(db.execute("SELECT current_schema()"))
-    if schema is None:  # no schema on the search_path exists
-        raise ValueError("The database URL's search_path names no existing schema")
+    schema = _schema(db)
     digest = hashlib.sha256(json.dumps([kind, schema, name]).encode()).digest()
     return int.from_bytes(digest[:8], "big", signed=True)
 
@@ -595,8 +621,10 @@ def one_at_a_time(url: str, name: str) -> Generator[None]:
         key = _lock_key(db, "once", name)
         while not _locked(db, key):
             time.sleep(0.02)
-        with _unlocking(db, key):
+        try:
             yield
+        finally:
+            _unlock(db, key)
 
 
 def _locked(db: psycopg.Connection, key: int) -> bool:
@@ -604,22 +632,56 @@ def _locked(db: psycopg.Connection, key: int) -> bool:
     return bool(_fetched(db.execute("SELECT pg_try_advisory_lock(%s)", (key,))))
 
 
-@contextmanager
-def _unlocking(db: psycopg.Connection, key: int) -> Generator[None]:
-    """Release `key` when the block ends, before the connection closes: a closed
-    connection's locks drop only once the server notices, and the next holder
-    must not see them. A connection already lost has dropped them."""
-    try:
-        yield
-    finally:
-        if not db.closed:
-            with suppress(psycopg.OperationalError):
-                db.execute("SELECT pg_advisory_unlock(%s)", (key,))
+def _unlock(db: psycopg.Connection, key: int) -> None:
+    """Release `key` before the connection closes: a closed connection's locks
+    drop only once the server notices, and the next holder must not see them.
+    A connection already lost has dropped them."""
+    if not db.closed:
+        with suppress(psycopg.OperationalError):
+            db.execute("SELECT pg_advisory_unlock(%s)", (key,))
 
 
-class PostgresThreadLock(ThreadLock):
+class PostgresThreadLock(_Store, ThreadLock):
     """A session advisory lock on a connection held for the execution, plus a
-    token row per thread (C6, ADR 0050)."""
+    token row per thread (C6, ADR 0050, ADR 0060).
+
+    The lock is keyed by the schema and the thread, so tests in other schemas
+    on one server never conflict. The server drops it when its connection
+    drops, even while its holder runs on; the next `acquire` then bumps the
+    token, and every write under the old fence raises `StaleFence`.
+    """
 
     def __init__(self, url: str):
-        raise NotImplementedError("#98: PostgresThreadLock")
+        super().__init__(url)
+        # Each fence's lock connection and key, until its release.
+        self.held: dict[tuple[str, int], tuple[psycopg.Connection, int]] = {}
+
+    def acquire(self, thread_id: str) -> Fence:
+        db = psycopg.connect(self.url, autocommit=True)
+        try:
+            key = _lock_key(db, "thread", thread_id)
+            if not _locked(db, key):
+                raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere")
+            try:
+                row = db.execute(
+                    "INSERT INTO thread_fences VALUES (%s, 1) ON CONFLICT (thread_id)"
+                    " DO UPDATE SET token = thread_fences.token + 1 RETURNING token",
+                    (thread_id,),
+                ).fetchone()
+            except BaseException:
+                _unlock(db, key)
+                raise
+        except BaseException:
+            db.close()
+            raise
+        assert row is not None  # an upsert always returns its row
+        self.held[(thread_id, row[0])] = (db, key)
+        return Fence(thread_id=thread_id, token=row[0])
+
+    def release(self, fence: Fence) -> None:
+        """Never raises for a connection the server already dropped."""
+        held = self.held.pop((fence.thread_id, fence.token), None)
+        if held is not None:
+            db, key = held
+            with closing(db):
+                _unlock(db, key)
