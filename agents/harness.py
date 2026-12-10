@@ -121,7 +121,7 @@ class Harness:
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.database = runtime, home / "harness.sqlite"
         # What a replay rebuilds the agents from (E2).
-        self._sources, self._tools = list(agents), list(tools)
+        self._tools = list(tools)
         self._extensions, self._skill_sources = dict(extensions or {}), tuple(skills)
         library = SkillLibrary(skills) if skills else None
         self._library = library
@@ -133,6 +133,9 @@ class Harness:
             load_agent_file(Path(a)) if isinstance(a, (Path, str)) else a
             for a in agents
         ]
+        # Agent files as this harness read them, so a replay runs the agents it
+        # was built from even when a file changes on disk afterwards (E2).
+        self._sources: list[Any] = loaded
         extensions = dict(extensions or {})
         unknown = extensions.keys() - {_name(a) for a in loaded}
         if unknown:

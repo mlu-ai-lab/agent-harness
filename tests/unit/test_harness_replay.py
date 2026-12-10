@@ -293,3 +293,20 @@ async def test_a_changed_tool_call_diverges_before_it_runs(tmp_path):
         result=None, first_divergence=("tool:0.0",), live_calls=0
     )
     assert calls == ["a"]
+
+
+async def test_a_harness_replays_the_agent_files_it_read(tmp_path):
+    agents = folder(tmp_path)
+    harness = Harness.from_dir(
+        agents,
+        model=ScriptedModel(SCRIPT),
+        tools=tools(),
+        human=AutoHuman(),
+        home=tmp_path / ".harness",
+    )
+    done = await harness.run("lead", TASK)
+    (agents / "lead.md").write_text(LEAD.replace("model-a", "model-b"))
+    report = await harness.replay(done.run_id)
+    assert report == ReplayReport(
+        result=done.result, first_divergence=None, live_calls=0
+    )
