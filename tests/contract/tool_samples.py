@@ -99,7 +99,7 @@ def _without_context(fn):
         return fn(*args, **kwargs)
 
     shown.__name__, shown.__doc__ = fn.__name__, fn.__doc__
-    shown.__signature__ = signature.replace(parameters=kept)  # type: ignore[attr-defined]
+    shown.__signature__ = signature.replace(parameters=kept)  # ty: ignore[missing-attribute]
     shown.__annotations__ = {
         name: p.annotation for name, p in signature.parameters.items() if p in kept
     } | {"return": signature.return_annotation}
