@@ -21,16 +21,16 @@ Status: proposed in the PR for #83, 2026-12-10
 - PlainHost passes no marks. Reason: a killed PlainHost run is never resumed, so no lost call runs again.
 - `mark` is a fenced write like every store write (`_fenced`, ADR 0060), so an execution whose fence went stale marks nothing; `LangGraphHost._execution` is unchanged. Reason: a stale mark could only overcharge, but one rule for every write is simpler to trust than an exception for a safe one.
 - `CostCap.tla` models the marks (`Mark`), the charge, the stop, the basis and the root's call in a batch drawing on what shares leave; `BilledWithinBound` holds under the trusted assumption that a lost call cost at most its basis, and the `calls-not-marked`, `lost-calls-charged-after-the-call`, `no-basis-charges-nothing` and `batch-call-draws-on-shares` mutants break it. The check runs with a cap of 5 and 3 kills: at 4 and 2, whole-unit slack hides the batch rule. Reason: invariant 17, and the bound is only as good as the estimate, which the model states rather than hides.
+- A capped call killed in flight before this change has no mark, so its one re-run is not charged; runs started after it are covered. Reason: the marks start empty, and refusing runs in flight would break them for a one-time miss.
 - Rejected: charging everything left on every kill. Reason: a run with plenty of budget would stop on its first crash.
 - Rejected: charging the re-call's usage times its attempt number. Reason: it comes after the call, so each kill still adds a call per agent.
 - Rejected: a runtime query before the batch for a step's lost calls. Reason: it needs a new `Runtime` method, and LangGraph can't tell whether a task saved its result without running it.
 - Rejected: reconciling against the provider's billing by request id. Reason: no port reports one today; it is F8's later work (M3).
 
-Open edges (to open as issues):
+Open edges:
 
-1. The basis can be low; a lost call that cost more than the largest saved call overshoots by the difference. A bound from the request, or the provider's request id saved with the mark and looked up on resume, would close it.
-2. A kill during the run's first model call stops a capped run on resume, charged everything left, because there is no basis yet.
-3. A run recorded without an `AttemptStore` records every attempt as attempt 1, and the Recorder keeps the first: a step re-run after its first recording replays without its charge. `Harness` always passes one.
-4. Call marks are never deleted: one row per capped model step. They need the same retention as checkpoints (S8, M2).
-5. A step re-run after `_kept` saved its answer, whose lost-call charge then spends what it may draw on, stops without folding that paid answer, though the stream may already show it. The run stops either way; reading the kept answer before the charge would let the brain fold it.
-6. A capped call killed in flight before this change has no mark, so its one re-run is not charged. Runs started after it are covered.
+1. The basis can be low; a lost call that cost more than the largest saved call overshoots by the difference. A bound from the request, or the provider's request id saved with the mark and looked up on resume, would close it. (#125)
+2. A kill during the run's first model call stops a capped run on resume, charged everything left, because there is no basis yet. (#126)
+3. A run recorded without an `AttemptStore` records every attempt as attempt 1, and the Recorder keeps the first: a step re-run after its first recording replays without its charge. `Harness` always passes one. (#127)
+4. Call marks are never deleted: one row per capped model step. They need the same retention as checkpoints (S8, M2). (#128)
+5. A step re-run after `_kept` saved its answer, whose lost-call charge then spends what it may draw on, stops without folding that paid answer, though the stream may already show it. The run stops either way; reading the kept answer before the charge would let the brain fold it. (#129)
