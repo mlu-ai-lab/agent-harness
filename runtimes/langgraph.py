@@ -6,13 +6,13 @@ the URL's `search_path` option names, with LangGraph's `PostgresSaver`;
 anything else is a SQLite file, with its `SqliteSaver`. The host's own tables
 (stamp log, segments, answers) are stores in `contract/runs.py`, built on the
 same backend, so this module keeps no SQL of its own. The run is one entrypoint
-whose input (thread, run id, agent, task, cost cap, run context) is the first
-checkpoint. Every step is its own `@task`, named by its effect path and called
-in the kernel's listed order: model and tool calls, sub-agents (invariant 5), each
-question, and each agent's pin step at `<agent path>/pin` (C3) and version step
-right after it at `<agent path>/version` (K9). A task's first action counts its
-attempt (ADR 0009). No task has a retry policy (invariant 13), and every invoke
-passes `durability="sync"`.
+whose input (thread, run id, agent, task, cost cap, run context, trace id) is
+the first checkpoint. Every step is its own `@task`, named by its effect path
+and called in the kernel's listed order: model and tool calls, sub-agents
+(invariant 5), each question, and each agent's pin step at `<agent path>/pin`
+(C3) and version step right after it at `<agent path>/version` (K9). A task's
+first action counts its attempt (ADR 0009). No task has a retry policy
+(invariant 13), and every invoke passes `durability="sync"`.
 
 Three things LangGraph doesn't give on its own, and how this module adds them:
 
@@ -128,7 +128,7 @@ from ports.postgres import (
     one_at_a_time,
 )
 from ports.postgres import fenced_transaction as postgres_fenced
-from runtimes.wiring import AgentRuntime, HostBase
+from runtimes.wiring import AgentRuntime, HostBase, derived_trace_id, new_trace_id
 
 __all__ = ["LangGraphHost", "ThreadBusy"]
 
@@ -245,6 +245,8 @@ class LangGraphHost(HostBase, Host):
                 # Read back on every resume, never re-supplied; only the
                 # credentials handle, never a secret (K6).
                 "context": context.model_dump(mode="json"),
+                # The run's trace, read back on every resume, in any process (P4).
+                "trace_id": new_trace_id(),
             }
             self.versions.begin(thread_id, run["run_id"])
             return await self._invoke(
@@ -306,6 +308,7 @@ class LangGraphHost(HostBase, Host):
         finally:
             del self.asked[thread_id], self.segment[thread_id]
             self.runs.pop(thread_id, None)
+            self.traces.pop(thread_id, None)
 
     @contextmanager
     def _execution(self, thread_id: str) -> Generator[Pregel]:
@@ -342,6 +345,10 @@ class LangGraphHost(HostBase, Host):
                 context=context,
             )
             self.runs[scope.thread_id] = run
+            # A run saved before #101 has no trace id: one from its run id.
+            self.traces[scope.thread_id] = start.get("trace_id") or derived_trace_id(
+                scope.run_id
+            )
             self.observers.run_started(run)  # once per segment, as RUN_STARTED
             self.observers.run_input(run, start["task"], start.get("max_cost_usd"))
             segment = self.segment[scope.thread_id]

@@ -38,7 +38,7 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.steps import report_settled
-from runtimes.wiring import AgentRuntime, HostBase
+from runtimes.wiring import AgentRuntime, HostBase, new_trace_id
 
 
 class PlainHost(HostBase, Host):
@@ -86,12 +86,16 @@ class PlainHost(HostBase, Host):
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
         run = RunInfo(thread_id=thread_id, run_id=run_id, agent=agent, context=context)
         self.versions.begin(thread_id, run_id)
+        self.traces[thread_id] = new_trace_id()  # nothing is saved (R2)
         self.observers.run_started(run)
         self.observers.run_input(run, task, max_cost_usd)
         self.events.run_started(scope, 0)
-        result = await self.agents.start(
-            configured, task, scope, self.registry.run_step_budget, cost, context
-        )
+        try:
+            result = await self.agents.start(
+                configured, task, scope, self.registry.run_step_budget, cost, context
+            )
+        finally:
+            self.traces.pop(thread_id, None)
         self.events.run_finished(scope, 0, result)
         status = Finished(run_id=run_id, result=result)
         self.observers.run_finished(run, status)
