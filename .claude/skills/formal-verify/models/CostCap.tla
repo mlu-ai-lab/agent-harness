@@ -69,8 +69,8 @@ Counted(a) == SpendOf(paid, a)
 
 Budget(a) == IF a = Root THEN Cap ELSE share[a]
 
-\* cost_shares: even shares rounded down, the rest to the earliest listed.
-Split(r) == [k \in KidIds |-> (r \div Kids) + (IF k = 1 THEN r % Kids ELSE 0)]
+\* cost_shares: equal shares rounded down; what rounding leaves stays with the parent.
+Split(r) == [k \in KidIds |-> r \div Kids]
 
 -----------------------------------------------------------------------------
 Init ==

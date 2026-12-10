@@ -80,7 +80,7 @@ One model action is one atomic thing in the code: one SQLite statement, one tool
 |---|---|---|
 | `kernel/agent.py` `run_agent` | before a batch that calls a model, stops the agent with `cost budget spent` once `left(cap, spent) <= 0`; a batch without a model call runs | `Call`, `Delegate` (the `withCall` guard) |
 | `kernel/agent.py` `run_agent`, `_Gate._metered`, `_Gate._charged`, `_Gate.spent` | sums the usage of the results the runtime returned (saved ones on a resume), in listed order, after the batch joins | `Counted`, `SpendOf`, `Join` |
-| `kernel/agent.py` `_Gate.plan`, `kernel/subagents.py` `left`, `cost_shares` | splits what the parent has left evenly among the batch's delegations, rounding down, the rest to the earliest | `Delegate`, `Split` |
+| `kernel/agent.py` `_Gate.plan`, `kernel/subagents.py` `left`, `cost_shares` | splits what the parent has left into equal shares for the batch's delegations, each rounded down; the rest stays with the parent | `Delegate`, `Split` |
 | `kernel/subagents.py` `spend`, `kernel/steps.py` `AgentStep.start/run` | a child runs with its share as its cap and reports its subtree's usage in its saved result | `Return`, `End`, `Join` |
 | `runtimes/langgraph.py` `_Runtime.llm`, `LangGraphHost.step` | one `@task` per model call; its result is saved before the caller sees it | `Return` |
 | `runtimes/langgraph.py` the entrypoint | reads the run's cap back from the saved input on every resume | `Cap` is a constant |

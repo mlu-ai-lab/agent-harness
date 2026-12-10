@@ -558,6 +558,7 @@ async def run_agent(
         remaining = left(cap, spent)
         calls_model = any(isinstance(effect, CallLLM) for effect in effects)
         if calls_model and remaining is not None and remaining <= 0:
+            check_batch(effects)  # a spent cap never hides a brain bug
             return ended("stopped", COST_SPENT)  # the whole batch never starts
         gate.plan(effects, budget - used - 1, remaining)  # this step itself costs one
         try:
@@ -571,8 +572,9 @@ async def run_agent(
         steps += 1
         used += 1 + gate.charged
         spent += gate.spent()
-        if cap is not None and spent.cost_usd is None and spent != Usage():
-            return ended("failed", _no_price(effects, results))
+        unpriced = None if cap is None else _no_price(effects, results)
+        if unpriced is not None:
+            return ended("failed", unpriced)
         state = load_state(brain, brain.fold(state, effects, results))
     reason = (
         "max_steps reached" if steps >= agent.max_steps else "run step budget spent"
@@ -580,15 +582,20 @@ async def run_agent(
     return ended("stopped", reason)
 
 
-def _no_price(effects: Sequence[Effect], results: list[EffectResult]) -> str:
-    """Why a capped run fails: the first call in listed order with no price."""
+def _no_price(effects: Sequence[Effect], results: list[EffectResult]) -> str | None:
+    """Why a capped batch fails, or None: the first call in listed order with no
+    price (whatever its tokens), or a child whose usage has tokens and no price."""
     for effect, result in zip(effects, results, strict=True):
         if isinstance(effect, CallLLM):
             answered = ModelResult.model_validate(result.value)
-            if answered.usage.cost_usd is None and answered.usage != Usage():
+            if answered.usage.cost_usd is None:
                 model = answered.model or "the model"
                 return f"no price for {model}, so the cost cap can't be enforced"
-    return "a sub-agent called a model with no price, so the cost cap can't be enforced"
+        elif isinstance(effect, RunAgent):
+            used = spend(result)
+            if used.cost_usd is None and used != Usage():
+                return "a sub-agent called a model with no price, so the cost cap can't be enforced"
+    return None
 
 
 def _partial_answer(brain: Brain, state: BaseModel) -> JsonValue:

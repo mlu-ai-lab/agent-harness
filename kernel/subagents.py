@@ -55,23 +55,19 @@ def cost_shares(
 ) -> dict[str, Decimal | None]:
     """Split `remaining` dollars among a batch's delegations, in listed order.
 
-    Even shares rounded down; what rounding leaves goes to the earliest listed,
-    as `shares` does with steps. Every division and product rounds down, so the
-    shares never sum above `remaining`. Depends only on the effects, their order
-    and `remaining` (summed from saved results), never on timing.
+    Equal shares, each rounded down; what rounding leaves stays with the parent.
+    Unlike steps, no remainder goes to the earliest listed: a remainder computed
+    from a rounded product can round up past `remaining`. The shares never sum
+    above `remaining`, and depend only on the effects, their order and
+    `remaining` (summed from saved results), never on timing.
     """
     if remaining is None:
         return dict.fromkeys(effect_ids)
     if not effect_ids:
         return {}
     with localcontext(rounding=ROUND_FLOOR):
-        whole = max(Decimal(0), remaining)
-        base = whole / len(effect_ids)
-        first = whole - base * (len(effect_ids) - 1)
-    return {
-        effect_id: first if index == 0 else base
-        for index, effect_id in enumerate(effect_ids)
-    }
+        share = max(Decimal(0), remaining) / len(effect_ids)
+    return dict.fromkeys(effect_ids, share)
 
 
 def charge(result: EffectResult) -> int:

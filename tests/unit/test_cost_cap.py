@@ -4,7 +4,7 @@ The scripted model charges USAGE (0.01) per call unless a script says otherwise.
 """
 
 import math
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
@@ -12,6 +12,7 @@ from contract.approvals import ApprovalsExtension
 from contract.ledger import LedgerExtension
 from contract.sqlite import SQLiteApprovalStore, SQLiteLedgerStore
 from kernel.agent import Registry, make_agent
+from kernel.batch import DuplicateEffectId
 from kernel.effects import (
     AgentResult,
     CallLLM,
@@ -92,6 +93,11 @@ def dollars(effect_ids, left):
     return [share for share in split.values() if share is not None]
 
 
+def exact_sum(shares):
+    with localcontext(prec=100):
+        return sum(shares, Decimal(0))
+
+
 def test_cost_shares_split_evenly_and_never_exceed_what_is_left():
     assert dollars(["a", "b"], "0.04") == [Decimal("0.02"), Decimal("0.02")]
     a, b, c = dollars(["a", "b", "c"], "0.01")
@@ -101,11 +107,19 @@ def test_cost_shares_split_evenly_and_never_exceed_what_is_left():
     assert cost_shares(["a", "b"], None) == {"a": None, "b": None}
     assert cost_shares([], Decimal(1)) == {}
     for n in range(1, 8):
-        for left in ("0.07", "1", "0.000000123", "12.3456789"):
+        for left in ("0.07", "1", "2", "0.000000123", "12.3456789"):
             split = dollars([str(i) for i in range(n)], left)
             assert len(split) == n
-            assert sum(split, Decimal(0)) <= Decimal(left)
+            assert exact_sum(split) <= Decimal(left)
             assert split == sorted(split, reverse=True)
+
+
+def test_cost_shares_never_round_above_what_is_left():
+    # 2 / 3 doesn't end in 28 digits: a remainder computed from a rounded product
+    # would round the first share up, past what is left.
+    split = dollars(["a", "b", "c"], "2")
+    assert exact_sum(split) <= Decimal(2)
+    assert len(set(split)) == 1  # what rounding leaves stays with the parent
 
 
 # Caps are checked where they come in.
@@ -235,6 +249,25 @@ async def test_a_model_with_no_price_in_a_child_fails_the_capped_run(tmp_path):
     assert result.error is not None and "price" in result.error
     assert result.usage.cost_usd is None and result.usage.input == UNPRICED.input
     assert paths(model) == [("agent:0.0", "llm:0")]
+
+
+@pytest.mark.parametrize("runtime", ["plain", "langgraph"])
+async def test_a_model_that_reports_no_usage_fails_a_capped_run(tmp_path, runtime):
+    # No tokens and no price: the cap can't be enforced, so it fails closed.
+    script = {("llm:0",): response("x", usage=Usage()), ("llm:1",): response("y")}
+    model = ScriptedModel(script)
+    h = host(tmp_path, [ScriptBrain([llm(0), llm(1)])], model=model, runtime=runtime)
+    result = (await h.start("t", "test", "task", max_cost_usd=1.0)).result
+    assert result.status == "failed"
+    assert result.error is not None and "price" in result.error
+    assert paths(model) == [("llm:0",)]
+
+
+async def test_an_invalid_batch_raises_even_when_the_cap_is_spent(tmp_path):
+    brain = ScriptBrain([llm(0), [*llm(1), *llm(1)]])
+    h = host(tmp_path, [brain], model=ScriptedModel({("llm:0",): response("x")}))
+    with pytest.raises(DuplicateEffectId):
+        await h.start("t", "test", "task", max_cost_usd=0.01)
 
 
 async def test_a_model_failure_keeps_the_usage_so_far(tmp_path):
