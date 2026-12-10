@@ -11,21 +11,13 @@ replays from its recording with zero live calls.
 
 import os
 
-import pytest
-
 from agents.harness import Harness
 from agents.messages import Msg, TextPart, ThinkingPart, ToolCallPart, ToolResultPart
 from agents.tools import tool
-from kernel.effects import ModelFailure, ToolSpec
+from kernel.effects import ToolSpec
 from kernel.ports import Finished, ModelRequest
 from ports.model import PydanticAIModel
 from tests.support import LiveCall, RaisingModel
-
-# Strict tool schemas are Vertex's `structured_outputs` feature, which the project's
-# organisation policy disallows today (ADR 0041).
-STRICT_TOOLS = pytest.mark.xfail(
-    strict=True, raises=ModelFailure, reason="Vertex org policy: structured_outputs"
-)
 
 MODEL = os.environ.get("HARNESS_LIVE_MODEL", "anthropic-vertex:claude-sonnet-5-5")
 LOOKUP = ToolSpec(
@@ -69,7 +61,6 @@ async def test_L1_text():
     assert_priced(result)
 
 
-@STRICT_TOOLS
 async def test_L1_tool_call():
     result = await PydanticAIModel(MODEL).complete(
         ask("Use the lookup tool to check the metric 'signups'.", tools=[LOOKUP])
@@ -83,7 +74,6 @@ async def test_L1_tool_call():
     assert_priced(result)
 
 
-@STRICT_TOOLS
 async def test_L1_thinking_round_trip():
     port = PydanticAIModel(MODEL)
     settings = {"thinking": "low", "max_tokens": 4096}
@@ -120,11 +110,6 @@ async def test_L1_thinking_round_trip():
     assert_priced(second)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Vertex org policy: structured_outputs; #49 run usage totals",
-)
 async def test_L1_a_real_run_replays_with_no_live_call(tmp_path):
     def tools(live):
         @tool
