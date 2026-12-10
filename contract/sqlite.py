@@ -13,7 +13,7 @@ from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
-from contract.fence import ThreadBusy, ThreadLock
+from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
@@ -30,11 +30,20 @@ from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
+# The token of each thread's latest acquire (C6): the one every write checks.
+FENCES = (
+    "CREATE TABLE IF NOT EXISTS thread_fences (thread_id TEXT PRIMARY KEY,"
+    " token INTEGER NOT NULL)"
+)
+
 
 class _Store:
-    """One SQLite file shared by every store: `SCHEMA` is created when it opens.
+    """One SQLite file shared by every store: `SCHEMA` is created when it opens,
+    with the thread tokens every write checks.
 
-    Each operation opens its own short-lived connection (ADR 0009).
+    Each operation opens its own short-lived connection (ADR 0009). Each write,
+    and the ledger read that decides a send, is one transaction that checks the
+    fence in force first (`_fenced`).
     """
 
     SCHEMA: tuple[str, ...] = ()
@@ -42,13 +51,44 @@ class _Store:
     def __init__(self, path: Path):
         self.path = path
         with self._db() as db:
-            for statement in self.SCHEMA:
+            for statement in (FENCES, *self.SCHEMA):
                 db.execute(statement)
 
     @contextmanager
     def _db(self) -> Generator[sqlite3.Connection]:
         with closing(connect(self.path)) as db:
             yield db
+
+    @contextmanager
+    def _fenced(self) -> Generator[sqlite3.Connection]:
+        with self._db() as db, fenced_transaction(db):
+            yield db
+
+
+@contextmanager
+def fenced_transaction(db: sqlite3.Connection) -> Generator[None]:
+    """The block as one write transaction (`BEGIN IMMEDIATE`) that first checks
+    the fence in force, if any, against its thread's token (C6).
+
+    SQLite has one writer at a time and `acquire` bumps the token in a write
+    of its own, so no acquire lands between the check and the commit. Anything
+    raised, `StaleFence` included, rolls the whole block back.
+    """
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        fence = in_force()
+        if fence is not None:
+            row = db.execute(
+                "SELECT token FROM thread_fences WHERE thread_id = ?",
+                (fence.thread_id,),
+            ).fetchone()
+            check(fence, None if row is None else row[0])
+        yield
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:  # a failed COMMIT may have rolled back already
+            db.execute("ROLLBACK")
+        raise
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -110,7 +150,7 @@ class SQLiteApprovalStore(_Store, ApprovalStore):
         )
 
     def put(self, scope: RunScope, decision: Decision) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -140,7 +180,7 @@ class SQLitePinStore(_Store, PinStore):
         return None if row is None else Pins.model_validate_json(row[0])
 
     def put(self, scope: RunScope, pins: Pins) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO pins VALUES (?, ?, ?, ?)",
                 (*_scope_key(scope), pins.model_dump_json()),
@@ -168,22 +208,13 @@ class SQLiteOutboxStore(_Store, OutboxStore):
         encoded = json.dumps(
             event, separators=(",", ":"), ensure_ascii=False, allow_nan=False
         )
-        with self._db() as db:
-            db.execute("BEGIN IMMEDIATE")
-            try:
+        with self._fenced() as db:
+            row = db.execute("SELECT seq FROM outbox WHERE key=?", (key,)).fetchone()
+            if row is None:
                 row = db.execute(
-                    "SELECT seq FROM outbox WHERE key=?", (key,)
+                    "INSERT INTO outbox (key, event) VALUES (?, ?) RETURNING seq",
+                    (key, encoded),
                 ).fetchone()
-                if row is None:
-                    row = db.execute(
-                        "INSERT INTO outbox (key, event) VALUES (?, ?) RETURNING seq",
-                        (key, encoded),
-                    ).fetchone()
-                db.execute("COMMIT")
-            except BaseException:
-                if db.in_transaction:  # a failed COMMIT may have rolled back already
-                    db.execute("ROLLBACK")
-                raise
         return row[0]
 
     def read(self, after: int = 0) -> list[dict[str, JsonValue]]:
@@ -214,32 +245,34 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
     )
 
     def get(self, key: str) -> LedgerEntry | None:
-        with self._db() as db:
+        """Fenced like a write: `_claim` reads the row to decide whether to send
+        (C6, ADR 0060)."""
+        with self._fenced() as db:
             row = db.execute(
                 "SELECT status, result FROM ledger WHERE key=?", (key,)
             ).fetchone()
         return None if row is None else _entry(*row)
 
     def start(self, key: str) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             try:
                 db.execute("INSERT INTO ledger VALUES (?, 'started', NULL)", (key,))
             except sqlite3.IntegrityError:
                 raise KeyError(key) from None
 
     def finish(self, key: str, result: EffectResult) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "UPDATE ledger SET status='done', result=? WHERE key=? AND status='started'",
                 (result.model_dump_json(exclude={"status"}), key),
             )
 
     def clear(self, key: str) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute("DELETE FROM ledger WHERE key=? AND status='started'", (key,))
 
     def record(self, key: str, scope: RunScope, tool: str) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO ledger_scopes VALUES (?, ?, ?, ?, ?)",
                 (key, *_scope_key(scope), tool),
@@ -299,7 +332,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
             run_id=recording.run_id,
             path=recording.path,
         )
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recordings VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -332,7 +365,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         ]
 
     def begin(self, run: RecordedRun) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recorded_runs VALUES (?, ?, ?, ?, ?)",
                 (run.run_id, run.thread_id, run.agent, run.task, run.max_cost_usd),
@@ -361,7 +394,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
             thread_id=decided.thread_id, run_id=decided.run_id, path=decided.path
         )
         decision = decided.decision
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recorded_asks VALUES (?, ?, ?, ?, ?, ?)",
                 (
@@ -408,7 +441,7 @@ class SQLiteAttemptStore(_Store, AttemptStore):
     )
 
     def increment(self, scope: RunScope) -> int:
-        with self._db() as db:
+        with self._fenced() as db:
             row = db.execute(
                 "INSERT INTO attempts VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE"
                 " SET attempt = attempt + 1 RETURNING attempt",
@@ -417,31 +450,26 @@ class SQLiteAttemptStore(_Store, AttemptStore):
         return row[0]
 
 
-class SQLiteThreadLock(ThreadLock):
-    """ADR 0012's `flock` per thread, plus a token row per thread (C6, ADR 0050)."""
+class SQLiteThreadLock(_Store, ThreadLock):
+    """ADR 0012's `flock` per thread, plus a token row per thread in the same
+    file (C6, ADR 0050).
 
-    def __init__(self, path: Path):
-        raise NotImplementedError("#98: SQLiteThreadLock")
-
-
-class SQLiteThreadHold:
-    """ADR 0012's `flock` per thread: one live execution per thread until #98.
-
-    `hold` is taken before the thread's state is read and kept until `start` or
-    `resume` returns, by which time LangGraph has joined every task it started.
-    The OS drops the lock only when its file is closed, which happens on return
-    or when the process is gone, never on a timeout, so no replay can overlap a
-    process that is slow or stopped but alive. SQLite needs a local disk, so
+    `acquire` is called before the thread's state is read and its fence is
+    released when `start` or `resume` returns, by which time LangGraph has
+    joined every task it started. The OS drops the lock only when its file is
+    closed, which happens on release or when the process is gone, never on a
+    timeout, so no replay can overlap a process that is slow or stopped but
+    alive, and a held fence never goes stale. SQLite needs a local disk, so
     every process that can open the database can see these locks.
     """
 
     def __init__(self, path: Path):
+        super().__init__(path)
         path = Path(path).resolve()  # one lock folder per file
         self.folder = path.with_name(path.name + ".threads")
+        self.held: dict[tuple[str, int], int] = {}  # each fence's open lock file
 
-    @contextmanager
-    def hold(self, thread_id: str) -> Generator[None]:
-        """Raises ThreadBusy while another execution holds the thread."""
+    def acquire(self, thread_id: str) -> Fence:
         self.folder.mkdir(parents=True, exist_ok=True)
         name = hashlib.sha256(thread_id.encode()).hexdigest() + ".lock"
         # Each open is its own lock owner, so a second call in this process conflicts too.
@@ -451,8 +479,21 @@ class SQLiteThreadHold:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere") from None
-            yield
-        finally:
+            with self._db() as db:
+                (token,) = db.execute(
+                    "INSERT INTO thread_fences VALUES (?, 1) ON CONFLICT (thread_id)"
+                    " DO UPDATE SET token = token + 1 RETURNING token",
+                    (thread_id,),
+                ).fetchone()
+        except BaseException:
+            os.close(fd)  # releases the lock
+            raise
+        self.held[(thread_id, token)] = fd
+        return Fence(thread_id=thread_id, token=token)
+
+    def release(self, fence: Fence) -> None:
+        fd = self.held.pop((fence.thread_id, fence.token), None)
+        if fd is not None:
             os.close(fd)  # releases the lock
 
 
@@ -479,7 +520,7 @@ class SQLiteStampLog(_Store, StampLog):
     )
 
     def begin(self, thread_id: str, run_id: str) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO langgraph_runs VALUES (?, ?, '[]') ON CONFLICT (thread_id)"
                 " DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
@@ -489,7 +530,7 @@ class SQLiteStampLog(_Store, StampLog):
     def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
         """The paths of the questions the thread's segment paused on; [] while a
         segment runs, so a kill leaves none."""
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "UPDATE langgraph_runs SET waiting = ? WHERE thread_id = ?",
                 (json.dumps(list(waiting)), thread_id),
@@ -503,7 +544,7 @@ class SQLiteStampLog(_Store, StampLog):
         return [] if row is None else [tuple(path) for path in json.loads(row[0])]
 
     def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO langgraph_stamps VALUES (?, ?, ?, ?, ?) ON CONFLICT"
                 " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
@@ -559,7 +600,7 @@ class SQLiteSegmentStore(_Store, SegmentStore):
         return self._run(thread_id, "segment + 1")
 
     def _run(self, thread_id: str, update: Literal["0", "segment + 1"]) -> int:
-        with self._db() as db:
+        with self._fenced() as db:
             (segment,) = db.execute(
                 "INSERT INTO langgraph_segments VALUES (?, 0) ON CONFLICT (thread_id)"
                 " DO UPDATE SET segment = " + update + " RETURNING segment",
@@ -589,29 +630,22 @@ class SQLiteAnswerStore(_Store, AnswerStore):
         now: float,
     ) -> dict[str, tuple[JsonValue, float]]:
         rows = answer_rows(thread_id, given, now)
-        with self._db() as db:
-            db.execute("BEGIN IMMEDIATE")  # one transaction
-            try:
-                db.executemany(
-                    "INSERT INTO langgraph_answers VALUES (?, ?, ?, ?) ON CONFLICT"
-                    " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
-                    " received_at = excluded.received_at",
-                    rows,
-                )
-                saved = db.execute(
-                    "SELECT approval_id, answer, received_at FROM langgraph_answers"
-                    " WHERE thread_id = ?",
-                    (thread_id,),
-                ).fetchall()
-                db.executemany(
-                    "DELETE FROM langgraph_answers WHERE thread_id = ? AND approval_id = ?",
-                    [(thread_id, a) for a, _, _ in saved if a not in open_ids],
-                )
-                db.execute("COMMIT")
-            except BaseException:
-                if db.in_transaction:  # a failed COMMIT may have rolled back already
-                    db.execute("ROLLBACK")
-                raise
+        with self._fenced() as db:  # one transaction
+            db.executemany(
+                "INSERT INTO langgraph_answers VALUES (?, ?, ?, ?) ON CONFLICT"
+                " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
+                " received_at = excluded.received_at",
+                rows,
+            )
+            saved = db.execute(
+                "SELECT approval_id, answer, received_at FROM langgraph_answers"
+                " WHERE thread_id = ?",
+                (thread_id,),
+            ).fetchall()
+            db.executemany(
+                "DELETE FROM langgraph_answers WHERE thread_id = ? AND approval_id = ?",
+                [(thread_id, a) for a, _, _ in saved if a not in open_ids],
+            )
         return still_open(saved, open_ids)
 
 
