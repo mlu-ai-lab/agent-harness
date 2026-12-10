@@ -54,7 +54,7 @@ class PlainHost(HostBase, Host):
         pinner: Pinner | None = None,
         attempts: AttemptStore | None = None,
         observers: Sequence[Observer] = (),
-        database: Path | None = None,
+        database: Path | str | None = None,  # unused: nothing is saved
         credentials: CredentialResolver | None = None,
     ):
         self.human = human
