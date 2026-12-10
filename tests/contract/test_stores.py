@@ -234,19 +234,29 @@ def test_DB6_recording_store_and_run_records(tmp_stores):
     recordings.begin(started)
     other.begin(started.model_copy(update={"task": "Rewritten"}))
     assert other.started(RUN) == started
-    decided = RecordedDecision(
+    gated = ("agent:0.1", "tool:0.0")
+    stale = RecordedDecision(  # an ask that went stale, asked again under the next id
         thread_id=THREAD,
         run_id=RUN,
-        path=("agent:0.1", "tool:0.0"),
-        decision=Decision(approved=True, args_hash="h" * 64, approver="Mi"),
+        path=gated,
+        approval_id="agent:0.1/tool:0.0/ask:0",
+        args_hash="h" * 64,
+        decision=None,
     )
+    decided = stale.model_copy(
+        update={
+            "approval_id": "agent:0.1/tool:0.0/ask:1",
+            "decision": Decision(approved=True, args_hash="h" * 64, approver="Mi"),
+        }
+    )
+    recordings.decide(stale)
     recordings.decide(decided)
     other.decide(
         decided.model_copy(
             update={"decision": Decision(approved=False, args_hash="x", approver="E")}
         )
     )
-    assert other.decisions(RUN) == [decided]
+    assert other.decisions(RUN) == [stale, decided]  # in the order recorded
     assert other.decisions("run-2") == []
 
 
