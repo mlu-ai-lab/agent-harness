@@ -15,4 +15,8 @@ Status: proposed for Mi's review in #47, 2026-12-10
 - A higher state version with a full `upgrades` path resumes without `accept_new_version`. Reason: the upgrade is the brain author's explicit, reviewed migration (K8); asking the caller too would strand every paused run after a routine migration, which keeping the prompt in state exists to avoid.
 - Every agent is checked before any stamp is recorded, and an accepted stamp is appended only when it differs from the latest. Reason: a refused resume changes nothing, and a resume repeated after a kill records nothing twice.
 - `VersionChanged` carries the first changed agent's diff, in path order, with the agent named in an exception note. Reason: `diff` stays field -> (recorded, current) as the spec fixes it.
-- Open edges: the U22 golden still stores state version 1 while `ToolLoopState` is v2 and has `upgrades[1]`, so the next effect-path change would pass on P6's old migration until the golden is re-stored at 2; the stamp ignores a tool's risk, approval flag and the `final_answer` schema an A3 output type gives; `StampLog` needs a Postgres implementation with M1b; a run started before this change has no stamps and resumes unchecked.
+- Open edges:
+  - The U22 golden still stores state version 1 while `ToolLoopState` is v2 and has `upgrades[1]`, so the next effect-path change would pass on P6's old migration until the golden is re-stored at 2 (#78).
+  - The stamp ignores a tool's risk, its approval flag and the `final_answer` schema an A3 output type gives (#79).
+  - `StampLog` needs a Postgres implementation with M1b (#80).
+  - A run started before this change has no stamps, so it resumes unchecked, and its saved steps shift one task position, so they run again (#81).
