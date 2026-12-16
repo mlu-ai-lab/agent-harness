@@ -10,7 +10,7 @@ error: it passes every `except Exception` on its way (the tool boundary turns
 exceptions into tool errors), so the replay stops at the effect, before any port
 below it could run. `RecordedHuman` settles each ask as the recorded run did.
 `live_calls` counts the calls that reach a live port while a replay runs;
-`metered_model` and `metered_tools` are the live ports' counters.
+`MeteredModel`, `MeteredTools` and `MeteredHuman` are the live ports' counters.
 """
 
 import re
@@ -352,7 +352,9 @@ def _tick() -> None:
         meter[0] += 1
 
 
-class _MeteredModel(ModelPort):
+class MeteredModel(ModelPort):
+    """`model`, counted by the replay (if any) whose context each call runs in."""
+
     def __init__(self, model: ModelPort):
         self.model = model
 
@@ -361,7 +363,9 @@ class _MeteredModel(ModelPort):
         return await self.model.complete(request)
 
 
-class _MeteredTools(ToolPort):
+class MeteredTools(ToolPort):
+    """`tools`, counted by the replay (if any) whose context each call runs in."""
+
     def __init__(self, tools: ToolPort):
         self.tools = tools
 
@@ -370,28 +374,15 @@ class _MeteredTools(ToolPort):
         return await self.tools.run(call, ctx)
 
 
-class _MeteredHuman(HumanPort):
+class MeteredHuman(HumanPort):
+    """`human`, counted by the replay (if any) whose context each round runs in."""
+
     def __init__(self, human: HumanPort):
         self.human = human
 
     async def ask(self, requests: list[ApprovalRequest]) -> dict[str, Decision]:
         _tick()
         return await self.human.ask(requests)
-
-
-def metered_human(human: HumanPort | None) -> HumanPort | None:
-    """`human`, counted by the replay (if any) whose context each round runs in."""
-    return None if human is None else _MeteredHuman(human)
-
-
-def metered_model(model: ModelPort) -> ModelPort:
-    """`model`, counted by the replay (if any) whose context each call runs in."""
-    return _MeteredModel(model)
-
-
-def metered_tools(tools: ToolPort) -> ToolPort:
-    """`tools`, counted by the replay (if any) whose context each call runs in."""
-    return _MeteredTools(tools)
 
 
 def _tighter(max_cost_usd: float | None, budget_usd: float | None) -> float | None:

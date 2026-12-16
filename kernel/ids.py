@@ -61,3 +61,8 @@ def child_path(parent: tuple[str, ...], effect_id: str) -> tuple[str, ...]:
 def child_scope(scope: RunScope, effect_id: str) -> RunScope:
     """The run scope of the effect `effect_id` under `scope`'s path."""
     return scope.model_copy(update={"path": child_path(scope.path, effect_id)})
+
+
+def parent_scope(scope: RunScope) -> RunScope:
+    """The run scope `scope`'s effect runs under: its path without the last id."""
+    return scope.model_copy(update={"path": scope.path[:-1]})

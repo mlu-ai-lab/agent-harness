@@ -7,7 +7,8 @@ Status: proposed on #55, 2026-12-10
 - The project gets its own pool (`agent-harness-gh`), not the existing shared `github` pool. Its provider accepts only tokens whose `repository_id` and `repository` are this repository's. Reason: the condition and the eventual teardown then touch no other team, and the id check survives a rename or a re-created repository of the same name.
 - The service account holds only `roles/aiplatform.user`. Reason: L1 calls Vertex AI and nothing else.
 - The provider name, service account and project are repo Actions variables, not secrets. Reason: none is a credential, and a variable can be read in a job's `if`.
-- A PR runs the workflow only when it changes `nightly.yml`. The job is skipped (not failed) on a fork's PR or before the variables exist, and no branch rule requires it. Reason: `workflow_dispatch` can't run a workflow that isn't on `main` yet, so a PR run is how a workflow change shows a green run before merge (CI1). A missing variable on a scheduled or manual run fails the first step and names the setup page.
+- A PR runs the workflow only when it changes `nightly.yml`. The job is skipped (not failed) on a fork's PR or before the variables exist, and no branch rule requires it. Reason: `workflow_dispatch` can't run a workflow that isn't on `main` yet, so a PR run is how a workflow change shows a green run before merge (CI1).
 - The run's summary shows `just live`'s `live cost:` line and pytest's totals, even when a case fails. Reason: a nightly that spends money should say how much, where a reader of the run looks first.
 
 Open edges: none new. The Google Cloud side (docs/setup/ci-identity.md) is Mi's to run, tracked on #55.
+- Amended after the M1 retro (#55): a scheduled or manual run is skipped, not failed, until all three variables exist. Reason: the nightly was red every night from 11 December while the Workload Identity setup waited for a GCP admin, which would hide a real failure.

@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from contract.pinning import PinStore
 from kernel.brain import Pins, SkillPin
 from kernel.effects import JsonValue, ToolCall, ToolFailure, ToolSpec
-from kernel.ids import PIN, RunScope, child_path, content_hash
+from kernel.ids import PIN, RunScope, child_scope, content_hash, parent_scope
 from kernel.pipeline import Stage
 from kernel.ports import ToolContext, ToolPort
 
@@ -94,9 +94,7 @@ class SkillLibrary:
         """The pins of the agent whose tool call has this scope: path `<agent path>/pin`."""
         if self.store is None:
             return None
-        return self.store.get(
-            scope.model_copy(update={"path": child_path(scope.path[:-1], PIN)})
-        )
+        return self.store.get(child_scope(parent_scope(scope), PIN))
 
 
 class SkillsExtension:

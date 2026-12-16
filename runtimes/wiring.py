@@ -24,7 +24,7 @@ from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins
 from kernel.context import CredentialResolver, RunContext
 from kernel.events import Events, Keep
-from kernel.ids import PIN, RunScope, child_scope
+from kernel.ids import PIN, RunScope, child_scope, parent_scope
 from kernel.observer import AgentSpan, Observer, Observers
 from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
 from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
@@ -161,7 +161,7 @@ class HostBase:
     async def _version(self, scope: RunScope, first: Callable[[], Started]) -> Started:
         """The version step at `scope` (`<agent path>/version`), right after the pin
         step, for every agent (K9). Its saved result is what a replay goes on from."""
-        agent = scope.model_copy(update={"path": scope.path[:-1]})
+        agent = parent_scope(scope)
 
         async def body() -> JsonValue:
             began = first()

@@ -87,7 +87,7 @@ class AnswerStore(Protocol):
     ) -> dict[str, tuple[JsonValue, float]]:
         """Save `given`'s typed answers; every saved answer to a question still open.
 
-        `open_ids` maps each open approval id to its interrupt id. An answer
+        `open_ids` maps each open approval id to its LangGraph interrupt id. An answer
         whose question closed is dropped. Only answers that are `typed` are
         saved; the others are sent on as they are, for the question to reject.
         One transaction, so a kill saves all of `given` or none of it.

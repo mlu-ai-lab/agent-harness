@@ -98,6 +98,9 @@ from ports.postgres import (
 )
 from ports.replay import (
     Diverged,
+    MeteredHuman,
+    MeteredModel,
+    MeteredTools,
     RecordedHuman,
     RecordedPins,
     Recorder,
@@ -106,9 +109,6 @@ from ports.replay import (
     ReplayTools,
     divergences,
     live_calls,
-    metered_human,
-    metered_model,
-    metered_tools,
 )
 
 type AgentSource = Path | str | Brain | Agent
@@ -260,9 +260,9 @@ class Harness:
         self._recorder = Recorder(self._recordings)
         self.host: Host = self._host(
             runtime,
-            model=metered_model(model),
-            tools=metered_tools(self.tool_port),
-            human=metered_human(human),
+            model=MeteredModel(model),
+            tools=MeteredTools(self.tool_port),
+            human=None if human is None else MeteredHuman(human),
             observers=[*observers, self._recorder],
         )
 
