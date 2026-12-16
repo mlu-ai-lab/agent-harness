@@ -55,9 +55,11 @@ from pydantic_ai.models import Model, ModelRequestParameters, infer_model
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
 from pydantic_ai.models.fallback import FallbackModel
+from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.instrumented import InstrumentationSettings
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
+from pydantic_ai.providers.google import GoogleProvider
 from pydantic_core import to_jsonable_python
 
 from agents.messages import (
@@ -201,6 +203,8 @@ class PydanticAIModel(ModelPort):
 
 
 VERTEX = "anthropic-vertex:"
+GEMINI = "google-gla:"  # Gemini on Google AI Studio, with an API key
+GEMINI_KEY = "GEMINI_API_KEY"
 ANSWERED = "harness_model"  # the response metadata key naming the model that answered
 STRICT_OFF = "HARNESS_STRICT_OFF"
 
@@ -219,13 +223,23 @@ def _build(model: str | Model) -> Model:
     """A model by name. "anthropic-vertex:<model>" is Claude through the Anthropic
     SDK's Vertex client, which reads Google Application Default Credentials, the
     project from ANTHROPIC_VERTEX_PROJECT_ID (else the credentials' project) and the
-    region from CLOUD_ML_REGION. Any other name is Pydantic AI's: "ollama:<model>" is
-    its Ollama provider, which reads the base URL (http://host:11434/v1) from
-    OLLAMA_BASE_URL and sends tools without strict schemas, which Ollama doesn't take."""
+    region from CLOUD_ML_REGION. "google-gla:<model>" is Gemini through Pydantic AI's
+    Google provider with the key from GEMINI_API_KEY alone (that provider would prefer
+    GOOGLE_API_KEY). Any other name is Pydantic AI's: "anthropic:<model>" and
+    "openai:<model>" read ANTHROPIC_API_KEY and OPENAI_API_KEY; "ollama:<model>" reads
+    the base URL (http://host:11434/v1) from OLLAMA_BASE_URL and sends tools without
+    strict schemas, which Ollama doesn't take. A key goes only to its provider's
+    client: never into a message, a result, a recording or a span (ADR 0064)."""
     if isinstance(model, str) and model.startswith(VERTEX):
         client = AsyncAnthropicVertex()
         provider = AnthropicProvider(anthropic_client=client)
         return AnthropicModel(model.removeprefix(VERTEX), provider=provider)
+    if isinstance(model, str) and model.startswith(GEMINI):
+        key = os.environ.get(GEMINI_KEY)
+        if not key:
+            raise UserError(f"set {GEMINI_KEY} to use {model!r}")
+        provider = GoogleProvider(api_key=key)
+        return GoogleModel(model.removeprefix(GEMINI), provider=provider)
     return infer_model(model)
 
 

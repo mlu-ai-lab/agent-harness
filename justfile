@@ -1,5 +1,8 @@
 # Dev commands. Every tool runs through `uv run`, pinned by uv.lock.
 
+# Recipes may pass their arguments on as "$@", keeping a quoted `-k "a or b"` whole.
+set positional-arguments
+
 # The one Postgres image for tests; CI's service container uses the same tag (ADR 0046)
 postgres_image := "postgres:18.1-alpine"
 postgres_port := "54329"
@@ -46,13 +49,15 @@ crash *args:
 verify *args:
     uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive all {{args}}
 
-# Live provider checks: L1, real Claude calls on Vertex AI with Google ADC (ADR 0041), and L2,
-# the pinned model on the Ollama `just ollama` starts (ADR 0056); never in `just check`.
+# Live provider checks: L1, real calls per provider (tests/live/test_providers.py: Claude on
+# Vertex AI with Google ADC, ADR 0041; Claude, GPT and Gemini on API keys, each skipped while
+# its key is unset, ADR 0064), and L2, the pinned model on the Ollama `just ollama` starts
+# (ADR 0056); never in `just check`. `just live -k gemini` runs one provider.
 # Strict tool schemas stay off on Vertex until the project allows structured_outputs; `HARNESS_STRICT_OFF= just live` turns them on (ADR 0042)
 live *args:
     HARNESS_LIVE_MODEL="${HARNESS_LIVE_MODEL:-anthropic-vertex:claude-sonnet-4-6}" HARNESS_STRICT_OFF="${HARNESS_STRICT_OFF-anthropic-vertex}" \
         HARNESS_OLLAMA_MODEL="ollama:{{ollama_model}}" OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:{{ollama_port}}/v1}" \
-        uv run pytest -m live -rxXs {{args}}
+        uv run pytest -m live -rxXs "$@"
 
 # Ollama in Docker with L2's pinned model (ADR 0056); CPU is enough. `just live` finds it
 # at the URL this prints.

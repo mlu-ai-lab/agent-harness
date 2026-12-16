@@ -12,7 +12,7 @@ from genai_prices import calc_price
 from kernel.ports import Usage
 
 # Model-name prefixes whose genai-prices provider has another name.
-PROVIDERS = {"anthropic-vertex": "google"}
+PROVIDERS = {"anthropic-vertex": "google", "google-gla": "google"}
 
 
 def price(model: str, usage: Usage) -> Decimal | None:
