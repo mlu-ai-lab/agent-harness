@@ -70,3 +70,18 @@ def test_starts_ollama_then_runs_just_live_with_its_defaults():
     # HARNESS_STRICT_OFF and HARNESS_LIVE_MODEL keep `just live`'s defaults (ADR 0042)
     assert "HARNESS_STRICT_OFF" not in text
     assert "HARNESS_LIVE_MODEL" not in text
+
+
+def test_skipped_not_failed_until_the_three_variables_exist():
+    _, workflow, _ = load()
+    condition = workflow["jobs"]["live"]["if"]
+    for name in (
+        "GCP_WORKLOAD_IDENTITY_PROVIDER",
+        "GCP_SERVICE_ACCOUNT",
+        "GCP_PROJECT_ID",
+    ):
+        assert f"vars.{name} != ''" in condition
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in (
+        condition
+    )
+    assert not any("exit 1" in s.get("run", "") for s in steps())
