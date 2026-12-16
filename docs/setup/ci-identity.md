@@ -1,6 +1,8 @@
 # CI's Google identity for the nightly live checks
 
-`.github/workflows/nightly.yml` runs `just live` with a Google identity from Workload Identity Federation (CI1, ADR 0058). GitHub gives the job a short-lived OIDC token, Google swaps it for a token of a service account that may only call Vertex AI, and no key file exists anywhere. This page is the Google Cloud side. Someone with IAM admin on the project runs it once.
+This path is optional: the nightly also runs on provider API keys, which need no Google Cloud admin (docs/setup/live-keys.md, ADR 0064). Its `live (vertex)` job is skipped until the three variables below exist.
+
+`.github/workflows/nightly.yml` runs `just live -k vertex` with a Google identity from Workload Identity Federation (CI1, ADR 0058). GitHub gives the job a short-lived OIDC token, Google swaps it for a token of a service account that may only call Vertex AI, and no key file exists anywhere. This page is the Google Cloud side. Someone with IAM admin on the project runs it once.
 
 ## What it creates
 
