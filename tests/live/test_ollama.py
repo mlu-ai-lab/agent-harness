@@ -16,7 +16,7 @@ from agents.messages import Msg, TextPart, ToolCallPart
 from agents.tools import tool
 from kernel.ports import Finished
 from ports.model import PydanticAIModel
-from tests.live.test_vertex import LOOKUP, ask
+from tests.live.test_providers import LOOKUP, ask
 from tests.support import LiveCall, RaisingModel
 
 MODEL = os.environ.get("HARNESS_OLLAMA_MODEL", "")
