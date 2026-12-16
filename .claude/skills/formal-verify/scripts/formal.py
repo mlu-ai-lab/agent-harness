@@ -220,14 +220,16 @@ def sync() -> list[str]:
     """
     changed = stale()
     toml = (MODELS / "checks.toml").read_text()
-    lines = "".join(f'"{name}" = "{_digest(name)}"\n' for name in _load()["coverage"])
-    block = re.compile(r"^\[coverage\]\n(?:\"[^\n]*\n)+", re.MULTILINE)
+    # A blank line between entries: git merges edits to lines that aren't
+    # adjacent, so two branches that change different covered files don't conflict.
+    lines = "\n".join(f'"{name}" = "{_digest(name)}"\n' for name in _load()["coverage"])
+    block = re.compile(r"^\[coverage\]\n(?:\"[^\n]*\n\n?)+", re.MULTILINE)
     if len(block.findall(toml)) != 1:
         sys.exit(
             'checks.toml: expected one [coverage] table of "file" = "sha256" lines'
         )
     (MODELS / "checks.toml").write_text(
-        block.sub(lambda _: "[coverage]\n" + lines, toml)
+        block.sub(lambda _: "[coverage]\n" + lines + "\n", toml)
     )
     return changed
 
