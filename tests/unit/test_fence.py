@@ -21,7 +21,7 @@ from kernel.brain import Pins, SkillPin
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
-from runtimes.langgraph import _backend
+from runtimes.langgraph import _checkpoints, _saver
 from tests.support import ScriptedModel, backends, final, response, stores
 
 BOTH = backends(None)
@@ -324,7 +324,8 @@ async def test_every_checkpoint_save_under_a_stale_fence_raises_and_changes_noth
     config = {"configurable": {"thread_id": THREAD, "checkpoint_ns": ""}}
     checkpoint = empty_checkpoint()
     checkpoint["channel_values"]["value"] = {"kept": "as a blob"}
-    with _backend(tmp_stores.database).saver() as saver:
+    _checkpoints(tmp_stores.database)
+    with _saver(tmp_stores.database) as saver:
         with fenced(current):
             saved = await saver.aput(config, checkpoint, {}, {"value": 1})
             await saver.aput_writes(saved, [("value", "current")], "task-1")

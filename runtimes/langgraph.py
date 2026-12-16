@@ -59,7 +59,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, closing, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
@@ -80,17 +80,10 @@ from langgraph.types import Command, Interrupt, interrupt
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from contract.attempts import AttemptStore
-from contract.fence import ThreadBusy, ThreadLock, fenced
+from contract.fence import ThreadBusy, fenced
 from contract.pinning import Pinner
-from contract.runs import Answer, AnswerStore, CallMarks, SegmentStore, StampLog
-from contract.sqlite import (
-    SQLiteAnswerStore,
-    SQLiteCallMarks,
-    SQLiteSegmentStore,
-    SQLiteStampLog,
-    SQLiteThreadLock,
-    connect,
-)
+from contract.runs import Answer, StampLog
+from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
 from kernel.charges import ChargedFailure, model_failure, model_result
@@ -121,16 +114,15 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.steps import report_settled
-from ports.postgres import (
-    PostgresAnswerStore,
-    PostgresCallMarks,
-    PostgresSegmentStore,
-    PostgresStampLog,
-    PostgresThreadLock,
-    one_at_a_time,
-)
 from ports.postgres import fenced_transaction as postgres_fenced
-from runtimes.wiring import AgentRuntime, HostBase, derived_trace_id, new_trace_id
+from ports.postgres import one_at_a_time
+from runtimes.wiring import (
+    AgentRuntime,
+    Backend,
+    HostBase,
+    derived_trace_id,
+    new_trace_id,
+)
 
 __all__ = ["LangGraphHost", "ThreadBusy"]
 
@@ -153,7 +145,8 @@ class LangGraphHost(HostBase, Host):
     ):
         if database is None:
             raise ValueError("LangGraphHost needs a database: a SQLite file or a URL")
-        self.backend = backend = _backend(database)
+        self.backend = backend = Backend(database)
+        _checkpoints(backend.database)
         super().__init__(
             registry,
             model=model,
@@ -169,14 +162,8 @@ class LangGraphHost(HostBase, Host):
             marks=backend.marks.mark,
         )
         self.database = backend.database
-        # Questions asked in the invocation running each thread (one, by the fence).
-        self.asked: dict[str, dict[str, Interrupt]] = {}
-        # When each delivered answer arrived, by approval id, for that invocation.
-        self.received: dict[str, dict[str, float]] = {}
-        # The run each thread's invocation replays, as its entrypoint read it.
-        self.runs: dict[str, RunInfo] = {}
-        # The segment the invocation running each thread is.
-        self.segment: dict[str, int] = {}
+        # The invocation running each thread (one, by the fence).
+        self.executions: dict[str, _Execution] = {}
 
     async def start(
         self,
@@ -253,7 +240,10 @@ class LangGraphHost(HostBase, Host):
             }
             self.versions.begin(thread_id, run["run_id"])
             return await self._invoke(
-                graph, thread_id, run, self.backend.segments.first(thread_id)
+                graph,
+                thread_id,
+                run,
+                _Execution(segment=self.backend.segments.first(thread_id)),
             )
 
     async def _resume(
@@ -272,24 +262,23 @@ class LangGraphHost(HostBase, Host):
             saved = self.backend.answers.deliver(thread_id, ids, given, time.time())
             resume = {ids[key]: _wire(value) for key, value in given.items()}
             resume |= {ids[key]: answer for key, (answer, _) in saved.items()}
-            self.received[thread_id] = {key: at for key, (_, at) in saved.items()}
-            try:
-                return await self._invoke(
-                    graph,
-                    thread_id,
-                    Command(resume=resume),
-                    self.backend.segments.next(thread_id),
-                )
-            finally:
-                del self.received[thread_id]
+            return await self._invoke(
+                graph,
+                thread_id,
+                Command(resume=resume),
+                _Execution(
+                    segment=self.backend.segments.next(thread_id),
+                    received={key: at for key, (_, at) in saved.items()},
+                ),
+            )
 
     async def _invoke(
-        self, graph: Pregel, thread_id: str, input: object, segment: int
+        self, graph: Pregel, thread_id: str, input: object, execution: _Execution
     ) -> RunStatus:
         """One segment: observers see it start and end with its status."""
         config = _config(thread_id)
-        self.asked[thread_id] = {}
-        self.segment[thread_id] = segment
+        segment = execution.segment
+        self.executions[thread_id] = execution
         self.backend.stamps.paused(thread_id, [])  # until this segment ends in a pause
         try:
             output = await graph.ainvoke(input, config, durability="sync")
@@ -306,11 +295,11 @@ class LangGraphHost(HostBase, Host):
                     run_id=output["run_id"],
                     result=AgentResult.model_validate(output["result"]),
                 )
-            self.observers.run_finished(self.runs[thread_id], status)
+            assert execution.run is not None  # set by the entrypoint, which ran
+            self.observers.run_finished(execution.run, status)
             return status
         finally:
-            del self.asked[thread_id], self.segment[thread_id]
-            self.runs.pop(thread_id, None)
+            del self.executions[thread_id]
             self.traces.pop(thread_id, None)
 
     @contextmanager
@@ -325,7 +314,7 @@ class LangGraphHost(HostBase, Host):
         threads = self.backend.threads
         fence = threads.acquire(thread_id)
         try:
-            with fenced(fence), self.backend.saver() as saver:
+            with fenced(fence), _saver(self.backend.database) as saver:
                 yield self._graph(saver)
         finally:
             threads.release(fence)
@@ -347,14 +336,15 @@ class LangGraphHost(HostBase, Host):
                 agent=start["agent"],
                 context=context,
             )
-            self.runs[scope.thread_id] = run
+            execution = self.executions[scope.thread_id]
+            execution.run = run
             # A run saved before #101 has no trace id: one from its run id.
             self.traces[scope.thread_id] = start.get("trace_id") or derived_trace_id(
                 scope.run_id
             )
             self.observers.run_started(run)  # once per segment, as RUN_STARTED
             self.observers.run_input(run, start["task"], start.get("max_cost_usd"))
-            segment = self.segment[scope.thread_id]
+            segment = execution.segment
             # The run id is saved by now (it is the saved input), so a kill from
             # here on is resumed under the run id this event names (X9).
             self.events.run_started(scope, segment)
@@ -371,7 +361,7 @@ class LangGraphHost(HostBase, Host):
                 # Only this interrupt reaches the thread's state, so it carries
                 # every open question, parallel sub-agents' included (C2).
                 asked = sorted(
-                    self.asked[scope.thread_id].values(),
+                    execution.asked.values(),
                     key=lambda i: _order(_request(i)),
                 )
                 if asked:  # the segment ends in a pause: one interrupt per question
@@ -446,7 +436,8 @@ class _Runtime(AgentRuntime):
         scope = child_scope(self.scope, effect.effect_id)
 
         async def body(attempt: int) -> JsonValue:
-            segment = self.host.segment[scope.thread_id]
+            execution = self.host.executions[scope.thread_id]
+            segment = execution.segment
             try:
                 result = await self.host.agents.run(
                     effect, scope, attempt, segment=segment, context=self.context
@@ -454,7 +445,7 @@ class _Runtime(AgentRuntime):
             except GraphInterrupt:
                 # The step ends this segment suspended. Its own questions are
                 # those asked by its own steps; a pause below it owns none.
-                asked = self.host.asked[scope.thread_id].values()
+                asked = execution.asked.values()
                 own = [
                     _request(i)
                     for i in asked
@@ -473,8 +464,8 @@ class _Runtime(AgentRuntime):
 
     def _ask(self, effect: AskHuman) -> Awaitable[EffectResult]:
         scope = child_scope(self.scope, effect.effect_id)
-        asked = self.host.asked[scope.thread_id]
-        received = self.host.received.get(scope.thread_id, {})
+        execution = self.host.executions[scope.thread_id]
+        asked, received = execution.asked, execution.received
         observers = self.host.observers
 
         async def stamp() -> JsonValue:
@@ -605,46 +596,35 @@ class _RunLog(StampLog, Protocol):
         raise NotImplementedError
 
 
-@dataclass(frozen=True)
-class _Backend:
-    """Where the host keeps its checkpoints and its own tables (ADR 0046)."""
+@dataclass
+class _Execution:
+    """What the invocation running a thread keeps, from `_invoke` to its end."""
 
-    database: Path | str  # the SQLite file, or the Postgres URL
-    stamps: _RunLog
-    segments: SegmentStore
-    answers: AnswerStore
-    marks: CallMarks
-    threads: ThreadLock
-    saver: Callable[[], AbstractContextManager[BaseCheckpointSaver]]
+    segment: int
+    # When each answer delivered to this invocation arrived, by approval id.
+    received: dict[str, float] = field(default_factory=dict)
+    # The questions asked in this invocation, by interrupt id.
+    asked: dict[str, Interrupt] = field(default_factory=dict)
+    # The run this invocation replays, as its entrypoint read it.
+    run: RunInfo | None = None
 
 
-def _backend(database: Path | str) -> _Backend:
-    """A `postgresql://` URL is a Postgres database; anything else a SQLite file."""
-    if isinstance(database, str) and database.startswith("postgresql://"):
-        url = database
-        # Checkpoint migrations, one process at a time: two first opens of a
-        # schema would race to create its tables.
-        with one_at_a_time(url, "langgraph checkpoints"), _postgres_saver(url) as saver:
+def _checkpoints(database: Path | str) -> None:
+    """Create LangGraph's checkpoint tables before the first save. On Postgres,
+    one process at a time: two first opens of a schema would race to create them."""
+    if isinstance(database, str):
+        with (
+            one_at_a_time(database, "langgraph checkpoints"),
+            _postgres_saver(database) as saver,
+        ):
             saver.setup()
-        return _Backend(
-            database=url,
-            stamps=PostgresStampLog(url),
-            segments=PostgresSegmentStore(url),
-            answers=PostgresAnswerStore(url),
-            marks=PostgresCallMarks(url),
-            threads=PostgresThreadLock(url),
-            saver=lambda: _postgres_saver(url),
-        )
-    path = Path(database).resolve()  # one lock folder per file
-    return _Backend(
-        database=path,
-        stamps=SQLiteStampLog(path),
-        segments=SQLiteSegmentStore(path),
-        answers=SQLiteAnswerStore(path),
-        marks=SQLiteCallMarks(path),
-        threads=SQLiteThreadLock(path),
-        saver=lambda: _sqlite_saver(path),
-    )
+
+
+def _saver(database: Path | str) -> AbstractContextManager[BaseCheckpointSaver]:
+    """LangGraph's saver on the host's database, for one execution."""
+    if isinstance(database, str):
+        return _postgres_saver(database)
+    return _sqlite_saver(database)
 
 
 @contextmanager

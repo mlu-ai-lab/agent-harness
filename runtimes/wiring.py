@@ -12,7 +12,9 @@ import secrets
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
+from functools import cached_property
 from hashlib import sha256
+from pathlib import Path
 
 from pydantic import JsonValue, ValidationError
 
@@ -20,6 +22,19 @@ from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner, PinStore
 from contract.runs import Stamped, StampLog
+from contract.sqlite import (
+    SQLiteAnswerStore,
+    SQLiteApprovalStore,
+    SQLiteAttemptStore,
+    SQLiteCallMarks,
+    SQLiteLedgerStore,
+    SQLiteOutboxStore,
+    SQLitePinStore,
+    SQLiteRecordingStore,
+    SQLiteSegmentStore,
+    SQLiteStampLog,
+    SQLiteThreadLock,
+)
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins, servers
 from kernel.context import CredentialResolver, RunContext
@@ -29,6 +44,78 @@ from kernel.observer import AgentSpan, Observer, Observers
 from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
 from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
 from kernel.version import Started, VersionChanged, VersionStamp, resumed
+from ports.postgres import (
+    PostgresAnswerStore,
+    PostgresApprovalStore,
+    PostgresAttemptStore,
+    PostgresCallMarks,
+    PostgresLedgerStore,
+    PostgresOutboxStore,
+    PostgresPinStore,
+    PostgresRecordingStore,
+    PostgresSegmentStore,
+    PostgresStampLog,
+    PostgresThreadLock,
+)
+
+
+class Backend:
+    """Every store of one database (ADR 0046): a `postgresql://` URL is a
+    Postgres database, anything else a SQLite file. Each store is opened when
+    first used, so a host creates only the tables it uses."""
+
+    def __init__(self, database: Path | str):
+        url = isinstance(database, str) and database.startswith("postgresql://")
+        # One lock folder per SQLite file, however its path was written.
+        self.database: Path | str = database if url else Path(database).resolve()
+
+    def _open[S, P](self, sqlite: Callable[[Path], S], postgres: Callable[[str], P]):
+        database = self.database
+        return postgres(database) if isinstance(database, str) else sqlite(database)
+
+    @cached_property
+    def ledger(self):
+        return self._open(SQLiteLedgerStore, PostgresLedgerStore)
+
+    @cached_property
+    def approvals(self):
+        return self._open(SQLiteApprovalStore, PostgresApprovalStore)
+
+    @cached_property
+    def pins(self):
+        return self._open(SQLitePinStore, PostgresPinStore)
+
+    @cached_property
+    def attempts(self):
+        return self._open(SQLiteAttemptStore, PostgresAttemptStore)
+
+    @cached_property
+    def outbox(self):
+        return self._open(SQLiteOutboxStore, PostgresOutboxStore)
+
+    @cached_property
+    def recordings(self):
+        return self._open(SQLiteRecordingStore, PostgresRecordingStore)
+
+    @cached_property
+    def stamps(self):
+        return self._open(SQLiteStampLog, PostgresStampLog)
+
+    @cached_property
+    def segments(self):
+        return self._open(SQLiteSegmentStore, PostgresSegmentStore)
+
+    @cached_property
+    def answers(self):
+        return self._open(SQLiteAnswerStore, PostgresAnswerStore)
+
+    @cached_property
+    def marks(self):
+        return self._open(SQLiteCallMarks, PostgresCallMarks)
+
+    @cached_property
+    def threads(self):
+        return self._open(SQLiteThreadLock, PostgresThreadLock)
 
 
 class MemoryStamps(StampLog):
