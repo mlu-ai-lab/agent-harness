@@ -30,7 +30,15 @@ from kernel.steps import AgentStep, ToolStep
 from kernel.subagents import Delegation, shares
 from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
-from tests.support import ScriptBrain, ScriptedModel, Tools, call, response, spec
+from tests.support import (
+    ScriptBrain,
+    ScriptedModel,
+    Tools,
+    call,
+    response,
+    run_scope,
+    spec,
+)
 
 
 def delegate(effect_id, agent, task="task"):
@@ -357,7 +365,7 @@ async def test_batch_rejects_human_answers_that_miss_or_repeat_an_id(ids):
 
     request = ApprovalRequest(
         approval_id="a",
-        scope=scope(()),
+        scope=run_scope(),
         target_call_id="c",
         tool="echo",
         args={},
@@ -474,10 +482,6 @@ async def test_a_stopped_child_lists_only_its_own_subtree(tmp_path):
     ]
 
 
-def scope(path, run="r"):
-    return RunScope(thread_id="t", run_id=run, path=path)
-
-
 def test_ledger_lists_entries_under_a_path_by_exact_prefix(tmp_path):
     store = SQLiteLedgerStore(tmp_path / "h.sqlite")
 
@@ -486,25 +490,25 @@ def test_ledger_lists_entries_under_a_path_by_exact_prefix(tmp_path):
         store.record(idempotency_key(at), at, tool)  # recording twice is harmless
         store.start(idempotency_key(at))
 
-    inside = scope(("agent:0.1", "agent:0.0", "tool:0.0"))
+    inside = run_scope("agent:0.1", "agent:0.0", "tool:0.0")
     claim(inside, "commit")
     for other in [
-        scope(("agent:0.10", "tool:0.0")),  # a string prefix, not a path prefix
-        scope(("agent:0.1", "tool:0.0"), run="r2"),  # another run
+        run_scope("agent:0.10", "tool:0.0"),  # a string prefix, not a path prefix
+        run_scope("agent:0.1", "tool:0.0", run="r2"),  # another run
     ]:
         claim(other, "commit")
     store.start("unindexed")  # claimed without a scope: never listed
     # Recorded, then the process died before the claim: nothing ran, nothing listed.
-    lost = scope(("agent:0.1", "tool:9.0"))
+    lost = run_scope("agent:0.1", "tool:9.0")
     store.record(idempotency_key(lost), lost, "commit")
-    cleared = scope(("agent:0.1", "tool:8.0"))  # retryable, nothing sent: cleared
+    cleared = run_scope("agent:0.1", "tool:8.0")  # retryable, nothing sent: cleared
     claim(cleared, "commit")
     store.clear(idempotency_key(cleared))
-    done = scope(("agent:0.1", "tool:1.0"))
+    done = run_scope("agent:0.1", "tool:1.0")
     claim(done, "send")
     result = EffectResult(effect_id="tool:1.0", value="ok")
     store.finish(idempotency_key(done), result)
-    assert store.under(scope(("agent:0.1",))) == [
+    assert store.under(run_scope("agent:0.1")) == [
         LedgerRecord(
             path=inside.path, tool="commit", entry=LedgerEntry(status="started")
         ),
@@ -512,7 +516,7 @@ def test_ledger_lists_entries_under_a_path_by_exact_prefix(tmp_path):
             path=done.path, tool="send", entry=LedgerEntry(status="done", result=result)
         ),
     ]
-    assert len(store.under(scope(()))) == 3
+    assert len(store.under(run_scope())) == 3
 
 
 async def test_ledger_extension_keeps_the_c1_key_and_classifies_side_effects(tmp_path):
@@ -535,10 +539,10 @@ async def test_ledger_extension_keeps_the_c1_key_and_classifies_side_effects(tmp
         "tool:3.0": ToolFailure("invalid_args", "bad"),
     }
     for effect_id, outcome in cases.items():
-        at = scope(("agent:0.0", effect_id))
+        at = run_scope("agent:0.0", effect_id)
         await tool(outcome).run(call(effect_id=effect_id), at, spec(risk="write"), 1)
         assert store.get(idempotency_key(at)) is not None  # key encoding unchanged
-    assert extension.side_effects(scope(("agent:0.0",))) == [
+    assert extension.side_effects(run_scope("agent:0.0")) == [
         SideEffect(path=("agent:0.0", "tool:0.0"), tool="echo", status="done"),
         SideEffect(
             path=("agent:0.0", "tool:1.0"), tool="echo", status="unknown_outcome"
@@ -924,7 +928,7 @@ class KeyOnlyStore:
 async def test_a_store_without_an_index_still_guards_calls_but_cannot_list(tmp_path):
     store = SQLiteLedgerStore(tmp_path / "h.sqlite")
     extension = LedgerExtension(KeyOnlyStore(store))
-    at = scope(("agent:0.0", "tool:0.0"))
+    at = run_scope("agent:0.0", "tool:0.0")
     tools = Tools("sent")
     step = ToolStep(tools, [extension])
     for _ in range(2):  # the replay returns the stored result
@@ -932,6 +936,6 @@ async def test_a_store_without_an_index_still_guards_calls_but_cannot_list(tmp_p
         assert result.value == "sent"
     assert len(tools.calls) == 1
     assert store.get(idempotency_key(at)).status == "done"
-    assert store.under(scope(())) == []  # nothing was recorded for it
+    assert store.under(run_scope()) == []  # nothing was recorded for it
     with pytest.raises(FailClosed):  # never an empty list that reads "nothing ran"
-        extension.side_effects(scope(("agent:0.0",)))
+        extension.side_effects(run_scope("agent:0.0"))

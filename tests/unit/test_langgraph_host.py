@@ -17,16 +17,14 @@ from collections import Counter
 
 import pytest
 
-from contract.approvals import ApprovalsExtension
-from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore
-from kernel.agent import Registry, make_agent
+from contract.sqlite import SQLiteAttemptStore
 from kernel.batch import BrainError
 from kernel.brain import Pins
 from kernel.effects import CallLLM, ModelFailure, RunAgent
 from kernel.ports import Finished, Paused
-from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost, ThreadBusy
 from runtimes.plain import PlainHost
+from tests.harness import approval_host
 from tests.support import (
     ROOT,
     AutoHuman,
@@ -41,26 +39,9 @@ from tests.support import (
     response,
     run_module,
     spec,
-    stores,
 )
 
 GATED = spec(requires_approval=True)
-
-
-def make_host(tmp_path, brains, *, runtime=LangGraphHost, **options):
-    db = stores(tmp_path).database
-    extensions = options.pop(
-        "extensions", [ApprovalsExtension(SQLiteApprovalStore(db))]
-    )
-    agents = [make_agent(b, extensions=extensions) for b in brains]
-    options.setdefault("model", ScriptedModel({}))
-    options.setdefault("tools", Tools())
-    return runtime(
-        Registry(agents={a.brain.name: a for a in agents}, run_step_budget=50),
-        validator=JsonSchemaValidator(),
-        database=db,
-        **options,
-    )
 
 
 # Running and finishing.
@@ -88,7 +69,7 @@ async def test_a_run_gives_the_same_result_and_calls_as_plain_host(tmp_path):
         (tmp_path / folder).mkdir()
         model, tools = ScriptedModel(script), Tools()
         human = AutoHuman() if runtime is PlainHost else None
-        status = await make_host(
+        status = await approval_host(
             tmp_path / folder,
             brains(),
             runtime=runtime,
@@ -127,7 +108,7 @@ async def test_each_step_counts_its_attempt_first_and_pin_and_version_are_steps(
     brain = ScriptBrain(
         [[CallLLM(effect_id="llm:0", messages=[])], [call()]], tools=[GATED]
     )
-    h = make_host(
+    h = approval_host(
         tmp_path,
         [brain],
         model=Model({("llm:0",): response("x")}),
@@ -154,7 +135,7 @@ async def test_each_step_counts_its_attempt_first_and_pin_and_version_are_steps(
 
 async def test_no_langgraph_retry_after_an_unexpected_model_error(tmp_path):
     model = ScriptedModel({("llm:0",): ConnectionError("reset")})
-    h = make_host(
+    h = approval_host(
         tmp_path,
         [ScriptBrain([[CallLLM(effect_id="llm:0", messages=[])]])],
         model=model,
@@ -166,7 +147,7 @@ async def test_no_langgraph_retry_after_an_unexpected_model_error(tmp_path):
 
 async def test_a_model_failure_fails_the_agent_without_a_retry(tmp_path):
     model = ScriptedModel({("llm:0",): ModelFailure("retryable", "exhausted")})
-    h = make_host(
+    h = approval_host(
         tmp_path,
         [ScriptBrain([[CallLLM(effect_id="llm:0", messages=[])]])],
         model=model,
@@ -186,7 +167,7 @@ async def test_a_run_that_raised_is_over_and_a_new_start_runs(tmp_path):
                 raise BrainError("bug")
             return super().decide(state)
 
-    h = make_host(tmp_path, [FailsOnce()])
+    h = approval_host(tmp_path, [FailsOnce()])
     with pytest.raises(BrainError):
         await h.start("t", "test", "one")
     with pytest.raises(RuntimeError, match="no run to resume"):
@@ -210,7 +191,7 @@ async def test_one_pause_carries_the_parents_and_its_childs_questions(tmp_path):
     )
     child = ScriptBrain([[call()]], name="child", tools=[GATED])
     tools = Tools()
-    h = make_host(tmp_path, [parent, child], tools=tools)
+    h = approval_host(tmp_path, [parent, child], tools=tools)
     paused = await h.start("t", "test", "task")
     assert [r.approval_id for r in paused.requests] == [
         "agent:0.0/tool:0.0/ask:0",
@@ -222,7 +203,7 @@ async def test_one_pause_carries_the_parents_and_its_childs_questions(tmp_path):
 
 async def test_a_coerced_answer_is_not_a_decision_and_is_asked_again(tmp_path):
     tools = Tools()
-    h = make_host(tmp_path, [ScriptBrain([[call()]], tools=[GATED])], tools=tools)
+    h = approval_host(tmp_path, [ScriptBrain([[call()]], tools=[GATED])], tools=tools)
     paused = await h.start("t", "test", "task")
     [request] = paused.requests
     loose = approve(request).model_dump() | {"approved": "yes"}
@@ -234,7 +215,7 @@ async def test_a_coerced_answer_is_not_a_decision_and_is_asked_again(tmp_path):
 
 async def test_a_denial_reaches_the_brain_and_the_tool_never_runs(tmp_path):
     tools, brain = Tools(), ScriptBrain([[call()]], tools=[GATED])
-    h = make_host(tmp_path, [brain], tools=tools)
+    h = approval_host(tmp_path, [brain], tools=tools)
     [request] = (await h.start("t", "test", "task")).requests
     done = await h.resume(
         "t", {request.approval_id: approve(request, approved=False, message="no")}
@@ -245,14 +226,14 @@ async def test_a_denial_reaches_the_brain_and_the_tool_never_runs(tmp_path):
 
 
 async def test_answers_for_ids_that_are_not_open_are_ignored(tmp_path):
-    h = make_host(tmp_path, [ScriptBrain([[call()]], tools=[GATED])])
+    h = approval_host(tmp_path, [ScriptBrain([[call()]], tools=[GATED])])
     paused = await h.start("t", "test", "task")
     again = await h.resume("t", {"tool:9.9/ask:0": approve(paused.requests[0])})
     assert isinstance(again, Paused) and again.requests == paused.requests
 
 
 async def test_resume_needs_an_unfinished_run(tmp_path):
-    h = make_host(tmp_path, [ScriptBrain()])
+    h = approval_host(tmp_path, [ScriptBrain()])
     with pytest.raises(RuntimeError):
         await h.resume("t", {})
     first = await h.start("t", "test", "task")
@@ -282,14 +263,16 @@ async def test_a_second_call_on_a_running_thread_is_refused_and_never_overlaps(
             live[thread] -= 1
             return "ok"
 
-    h = make_host(tmp_path, [ScriptBrain([[call()]], tools=[spec()])], tools=Blocking())
+    h = approval_host(
+        tmp_path, [ScriptBrain([[call()]], tools=[spec()])], tools=Blocking()
+    )
     first = asyncio.create_task(h.start("t", "test", "task"))
     await entered.wait()
     with pytest.raises(ThreadBusy):
         await h.start("t", "test", "task")
     with pytest.raises(ThreadBusy):
         await h.resume("t", {})
-    other = make_host(
+    other = approval_host(
         tmp_path, [ScriptBrain([[call()]], tools=[spec()])], tools=Blocking()
     )
     assert isinstance(
@@ -316,7 +299,7 @@ async def test_a_cancelled_caller_keeps_the_thread_until_its_steps_stop(tmp_path
             return "ok"
 
     brain = ScriptBrain([[call()]], tools=[spec()])
-    h = make_host(tmp_path, [brain], tools=InThread())
+    h = approval_host(tmp_path, [brain], tools=InThread())
     first = asyncio.create_task(h.start("t", "test", "task"))
     await asyncio.to_thread(entered.wait, 30)
     first.cancel()

@@ -2,8 +2,7 @@
 
 import pytest
 
-from contract.approvals import ApprovalsExtension
-from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore
+from contract.sqlite import SQLiteAttemptStore
 from kernel.agent import Registry, make_agent
 from kernel.context import RunContext
 from kernel.effects import CallLLM, Decision, ModelFailure, RunAgent, ToolFailure
@@ -12,6 +11,7 @@ from ports.jsonschema import JsonSchemaValidator
 from ports.recording_observer import RecordingObserver
 from runtimes.langgraph import LangGraphHost
 from runtimes.plain import PlainHost
+from tests.harness import approval_host
 from tests.support import (
     USAGE,
     AutoHuman,
@@ -29,19 +29,16 @@ RUNTIMES = [PlainHost, LangGraphHost]
 
 
 def make_host(tmp_path, brains, *, runtime, observers, **options):
-    db = stores(tmp_path).database
-    extensions = [ApprovalsExtension(SQLiteApprovalStore(db))]
-    agents = [make_agent(b, extensions=extensions) for b in brains]
     options.setdefault("model", ScriptedModel({("llm:0",): response("hi")}))
-    options.setdefault("tools", Tools())
     if runtime is PlainHost:
         options.setdefault("human", AutoHuman())
-    return runtime(
-        Registry(agents={a.brain.name: a for a in agents}, run_step_budget=50),
-        validator=JsonSchemaValidator(),
-        attempts=SQLiteAttemptStore(db),
-        database=db,
+    attempts = SQLiteAttemptStore(stores(tmp_path).database)
+    return approval_host(
+        tmp_path,
+        brains,
+        runtime=runtime,
         observers=observers,
+        attempts=attempts,
         **options,
     )
 

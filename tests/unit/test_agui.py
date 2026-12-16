@@ -12,7 +12,7 @@ from kernel.effects import AgentResult, ApprovalRequest, EffectResult, RunAgent
 from kernel.events import Events
 from kernel.ids import RunScope
 from ports.agui import AgUiSink, decision_from_resume, to_interrupt
-from tests.support import EVENT, check_stream
+from tests.support import EVENT, check_stream, run_scope
 
 
 def request(path=("agent:0.1", "tool:0.0"), **changes):
@@ -110,16 +110,12 @@ def stream(tmp_path):
     return Events(AgUiSink(outbox)), outbox
 
 
-def scope(*path):
-    return RunScope(thread_id="t", run_id="r", path=path)
-
-
 def test_every_fact_maps_to_a_valid_ag_ui_event_with_lined_up_ids(tmp_path):
     events, outbox = stream(tmp_path)
     child = RunAgent(effect_id="agent:0.0", agent="fixer", task="pause it")
-    events.run_started(scope(), 0)
-    events.announce(scope(), ("agent:0.0",), None, "delegate_fixer", {"task": "x"})
-    events.subagent_started(scope("agent:0.0"), child, 0)
+    events.run_started(run_scope(), 0)
+    events.announce(run_scope(), ("agent:0.0",), None, "delegate_fixer", {"task": "x"})
+    events.subagent_started(run_scope("agent:0.0"), child, 0)
     pins = Pins(
         skills={
             "funnel": SkillPin(
@@ -127,28 +123,30 @@ def test_every_fact_maps_to_a_valid_ag_ui_event_with_lined_up_ids(tmp_path):
             )
         }
     )
-    events.pinned(scope("agent:0.0", "pin"), pins)
+    events.pinned(run_scope("agent:0.0", "pin"), pins)
     events.announce(
-        scope("agent:0.0", "llm:0"),
+        run_scope("agent:0.0", "llm:0"),
         ("agent:0.0", "tool:0.0"),
         "call_0",
         "pause",
         {"campaign": "spring"},
     )
-    events.subagent_suspended(scope("agent:0.0"), 0, ["agent:0.0/tool:0.0/ask:0"])
-    events.run_paused(scope(), 0, [request(path=("agent:0.0", "tool:0.0"))])
-    events.run_started(scope(), 1)
-    events.subagent_started(scope("agent:0.0"), child, 1)
+    events.subagent_suspended(run_scope("agent:0.0"), 0, ["agent:0.0/tool:0.0/ask:0"])
+    events.run_paused(run_scope(), 0, [request(path=("agent:0.0", "tool:0.0"))])
+    events.run_started(run_scope(), 1)
+    events.subagent_started(run_scope("agent:0.0"), child, 1)
     ok = EffectResult(effect_id="tool:0.0", value={"paused": True})
     events.result(
-        scope("agent:0.0", "tool:0.0"), ("agent:0.0", "tool:0.0"), "call_0", ok
+        run_scope("agent:0.0", "tool:0.0"), ("agent:0.0", "tool:0.0"), "call_0", ok
     )
     done = AgentResult(status="done", answer="paused", steps=2)
     events.subagent_ended(
-        scope("agent:0.0"),
+        run_scope("agent:0.0"),
         EffectResult(effect_id="agent:0.0", value=done.model_dump(mode="json")),
     )
-    events.run_finished(scope(), 1, AgentResult(status="done", answer="ok", steps=3))
+    events.run_finished(
+        run_scope(), 1, AgentResult(status="done", answer="ok", steps=3)
+    )
     stored = outbox.read()
     for event in stored:
         EVENT.validate_python(event)
@@ -180,7 +178,7 @@ def test_a_stopped_child_is_a_sub_agent_error_and_its_call_gets_the_error(tmp_pa
     events, outbox = stream(tmp_path)
     stopped = AgentResult(status="stopped", answer=None, steps=1, error="budget")
     events.subagent_ended(
-        scope("agent:0.0"),
+        run_scope("agent:0.0"),
         EffectResult(
             effect_id="agent:0.0",
             value=stopped.model_dump(mode="json"),
@@ -199,4 +197,4 @@ def test_a_stopped_child_is_a_sub_agent_error_and_its_call_gets_the_error(tmp_pa
 
 
 def test_without_a_sink_events_are_dropped():
-    Events(None).run_started(scope(), 0)  # nothing to write to, nothing raised
+    Events(None).run_started(run_scope(), 0)  # nothing to write to, nothing raised
