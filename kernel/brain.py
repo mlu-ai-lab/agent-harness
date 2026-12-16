@@ -31,7 +31,7 @@ class Brain(Protocol[S]):
     delegates: Mapping[str, str]
     upgrades: Mapping[int, Callable[[dict], dict]]
     # Optional, like `prompt_hash`: the MCP servers this brain uses, by name (P3).
-    # Read with getattr(brain, "mcp", ()).
+    # Read with servers(brain).
 
     def start(self, task: str, pins: Pins) -> S:
         raise NotImplementedError
@@ -41,3 +41,8 @@ class Brain(Protocol[S]):
 
     def fold(self, state: S, effects: list[Effect], results: list[EffectResult]) -> S:
         raise NotImplementedError
+
+
+def servers(brain: Brain) -> tuple[str, ...]:
+    """The MCP servers `brain` names (P3): its optional `mcp`, or none."""
+    return tuple(getattr(brain, "mcp", ()))

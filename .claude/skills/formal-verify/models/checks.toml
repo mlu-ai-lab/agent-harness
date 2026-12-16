@@ -17,7 +17,7 @@
 
 "contract/sqlite.py" = "703676f75f1fc63ceac5edc6fdf0219b840d668b4099e55878b8579b2851139b"
 
-"kernel/agent.py" = "73a480eb2208d14cff1670f2d8199ed3a88b4ba2988e19de0bb65d55f6e56d4d"
+"kernel/agent.py" = "566e6925452fa5b85ae81eba507f01b3e00eefcb3727ecb2c0d18ff487aff229"
 
 "kernel/subagents.py" = "37b87d4931c35498b1b2a49a3b2a7eacb4b6cdd2c7ae0b3daf937e95e8f49d93"
 
@@ -35,7 +35,7 @@
 
 "kernel/charges.py" = "a0613d9380b00d7c870372f5fa5c6a4150287326e7f8a0af92840af63f337264"
 
-"runtimes/wiring.py" = "86e24af762bd216a162eb9a67f5669497903a0b91781cb42efcbb80b3d3aedac"
+"runtimes/wiring.py" = "429dfba0176b9c5e4b08c8730f5ead78fd5e6bf46132f7c1ade5cff966ce1bd9"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]

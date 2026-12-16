@@ -19,7 +19,7 @@ from typing import Literal
 from pydantic import BaseModel, JsonValue
 
 from kernel.agent import Agent, load_state
-from kernel.brain import Pins
+from kernel.brain import Pins, servers
 
 
 class ToolPolicy(BaseModel):
@@ -110,7 +110,14 @@ def resumed(
     in the first stamp's version, whatever was accepted since, so a state version
     with no `upgrades` path from it raises `VersionChanged` even when accepted
     (K8); any other change from the latest stamp raises it unless `accept`.
+    So does a change to the agent's MCP servers, even when accepted: adding or
+    removing its pin step can move saved task positions (ADR 0059).
     """
+    pinned, named = sorted((pins or Pins()).mcp), sorted(set(servers(agent.brain)))
+    if pinned != named:
+        old: list[JsonValue] = list(pinned)
+        new: list[JsonValue] = list(named)
+        raise VersionChanged({"mcp": (old, new)})
     recorded, stored = stamps[-1], stamps[0].state_version
     current = stamp(agent, pins or Pins()).model_copy(
         update={"prompt_hash": recorded.prompt_hash, "skills": recorded.skills}

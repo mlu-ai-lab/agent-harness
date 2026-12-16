@@ -283,3 +283,27 @@ async def test_a_server_tool_named_final_answer_never_ends_a_run(tmp_path):
     ledger = LedgerExtension(SQLiteLedgerStore(tmp_path / "ledger.sqlite"))
     with pytest.raises(FailClosed, match="final_answer"):
         await run_pinned(tmp_path, brain, writes("final_answer"), [ledger])
+
+
+def test_a_server_tool_named_like_a_delegate_fails_at_build(tmp_path, fake_mcp_server):
+    """The build-time check reserves what the pin step does (`reserved_names`):
+    a custom brain's delegate names too, even with no tool spec of their own."""
+    from tests.support import ScriptBrain
+
+    class Lead(ScriptBrain):
+        mcp = ("fake",)
+
+    fake_mcp_server.set_tools([mcp_tool("ask_helper")])
+    lead = Lead(name="lead", delegates={"ask_helper": "helper"})
+    ledger = LedgerExtension(SQLiteLedgerStore(tmp_path / "ledger.sqlite"))
+    agents = [
+        make_agent(lead, extensions=[ledger]),
+        make_agent(ScriptBrain(name="helper"), extensions=[ledger]),
+    ]
+    with pytest.raises(FailClosed, match="ask_helper"):
+        Harness(
+            agents,
+            model=ScriptedModel({}),
+            home=tmp_path / "home",
+            mcp=[fake_mcp_server.stdio()],
+        )
