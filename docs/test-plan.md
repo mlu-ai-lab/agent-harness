@@ -166,14 +166,14 @@ Tests import the public interface agreed in each milestone's grilling session: `
 
 | ID | Test |
 |---|---|
-| L1 | One real call per configured provider through `PydanticAIModel`: text, a tool call, `Usage` with a cost, and a thinking round trip (the signed thinking part sent back on the next call is accepted). Starts with Claude on Vertex AI, using Google Application Default Credentials and no key file: `just live` on Mi's machine, and nightly in CI from M1b with a Google identity through Workload Identity Federation (CI1). The same run then replays from its recording with zero live calls (M1a done) |
+| L1 | One real call per configured provider through `PydanticAIModel`: text, a tool call, `Usage` with a cost, and a thinking round trip (the signed thinking part sent back on the next call is accepted). Providers: Claude on Vertex AI (Google Application Default Credentials, no key file), and Gemini, Claude and GPT on API keys, each skipped while its key is unset (ADR 0064): `just live` on Mi's machine, and nightly in CI from M1b (CI1). The same run then replays from its recording with zero live calls (M1a done) |
 | L2 | (M1b) Ollama, built by config only (#54): through `PydanticAIModel("ollama:<model>")` against a local Ollama with a small, pinned tool-calling model: text, a tool call, `Usage` with tokens and `cost_usd` `None`; the run replays from its recording with zero live calls |
 
 ### CI checks (M1b)
 
 | ID | Check |
 |---|---|
-| CI1 | `.github/workflows/nightly.yml` runs `just live` (L1 on Vertex, L2 on Ollama in Docker) every night and on manual dispatch, with a Google identity from Workload Identity Federation: no key file in the repo or in GitHub secrets. Done when one manual run is green and linked in the PR (#55) |
+| CI1 | `.github/workflows/nightly.yml` runs `just live` every night and on manual dispatch: each provider's live checks run when its key is a repository secret (L2 on Ollama in Docker with Gemini), skipping the rest, and Vertex runs once its Workload Identity Federation variables exist, with no key file. Done when one run is green on a key (#55, ADR 0064) |
 
 ### M1a owning areas
 
