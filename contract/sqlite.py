@@ -24,13 +24,25 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
+from contract.rows import (
+    answer_rows,
+    json_text,
+    ledger_entry,
+    ledger_records,
+    recorded_decision,
+    recorded_run,
+    recording,
+    scope_key,
+    stamp_path,
+    stamped,
+    still_open,
+)
 from contract.runs import (
     AnswerStore,
     CallMarks,
     SegmentStore,
     Stamped,
     StampLog,
-    typed,
 )
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
@@ -119,14 +131,6 @@ def connect(path: Path) -> sqlite3.Connection:
             time.sleep(0.01)
 
 
-def _scope_key(scope: RunScope) -> tuple[str, str, str]:
-    return (
-        scope.thread_id,
-        scope.run_id,
-        json.dumps(list(scope.path), ensure_ascii=False),
-    )
-
-
 class SQLiteApprovalStore(_Store, ApprovalStore):
     """One decision per run scope; the first one recorded is kept and never rewritten.
 
@@ -148,7 +152,7 @@ class SQLiteApprovalStore(_Store, ApprovalStore):
             row = db.execute(
                 "SELECT args_hash, approved, approver, message FROM approvals"
                 " WHERE thread_id=? AND run_id=? AND path=?",
-                _scope_key(scope),
+                scope_key(scope),
             ).fetchone()
         if row is None:
             return None
@@ -161,7 +165,7 @@ class SQLiteApprovalStore(_Store, ApprovalStore):
             db.execute(
                 "INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
-                    *_scope_key(scope),
+                    *scope_key(scope),
                     decision.args_hash,
                     int(decision.approved),
                     decision.approver,
@@ -182,7 +186,7 @@ class SQLitePinStore(_Store, PinStore):
         with self._db() as db:
             row = db.execute(
                 "SELECT pins FROM pins WHERE thread_id=? AND run_id=? AND path=?",
-                _scope_key(scope),
+                scope_key(scope),
             ).fetchone()
         return None if row is None else Pins.model_validate_json(row[0])
 
@@ -190,7 +194,7 @@ class SQLitePinStore(_Store, PinStore):
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO pins VALUES (?, ?, ?, ?)",
-                (*_scope_key(scope), pins.model_dump_json()),
+                (*scope_key(scope), pins.model_dump_json()),
             )
 
 
@@ -259,7 +263,7 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
             row = db.execute(
                 "SELECT status, result FROM ledger WHERE key=?", (key,)
             ).fetchone()
-        return None if row is None else _entry(*row)
+        return None if row is None else ledger_entry(*row)
 
     def start(self, key: str) -> None:
         with self._fenced() as db:
@@ -283,7 +287,7 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO ledger_scopes VALUES (?, ?, ?, ?, ?)",
-                (key, *_scope_key(scope), tool),
+                (key, *scope_key(scope), tool),
             )
 
     def under(self, scope: RunScope) -> list[LedgerRecord]:
@@ -293,21 +297,7 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
                 " JOIN ledger l ON l.key = s.key WHERE s.thread_id=? AND s.run_id=?",
                 (scope.thread_id, scope.run_id),
             ).fetchall()
-        records = []
-        for path, tool, status, result in rows:
-            entry_path = tuple(json.loads(path))
-            # A path prefix, element by element: agent:0.1 never matches agent:0.10.
-            if entry_path[: len(scope.path)] != scope.path:
-                continue
-            records.append(
-                LedgerRecord(path=entry_path, tool=tool, entry=_entry(status, result))
-            )
-        return sorted(records, key=lambda record: record.path)
-
-
-def _entry(status: str, result: str | None) -> LedgerEntry:
-    parsed = None if result is None else EffectResult.model_validate_json(result)
-    return LedgerEntry.model_validate({"status": status, "result": parsed})
+        return ledger_records(rows, scope)
 
 
 class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
@@ -344,11 +334,11 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
             db.execute(
                 "INSERT OR IGNORE INTO recordings VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
-                    *_scope_key(scope),
+                    *scope_key(scope),
                     recording.attempt,
                     recording.kind,
                     recording.request_hash,
-                    _json(recording.result),
+                    json_text(recording.result),
                 ),
             )
 
@@ -359,18 +349,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
                 " FROM recordings WHERE run_id=? ORDER BY thread_id, path, attempt",
                 (run_id,),
             ).fetchall()
-        return [
-            Recording(
-                thread_id=thread_id,
-                run_id=run_id,
-                path=tuple(json.loads(path)),
-                attempt=attempt,
-                kind=kind,
-                request_hash=request_hash,
-                result=json.loads(result),
-            )
-            for thread_id, path, attempt, kind, request_hash, result in rows
-        ]
+        return [recording(run_id, row) for row in rows]
 
     def begin(self, run: RecordedRun) -> None:
         with self._fenced() as db:
@@ -386,16 +365,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
                 " WHERE run_id=?",
                 (run_id,),
             ).fetchone()
-        if row is None:
-            return None
-        thread_id, agent, task, max_cost_usd = row
-        return RecordedRun(
-            thread_id=thread_id,
-            run_id=run_id,
-            agent=agent,
-            task=task,
-            max_cost_usd=max_cost_usd,
-        )
+        return None if row is None else recorded_run(run_id, row)
 
     def decide(self, decided: RecordedDecision) -> None:
         scope = RunScope(
@@ -406,7 +376,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
             db.execute(
                 "INSERT OR IGNORE INTO recorded_asks VALUES (?, ?, ?, ?, ?, ?)",
                 (
-                    *_scope_key(scope),
+                    *scope_key(scope),
                     decided.approval_id,
                     decided.args_hash,
                     None if decision is None else decision.model_dump_json(),
@@ -421,23 +391,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
                 " FROM recorded_asks WHERE run_id=? ORDER BY rowid",
                 (run_id,),
             ).fetchall()
-        return [
-            RecordedDecision(
-                thread_id=thread_id,
-                run_id=run_id,
-                path=tuple(json.loads(path)),
-                approval_id=approval_id,
-                args_hash=args_hash,
-                decision=None
-                if decision is None
-                else Decision.model_validate_json(decision),
-            )
-            for thread_id, path, approval_id, args_hash, decision in rows
-        ]
-
-
-def _json(value: JsonValue) -> str:
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        return [recorded_decision(run_id, row) for row in rows]
 
 
 class SQLiteAttemptStore(_Store, AttemptStore):
@@ -453,7 +407,7 @@ class SQLiteAttemptStore(_Store, AttemptStore):
             row = db.execute(
                 "INSERT INTO attempts VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE"
                 " SET attempt = attempt + 1 RETURNING attempt",
-                _scope_key(scope),
+                scope_key(scope),
             ).fetchone()
         return row[0]
 
@@ -472,7 +426,7 @@ class SQLiteCallMarks(_Store, CallMarks):
             row = db.execute(
                 "INSERT INTO model_call_marks VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE"
                 " SET calls = calls + 1 RETURNING calls",
-                _scope_key(scope),
+                scope_key(scope),
             ).fetchone()
         return row[0]
 
@@ -522,11 +476,6 @@ class SQLiteThreadLock(_Store, ThreadLock):
         fd = self.held.pop((fence.thread_id, fence.token), None)
         if fd is not None:
             os.close(fd)  # releases the lock
-
-
-def stamp_path(scope: RunScope) -> str:
-    """A stamp row's path, encoded as the LangGraph host always has."""
-    return json.dumps(scope.path)
 
 
 class SQLiteStampLog(_Store, StampLog):
@@ -599,15 +548,6 @@ class SQLiteStampLog(_Store, StampLog):
         return run[0], stamped(rows)
 
 
-def stamped(rows: Sequence[tuple[str, str]]) -> Stamped:
-    """(path, stamp) rows, oldest first, as stamps by agent path."""
-    stamps: Stamped = {}
-    for path, stamp in rows:
-        key = tuple(json.loads(path))
-        stamps.setdefault(key, []).append(VersionStamp.model_validate_json(stamp))
-    return stamps
-
-
 class SQLiteSegmentStore(_Store, SegmentStore):
     """The segment a thread's current run is in: one per `start`/`resume` call.
 
@@ -674,25 +614,3 @@ class SQLiteAnswerStore(_Store, AnswerStore):
                 [(thread_id, a) for a, _, _ in saved if a not in open_ids],
             )
         return still_open(saved, open_ids)
-
-
-def answer_rows(
-    thread_id: str, given: Mapping[str, object], now: float
-) -> list[tuple[str, str, str, float]]:
-    """The rows `given`'s typed answers are saved as; untyped ones are left out."""
-    return [
-        (thread_id, approval_id, decision.model_dump_json(), now)
-        for approval_id, answer in given.items()
-        if (decision := typed(answer)) is not None
-    ]
-
-
-def still_open(
-    saved: Sequence[tuple[str, str, float]], open_ids: Mapping[str, str]
-) -> dict[str, tuple[JsonValue, float]]:
-    """Saved (approval id, answer, arrival) rows of the questions still open."""
-    return {
-        approval_id: (json.loads(answer), at)
-        for approval_id, answer, at in saved
-        if approval_id in open_ids
-    }

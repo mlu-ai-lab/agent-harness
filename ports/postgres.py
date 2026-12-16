@@ -4,7 +4,7 @@ Each class implements the contract/ protocol its SQLite twin does, and every
 one takes the same URL. The URL names the database; its `search_path` option
 names the schema (tests: a fresh schema each). Tables are created if missing.
 Each operation opens its own short-lived connection in autocommit mode, as the
-SQLite stores do (ADR 0009); rows keep the SQLite encodings. Each write, and
+SQLite stores do (ADR 0009); rows keep contract/rows.py's encodings. Each write, and
 the ledger read that decides a send, is one transaction that first checks the
 fence in force (C6, `fenced_transaction`).
 """
@@ -34,16 +34,20 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
-from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
-from contract.sqlite import (
-    _entry,
-    _json,
-    _scope_key,
+from contract.rows import (
     answer_rows,
+    json_text,
+    ledger_entry,
+    ledger_records,
+    recorded_decision,
+    recorded_run,
+    recording,
+    scope_key,
     stamp_path,
     stamped,
     still_open,
 )
+from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -142,7 +146,7 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
             row = db.execute(
                 "SELECT status, result FROM ledger WHERE key=%s", (key,)
             ).fetchone()
-        return None if row is None else _entry(*row)
+        return None if row is None else ledger_entry(*row)
 
     def start(self, key: str) -> None:
         with self._fenced() as db:
@@ -171,7 +175,7 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
             db.execute(
                 "INSERT INTO ledger_scopes VALUES (%s, %s, %s, %s, %s)"
                 " ON CONFLICT DO NOTHING",
-                (key, *_scope_key(scope), tool),
+                (key, *scope_key(scope), tool),
             )
 
     def under(self, scope: RunScope) -> list[LedgerRecord]:
@@ -181,16 +185,7 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
                 " JOIN ledger l ON l.key = s.key WHERE s.thread_id=%s AND s.run_id=%s",
                 (scope.thread_id, scope.run_id),
             ).fetchall()
-        records = []
-        for path, tool, status, result in rows:
-            entry_path = tuple(json.loads(path))
-            # A path prefix, element by element: agent:0.1 never matches agent:0.10.
-            if entry_path[: len(scope.path)] != scope.path:
-                continue
-            records.append(
-                LedgerRecord(path=entry_path, tool=tool, entry=_entry(status, result))
-            )
-        return sorted(records, key=lambda record: record.path)
+        return ledger_records(rows, scope)
 
 
 class PostgresApprovalStore(_Store, ApprovalStore):
@@ -209,7 +204,7 @@ class PostgresApprovalStore(_Store, ApprovalStore):
             row = db.execute(
                 "SELECT args_hash, approved, approver, message FROM approvals"
                 " WHERE thread_id=%s AND run_id=%s AND path=%s",
-                _scope_key(scope),
+                scope_key(scope),
             ).fetchone()
         if row is None:
             return None
@@ -223,7 +218,7 @@ class PostgresApprovalStore(_Store, ApprovalStore):
                 "INSERT INTO approvals VALUES (%s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT DO NOTHING",
                 (
-                    *_scope_key(scope),
+                    *scope_key(scope),
                     decision.args_hash,
                     decision.approved,
                     decision.approver,
@@ -244,7 +239,7 @@ class PostgresPinStore(_Store, PinStore):
         with self._db() as db:
             row = db.execute(
                 "SELECT pins FROM pins WHERE thread_id=%s AND run_id=%s AND path=%s",
-                _scope_key(scope),
+                scope_key(scope),
             ).fetchone()
         return None if row is None else Pins.model_validate_json(row[0])
 
@@ -252,7 +247,7 @@ class PostgresPinStore(_Store, PinStore):
         with self._fenced() as db:
             db.execute(
                 "INSERT INTO pins VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                (*_scope_key(scope), pins.model_dump_json()),
+                (*scope_key(scope), pins.model_dump_json()),
             )
 
 
@@ -270,7 +265,7 @@ class PostgresAttemptStore(_Store, AttemptStore):
                 "INSERT INTO attempts VALUES (%s, %s, %s, 1) ON CONFLICT"
                 " (thread_id, run_id, path) DO UPDATE"
                 " SET attempt = attempts.attempt + 1 RETURNING attempt",
-                _scope_key(scope),
+                scope_key(scope),
             ).fetchone()
         assert row is not None  # an upsert always returns its row
         return row[0]
@@ -291,7 +286,7 @@ class PostgresCallMarks(_Store, CallMarks):
                 "INSERT INTO model_call_marks VALUES (%s, %s, %s, 1) ON CONFLICT"
                 " (thread_id, run_id, path) DO UPDATE"
                 " SET calls = model_call_marks.calls + 1 RETURNING calls",
-                _scope_key(scope),
+                scope_key(scope),
             ).fetchone()
         assert row is not None  # an upsert always returns its row
         return row[0]
@@ -321,7 +316,7 @@ class PostgresOutboxStore(_Store, OutboxStore):
                 row = db.execute(
                     "INSERT INTO outbox SELECT COALESCE(MAX(seq), 0) + 1, %s, %s"
                     " FROM outbox RETURNING seq",
-                    (key, _json(event)),
+                    (key, json_text(event)),
                 ).fetchone()
         assert row is not None  # found, or inserted and returned
         return row[0]
@@ -372,11 +367,11 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                 "INSERT INTO recordings VALUES (%s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT DO NOTHING",
                 (
-                    *_scope_key(scope),
+                    *scope_key(scope),
                     recording.attempt,
                     recording.kind,
                     recording.request_hash,
-                    _json(recording.result),
+                    json_text(recording.result),
                 ),
             )
 
@@ -387,18 +382,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                 " FROM recordings WHERE run_id=%s ORDER BY thread_id, path, attempt",
                 (run_id,),
             ).fetchall()
-        return [
-            Recording(
-                thread_id=thread_id,
-                run_id=run_id,
-                path=tuple(json.loads(path)),
-                attempt=attempt,
-                kind=kind,
-                request_hash=request_hash,
-                result=json.loads(result),
-            )
-            for thread_id, path, attempt, kind, request_hash, result in rows
-        ]
+        return [recording(run_id, row) for row in rows]
 
     def begin(self, run: RecordedRun) -> None:
         with self._fenced() as db:
@@ -415,16 +399,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                 " WHERE run_id=%s",
                 (run_id,),
             ).fetchone()
-        if row is None:
-            return None
-        thread_id, agent, task, max_cost_usd = row
-        return RecordedRun(
-            thread_id=thread_id,
-            run_id=run_id,
-            agent=agent,
-            task=task,
-            max_cost_usd=max_cost_usd,
-        )
+        return None if row is None else recorded_run(run_id, row)
 
     def decide(self, decided: RecordedDecision) -> None:
         scope = RunScope(
@@ -437,7 +412,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                 " (thread_id, run_id, path, approval_id, args_hash, decision)"
                 " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
                 (
-                    *_scope_key(scope),
+                    *scope_key(scope),
                     decided.approval_id,
                     decided.args_hash,
                     None if decision is None else decision.model_dump_json(),
@@ -452,19 +427,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                 " FROM recorded_asks WHERE run_id=%s ORDER BY seq",
                 (run_id,),
             ).fetchall()
-        return [
-            RecordedDecision(
-                thread_id=thread_id,
-                run_id=run_id,
-                path=tuple(json.loads(path)),
-                approval_id=approval_id,
-                args_hash=args_hash,
-                decision=None
-                if decision is None
-                else Decision.model_validate_json(decision),
-            )
-            for thread_id, path, approval_id, args_hash, decision in rows
-        ]
+        return [recorded_decision(run_id, row) for row in rows]
 
 
 class PostgresStampLog(_Store, StampLog):
