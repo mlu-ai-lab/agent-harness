@@ -449,7 +449,7 @@ agents/agentfile.py   Frontmatter gains mcp
 agents/harness.py     Harness(database, credentials, mcp) · Harness.run(context) · from_dir reads <folder>/mcp.yaml
 justfile              postgres · langfuse · ollama
 docker/langfuse/      compose.yaml: Langfuse and its services, every image pinned
-.github/workflows/    nightly.yml: just ollama, then just live, with a Google identity through Workload Identity Federation
+.github/workflows/    nightly.yml: just live once per provider whose API key is a repository secret (just ollama and L2 in Gemini's job); Vertex optional, through Workload Identity Federation
 tests/live/           L2 (Ollama)
 ```
 
@@ -577,7 +577,8 @@ class Pins(BaseModel): skills: dict[str, SkillPin] = {}; mcp: dict[str, list[Too
 # OLLAMA_BASE_URL is the OpenAI-compatible root (http://<host>:11434/v1), with no default: unset is a permanent ModelFailure naming it.
 # The justfile pins L2's image and model once (ollama_image, ollama_model); `just ollama` starts it; `just live` passes HARNESS_OLLAMA_MODEL.
 # 7. T3: P3 (MCP client) and P4 (OpenTelemetry exporter) join P1, P2, P5 and P6; every store runs DB1–DB8 on both backends.
-# 8. .github/workflows/nightly.yml: `just ollama`, then `just live` (L1, L2) every night, with a Google identity through Workload Identity Federation; no key file (#55).
+# 8. .github/workflows/nightly.yml: `just live` (L1) every night, one job per provider whose API key is a repository secret, the rest skipped; Gemini's job also runs `just ollama` and L2.
+# Vertex is an optional path: its job runs once its Workload Identity Federation variables exist, with no key file (#55, ADR 0064).
 
 # 9. Lost calls charged before the step calls again (K11, #83, ADR 0062)
 # contract/runs.py
