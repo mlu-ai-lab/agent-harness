@@ -31,11 +31,11 @@
 
 "runtimes/plain.py" = "6792ed5e7f17420114ec7d4baebc4cb226d5291bf64183f77fe6db1010db02aa"
 
-"runtimes/langgraph.py" = "621fd39c9665947031fa58d3aeb66c8b09533d45c0cd9447491f2bd626158abc"
+"runtimes/langgraph.py" = "fe673141e77d0772641d991c40d6ca844bd49ae834589a6bc8f1ce773a51772e"
 
 "kernel/charges.py" = "a0613d9380b00d7c870372f5fa5c6a4150287326e7f8a0af92840af63f337264"
 
-"runtimes/wiring.py" = "429dfba0176b9c5e4b08c8730f5ead78fd5e6bf46132f7c1ade5cff966ce1bd9"
+"runtimes/wiring.py" = "345339651a414a2de99d8fa8ce47a77a8a9990c77f0afbf3629f4151e4b65921"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]

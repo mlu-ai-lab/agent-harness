@@ -45,14 +45,6 @@ from contract.ledger import LedgerExtension
 from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
-from contract.sqlite import (
-    SQLiteApprovalStore,
-    SQLiteAttemptStore,
-    SQLiteLedgerStore,
-    SQLiteOutboxStore,
-    SQLitePinStore,
-    SQLiteRecordingStore,
-)
 from features.skills import (
     READ_SKILL,
     SkillLibrary,
@@ -89,14 +81,6 @@ from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
-from ports.postgres import (
-    PostgresApprovalStore,
-    PostgresAttemptStore,
-    PostgresLedgerStore,
-    PostgresOutboxStore,
-    PostgresPinStore,
-    PostgresRecordingStore,
-)
 from ports.replay import (
     Diverged,
     MeteredHuman,
@@ -111,6 +95,7 @@ from ports.replay import (
     divergences,
     live_calls,
 )
+from runtimes.wiring import Backend
 
 type AgentSource = Path | str | Brain | Agent
 
@@ -158,26 +143,12 @@ class Harness:
         self._mcp = MCPTools(mcp, credentials)
         if database is not None and not database.startswith("postgresql://"):
             raise ValueError("database: None for <home>/harness.sqlite, or a URL")
-        self.database: Path | str
-        if database is None:  # every store on one backend (ADR 0046)
-            self.database = path = home / "harness.sqlite"
-            ledger, approvals = SQLiteLedgerStore(path), SQLiteApprovalStore(path)
-            self._pins, self._attempts = SQLitePinStore(path), SQLiteAttemptStore(path)
-            outbox, self._recordings = (
-                SQLiteOutboxStore(path),
-                SQLiteRecordingStore(path),
-            )
-        else:
-            self.database = url = database
-            ledger, approvals = PostgresLedgerStore(url), PostgresApprovalStore(url)
-            self._pins, self._attempts = (
-                PostgresPinStore(url),
-                PostgresAttemptStore(url),
-            )
-            outbox, self._recordings = (
-                PostgresOutboxStore(url),
-                PostgresRecordingStore(url),
-            )
+        # Every store on one backend (ADR 0046).
+        self.database: Path | str = database or home / "harness.sqlite"
+        stores = Backend(self.database)
+        ledger, approvals, outbox = stores.ledger, stores.approvals, stores.outbox
+        self._pins, self._attempts = stores.pins, stores.attempts
+        self._recordings = stores.recordings
         # What a replay rebuilds the agents from (E2).
         self._tools = list(tools)
         self._extensions, self._skill_sources = dict(extensions or {}), tuple(skills)
