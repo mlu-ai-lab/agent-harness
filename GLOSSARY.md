@@ -30,7 +30,7 @@ One stretch of a run between pauses, counted from 0. What a UI sees as one AG-UI
 _Avoid_: AG-UI run (when you mean our run), leg
 
 **Pin**:
-The versions of skills (and later memory index and MCP tool lists) a run fixed when it started. Every read in that run uses them; a new run pins again.
+The skill versions and MCP tool lists a run fixed when it started. Every read in that run uses them. A new run pins again.
 _Avoid_: snapshot (the act of taking a pin)
 
 **Run scope**:
@@ -228,7 +228,7 @@ The agent author's per-tool settings for an MCP tool: risk (`read`, `write`, `ir
 _Avoid_: annotation (that is what the server says about its tool)
 
 **Annotation**:
-What an MCP server says about its own tool (`readOnlyHint`, `destructiveHint`, `idempotentHint`). Untrusted: `explain()` shows it, and it never changes behaviour.
+What an MCP server says about its own tool (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). `explain()` shows public annotations. Annotations carry no authority.
 
 **Pinned tool list**:
 An MCP server's tools and schemas as the run's pin step fetched them at run start. The run sees only these; a tool added mid-run reaches the next run.

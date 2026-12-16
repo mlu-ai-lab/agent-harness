@@ -1,4 +1,4 @@
-"""What every host builds the same way; a host adds `_runtime`, `_pin` and `_saved`.
+"""What every host builds the same way; a host adds `_runtime` and `_saved`.
 
 `HostBase` refuses agents with skills but no Pinner (invariant 10) and builds the
 observers, the event writer and the kernel's `AgentStep`. It runs every agent's
@@ -18,13 +18,13 @@ from pydantic import JsonValue, ValidationError
 
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
-from contract.pinning import Pinner
+from contract.pinning import Pinner, PinStore
 from contract.runs import Stamped, StampLog
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins
 from kernel.context import CredentialResolver, RunContext
 from kernel.events import Events, Keep
-from kernel.ids import RunScope
+from kernel.ids import PIN, RunScope, child_scope
 from kernel.observer import AgentSpan, Observer, Observers
 from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
 from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
@@ -76,6 +76,10 @@ class HostBase:
             agent.brain.skills for agent in registry.agents.values()
         ):
             raise FailClosed("Agents with skills need a Pinner (invariant 10)")
+        if pinner is None and any(
+            getattr(agent.brain, "mcp", ()) for agent in registry.agents.values()
+        ):
+            raise FailClosed("Agents with MCP servers need a Pinner")
         self.registry = registry
         self.model = model
         self.tools = tools
@@ -132,10 +136,19 @@ class HostBase:
             if waiting and not any(asked[: len(path)] == path for asked in waiting):
                 continue
             last = stamps[-1]
+            agent = self.registry.agents[last.agent]
+            scope = RunScope(thread_id=thread_id, run_id=run_id, path=path)
             try:
-                current = resumed(
-                    stamps, self.registry.agents[last.agent], accept=accept
-                )
+                store: PinStore | None = getattr(self.pinner, "store", None)
+                pins = store.get(child_scope(scope, PIN)) if store is not None else None
+                old_servers = set(pins.mcp) if pins else set()
+                new_servers: set[str] = set(getattr(agent.brain, "mcp", ()))
+                if old_servers != new_servers:
+                    # Adding or removing a pin step can change saved task positions.
+                    old: list[JsonValue] = [name for name in sorted(old_servers)]
+                    new: list[JsonValue] = [name for name in sorted(new_servers)]
+                    raise VersionChanged({"mcp": (old, new)})
+                current = resumed(stamps, agent, accept=accept, pins=pins)
             except VersionChanged as changed:
                 changed.add_note(f"Agent {last.agent!r} at /{'/'.join(path)}")
                 raise
@@ -184,8 +197,28 @@ class HostBase:
     def _runtime(self, agent: Agent, scope: RunScope, context: RunContext) -> Runtime:
         raise NotImplementedError
 
-    async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
-        raise NotImplementedError
+    async def _pin(self, scope: RunScope, agent: Agent, context: RunContext) -> Pins:
+        """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3):
+        the agent's skills, and its MCP servers' tool lists listed inside the step
+        with the run's credentials (P3).
+
+        An agent with no MCP servers under a Pinner with no skill library gets no
+        step, as before MCP, so runs in flight keep their task positions."""
+        pinner, skills = self.pinner, agent.brain.skills
+        servers = tuple(getattr(agent.brain, "mcp", ()))
+        bare = isinstance(pinner, Pinner) and pinner.library is None
+        if pinner is None or (bare and not servers):
+            return Pins()
+
+        async def body() -> JsonValue:
+            if servers:
+                pins = await pinner.capture(scope, skills, servers, context)
+            else:
+                pins = pinner.pin(scope, skills)
+            self.events.pinned(scope, pins)
+            return pins.model_dump(mode="json")
+
+        return Pins.model_validate(await self._saved(scope, body))
 
 
 def new_trace_id() -> str:
@@ -215,7 +248,7 @@ class AgentRuntime:
         self, host: HostBase, agent: Agent, scope: RunScope, context: RunContext
     ):
         self.scope, self.context = scope, context
-        self.specs = {tool.name: tool for tool in agent.brain.tools}
+        self.specs = {tool.name: tool for tool in agent.tools}
         self.model = ModelStep(
             host.model,
             agent.extensions,
@@ -231,5 +264,6 @@ class AgentRuntime:
             host.events,
             context=context,
             credentials=host.credentials,
+            mcp_servers=agent.mcp_servers,
         )
-        self.desk = ApprovalDesk.of(agent.extensions, agent.brain.tools)
+        self.desk = ApprovalDesk.of(agent.extensions, agent.tools)

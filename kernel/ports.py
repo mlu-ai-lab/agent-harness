@@ -41,6 +41,7 @@ class ToolContext(BaseModel):
     attempt: int
     spec: ToolSpec
     run_context: RunContext = Field(default_factory=RunContext)  # K6
+    mcp_server: str | None = None  # trusted routing from the run's pin
     # The host's resolver: never dumped or shown, so never saved (K6).
     _credentials: CredentialResolver | None = PrivateAttr(default=None)
 

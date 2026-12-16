@@ -132,7 +132,14 @@ async def test_guardrail_block_is_permanent_and_check_sees_no_brain_state():
         ("test", ("tool:0.0",), {}),
         ("test", ("tool:1.0",), {"echo": 1}),
     ]
-    assert set(CheckContext.model_fields) == {"spec", "agent", "path", "call_counts"}
+    # mcp_server comes from the run's pin (P3), never from brain state.
+    assert set(CheckContext.model_fields) == {
+        "spec",
+        "agent",
+        "path",
+        "call_counts",
+        "mcp_server",
+    }
 
     guard.answer = Block(reason="pii in args")
     blocked = ScriptBrain([[call(args={"value": "a"})]], tools=[spec()])

@@ -133,6 +133,7 @@ class ToolLoopState(BaseModel):
     turn: int = 0  # model calls folded; the next one is llm:<turn>
     prompt: str = ""  # the prompt text at start; the run finishes on it (ADR 0025)
     catalogue: str = ""  # the pinned skills' catalogue, fixed at start (C3)
+    mcp_tools: list[ToolSpec] = Field(default_factory=list)  # pinned at start (P3)
     messages: list[Msg] = Field(default_factory=list)  # the transcript
     answer: JsonValue = None  # set once the run has its answer
     # A3 (ADR 0037): totals per run; `stop` ends the run once one passes its limit.
@@ -190,8 +191,6 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         how often an invalid answer and a text-only reply are sent back, in total
         per run (ADR 0024, ADR 0037).
         """
-        if mcp:
-            raise NotImplementedError("#102: ToolLoopBrain(mcp)")
         self.mcp = tuple(mcp)  # MCP server names, like `skills` (P3)
         limits = {"answer_retries": answer_retries, "text_nudges": text_nudges}
         for limit, value in limits.items():
@@ -229,6 +228,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         return ToolLoopState(
             prompt=self.prompt,
             catalogue=SkillsExtension.catalogue(pins),
+            mcp_tools=[tool for name in self.mcp for tool in pins.mcp.get(name, [])],
             messages=[Msg(role="user", parts=[TextPart(text=task)])],
         )
 
@@ -243,7 +243,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             CallLLM(
                 effect_id=llm_id(state.turn),
                 messages=[m.model_dump(mode="json") for m in self.model_view(state)],
-                tools=self.model_tools,
+                tools=[*self.tools, *state.mcp_tools, self.model_tools[-1]],
                 settings=self.settings,
             )
         ]
@@ -397,6 +397,21 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             is_error = p.failed
             if p.effect:
                 result = results[p.effect.effect_id]
+                if (
+                    result.status == "ok"
+                    and isinstance(result.value, list)
+                    and result.value
+                    and type(self).render_result is ToolLoopBrain.render_result
+                ):
+                    try:
+                        reply = ToolResultPart.model_validate(
+                            {"call_id": p.call.id, "parts": result.value}
+                        )
+                    except ValidationError:
+                        pass  # ordinary JSON values use render_result
+                    else:
+                        replies.append(reply)
+                        continue
                 content = self.render_result(p.effect, result)
                 is_error = result.status != "ok"
             elif p.answer is not None:

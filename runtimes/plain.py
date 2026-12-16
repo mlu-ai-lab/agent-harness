@@ -14,7 +14,6 @@ from pydantic import JsonValue
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
 from kernel.agent import Agent, FailClosed, Registry, run_cap
-from kernel.brain import Pins
 from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
     AskHuman,
@@ -105,14 +104,6 @@ class PlainHost(HostBase, Host):
         self, agent: Agent, scope: RunScope, context: RunContext
     ) -> _PlainRuntime:
         return _PlainRuntime(self, agent, scope, context)
-
-    async def _pin(self, scope: RunScope, skills: Sequence[str]) -> Pins:
-        """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3)."""
-        if self.pinner is None:
-            return Pins()
-        pins = self.pinner.pin(scope, skills)
-        self.events.pinned(scope, pins)
-        return pins
 
     async def _saved(
         self, scope: RunScope, body: Callable[[], Awaitable[JsonValue]]
