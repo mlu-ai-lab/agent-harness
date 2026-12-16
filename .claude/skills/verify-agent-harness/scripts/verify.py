@@ -15,6 +15,7 @@ Exit codes: 0 pass, 1 fail, 2 pending (a public component is still a T0 stub), 3
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import shutil
@@ -33,6 +34,7 @@ DRIVE = SKILL / "scripts" / "drive.py"
 VERIFY_ROOT = Path(os.environ.get("VERIFY_ROOT", "/tmp/verify-agent-harness"))
 STEP_TIMEOUT_S = 120
 PASS, FAIL, PENDING = "pass", "fail", "pending"
+THREAD = "verify"  # drive.py's thread id
 EXIT = {PASS: 0, FAIL: 1, PENDING: 2}
 
 
@@ -781,6 +783,237 @@ def cost(run_id, variant, opts):
     return r.finish()
 
 
+# ---- M1b journeys -------------------------------------------------------------
+
+SECRET = "verify-secret-0d1f"  # what `fetch` resolves; must never be stored
+SECRET_ENV = {"VERIFY_TOKEN": SECRET}
+
+
+def m1b_step(r, journey, variant, step, env=None):
+    argv = py(str(DRIVE), journey, variant, str(r.scratch), step)
+    return r.step(step, argv, {**SECRET_ENV, **(env or {})})
+
+
+def stored_secret(scratch):
+    """Files in the data dir that hold the secret's bytes."""
+    return [
+        str(p.relative_to(scratch))
+        for p in sorted(scratch.rglob("*"))
+        if p.is_file() and SECRET.encode() in p.read_bytes()
+    ]
+
+
+def m1b_done(r, status, answer):
+    s = (status or {}).get("result") or {}
+    return r.check(
+        f"the run is done with {answer!r}",
+        (s.get("status"), s.get("answer")) == ("done", answer),
+        s,
+    )
+
+
+def postgres(run_id, variant, opts):
+    """A paused run on LangGraphHost over Postgres, resumed in a fresh process
+    that is killed after its last model call, then resumed again (ADR 0046)."""
+    r = Run(run_id, f"postgres.{variant}")
+    code, started = m1b_step(r, "postgres", variant, "start")
+    if not r.check("start exit 0", code == 0, code) or started is None:
+        return r.finish()
+    requests = (started.get("status") or {}).get("requests") or []
+    r.check(
+        "paused on the publish approval",
+        [q.get("tool") for q in requests] == ["publish"],
+        requests,
+    )
+    code, _ = m1b_step(
+        r, "postgres", variant, "resume", {"CRASH_AT": "after_llm:/llm:1"}
+    )
+    r.check("the resume was killed (exit 9)", code == 9, code)
+    code, done = m1b_step(r, "postgres", variant, "resume")
+    if not r.check("second resume exit 0", code == 0, code) or done is None:
+        return r.finish()
+    m1b_done(r, done.get("status"), "Published.")
+    executions = Counter((r.scratch / "executions.log").read_text().splitlines())
+    r.check(
+        "publish ran once; only the killed model call ran again",
+        executions["tool publish"] == 1 and executions["llm /llm:1"] == 2,
+        dict(executions),
+    )
+    code, seen = m1b_step(r, "postgres", variant, "inspect")
+    if not r.check("inspect exit 0", code == 0, code) or seen is None:
+        return r.finish()
+    tables = seen.get("tables") or {}
+    (r.scratch / "postgres-tables.json").write_text(json.dumps(tables, indent=2))
+    r.check(
+        "the publish entry is done in the Postgres ledger",
+        [row[1] for row in tables.get("ledger", [])] == ["done"],
+        tables.get("ledger"),
+    )
+    r.check(
+        "three executions took the thread: token 3",
+        tables.get("thread_fences") == [[THREAD, "3"]],
+        tables.get("thread_fences"),
+    )
+    r.check(
+        "the checkpoints and the host's tables are in the schema",
+        all(tables.get(t) for t in ("checkpoints", "langgraph_runs", "recordings")),
+        sorted(t for t, rows in tables.items() if rows),
+    )
+    r.check("no table holds the secret", SECRET not in json.dumps(tables))
+    return r.finish()
+
+
+def credentials(run_id, variant, opts):
+    """A tool resolves the run's secret at use; it reaches no store, and the run
+    replays with no secret set (K6, ADR 0049)."""
+    r = Run(run_id, f"credentials.{variant}")
+    code, ran = m1b_step(r, "credentials", variant, "run")
+    if not r.check("run exit 0", code == 0, code) or ran is None:
+        return r.finish()
+    m1b_done(r, ran.get("status"), "Published.")
+    digest = hashlib.sha256(SECRET.encode()).hexdigest()[:12]
+    log = (r.scratch / "executions.log").read_text().splitlines()
+    r.check(
+        "fetch got the secret, acting for the run's user",
+        f"tool fetch u-verify {digest}" in log,
+        log,
+    )
+    r.check("no file in the data dir holds the secret", not stored_secret(r.scratch))
+    code, again = m1b_step(r, "credentials", variant, "replay", {"VERIFY_TOKEN": ""})
+    if not r.check("replay exit 0", code == 0, code) or again is None:
+        return r.finish()
+    report = again.get("report") or {}
+    r.check(
+        "the replay needs no secret: same result, no live call",
+        report.get("live_calls") == 0
+        and report.get("first_divergence") is None
+        and report.get("result") == (ran.get("status") or {}).get("result"),
+        report,
+    )
+    r.check(
+        "no tool ran again",
+        (r.scratch / "executions.log").read_text().splitlines() == log,
+    )
+    return r.finish()
+
+
+def tracing(run_id, variant, opts):
+    """A paused run and its resume, in two processes, export one trace (P4)."""
+    r = Run(run_id, f"tracing.{variant}")
+    code, started = m1b_step(r, "tracing", variant, "start")
+    if not r.check("start exit 0", code == 0, code) or started is None:
+        return r.finish()
+    code, done = m1b_step(r, "tracing", variant, "resume")
+    if not r.check("resume exit 0", code == 0, code) or done is None:
+        return r.finish()
+    m1b_done(r, done.get("status"), "Published.")
+    code, read = m1b_step(r, "tracing", variant, "spans")
+    spans = (read or {}).get("spans") or []
+    names = sorted(s["name"] for s in spans)
+    r.check(
+        "an agent span, both tool spans and the approval's two point spans",
+        names
+        == [
+            "approval.requested",
+            "approval.resolved",
+            "execute_tool fetch",
+            "execute_tool publish",
+            "invoke_agent lead",
+        ],
+        names,
+    )
+    r.check(
+        "both processes exported into one trace",
+        len({s["trace_id"] for s in spans}) == 1,
+        sorted({s["trace_id"] for s in spans}),
+    )
+    roots = [s for s in spans if s["parent_id"] is None]
+    r.check(
+        "every other span hangs off the lead's span",
+        [s["name"] for s in roots] == ["invoke_agent lead"]
+        and all(s["parent_id"] == roots[0]["span_id"] for s in spans if s not in roots),
+        [(s["name"], s["parent_id"]) for s in spans],
+    )
+    r.check(
+        "no span carries the task or the secret (content is off by default)",
+        not any(x in json.dumps(spans) for x in ("signups report", SECRET)),
+    )
+    return r.finish()
+
+
+def fence(run_id, variant, opts):
+    """While one process runs a thread, another gets ThreadBusy; each execution
+    that takes the thread bumps its token by one (C6, ADR 0050)."""
+    r = Run(run_id, f"fence.{variant}")
+    code, res = m1b_step(r, "fence", variant, "busy")
+    if not r.check("busy exit 0", code == 0, code) or res is None:
+        return r.finish()
+    r.check(
+        "a second caller got ThreadBusy while the holder ran",
+        "running elsewhere" in (res.get("busy") or ""),
+        res.get("busy"),
+    )
+    m1b_done(r, (res.get("held") or {}).get("status"), "done")
+    m1b_done(r, res.get("again"), "done")
+    waits = [
+        line
+        for line in (r.scratch / "executions.log").read_text().splitlines()
+        if line.startswith("tool wait")
+    ]
+    r.check(
+        "the holder's process and then the caller's ran the tool, once each",
+        len(waits) == 2 and waits[0] != waits[1],
+        waits,
+    )
+    code, read = m1b_step(r, "fence", variant, "tokens")
+    r.check(
+        "two executions took the thread; the refused one bumped nothing",
+        (read or {}).get("tokens") == [[THREAD, 2]],
+        read,
+    )
+    return r.finish()
+
+
+def mcp(run_id, variant, opts):
+    """An agent file's MCP server tool reaches the model and runs once; the
+    replay, with the server down, needs no live call (P3, ADR 0059)."""
+    r = Run(run_id, f"mcp.{variant}")
+    code, ran = m1b_step(r, "mcp", variant, "run")
+    if not r.check("run exit 0", code == 0, code) or ran is None:
+        return r.finish()
+    m1b_done(r, ran.get("status"), "found")
+    r.check(
+        "the model saw the server's lookup tool",
+        ran.get("tools_seen") == ["final_answer", "lookup"],
+        ran.get("tools_seen"),
+    )
+    r.check(
+        "the tool's text reached the model; the server got one call",
+        (ran.get("tool_reply"), ran.get("server_calls")) == ("found", 1),
+        [ran.get("tool_reply"), ran.get("server_calls")],
+    )
+    code, again = m1b_step(r, "mcp", variant, "replay")
+    if not r.check("replay exit 0", code == 0, code) or again is None:
+        return r.finish()
+    report = again.get("report") or {}
+    r.check(
+        "the replay gives the recorded result with no live call",
+        report
+        == {
+            "result": (ran.get("status") or {}).get("result"),
+            "first_divergence": None,
+            "live_calls": 0,
+        },
+        report,
+    )
+    r.check(
+        "neither the model nor the server was called again",
+        (again.get("model_requests"), again.get("server_calls")) == (0, 1),
+        [again.get("model_requests"), again.get("server_calls")],
+    )
+    return r.finish()
+
+
 def ledger_rows(scratch):
     db = scratch / "harness.sqlite"
     if not db.exists():
@@ -820,6 +1053,11 @@ JOURNEYS = {
     "replay": (["plain", "langgraph"], replay),
     "cost": (["plain", "langgraph"], cost),
     "investigation": (["approve"], investigation),
+    "postgres": (["langgraph"], postgres),
+    "credentials": (["plain", "langgraph"], credentials),
+    "tracing": (["sqlite", "postgres"], tracing),
+    "fence": (["sqlite", "postgres"], fence),
+    "mcp": (["plain", "langgraph"], mcp),
 }
 
 

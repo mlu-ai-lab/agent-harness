@@ -17,7 +17,7 @@ All commands run from the repo root. `V=.claude/skills/verify-agent-harness/scri
 just setup
 ```
 
-There is nothing to keep alive. Every drive step starts its own process with `uv run --no-sync python ...` and a disposable data dir. A run is ready when `$V doctor` exits 0. Doppler, Ollama and API keys are not needed: every model is scripted.
+There is nothing to keep alive. Every drive step starts its own process with `uv run --no-sync python ...` and a disposable data dir. A run is ready when `$V doctor` exits 0. Doppler, Ollama and API keys are not needed: every model is scripted. The M1b journeys on Postgres (`postgres`, and the `postgres` variants of `fence` and `tracing`) need `just postgres` and the `TEST_DATABASE_URL` it prints; without it they fail, by design, rather than skip.
 
 ## Doctor
 

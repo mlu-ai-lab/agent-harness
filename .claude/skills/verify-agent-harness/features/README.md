@@ -7,7 +7,7 @@ This directory is the maintained source for verifying what an agent developer se
 - `uv sync --frozen` has run in this checkout. `$V doctor` exits 0.
 - Note doctor's component probe. A journey whose components show `stub` reports `PENDING`.
 - Each drive creates its own data dir under `$VERIFY_ROOT/<run-id>/scratch/`. Never point a journey at a data dir another run created.
-- No secrets, Doppler, Ollama or network. Models are scripted, keyed by effect path.
+- No secrets, Doppler, Ollama or network. Models are scripted, keyed by effect path. The `postgres` journey and the `postgres` variants need `just postgres` and `TEST_DATABASE_URL`; without it they fail and say so.
 
 ## Driving conventions
 
@@ -41,4 +41,9 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Model calls through the model port](./model.md) | `model` | — (added in #44) | — |
 | [Record and replay](./record-and-replay.md) | `replay` | — (added in #48) | — |
 | [Cost recording and cap](./cost.md) | `cost` | — (added in #49) | — |
+| [Postgres: every store and the checkpointer](./postgres.md) | `postgres` | — (added after M1b) | — |
+| [One execution per thread (the fence)](./fence.md) | `fence` | — (added after M1b) | — |
+| [Tracing: one trace per run](./tracing.md) | `tracing` | — (added after M1b) | — |
+| [Run context and credentials](./credentials.md) | `credentials` | — (added after M1b) | — |
+| [MCP tools](./mcp.md) | `mcp` | — (added after M1b) | — |
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending (LangGraphHost lands in #8; the scenario still needs #9–#11) | #9–#12 |
