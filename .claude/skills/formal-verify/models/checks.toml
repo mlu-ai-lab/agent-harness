@@ -5,21 +5,36 @@
 # The code the models describe, each file with its sha256 as last confirmed
 # against the models. After you change covered code, bring the models in step,
 # then run `just formal sync` in the same commit (SKILL.md, Keep it in step).
+# A blank line separates entries, so branches that change different files merge.
 [coverage]
 "contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
+
 "contract/fence.py" = "b6069ddeffd6222c14e0a2599ad512dd0ae2f608ee1bdb3090e5375ede37c5c0"
+
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
+
 "ports/postgres.py" = "ebd50c38d350f8fa2ed49739db84eeb026740e0845a2ec9e8951278d9f37416b"
+
 "contract/sqlite.py" = "02c2a978a927724dc66cbe7b9e17581b8e3b5427d6a86c4bf678c907803fed5c"
+
 "kernel/agent.py" = "73a480eb2208d14cff1670f2d8199ed3a88b4ba2988e19de0bb65d55f6e56d4d"
+
 "kernel/subagents.py" = "37b87d4931c35498b1b2a49a3b2a7eacb4b6cdd2c7ae0b3daf937e95e8f49d93"
+
 "kernel/steps.py" = "929e07e774073fa8abc01717a689ebc11e8e92597da787a004f52f326f54fd75"
+
 "kernel/effects.py" = "41699e75d594c32df6513fd0f76a7e4c6f5f6c5077af2f1b7dbb4457d668b773"
+
 "kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
+
 "kernel/ids.py" = "fe60cbd4ff7e4eed77bb888d3f98e8558dc78fc27f14e27cb04ce59b5b21f1e1"
+
 "runtimes/plain.py" = "6792ed5e7f17420114ec7d4baebc4cb226d5291bf64183f77fe6db1010db02aa"
+
 "runtimes/langgraph.py" = "621fd39c9665947031fa58d3aeb66c8b09533d45c0cd9447491f2bd626158abc"
+
 "kernel/charges.py" = "a0613d9380b00d7c870372f5fa5c6a4150287326e7f8a0af92840af63f337264"
+
 "runtimes/wiring.py" = "5b8a8500ef96be20f8c35162e8b7eed8c99fb7aeee1e173a755ec30eeaee55c3"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
