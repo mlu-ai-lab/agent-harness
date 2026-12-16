@@ -775,6 +775,374 @@ async def cost(variant, scratch, step):
     }
 
 
+# ---- M1b: Postgres, the fence, tracing, credentials, MCP ----------------------
+
+M1B_LEAD = """---
+description: Publishes a report
+tools: [fetch, publish]
+---
+You publish reports.
+"""
+M1B_TOKEN = "VERIFY_TOKEN"  # the secret `fetch` resolves (K6), set by verify.py
+M1B_CONTEXT = {"user_id": "u-verify", "credentials": {"ref": "user:verify"}}
+
+
+def m1b_database(variant, scratch):
+    """The run's database: a fresh schema on TEST_DATABASE_URL's server for
+    `postgres` (named in scratch/database.json, made by the first step), else
+    the harness's own SQLite file."""
+    if variant != "postgres":
+        return None
+    import os
+    from uuid import uuid4
+
+    import psycopg
+    from psycopg import sql
+
+    from tests.support import NO_POSTGRES, TEST_DATABASE_URL, with_search_path
+
+    saved = scratch / "database.json"
+    if saved.exists():
+        return json.loads(saved.read_text())["url"]
+    url = os.environ.get(TEST_DATABASE_URL)
+    if not url:
+        raise SystemExit(NO_POSTGRES)
+    schema = "verify_" + uuid4().hex[:12]
+    with psycopg.connect(url, autocommit=True) as db:
+        db.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+    found = with_search_path(url, schema)
+    saved.write_text(json.dumps({"url": found, "schema": schema}))
+    return found
+
+
+def m1b_tables(url):
+    """Every table of the URL's schema as rows of text, for the checks to read."""
+    import psycopg
+    from psycopg import sql
+
+    with psycopg.connect(url) as db:
+        names = [
+            row[0]
+            for row in db.execute(
+                "SELECT table_name FROM information_schema.tables"
+                " WHERE table_schema = current_schema()"
+            )
+        ]
+        return {
+            name: [
+                [None if v is None else str(v) for v in row]
+                for row in db.execute(
+                    sql.SQL("SELECT * FROM {}").format(sql.Identifier(name))
+                )
+            ]
+            for name in names
+        }
+
+
+def m1b_drop(scratch):
+    """Drop the schema `m1b_database` made."""
+    import psycopg
+    from psycopg import sql
+
+    saved = json.loads((scratch / "database.json").read_text())
+    with psycopg.connect(saved["url"], autocommit=True) as db:
+        db.execute(
+            sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(saved["schema"]))
+        )
+
+
+def m1b_harness(scratch, runtime, database, *, observers=(), model=None):
+    """lead.md with a read tool that resolves a secret (`fetch`) and an approved
+    write (`publish`); the model calls both, then answers."""
+    import hashlib
+
+    from agents.harness import Harness
+    from agents.tools import tool
+    from kernel.ports import ToolContext
+
+    log = ExecutionLog(scratch / "executions.log")
+
+    @tool
+    async def fetch(ctx: ToolContext) -> str:
+        """Fetch the latest numbers with the run's token."""
+        secret = (await ctx.secret(M1B_TOKEN)).get_secret_value()
+        digest = hashlib.sha256(secret.encode()).hexdigest()[:12]
+        log.append(f"tool fetch {ctx.run_context.user_id} {digest}")
+        return "signups -41%"
+
+    @tool(risk="write", approval=True)
+    def publish(text: str) -> str:
+        """Publish a report."""
+        log.append("tool publish")
+        return "published"
+
+    agents = scratch / "agents"
+    agents.mkdir(exist_ok=True)
+    (agents / "lead.md").write_text(M1B_LEAD)
+    script = {
+        ("llm:0",): response(
+            calls=[
+                ("call_0", "fetch", {}),
+                ("call_1", "publish", {"text": "Signups fell 41%."}),
+            ]
+        ),
+        ("llm:1",): response(
+            calls=[("call_0", "final_answer", {"answer": "Published."})]
+        ),
+    }
+    return Harness.from_dir(
+        agents,
+        model=model or ScriptedModel(script, log),
+        tools=[fetch, publish],
+        human=AutoHuman() if runtime == "plain" else None,
+        runtime=runtime,
+        home=scratch / ".harness",
+        observers=observers,
+        database=database,
+    )
+
+
+async def m1b_resume(harness, scratch):
+    """Approve every open question of the paused run `start` saved, and resume it."""
+    from kernel.ports import Paused
+
+    paused = Paused.model_validate_json((scratch / "paused.json").read_text())
+    answers = {r.approval_id: harness.approve(r, "verify") for r in paused.requests}
+    return await harness.resume(paused, answers)
+
+
+async def postgres(variant, scratch, step):
+    """A paused run on LangGraphHost over Postgres, resumed in a fresh process
+    that is killed after the run's last model call, then resumed again (M1b,
+    ADR 0046). `inspect` reads the schema's tables and drops it."""
+    from kernel.context import RunContext
+
+    url = m1b_database("postgres", scratch)
+    if step == "inspect":
+        tables = m1b_tables(url)
+        m1b_drop(scratch)
+        return {"tables": tables}
+    harness = m1b_harness(scratch, "langgraph", url)
+    if step == "start":
+        status = await harness.run(
+            "lead",
+            "Publish the signups report.",
+            thread=THREAD,
+            context=RunContext.model_validate(M1B_CONTEXT),
+        )
+        (scratch / "paused.json").write_text(status.model_dump_json())
+    else:
+        status = await m1b_resume(harness, scratch)
+    return {"status": status.model_dump(mode="json")}
+
+
+async def credentials(variant, scratch, step):
+    """A run whose tool resolves a secret at use (`run`), then its replay in a
+    fresh process with no secret set (`replay`) (K6, ADR 0049)."""
+    from kernel.context import RunContext
+    from tests.support import RaisingModel
+
+    run_file = scratch / "run.json"
+    if step == "run":
+        harness = m1b_harness(scratch, variant, None)
+        status = await harness.run(
+            "lead",
+            "Publish the signups report.",
+            thread=THREAD,
+            context=RunContext.model_validate(M1B_CONTEXT),
+        )
+        if variant == "langgraph":
+            answers = {
+                r.approval_id: harness.approve(r, "verify") for r in status.requests
+            }
+            status = await harness.resume(status, answers)
+        run_file.write_text(json.dumps({"run_id": status.run_id}))
+        return {"status": status.model_dump(mode="json")}
+
+    model = RaisingModel()
+    harness = m1b_harness(scratch, variant, None, model=model)
+    report = await harness.replay(json.loads(run_file.read_text())["run_id"])
+    return {
+        "report": report.model_dump(mode="json"),
+        "model_requests": len(model.requests),
+    }
+
+
+async def tracing(variant, scratch, step):
+    """One trace across a pause: the paused run (`start`) and its resume
+    (`resume`) each export spans from their own process to scratch/spans.jsonl
+    (P4, ADR 0061)."""
+    from kernel.context import RunContext
+    from ports.otel import HarnessSpanProcessor, OpenTelemetryObserver
+    from tests.support import file_traced, read_spans
+
+    if step == "spans":
+        return {"spans": read_spans(scratch / "spans.jsonl")}
+    provider, _ = file_traced(scratch / "spans.jsonl")
+    provider.add_span_processor(HarnessSpanProcessor())
+    database = m1b_database(variant, scratch)
+    harness = m1b_harness(
+        scratch, "langgraph", database, observers=[OpenTelemetryObserver(provider)]
+    )
+    if step == "start":
+        status = await harness.run(
+            "lead",
+            "Publish the signups report.",
+            thread=THREAD,
+            context=RunContext.model_validate(M1B_CONTEXT),
+        )
+        (scratch / "paused.json").write_text(status.model_dump_json())
+    else:
+        status = await m1b_resume(harness, scratch)
+        if database:
+            m1b_drop(scratch)
+    provider.shutdown()
+    return {"status": status.model_dump(mode="json")}
+
+
+async def fence(variant, scratch, step):
+    """One execution per thread across processes (C6, ADR 0050): `hold` runs a
+    tool that waits for scratch/release; `busy` starts `hold` as its own process,
+    tries the same thread while it waits, then lets it finish and runs the
+    thread once more. `tokens` reads each thread's fencing token."""
+    import os
+    import subprocess
+    import time
+
+    from agents.harness import Harness
+    from agents.tools import tool
+    from contract.fence import ThreadBusy
+
+    database = m1b_database(variant, scratch)
+    if step == "tokens":
+        if database:
+            tokens = m1b_tables(database)["thread_fences"]
+            m1b_drop(scratch)
+        else:
+            import sqlite3
+
+            with sqlite3.connect(scratch / ".harness" / "harness.sqlite") as db:
+                tokens = db.execute("SELECT * FROM thread_fences").fetchall()
+        return {"tokens": [[t, int(n)] for t, n in tokens]}
+
+    log = ExecutionLog(scratch / "executions.log")
+
+    @tool
+    def wait() -> str:
+        """Wait until released."""
+        log.append(f"tool wait {os.getpid()}")
+        (scratch / "held").touch()
+        deadline = time.monotonic() + 60
+        while not (scratch / "release").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return "released"
+
+    agents = scratch / "agents"
+    agents.mkdir(exist_ok=True)
+    (agents / "lead.md").write_text(
+        "---\ndescription: Waits\ntools: [wait]\n---\nYou wait.\n"
+    )
+    script = {
+        ("llm:0",): response(calls=[("call_0", "wait", {})]),
+        ("llm:1",): response(calls=[("call_0", "final_answer", {"answer": "done"})]),
+    }
+    harness = Harness.from_dir(
+        agents,
+        model=ScriptedModel(script, log),
+        tools=[wait],
+        runtime="langgraph",
+        home=scratch / ".harness",
+        database=database,
+    )
+    if step == "hold":
+        status = await harness.run("lead", "Wait.", thread=THREAD)
+        return {"status": status.model_dump(mode="json")}
+    holder = subprocess.Popen(
+        [sys.executable, __file__, "fence", variant, str(scratch), "hold"],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 60
+    while not (scratch / "held").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    try:
+        await harness.run("lead", "Wait.", thread=THREAD)
+        busy = None
+    except ThreadBusy as error:
+        busy = str(error)
+    (scratch / "release").touch()
+    out, _ = holder.communicate(timeout=60)
+    held = json.loads(out.strip().splitlines()[-1])
+    again = await harness.run("lead", "Wait.", thread=THREAD)
+    return {
+        "busy": busy,
+        "held": held,
+        "again": again.model_dump(mode="json"),
+    }
+
+
+async def mcp(variant, scratch, step):
+    """An agent file naming an MCP server in mcp.yaml (`run`); its replay in a
+    fresh process with the server down (`replay`) (P3, ADR 0059)."""
+    from agents.harness import Harness
+    from tests.support import FakeMCPServer, RaisingModel, final, mcp_tool
+
+    server = FakeMCPServer(scratch / "mcp")
+    agents = scratch / "agents"
+    agents.mkdir(exist_ok=True)
+    (agents / "lead.md").write_text(
+        "---\ndescription: Looks up results\nmcp: [fake]\n---\nLook it up.\n"
+    )
+    (agents / "mcp.yaml").write_text(
+        json.dumps(
+            {
+                "fake": {
+                    "transport": "stdio",
+                    "command": server.command(),
+                    "tools": {"lookup": {"risk": "read"}},
+                }
+            }
+        )
+    )
+    run_file = scratch / "run.json"
+    try:
+        if step == "run":
+            server.set_tools(
+                [mcp_tool("lookup", content=[{"type": "text", "text": "found"}])]
+            )
+            model = ScriptedModel(
+                {
+                    ("llm:0",): response(calls=[("call_0", "lookup", {"value": "x"})]),
+                    ("llm:1",): final("found"),
+                }
+            )
+            harness = Harness.from_dir(
+                agents, model=model, runtime=variant, home=scratch / ".harness"
+            )
+            status = await harness.run("lead", "Find it.", thread=THREAD)
+            run_file.write_text(json.dumps({"run_id": status.run_id}))
+            [reply] = [m for m in model.requests[1].messages if m["role"] == "tool"]
+            return {
+                "status": status.model_dump(mode="json"),
+                "tools_seen": sorted(t.name for t in model.requests[0].tools),
+                "tool_reply": reply["parts"][0]["parts"][0]["text"],
+                "server_calls": len(server.calls()),
+            }
+        server.down()
+        model = RaisingModel()
+        harness = Harness.from_dir(
+            agents, model=model, runtime=variant, home=scratch / ".harness"
+        )
+        report = await harness.replay(json.loads(run_file.read_text())["run_id"])
+        return {
+            "report": report.model_dump(mode="json"),
+            "model_requests": len(model.requests),
+            "server_calls": len(server.calls()),
+        }
+    finally:
+        server.close()
+
+
 # ---- probe (doctor) ---------------------------------------------------------
 
 
@@ -850,6 +1218,11 @@ JOURNEYS = {
     "model": model_port,
     "replay": replay,
     "cost": cost,
+    "postgres": postgres,
+    "credentials": credentials,
+    "tracing": tracing,
+    "fence": fence,
+    "mcp": mcp,
     "probe": probe,
 }
 
