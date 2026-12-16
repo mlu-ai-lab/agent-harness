@@ -1,7 +1,12 @@
 name: nightly
-# CI1 (#55, ADR 0058): `just live` (L1 on Claude via Vertex AI, L2 on Ollama in Docker)
-# with a Google identity from Workload Identity Federation: no key file, no secrets.
-# The Google Cloud side and the three repo variables are in docs/setup/ci-identity.md.
+# CI1 (#55, ADRs 0058, 0064): the live checks (`just live`) every night and on manual
+# dispatch. Each provider runs only when its credentials exist and is skipped, not failed,
+# otherwise:
+# - Claude, GPT and Gemini on the ANTHROPIC_API_KEY, OPENAI_API_KEY and GEMINI_API_KEY
+#   repository secrets, one job per key that exists; L2 on Ollama runs in Gemini's job
+#   (docs/setup/live-keys.md).
+# - Claude on Vertex AI with a Google identity from Workload Identity Federation, once its
+#   three repo variables exist; no key file (docs/setup/ci-identity.md).
 on:
   schedule:
     - cron: "17 18 * * *" # 04:17 / 05:17 in Sydney
@@ -16,7 +21,76 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  live:
+  keys:
+    # Which provider keys exist, as true or false; nothing here reads a key's value.
+    # A fork's PR gets no secrets, so every provider is skipped there.
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      providers: ${{ steps.which.outputs.providers }}
+    steps:
+      - id: which
+        shell: bash
+        env:
+          ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          OPENAI: ${{ secrets.OPENAI_API_KEY != '' }}
+          GEMINI: ${{ secrets.GEMINI_API_KEY != '' }}
+        run: |
+          providers=$(jq -nc --argjson anthropic "$ANTHROPIC" --argjson openai "$OPENAI" \
+            --argjson gemini "$GEMINI" '[
+              {provider: "anthropic", tests: "anthropic", keyed: $anthropic},
+              {provider: "openai", tests: "openai", keyed: $openai},
+              {provider: "gemini", tests: "gemini or L2", ollama: true, keyed: $gemini}
+            ] | map(select(.keyed) | del(.keyed))')
+          echo "providers=$providers" >> "$GITHUB_OUTPUT"
+          echo "Providers with a key: $(jq -r 'map(.provider) | join(", ")' <<< "$providers")" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+  keyed:
+    needs: keys
+    if: needs.keys.outputs.providers != '[]'
+    name: live (${{ matrix.provider }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.keys.outputs.providers) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v3
+      - run: uv sync --locked
+      - if: matrix.ollama
+        run: just ollama
+      - name: just live
+        shell: bash
+        env:
+          TESTS: ${{ matrix.tests }}
+          # Only this job's provider gets its key; the others stay empty.
+          ANTHROPIC_API_KEY: ${{ matrix.provider == 'anthropic' && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ matrix.provider == 'openai' && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ matrix.provider == 'gemini' && secrets.GEMINI_API_KEY || '' }}
+        run: just live -k "$TESTS" 2>&1 | tee live.log
+      - name: Cost summary
+        if: always()
+        shell: bash
+        env:
+          PROVIDER: ${{ matrix.provider }}
+        run: |
+          {
+            echo "### Live checks: $PROVIDER"
+            echo
+            grep -E '^live cost:' live.log || echo "live cost: no answered model calls"
+            echo
+            grep -E '^=+ .* in [0-9.]+s' live.log | tail -1 | tr -d '=' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  vertex:
     # Skipped (not failed) until the three repo variables exist, and on a PR
     # from a fork; the setup is docs/setup/ci-identity.md (#55).
     if: >-
@@ -25,6 +99,7 @@ jobs:
       vars.GCP_PROJECT_ID != '' &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
+    name: live (vertex)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -44,16 +119,15 @@ jobs:
           python-version: "3.14"
       - uses: extractions/setup-just@v3
       - run: uv sync --locked
-      - run: just ollama
       - name: just live
         shell: bash
-        run: just live 2>&1 | tee live.log
+        run: just live -k vertex 2>&1 | tee live.log
       - name: Cost summary
         if: always()
         shell: bash
         run: |
           {
-            echo "### Live checks"
+            echo "### Live checks: vertex"
             echo
             grep -E '^live cost:' live.log || echo "live cost: no answered model calls"
             echo
