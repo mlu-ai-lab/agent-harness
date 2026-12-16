@@ -21,7 +21,7 @@ from contract.attempts import AttemptStore
 from contract.pinning import Pinner, PinStore
 from contract.runs import Stamped, StampLog
 from kernel.agent import Agent, FailClosed, Registry
-from kernel.brain import Pins
+from kernel.brain import Pins, servers
 from kernel.context import CredentialResolver, RunContext
 from kernel.events import Events, Keep
 from kernel.ids import PIN, RunScope, child_scope, parent_scope
@@ -77,7 +77,7 @@ class HostBase:
         ):
             raise FailClosed("Agents with skills need a Pinner (invariant 10)")
         if pinner is None and any(
-            getattr(agent.brain, "mcp", ()) for agent in registry.agents.values()
+            servers(agent.brain) for agent in registry.agents.values()
         ):
             raise FailClosed("Agents with MCP servers need a Pinner")
         self.registry = registry
@@ -141,13 +141,6 @@ class HostBase:
             try:
                 store: PinStore | None = getattr(self.pinner, "store", None)
                 pins = store.get(child_scope(scope, PIN)) if store is not None else None
-                old_servers = set(pins.mcp) if pins else set()
-                new_servers: set[str] = set(getattr(agent.brain, "mcp", ()))
-                if old_servers != new_servers:
-                    # Adding or removing a pin step can change saved task positions.
-                    old: list[JsonValue] = [name for name in sorted(old_servers)]
-                    new: list[JsonValue] = [name for name in sorted(new_servers)]
-                    raise VersionChanged({"mcp": (old, new)})
                 current = resumed(stamps, agent, accept=accept, pins=pins)
             except VersionChanged as changed:
                 changed.add_note(f"Agent {last.agent!r} at /{'/'.join(path)}")
@@ -205,14 +198,14 @@ class HostBase:
         An agent with no MCP servers under a Pinner with no skill library gets no
         step, as before MCP, so runs in flight keep their task positions."""
         pinner, skills = self.pinner, agent.brain.skills
-        servers = tuple(getattr(agent.brain, "mcp", ()))
+        named = servers(agent.brain)
         bare = isinstance(pinner, Pinner) and pinner.library is None
-        if pinner is None or (bare and not servers):
+        if pinner is None or (bare and not named):
             return Pins()
 
         async def body() -> JsonValue:
-            if servers:
-                pins = await pinner.capture(scope, skills, servers, context)
+            if named:
+                pins = await pinner.capture(scope, skills, named, context)
             else:
                 pins = pinner.pin(scope, skills)
             self.events.pinned(scope, pins)

@@ -68,8 +68,9 @@ from kernel.agent import (
     build_registry,
     make_agent,
     required_capabilities,
+    reserved_names,
 )
-from kernel.brain import Brain
+from kernel.brain import Brain, servers
 from kernel.context import CredentialResolver, RunContext
 from kernel.effects import ApprovalRequest, Decision, ToolCall, ToolFailure, ToolSpec
 from kernel.observer import Observer
@@ -478,33 +479,29 @@ class Harness:
                 )
             added.append(self._skills)
         if "permissions" not in have:
-            added.append(
-                PermissionsExtension(brain.tools, servers=getattr(brain, "mcp", ()))
-            )
+            added.append(PermissionsExtension(brain.tools, servers=servers(brain)))
         return added
 
-    def _mcp_policy(self, brain: Brain) -> set[str]:
-        names = getattr(brain, "mcp", ())
+    def _mcp_policy(self, brain: Brain) -> frozenset[str]:
+        """What `brain`'s MCP servers need: a ledger, and approvals when a tool's
+        config asks for them."""
+        names = servers(brain)
         unknown = set(names) - self._mcp.servers.keys()
         if unknown:
             raise FailClosed(f"{brain.name!r}: unknown MCP servers {sorted(unknown)}")
-        if not names:
-            return set()
-        needed = {"ledger"}
-        if any(
+        approval = any(
             config.approval
             for name in names
             for config in self._mcp.servers[name].tools.values()
-        ):
-            needed.add("approvals")
-        return needed
+        )
+        return required_capabilities((), names) | ({"approvals"} if approval else set())
 
     def _inspect_mcp(self) -> dict[str, Any]:
         """Read public catalogues for build-time checks and explain()."""
         names = dict.fromkeys(
             name
             for agent in self.registry.agents.values()
-            for name in getattr(agent.brain, "mcp", ())
+            for name in servers(agent.brain)
         )
         if not names:
             return {}
@@ -554,9 +551,8 @@ class Harness:
                     )
                 owners[tool] = server
         for agent in self.registry.agents.values():
-            model_tools = getattr(agent.brain, "model_tools", ()) or ()
-            reserved = {tool.name for tool in [*agent.brain.tools, *model_tools]}
-            for server in getattr(agent.brain, "mcp", ()):
+            reserved = reserved_names(agent.brain)
+            for server in servers(agent.brain):
                 overlap = (
                     reserved & self._mcp_details.get(server, {}).get("tools", {}).keys()
                 )
@@ -593,7 +589,7 @@ class Harness:
                 else [t.model_dump(mode="json") for t in model_tools],
                 "delegates": dict(brain.delegates),
                 "skills": list(brain.skills),
-                "mcp": list(getattr(brain, "mcp", ())),
+                "mcp": list(servers(brain)),
                 "prompt": getattr(brain, "prompt", None),
                 "prompt_hash": info.file.prompts.hash if info.file else None,
                 "model": settings.get("model") or (info.file and info.file.model),

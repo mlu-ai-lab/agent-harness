@@ -10,7 +10,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from kernel.approval import args_hash, review
 from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
-from kernel.brain import Brain, Pins
+from kernel.brain import Brain, Pins, servers
 from kernel.charges import ChargedFailure, MeteredCall, step_cost
 from kernel.context import RunContext
 from kernel.effects import (
@@ -86,17 +86,11 @@ class Agent:
         (prefixes are F21) or one whose guarantee no extension provides
         (invariant 9): a server's list is only known at the pin step.
         """
-        servers = getattr(self.brain, "mcp", ())
         pins = pins.model_copy(
-            update={"mcp": {n: pins.mcp.get(n, []) for n in servers}}
+            update={"mcp": {n: pins.mcp.get(n, []) for n in servers(self.brain)}}
         )
         pinned = [tool for tools in pins.mcp.values() for tool in tools]
-        used = {
-            tool.name
-            for specs in (self.brain.tools, getattr(self.brain, "model_tools", ()))
-            for tool in specs
-        }
-        used.update(self.brain.delegates)
+        used = reserved_names(self.brain)
         for tool in pinned:
             if tool.name in used:
                 raise FailClosed(
@@ -118,19 +112,31 @@ class Registry:
     run_step_budget: int
 
 
-def required_capabilities(tools: Sequence[ToolSpec]) -> frozenset[str]:
-    """What extensions must provide for `tools` (invariant 9).
+def required_capabilities(
+    tools: Sequence[ToolSpec], mcp: Sequence[str] = ()
+) -> frozenset[str]:
+    """What extensions must provide for `tools` and the MCP servers `mcp` (invariant 9).
 
     A `write` or `irreversible` tool needs `"ledger"`; a `requires_approval` tool
-    needs `"approvals"`.
+    needs `"approvals"`. MCP servers need `"ledger"`: their tools are writes
+    unless configured (ADR 0048), and only the pin step lists them.
     """
-    needed: set[str] = set()
+    needed: set[str] = {"ledger"} if mcp else set()
     for tool in tools:
         if tool.risk != "read":
             needed.add("ledger")
         if tool.requires_approval:
             needed.add("approvals")
     return frozenset(needed)
+
+
+def reserved_names(brain: Brain) -> set[str]:
+    """The names a pinned MCP tool may not take: the brain's tools, the tools it
+    shows the model (`model_tools`, optional) and its delegates."""
+    names = {tool.name for tool in brain.tools}
+    names.update(tool.name for tool in getattr(brain, "model_tools", ()) or ())
+    names.update(brain.delegates)
+    return names
 
 
 _NEEDS = {"ledger": "a ledger", "approvals": "approvals"}
@@ -170,7 +176,7 @@ def make_agent(
     capabilities = {
         capability for extension in extensions for capability in extension.provides
     }
-    if getattr(brain, "mcp", ()) and "ledger" not in capabilities:
+    if required_capabilities((), servers(brain)) - capabilities:
         raise FailClosed(f"{brain.name!r} names MCP servers and requires a ledger")
     for tool in brain.tools:
         missing = required_capabilities([tool]) - capabilities
@@ -206,8 +212,8 @@ def build_registry(agents: Sequence[Agent], *, run_step_budget: int = 500) -> Re
         raise DelegationError("Delegation cycle: " + " -> ".join(cycle))
     for name in sorted({target for targets in graph.values() for target in targets}):
         agent = registry[name]
-        writes = getattr(agent.brain, "mcp", ()) or "ledger" in required_capabilities(
-            agent.brain.tools
+        writes = "ledger" in required_capabilities(
+            agent.brain.tools, servers(agent.brain)
         )
         if writes and not any(hasattr(e, "side_effects") for e in agent.extensions):
             raise DelegationError(
