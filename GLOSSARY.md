@@ -300,3 +300,10 @@ A Claude Code session in poteto mode that implements one ticket in its own Orca 
 **Arena**:
 Two candidate implementations of one difficult ticket, by Claude Opus and GPT-6.2-Sol, judged by Gemini 4 Neon.
 _Avoid_: bake-off (a one-off comparison of libraries)
+
+**Layer rule**:
+The order our packages may import each other in: `kernel` ← `contract` ← {`features`, `ports`} ← `runtimes` ← `agents`, each importing only those to its left, with `features` and `ports` never importing each other. `lint-imports` checks it in `just check` (D1).
+_Avoid_: invariant 1 (that one is about which third-party libraries a package may import)
+
+**Exit status**:
+The exit code `just run` ends with, one per run status: 0 done, 1 failed, 2 paused, 3 stopped (D2).

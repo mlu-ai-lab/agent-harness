@@ -107,6 +107,8 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | U42 | (M1b) Credentials: a tool calls `ctx.secret("token")` and gets the sentinel from `fake_credentials`, looked up with the run's handle inside the tool's durable step, and looked up again after a pause and resume; the sentinel appears nowhere in checkpoints, store rows (ledger, recordings, run records, outbox), exported spans (content off and on), AG-UI events, the model view or `explain()`, for a tool that doesn't return it; a missing secret gives a `permanent` tool failure naming the handle and the name | K6, S4 | new |
 | U43 | (M1b) MCP risk defaults: an unconfigured tool of `fake_mcp_server` becomes a `ToolSpec` with risk `write` and `idempotent=False`; an agent that names the server without the ledger fails closed at build; a crash mid-call gives `unknown_outcome` with no second call; per-tool config `read`, `irreversible`, `idempotent` and `approval` gives the matching spec, and `approval` pauses for approval; `readOnlyHint` and `idempotentHint` on an unconfigured tool leave it a non-idempotent write, and `explain()` shows them next to the configured risk; a tool name that clashes across servers or with a `@tool` fails at build | P3, C1, C2, K7, inv 12 | new |
 | U44 | (M1b) MCP pinning: `fake_mcp_server` adds a tool and changes another's schema mid-run and sends `tools/list_changed`; the running run, across a pause, sees only the tools and schemas pinned at its start, and a call to the new tool gets `invalid_args`; the next run sees the new list; the pinned schemas are in the version stamp's `tool_schemas`; each run connects with secrets resolved for its own run context, never another run's | P3, C3, K9, K6 | new |
+| U45 | (Developer tools, #146) `just run` on `examples/counter`, with a scripted model and no network (the test hands the command its model the way #146's ADR records): `just run lead '<ask>' --tools <module>` prints only the answer on stdout and exits 0; with `--json` stdout is one JSON object with `answer`, `status` `done`, `cost`, `run_id` and `thread_id`, and exits 0; the plain and LangGraph runtimes give the same answer; `--tools` collects every `@tool` function in the module; an agent naming a tool that no `--tools` module provides exits 1 with the tool's name on stderr and makes no model call | D2, K7 | new |
+| U46 | (Developer tools, #146) `just run` statuses and exit codes: with `--runtime langgraph` and an approval-gated tool, the run exits 2 and `--json` gives `status` `paused`, `answer` and `cost` `null`, and `requests` with each pending request's approval id, tool name, arguments and arguments hash, plus the `run_id` and `thread_id` of the paused run; a model failure exits 1 with `status` `failed`; an agent whose `max_cost_usd` is spent exits 3 with `status` `stopped` and its partial answer; `--model` replaces the agent file's model; without `--json` a run with no answer prints nothing on stdout | D2, K2, K11, C2 | new |
 | A1 | Full investigation scenario on the plain runtime: correct answer, one side effect, valid AG-UI stream | K2, K4, A1, C5 | prototype |
 
 ### Crash scenarios: `tests/crash/` (M0 on SQLite; from M1b on SQLite and Postgres)
@@ -161,6 +163,7 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | G2 | Outside `tests/` and `server/`, each third-party library other than pydantic is imported in exactly one module | invariant 1 |
 | G3 | Nothing imports `reference/` | AGENTS.md |
 | G4 | Only `runtimes/langgraph.py` calls LangGraph `invoke`/`stream` (sync or async), and every call passes `durability="sync"` | R1 |
+| G5 | (Developer tools, #145) Layer rule: `lint-imports`, as `just check` runs it, passes on the tree; the contract in `pyproject.toml` covers exactly `kernel`, `contract`, `features`, `ports`, `runtimes` and `agents`, in the order `kernel` ← `contract` ← {`features`, `ports`} ← `runtimes` ← `agents` with `features` and `ports` independent; on a temporary copy of the tree, a module under `ports/` that imports `agents`, or one under `features/` that imports `ports`, makes it fail | D1, inv 1 |
 
 ### Live: `tests/live/` (from M1a; nightly in CI from M1b)
 
@@ -205,6 +208,16 @@ Each M1b test ID belongs to exactly one area of the draft M1b tickets; T0 comes 
 | (g) No re-billing after a kill (#83) | X10 |
 | (h) Nightly live CI (#55) | CI1 |
 
+### Developer tools owning areas (ADR 0065)
+
+These tickets follow M1b and have no T0: each writes its listed tests first, in the protected folder, and Mi reviews them in its PR (CODEOWNERS). #145 and #146 run in parallel; #148 is blocked by #145; #147 is Later and gets its tests when it is grilled.
+
+| Ticket | Test IDs |
+|---|---|
+| #145 Layer rule (D1) | G5 |
+| #146 `just run` (D2) | U45, U46 |
+| #148 Architecture page (D4) | none: a docs change; archify's Code Analysis runs once by hand, and its findings become issues |
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
@@ -239,6 +252,7 @@ For every guarantee, ask how each of these could break it, and add an outer test
 - **Standing check on the 'own the loop' decision:** re-run `reference/spikes/pydantic_ai_trunk` on major Pydantic AI releases (Temporal and DBOS). It is reference code, not part of CI.
 - **M1a:** in the catalogue above (U22, U35–U40, P1, P2, P5, P6, L1).
 - **M1b:** in the catalogue above (U41–U44, DB1–DB8, X8, X10, P3, P4, O1's M1b part, O2, L2, CI1), plus R2 and the crash catalogue on Postgres.
+- **Developer tools** (after M1b): in the catalogue above (G5, U45, U46). `just resume` (D3, #147) gets its tests in its grilling.
 - **M2 server:** a client reconnecting with `Last-Event-ID` receives every later event exactly once (S1); a cancel or timeout during tool calls leaves no open call in the transcript (K10); start, approve, cancel, send new input and resume a run over HTTP (S1, S2, K10); cancelling during an irreversible call gives `unknown_outcome`; one tenant never sees another's runs (S3); per-user tokens never appear in the model context (S4); a schedule starts a run (S5); feedback attaches to a run id (E4).
 - **M3 features** (F2–F10, A4, P7): their tests are added to this catalogue in the M3 grilling session, before its T0. The same applies to any Later component when it is scheduled.
 - **Eval building blocks** get tests in their milestone:
