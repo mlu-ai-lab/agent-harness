@@ -6,11 +6,7 @@ from pathlib import Path
 
 from contract.outbox import Outbox, outbox_key
 from contract.sqlite import SQLiteOutboxStore
-from kernel.ids import RunScope
-
-
-def scope(thread="t", run="r", path=()):
-    return RunScope(thread_id=thread, run_id=run, path=path)
+from tests.support import run_scope
 
 
 def event(n):
@@ -59,18 +55,20 @@ def test_the_store_survives_reopening_and_is_shared_by_one_file(tmp_path):
 
 
 def test_outbox_keys_include_thread_and_run_and_are_unambiguous():
-    assert outbox_key(scope(), "k") == '["t","r","k"]'
+    assert outbox_key(run_scope(), "k") == '["t","r","k"]'
     # Thread, run and key can't bleed into each other.
-    assert outbox_key(scope("a/b", "c"), "d") != outbox_key(scope("a", "b/c"), "d")
+    assert outbox_key(run_scope(thread="a/b", run="c"), "d") != outbox_key(
+        run_scope(thread="a", run="b/c"), "d"
+    )
     # The emitting step's path is not part of the key: the key names the event.
-    assert outbox_key(scope(path=("llm:0",)), "k") == outbox_key(scope(), "k")
+    assert outbox_key(run_scope("llm:0"), "k") == outbox_key(run_scope(), "k")
 
 
 def test_two_runs_on_one_thread_never_dedupe_each_other(tmp_path):
     outbox = Outbox(SQLiteOutboxStore(tmp_path / "harness.sqlite"))
     for run in ("r1", "r2", "r1"):
-        outbox.emit(scope(run=run), "same local key", event(run))
-    outbox.emit(scope(thread="other", run="r1"), "same local key", event("other"))
+        outbox.emit(run_scope(run=run), "same local key", event(run))
+    outbox.emit(run_scope(thread="other", run="r1"), "same local key", event("other"))
     assert outbox.read() == [event("r1"), event("r2"), event("other")]
     assert outbox.read(after=1) == [event("r2"), event("other")]
 

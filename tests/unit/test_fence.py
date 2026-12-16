@@ -19,17 +19,19 @@ from contract.fence import Fence, StaleFence, fenced
 from contract.recording import RecordedDecision, RecordedRun, Recording
 from kernel.brain import Pins, SkillPin
 from kernel.effects import Decision, EffectResult
-from kernel.ids import RunScope
 from kernel.version import VersionStamp
 from runtimes.langgraph import _checkpoints, _saver
-from tests.support import ScriptedModel, backends, final, response, stores
+from tests.support import (
+    ScriptedModel,
+    backends,
+    final,
+    response,
+    run_scope,
+    stores,
+)
 
 BOTH = backends(None)
 THREAD, RUN = "thread-1", "run-1"
-
-
-def scope(*path):
-    return RunScope(thread_id=THREAD, run_id=RUN, path=tuple(path))
 
 
 def writes(tmp_stores):
@@ -39,7 +41,7 @@ def writes(tmp_stores):
     stores = SimpleNamespace(
         **{name: getattr(tmp_stores, name) for name in names.split()}
     )
-    s = scope("tool:0.0")
+    s = run_scope("tool:0.0", thread=THREAD, run=RUN)
     decision = Decision(args_hash="h", approved=True, approver="mi")
     stamp = VersionStamp(
         agent="lead",
@@ -95,7 +97,9 @@ def writes(tmp_stores):
         ),
         "stamps.begin": lambda: stores.stamps.begin(THREAD, "run-2"),
         "stamps.paused": lambda: stores.stamps.paused(THREAD, [("ask:0",)]),
-        "stamps.put": lambda: stores.stamps.put(scope(), 0, stamp),
+        "stamps.put": lambda: stores.stamps.put(
+            run_scope(thread=THREAD, run=RUN), 0, stamp
+        ),
         "segments.first": lambda: stores.segments.first(THREAD),
         "segments.next": lambda: stores.segments.next(THREAD),
         "answers.deliver": lambda: stores.answers.deliver(
@@ -159,14 +163,17 @@ def test_every_store_write_under_a_stale_fence_raises_and_changes_nothing(
         for write in calls.values():
             write()
     assert tmp_stores.ledger.get("new").status == "started"
-    assert tmp_stores.attempts.increment(scope("tool:0.0")) == 2
+    assert (
+        tmp_stores.attempts.increment(run_scope("tool:0.0", thread=THREAD, run=RUN))
+        == 2
+    )
     lock.release(current)
 
 
 @pytest.mark.parametrize("tmp_stores", BOTH, indirect=True)
 def test_a_fence_this_database_never_issued_is_stale(tmp_stores):
     with fenced(Fence(thread_id=THREAD, token=1)), pytest.raises(StaleFence):
-        tmp_stores.attempts.increment(scope())
+        tmp_stores.attempts.increment(run_scope(thread=THREAD, run=RUN))
 
 
 @contextmanager

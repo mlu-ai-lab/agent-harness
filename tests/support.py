@@ -817,6 +817,13 @@ def run_process(
     return 0, result
 
 
+def run_scope(*path, thread="t", run="r"):
+    """A RunScope at `path` (effect ids), in thread "t", run "r" unless given."""
+    from kernel.ids import RunScope
+
+    return RunScope(thread_id=thread, run_id=run, path=path)
+
+
 def approve(request, **changes):
     """Mi's approval of `request`, bound to its arguments' hash; `changes` override."""
     values = {"approved": True, "args_hash": request.args_hash, "approver": "Mi"}

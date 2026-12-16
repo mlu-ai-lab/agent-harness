@@ -13,14 +13,12 @@ from psycopg import sql
 
 from agents.harness import Harness
 from agents.tools import tool
-from contract.approvals import ApprovalsExtension
 from features.skills import SkillSource
-from kernel.agent import Registry, make_agent
 from kernel.ports import Finished, Paused
-from ports.jsonschema import JsonSchemaValidator
-from ports.postgres import PostgresApprovalStore, PostgresThreadLock
+from ports.postgres import PostgresThreadLock
 from ports.replay import ReplayReport
-from runtimes.langgraph import LangGraphHost, ThreadBusy
+from runtimes.langgraph import ThreadBusy
+from tests.harness import approval_host
 from tests.support import (
     RaisingModel,
     ScriptBrain,
@@ -44,19 +42,6 @@ def url():
         yield url
 
 
-def make_host(url, brains, **options):
-    approvals = ApprovalsExtension(PostgresApprovalStore(url))
-    agents = [make_agent(b, extensions=[approvals]) for b in brains]
-    options.setdefault("model", ScriptedModel({}))
-    options.setdefault("tools", Tools())
-    return LangGraphHost(
-        Registry(agents={a.brain.name: a for a in agents}, run_step_budget=50),
-        validator=JsonSchemaValidator(),
-        database=url,
-        **options,
-    )
-
-
 def row_counts(url):
     """Rows in every table of the URL's schema, by table."""
     with psycopg.connect(url) as db:
@@ -78,10 +63,12 @@ async def test_a_paused_run_resumes_on_a_new_host_with_everything_on_postgres(
     tmp_path, url
 ):
     brain = ScriptBrain([[call()]], tools=[GATED])
-    paused = await make_host(url, [brain]).start("t", "test", "task")
+    paused = await approval_host(url, [brain]).start("t", "test", "task")
     assert isinstance(paused, Paused)
     [request] = paused.requests
-    again = make_host(url, [ScriptBrain([[call()]], tools=[GATED])])  # a new process
+    again = approval_host(
+        url, [ScriptBrain([[call()]], tools=[GATED])]
+    )  # a new process
     done = await again.resume("t", {request.approval_id: approve(request)})
     assert isinstance(done, Finished) and done.result.status == "done"
     assert done.run_id == paused.run_id
@@ -114,7 +101,7 @@ async def test_a_second_call_on_a_running_thread_is_refused_on_postgres(url):
             return "ok"
 
     def build():
-        return make_host(
+        return approval_host(
             url, [ScriptBrain([[call()]], tools=[spec()])], tools=Blocking()
         )
 
@@ -138,7 +125,7 @@ def test_hosts_opened_at_once_on_a_new_schema_all_open(url):
 
     def open_host():
         try:
-            make_host(url, [ScriptBrain([[call()]], tools=[spec()])])
+            approval_host(url, [ScriptBrain([[call()]], tools=[spec()])])
         except BaseException as error:
             errors.append(error)
 
