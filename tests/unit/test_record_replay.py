@@ -32,12 +32,12 @@ from kernel.observer import EffectContext, RunInfo
 from kernel.ports import ModelRequest, ToolContext
 from ports.replay import (
     Diverged,
+    MeteredModel,
     RecordedHuman,
     Recorder,
     ReplayModel,
     ReplayTools,
     live_calls,
-    metered_model,
 )
 from tests.support import ScriptedModel, approve, response, spec
 
@@ -338,7 +338,7 @@ async def test_replay_tools_replay_a_recorded_error_as_the_same_error(tmp_path):
 
 
 async def test_live_calls_count_calls_reaching_a_live_port_inside_the_replay():
-    model = metered_model(ScriptedModel({("llm:0",): response("hi")}))
+    model = MeteredModel(ScriptedModel({("llm:0",): response("hi")}))
     call = request(llm())
     await model.complete(call)  # an ordinary run: counted nowhere
     with live_calls() as count:
