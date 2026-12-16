@@ -17,7 +17,7 @@ from kernel.context import CredentialsHandle, RunContext
 from kernel.ports import Finished, Paused
 from kernel.version import schema_hash
 from ports.mcp import MCPToolConfig
-from tests.support import ScriptedModel, final, mcp_tool, response, stub_xfail, text
+from tests.support import ScriptedModel, final, mcp_tool, response, text
 
 TASK = "Why did signups drop?"
 TRANSPORTS = ["stdio", "streamable_http"]
@@ -171,7 +171,6 @@ def test_U43_a_tool_name_clash_fails_at_build(tmp_path, fake_mcp_server, clash):
         )
 
 
-@stub_xfail("#102")
 @pytest.mark.parametrize("transport", TRANSPORTS)
 async def test_U44_a_run_keeps_the_tools_it_pinned_and_its_own_secrets(
     tmp_path, fake_mcp_server, fake_credentials, transport
@@ -225,7 +224,7 @@ async def test_U44_a_run_keeps_the_tools_it_pinned_and_its_own_secrets(
         listed = {t.name: t for t in sent.tools}
         assert "added" not in listed
         assert listed["lookup"].input_schema["properties"] == old
-    added, again = tool_results(model.requests[2])
+    *_, added, again = tool_results(model.requests[2])
     assert added[1] and added[0].startswith("Error (invalid_args)")
     assert not again[1]
     assert fake_mcp_server.calls("added") == []
