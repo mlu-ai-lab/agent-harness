@@ -1,6 +1,6 @@
 # 0065 · Ideas from Pi: a checked layer rule, `just run` from the shell, an architecture page
 
-Status: proposed for Mi's review in the developer-tools spec PR, 2026-12-16 (grilling on ideas from the Pi agent's architecture, pi v1.8.0). Tickets #145, #146, #147, #148.
+Status: proposed for Mi's review in #149, 2026-12-16 (grilling on ideas from the Pi agent's architecture, pi v1.8.0). Tickets #145, #146, #147, #148.
 
 - Our packages import in one order, `kernel` ← `contract` ← {`features`, `ports`} ← `runtimes` ← `agents`; `features` and `ports` never import each other; `tests/`, `examples/`, `scripts/` and `reference/` are outside the rule. Reason: Pi keeps its layers apart as separate packages; in one tree only a check stops an adapter depending on the agent layer.
 - `import-linter` checks the rule as a dev dependency, its contract in `pyproject.toml`, run by `just check` and so CI, failing on any violation. Reason: a maintained tool with a declarative contract, instead of more hand-written AST walks beside G1–G4.
