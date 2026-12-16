@@ -306,4 +306,4 @@ The order our packages may import each other in: `kernel` ← `contract` ← {`f
 _Avoid_: invariant 1 (that one is about which third-party libraries a package may import)
 
 **Exit status**:
-The exit code `just run` ends with, one per run status: 0 done, 1 failed, 2 paused, 3 stopped (D2).
+The exit code `just run` ends with, one per run status: 0 done, 1 failed, 2 paused, 3 stopped, whichever budget ran out; `--json`'s `reason` says which (D2).
