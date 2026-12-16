@@ -13,9 +13,9 @@
 
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
 
-"ports/postgres.py" = "ebd50c38d350f8fa2ed49739db84eeb026740e0845a2ec9e8951278d9f37416b"
+"ports/postgres.py" = "ecb8bf1b5fa7739dd08e92aec6c908a475c15313a78447eb33c6ee7ad1f02f7c"
 
-"contract/sqlite.py" = "02c2a978a927724dc66cbe7b9e17581b8e3b5427d6a86c4bf678c907803fed5c"
+"contract/sqlite.py" = "703676f75f1fc63ceac5edc6fdf0219b840d668b4099e55878b8579b2851139b"
 
 "kernel/agent.py" = "73a480eb2208d14cff1670f2d8199ed3a88b4ba2988e19de0bb65d55f6e56d4d"
 
