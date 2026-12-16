@@ -164,6 +164,10 @@ _Avoid_: retry (an answer retry follows an invalid answer, a nudge follows no an
 **Usage**:
 The tokens one model call used (input, output, cache read, cache write) and what it cost in US dollars.
 
+**Strict schema mode**:
+A provider enforcing a tool's input schema on the model's arguments. `PydanticAIModel(strict=True)` asks for it by default, except for providers or models named in `HARNESS_STRICT_OFF`, where a provider's policy rejects it (ADR 0042). The brain validates answers either way.
+_Avoid_: structured outputs (the provider's name for it)
+
 ## Versions and replay
 
 **Version stamp**:
@@ -203,6 +207,10 @@ What a run was started with: its task and cost cap. Hosts hand it to observers t
 
 **Live call**:
 A call that reaches one of the harness's real model or tool ports. A replay counts them as `live_calls`; a correct replay makes none.
+
+**Live check**:
+A test that makes real model calls to a provider: L1 (Claude on Vertex) and L2 (Ollama), marker `live`, run by `just live`. Not part of `just check` or PR CI; it runs on Mi's machine and nightly in CI (ADR 0041, ADR 0058).
+_Avoid_: live call (one call to a real port; a live check makes many)
 
 ## Run context and credentials
 
