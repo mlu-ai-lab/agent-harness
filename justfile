@@ -37,6 +37,10 @@ fmt-check:
 typecheck:
     uv run ty check
 
+# The layer rule (D1): our packages import only those below them (contract in pyproject.toml)
+layers:
+    uv run lint-imports --no-cache --no-logo
+
 # Fast suites (no crash, no live)
 test *args:
     uv run pytest -m "not crash and not live" {{args}}
@@ -90,7 +94,7 @@ langfuse:
     @printf '%s\n' 'export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic%20$(printf %s "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" | base64 | tr -d "\n")"'
 
 # Everything CI runs
-check: lint fmt-check typecheck test crash
+check: lint fmt-check typecheck layers test crash
 
 # Model-check the ledger's side-effect promises with TLC (formal-verify skill; first run downloads a pinned JRE and TLC)
 formal *args:
