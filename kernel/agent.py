@@ -1,7 +1,7 @@
 import json
 import math
 from collections import Counter
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_FLOOR, Decimal, localcontext
 from typing import Literal
@@ -634,6 +634,7 @@ async def run_agent(
     events: Events | None = None,
     basis: Decimal | None = None,
     tally: Tally | None = None,
+    keep: Callable[[dict[str, JsonValue]], None] | None = None,
 ) -> AgentResult:
     """Run one agent's loop at `scope` (its run scope: thread, run id, own path)
     from `start`, the state its brain started with, as the version step saved it.
@@ -648,6 +649,8 @@ async def run_agent(
     `basis` is what a model call lost to a kill is charged until this agent has
     saved a call of its own: its parent's largest (ADR 0062). `tally`, the
     run's spend this execution, gets every cost the gate records (ADR 0065).
+    `keep`, when the run ends done, gets the brain's final state as JSON: what a
+    host keeps for the thread's next run (ADR 0095). The kernel never reads it.
     """
     brain = agent.brain
     gate = _Gate(agent, rt, validator, scope, events or Events(None), basis, tally)
@@ -682,6 +685,8 @@ async def run_agent(
                     error=done.error,
                     usage=spent,
                 )
+            if keep is not None:
+                keep(state.model_dump(mode="json"))
             return AgentResult(
                 status="done", answer=done.answer, steps=used, usage=spent
             )

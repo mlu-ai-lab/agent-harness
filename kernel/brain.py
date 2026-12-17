@@ -32,6 +32,11 @@ class Brain(Protocol[S]):
     upgrades: Mapping[int, Callable[[dict], dict]]
     # Optional, like `prompt_hash`: the MCP servers this brain uses, by name (P3).
     # Read with servers(brain).
+    # Optional: `continue_thread(previous, task, pins) -> S`, pure (invariant 2).
+    # A root agent's run on a thread whose last finished run ended done with the
+    # same agent starts from it instead of `start`: `previous` is that run's
+    # final state, lifted to this version (ADR 0095). Without it, every run
+    # starts fresh.
 
     def start(self, task: str, pins: Pins) -> S:
         raise NotImplementedError

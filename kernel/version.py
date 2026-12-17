@@ -9,17 +9,21 @@ saves its stamp together with the state its brain started with (`Started`).
 Every replay goes on from that saved state, never from a fresh `start` with
 the current code: so a run finishes on the prompt it started with, and its
 state is stored in the version its stamp records, for `upgrades` to lift.
+
+A root agent that continues its thread (ADR 0095) starts from the thread's
+previous state through its brain's optional `continue_thread`; that start state
+is saved the same way, so a resume never computes it again.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from typing import Literal
 
 from pydantic import BaseModel, JsonValue
 
 from kernel.agent import Agent, load_state
-from kernel.brain import Pins, servers
+from kernel.brain import Brain, Pins, servers
 
 
 class ToolPolicy(BaseModel):
@@ -56,10 +60,36 @@ class Started(BaseModel):
     state: dict[str, JsonValue]
 
 
-def started(agent: Agent, task: str, pins: Pins) -> Started:
-    """The version step's body: stamp `agent` and start its brain on `task`."""
-    state = load_state(agent.brain, agent.brain.start(task, pins))
+def started(
+    agent: Agent,
+    task: str,
+    pins: Pins,
+    previous: Mapping[str, JsonValue] | None = None,
+) -> Started:
+    """The version step's body: stamp `agent` and start its brain on `task`.
+
+    With `previous`, the final state of the thread's last run (ADR 0095), a
+    brain with `continue_thread` goes on from it, lifted to its current version
+    by `upgrades`; a brain without it, or a state no upgrade reads, starts fresh.
+    """
+    brain = agent.brain
+    go_on = getattr(brain, "continue_thread", None)
+    if previous is None or go_on is None or not readable(brain, previous):
+        begun = brain.start(task, pins)
+    else:
+        begun = go_on(load_state(brain, previous), task, pins)
+    state = load_state(brain, begun)
     return Started(stamp=stamp(agent, pins), state=state.model_dump(mode="json"))
+
+
+def readable(brain: Brain, state: Mapping[str, JsonValue]) -> bool:
+    """Whether `brain.upgrades` lift `state`'s version to the brain's current one."""
+    stored, current = state.get("v"), brain.State.model_fields["v"].default
+    if type(stored) is not int or type(current) is not int:
+        return False
+    return 1 <= stored <= current and all(
+        v in brain.upgrades for v in range(stored, current)
+    )
 
 
 def stamp(agent: Agent, pins: Pins) -> VersionStamp:

@@ -9,7 +9,8 @@ nothing and a step re-entered after a crash reports its next attempt.
 
 Optional protocols sit beside `Observer`, for observers that need more than
 `RunInfo` and `EffectContext` carry: `RunInputs` (what a run was started with,
-ADR 0044), `AgentSpans` (each agent's place in its run's trace, ADR 0061), and
+ADR 0044), `ContinuedRuns` (the state a run continues, ADR 0095),
+`AgentSpans` (each agent's place in its run's trace, ADR 0061), and
 `RunErrors`, `HumanWaits` and `EffectScopes` (a run that raised, when a human
 wait's moments happened, and a context around a port call; ADR 0079).
 """
@@ -22,7 +23,7 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from types import TracebackType
 from typing import Annotated, Protocol, runtime_checkable
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
 from kernel.context import RunContext
 from kernel.effects import ApprovalRequest, Decision, Effect, EffectResult, Usage
@@ -122,6 +123,21 @@ class RunInputs(Protocol):
 
 
 @runtime_checkable
+class ContinuedRuns(Protocol):
+    """Optional beside `Observer`: the state a run continues (ADR 0095).
+
+    When a run continues its thread, hosts call it right before `run_input`, on
+    every segment, with `previous`: the final state of the thread's last run,
+    which the root's brain starts from. An observer that replays runs (the E2
+    `Recorder`) needs it, since the task alone no longer makes the start state.
+    A run that starts fresh gets no call.
+    """
+
+    def run_continues(self, run: RunInfo, previous: dict[str, JsonValue]) -> None:
+        raise NotImplementedError
+
+
+@runtime_checkable
 class AgentSpans(Protocol):
     """Optional beside `Observer`: each agent's place in its run's trace (P4).
 
@@ -193,7 +209,15 @@ class EffectScopes(Protocol):
         raise NotImplementedError
 
 
-class Observers(Observer, RunInputs, AgentSpans, RunErrors, HumanWaits, EffectScopes):
+class Observers(
+    Observer,
+    RunInputs,
+    ContinuedRuns,
+    AgentSpans,
+    RunErrors,
+    HumanWaits,
+    EffectScopes,
+):
     """Every observer behind one call: copies in, nothing out, errors dropped."""
 
     def __init__(self, observers: Sequence[Observer] = ()):
@@ -210,6 +234,11 @@ class Observers(Observer, RunInputs, AgentSpans, RunErrors, HumanWaits, EffectSc
         for observer in self.observers:
             if isinstance(observer, RunInputs):
                 _call(observer, "run_input", (run, task, max_cost_usd))
+
+    def run_continues(self, run: RunInfo, previous: dict[str, JsonValue]) -> None:
+        for observer in self.observers:
+            if isinstance(observer, ContinuedRuns):
+                _call(observer, "run_continues", (run, previous))
 
     def agent_span(self, scope: RunScope, span: AgentSpan, stamp: VersionStamp) -> None:
         for observer in self.observers:
