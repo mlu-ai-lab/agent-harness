@@ -530,3 +530,32 @@ class LongRuns:
         )
         status = await harness.run(run.agent, run.task, thread=f"long-{name}")
         return harness, status, model
+
+
+# ---- reference agents (B1-B3) -------------------------------------------------
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+# Each reference agent and the ticket that builds it (ADR 0068).
+REFERENCE_AGENTS = {"coding": "#157", "recommender": "#158", "chat": "#159"}
+
+
+def reference_agent(name: str) -> Path:
+    """`examples/<name>/`; a missing folder raises NotImplementedError naming its
+    ticket, like a T0 stub. Layout (ADR 0077): `agents/<name>.md` is the entry
+    agent, `tools.py` the @tool module, `data/` its data."""
+    folder = EXAMPLES / name
+    if not (folder / "agents" / f"{name}.md").is_file():
+        raise NotImplementedError(
+            f"{REFERENCE_AGENTS[name]}: the {name} reference agent (examples/{name}/)"
+        )
+    return folder
+
+
+def reference_tools(name: str) -> list:
+    """Every @tool in `examples.<name>.tools`, as `just run --tools` collects them."""
+    import importlib
+
+    from agents.tools import FunctionTool
+
+    module = importlib.import_module(f"examples.{name}.tools")
+    return [v for v in vars(module).values() if isinstance(v, FunctionTool)]
