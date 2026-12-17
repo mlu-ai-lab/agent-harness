@@ -7,12 +7,14 @@ Both only read, so neither needs the ledger or an approval. `lookup_note` reads
 import ast
 import json
 import operator
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 from agents.tools import tool
 
 NOTES = Path(__file__).parent / "data" / "notes.json"
-OPERATORS = {
+BINARY: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
@@ -20,6 +22,8 @@ OPERATORS = {
     ast.FloorDiv: operator.floordiv,
     ast.Mod: operator.mod,
     ast.Pow: operator.pow,
+}
+UNARY: dict[type[ast.unaryop], Callable[[float], float]] = {
     ast.USub: operator.neg,
     ast.UAdd: operator.pos,
 }
@@ -28,14 +32,14 @@ MAX_EXPONENT = 100  # keeps 9**9**9 from running for ever
 
 def _value(node: ast.expr) -> float:
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        return node.value
-    if isinstance(node, ast.UnaryOp) and type(node.op) in OPERATORS:
-        return OPERATORS[type(node.op)](_value(node.operand))
-    if isinstance(node, ast.BinOp) and type(node.op) in OPERATORS:
+        return cast(float, node.value)
+    if isinstance(node, ast.UnaryOp) and type(node.op) in UNARY:
+        return UNARY[type(node.op)](_value(node.operand))
+    if isinstance(node, ast.BinOp) and type(node.op) in BINARY:
         left, right = _value(node.left), _value(node.right)
         if isinstance(node.op, ast.Pow) and abs(right) > MAX_EXPONENT:
             raise ValueError(f"exponent {right} is too large")
-        return OPERATORS[type(node.op)](left, right)
+        return BINARY[type(node.op)](left, right)
     raise ValueError(f"not arithmetic: {ast.unparse(node)}")
 
 
