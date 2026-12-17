@@ -1343,6 +1343,36 @@ def server_journey(run_id, variant, opts):
         )
     finally:
         down()
+
+
+# ---- J5: workers (M2b, #53) ---------------------------------------------------
+
+
+def workers(run_id, variant, opts):
+    """J5: two worker processes on Postgres; one is killed mid-run and the other
+    finishes the run, after the lease expires, with a higher fencing number (S7)."""
+    r = Run(run_id, f"workers.{variant}")
+    code, res = m1b_step(r, "workers", variant, "run")
+    if r.stub or not r.check("run exit 0", code == 0, code) or res is None:
+        return r.finish()
+    r.check("w1 was killed in its second step (exit 9)", res.get("killed") == 9)
+    m1b_done(r, res.get("status"), "a b")
+    claims = res.get("claims") or []
+    r.check(
+        "w1 claimed the run, then w2 took it over with a higher token",
+        [c.get("worker") for c in claims] == ["w1", "w2"]
+        and claims[1]["token"] > claims[0]["token"]
+        and {c.get("run_id") for c in claims} == {res.get("run_id")},
+        claims,
+    )
+    executions = res.get("executions") or {}
+    r.check(
+        "only the step in flight ran again; no model call ran twice",
+        executions.get("tool step:a") == 1
+        and executions.get("tool step:b") == 2
+        and all(n == 1 for k, n in executions.items() if k.startswith("llm ")),
+        executions,
+    )
     return r.finish()
 
 
@@ -1370,6 +1400,7 @@ JOURNEYS = {
     "recommender": (["langgraph"], reference_journey("recommender")),
     "chat": (["langgraph"], reference_journey("chat")),
     "server": (["sqlite"], server_journey),
+    "workers": (["postgres"], workers),
 }
 
 

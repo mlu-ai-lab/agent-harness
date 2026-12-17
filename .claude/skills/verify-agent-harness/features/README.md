@@ -49,3 +49,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Reference agents (J1–J3)](./reference-agents.md) | `coding`, `recommender`, `chat` | — (added in #155; `coding` and `recommender` pass since #157 and #158; `chat` pending until #159) | #157–#159 |
 | [The run API in a server process (J4)](./server.md) | `server` | — (added in #174; pending until #175–#179) | #179 |
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending (LangGraphHost lands in #8; the scenario still needs #9–#11) | #9–#12 |
+| [Workers: a killed worker's run finished by another](./workers.md) | `workers` | — (added in #180; pending until #53) | #53 |
