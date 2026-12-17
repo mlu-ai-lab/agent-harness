@@ -13,6 +13,7 @@ fence in force (C6, `fenced_transaction`).
 """
 
 import json
+import math
 import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -26,10 +27,10 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
 from contract.audit import AuditLine, AuditLog
-from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
+from contract.fence import Fence, StaleFence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.inbox import InboxEntry, InboxStore
-from contract.leases import Clock, Lease, LeaseStore
+from contract.leases import Clock, Lease, LeaseStore, queued_request, request_codec
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.migrations import Migration, advisory_key, migrate
 from contract.outbox import (
@@ -125,6 +126,16 @@ _FENCES = (
     "CREATE TABLE IF NOT EXISTS thread_fences (thread_id TEXT PRIMARY KEY,"
     " token BIGINT NOT NULL)"
 )
+
+
+def _bump_fence(db: psycopg.Connection, thread_id: str) -> int:
+    row = db.execute(
+        "INSERT INTO thread_fences VALUES (%s, 1) ON CONFLICT (thread_id)"
+        " DO UPDATE SET token = thread_fences.token + 1 RETURNING token",
+        (thread_id,),
+    ).fetchone()
+    assert row is not None
+    return row[0]
 
 
 class _Store:
@@ -743,18 +754,21 @@ class PostgresThreadLock(_Store, ThreadLock):
             self._give_back(db)
             raise
         try:
-            row = db.execute(
-                "INSERT INTO thread_fences VALUES (%s, 1) ON CONFLICT (thread_id)"
-                " DO UPDATE SET token = thread_fences.token + 1 RETURNING token",
+            queued = db.execute(
+                "SELECT 1 FROM run_leases WHERE thread_id = %s",
                 (thread_id,),
             ).fetchone()
+            if queued is not None:
+                raise ThreadBusy(f"Thread {thread_id!r} has a queued or leased run")
+            token = _bump_fence(db, thread_id)
         except BaseException:
-            _unlock(db, key)
-            self._give_back(db)
+            try:
+                _unlock(db, key)
+            finally:
+                self._give_back(db)
             raise
-        assert row is not None  # an upsert always returns its row
-        self.held[(thread_id, row[0])] = (db, key)
-        return Fence(thread_id=thread_id, token=row[0])
+        self.held[(thread_id, token)] = (db, key)
+        return Fence(thread_id=thread_id, token=token)
 
     def release(self, fence: Fence) -> None:
         """Never raises for a connection the server already dropped."""
@@ -765,6 +779,11 @@ class PostgresThreadLock(_Store, ThreadLock):
                 _unlock(db, key)
             finally:
                 self._give_back(db)
+
+    def _current_token(self, thread_id: str) -> int | None:
+        """Read the fence revision before inspecting a queue admission's state."""
+        with self._db() as db:
+            return _thread_token(db, thread_id)
 
     def _take(self) -> psycopg.Connection:
         """The connection a fence holds: out of the pool until its release, or
@@ -934,6 +953,14 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
     " backend TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL,"
     " built BOOLEAN NOT NULL DEFAULT FALSE)",
+    # S7 (#53): one queued or leased run per thread.
+    "CREATE TABLE IF NOT EXISTS run_leases (thread_id TEXT PRIMARY KEY,"
+    " run_id TEXT NOT NULL, code_version TEXT NOT NULL, request TEXT,"
+    " worker TEXT, token BIGINT, expires_at DOUBLE PRECISION,"
+    " CHECK ((worker IS NULL AND token IS NULL AND expires_at IS NULL) OR"
+    " (worker IS NOT NULL AND token IS NOT NULL AND expires_at IS NOT NULL)))",
+    "CREATE INDEX IF NOT EXISTS run_leases_claim"
+    " ON run_leases (code_version, expires_at, thread_id)",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -978,7 +1005,7 @@ class PostgresRetentionStore(RetentionStore):
         raise NotImplementedError("#128: PostgresRetentionStore.get (S9)")
 
 
-class PostgresLeaseStore(LeaseStore):
+class PostgresLeaseStore(_Store, LeaseStore):
     """The lease table (S7, ADR 0086): `FOR UPDATE SKIP LOCKED` claims, and a
     takeover's token is the thread's next fence token (C6). `clock` gives the
     time leases expire by."""
@@ -990,16 +1017,108 @@ class PostgresLeaseStore(LeaseStore):
         pool: ConnectionPool | None = None,
         clock: Clock = time.time,
     ):
-        self.url, self.pool, self.clock = url, pool, clock
+        super().__init__(url, pool=pool)
+        self.clock = clock
 
     def enqueue(self, thread_id: str, run_id: str, *, code_version: str) -> None:
-        raise NotImplementedError("#53: PostgresLeaseStore.enqueue (S7)")
+        admission = queued_request.get()
+        payload = None if admission is None else admission[0].model_dump_json()
+        with self._fenced() as db:
+            # Coordinate admission with direct Host.start/resume. A worker's
+            # execution holds only the lease, so a stalled worker cannot block.
+            key = _lock_key(db, "thread", thread_id)
+            if not _fetched(db.execute("SELECT pg_try_advisory_xact_lock(%s)", (key,))):
+                raise ThreadBusy(f"Thread {thread_id!r} is running directly")
+            row = db.execute(
+                "INSERT INTO run_leases (thread_id, run_id, code_version, request)"
+                " VALUES (%s, %s, %s, %s) ON CONFLICT (thread_id) DO NOTHING"
+                " RETURNING run_id",
+                (thread_id, run_id, code_version, payload),
+            ).fetchone()
+            if row is None:
+                raise ThreadBusy(
+                    f"Thread {thread_id!r} already has a queued or leased run"
+                )
+            # A worker may have finished after the caller read the checkpoint
+            # but before it inserted this row. The new row now excludes claims,
+            # and the transaction lock excludes direct acquires until commit.
+            if admission is not None and _thread_token(db, thread_id) != admission[1]:
+                raise ThreadBusy(f"Thread {thread_id!r} changed while queuing the run")
 
     def claim(self, worker: str, *, code_version: str, ttl_s: float) -> Lease | None:
-        raise NotImplementedError("#53: PostgresLeaseStore.claim (S7)")
+        _lease_ttl(ttl_s)
+        with self._db() as db, db.transaction():
+            row = db.execute(
+                "SELECT thread_id, run_id, request FROM run_leases"
+                " WHERE code_version = %s AND (expires_at IS NULL OR expires_at <= %s)"
+                " ORDER BY expires_at NULLS LAST, thread_id LIMIT 1"
+                " FOR UPDATE SKIP LOCKED",
+                (code_version, self.clock()),
+            ).fetchone()
+            if row is None:
+                return None
+            thread_id, run_id, payload = row
+            token = _bump_fence(db, thread_id)
+            expires_at = self.clock() + ttl_s
+            db.execute(
+                "UPDATE run_leases SET worker = %s, token = %s, expires_at = %s"
+                " WHERE thread_id = %s",
+                (worker, token, expires_at, thread_id),
+            )
+            lease = Lease(
+                thread_id=thread_id,
+                run_id=run_id,
+                worker=worker,
+                token=token,
+                expires_at=expires_at,
+            )
+            lease._request = (
+                None if payload is None else request_codec.validate_json(payload)
+            )
+            lease._clock = self.clock
+            return lease
 
     def renew(self, lease: Lease, *, ttl_s: float) -> Lease:
-        raise NotImplementedError("#53: PostgresLeaseStore.renew (S7)")
+        _lease_ttl(ttl_s)
+        with self._db() as db, db.transaction():
+            key = (lease.thread_id, lease.run_id, lease.worker, lease.token)
+            row = db.execute(
+                "SELECT expires_at FROM run_leases WHERE thread_id = %s"
+                " AND run_id = %s AND worker = %s AND token = %s FOR UPDATE",
+                key,
+            ).fetchone()
+            now = self.clock()  # after any wait for the row lock
+            if row is None or row[0] <= now:
+                raise StaleFence(f"Lease for run {lease.run_id!r} is no longer live")
+            expires_at = now + ttl_s
+            db.execute(
+                "UPDATE run_leases SET expires_at = %s WHERE thread_id = %s",
+                (expires_at, lease.thread_id),
+            )
+            return lease.model_copy(update={"expires_at": expires_at})
 
     def release(self, lease: Lease) -> None:
-        raise NotImplementedError("#53: PostgresLeaseStore.release (S7)")
+        with self._db() as db:
+            db.execute(
+                "DELETE FROM run_leases WHERE thread_id = %s AND run_id = %s"
+                " AND worker = %s AND token = %s AND expires_at > %s",
+                (
+                    lease.thread_id,
+                    lease.run_id,
+                    lease.worker,
+                    lease.token,
+                    self.clock(),
+                ),
+            )
+
+
+def _lease_ttl(ttl_s: float) -> None:
+    if not math.isfinite(ttl_s) or ttl_s <= 0:
+        raise ValueError("Lease ttl_s must be finite and positive")
+
+
+def _thread_token(db: psycopg.Connection, thread_id: str) -> int | None:
+    row = db.execute(
+        "SELECT token FROM thread_fences WHERE thread_id = %s", (thread_id,)
+    ).fetchone()
+    return None if row is None else row[0]

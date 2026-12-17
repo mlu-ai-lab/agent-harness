@@ -416,7 +416,7 @@ _Avoid_: queued message, next run (a follow-up belongs to the same run)
 The durable table that holds a run's steers and follow-ups until the run reads them at a step boundary. Anyone may write to it; only the execution holding the thread's fence may mark an entry read.
 
 **Lease**:
-A worker's short claim on a run in the lease table, renewed every few seconds. A worker that takes over an expired lease gets a higher fencing number (the thread's fence token), so every write the old holder tries fails.
+A worker's short claim on a run in the lease table, renewed every few seconds. A worker that takes over an expired lease gets a higher fencing number (the thread's fence token), so every write the old holder tries fails. A paused run releases its lease and can be queued again by an answer.
 _Avoid_: lock (that is the thread lock, C6), job
 
 **Code version**:

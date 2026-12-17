@@ -12,6 +12,7 @@
 (*   runtimes/langgraph.py LangGraphHost._execution, the savers' writes    *)
 (*   contract/sqlite.py   SQLiteThreadLock, fenced_transaction             *)
 (*   ports/postgres.py    PostgresThreadLock, fenced_transaction           *)
+(*   ports/postgres.py    PostgresLeaseStore.claim/renew/release            *)
 (*   prd.md               "Durable step" (section 3), C1, K5               *)
 (*                                                                         *)
 (* One action = one atomic thing in the code: one SQLite autocommit        *)
@@ -27,7 +28,8 @@ CONSTANTS
     Overlap,      \* TRUE: a replay is tried while an earlier execution still runs
     Fence,        \* TRUE: a step starts only under the thread's lock (LangGraphHost)
     Tokens,       \* TRUE: every write checks the writer's token in its transaction (C6)
-    LockLoss      \* TRUE: the lock can drop while its holder runs (a Postgres session)
+    LockLoss,     \* TRUE: the lock can drop while its holder runs (a Postgres session)
+    LeaseTtl      \* 0 for advisory locks/flock; positive for a worker lease
 
 VARIABLES
     idempotent,   \* ToolSpec.idempotent
@@ -42,9 +44,10 @@ VARIABLES
     saved,        \* the step result the durable runtime saved; the brain folds it
     holder,       \* the execution holding the thread's lock, or 0 when it is free
     token,        \* the thread's token: its `thread_fences` row, bumped by each acquire
-    held          \* the token each execution's fence carries, 0 before it starts
+    held,         \* the token each execution's fence carries, 0 before it starts
+    remaining     \* lease time before takeover is allowed, in clock ticks
 
-lock == <<holder, token, held>>
+lock == <<holder, token, held, remaining>>
 vars == <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries, pending, saved, lock>>
 
 Exec == 1..Executions
@@ -73,6 +76,7 @@ Init ==
     /\ holder = 0
     /\ token = 0
     /\ held = [e \in Exec |-> 0]
+    /\ remaining = 0
 
 \* The runtime (re)starts the step: the first run, or a replay after a crash
 \* before the step result was saved. Same scope, so same idempotency key.
@@ -86,11 +90,12 @@ StepStarts(e) ==
     /\ saved = NoResult
     /\ \A d \in 1..(e - 1) : pc[d] # "idle"     \* executions start in order
     /\ Overlap \/ \A d \in Exec \ {e} : pc[d] \in {"idle", "crashed", "fenced"}
-    /\ Fence => holder = 0
+    /\ Fence => (holder = 0 \/ (LeaseTtl > 0 /\ remaining = 0))
     /\ pc' = [pc EXCEPT ![e] = "get"]
     /\ holder' = IF Fence THEN e ELSE holder
     /\ token' = IF Fence THEN token + 1 ELSE token
     /\ held' = IF Fence THEN [held EXCEPT ![e] = token'] ELSE held
+    /\ remaining' = LeaseTtl
     /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, entry, tries, pending, saved>>
 
 \* An execution whose fence is no longer the thread's: another acquired since.
@@ -99,6 +104,7 @@ Stale(e) == Fence /\ held[e] # token
 \* A write's transaction reads the thread's token before it writes, and no
 \* acquire can bump the token in between (fenced_transaction), so the check
 \* and the write are one action. With Tokens, only the current token writes.
+\* This does not rely on an old process noticing expiry on its local clock.
 Current(e) == Tokens => ~Stale(e)
 
 \* _claim: store.get(key), then the checks at the top of run(). The read
@@ -224,16 +230,31 @@ Crash(e) ==
     /\ pc' = [pc EXCEPT ![e] = "crashed"]
     /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, entry, tries, pending, saved, lock>>
 
-\* The thread's lock is released: the holder's start/resume returned, which is
-\* after LangGraph joined every task it started, or its process is gone and
-\* the OS dropped the flock. Without LockLoss nothing releases it while the
-\* holder still runs: no timeout, no lease. With LockLoss it can drop while
-\* the holder runs on, as the server drops a Postgres session's advisory lock
-\* with its connection. The token stays; the next acquire bumps it.
+\* A lease runs down even when its owner is stalled or dead. A renewal from
+\* the current holder resets the clock only before expiry. Claim takes the
+\* expired row and bumps the thread token in the same transaction.
+Tick ==
+    /\ remaining > 0
+    /\ remaining' = remaining - 1
+    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries,
+                   pending, saved, holder, token, held>>
+
+Renew(e) ==
+    /\ holder = e
+    /\ remaining > 0
+    /\ pc[e] \notin Over
+    /\ remaining' = LeaseTtl
+    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries,
+                   pending, saved, holder, token, held>>
+
+\* An advisory lock or flock drops when its owner exits; LockLoss allows it
+\* to drop early. A worker releases only a settled lease it still owns. A
+\* crash leaves the lease row for takeover. Release never resets the token.
 Release(e) ==
     /\ holder = e
-    /\ LockLoss \/ pc[e] \in Over
+    /\ IF LeaseTtl > 0 THEN pc[e] = "done" ELSE LockLoss \/ pc[e] \in Over
     /\ holder' = 0
+    /\ remaining' = 0
     /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries, pending, saved, token, held>>
 
 \* Nothing left to run.
@@ -244,7 +265,8 @@ Settled ==
 Next ==
     \/ \E e \in Exec :
          StepStarts(e) \/ Get(e) \/ Start(e) \/ Send(e) \/ Finish(e)
-           \/ Clear(e) \/ Save(e) \/ Refuse(e) \/ Crash(e) \/ Release(e)
+           \/ Clear(e) \/ Save(e) \/ Refuse(e) \/ Crash(e) \/ Release(e) \/ Renew(e)
+    \/ Tick
     \/ Settled
 
 Spec == Init /\ [][Next]_vars
@@ -277,6 +299,14 @@ StaleFenceNeverWrites ==
     [][\A e \in Exec :
          (Stale(e) /\ pc[e] \in Writes /\ pc'[e] # pc[e]) => UNCHANGED <<ledger, saved>>]_vars
 
+\* A new holder cannot replace an unexpired lease. A live lease is tied to
+\* the thread's current fence.
+LiveLeaseKeepsHolder ==
+    [][(remaining > 0 /\ holder' # 0) => holder' = holder]_vars
+
+LeaseTokenMatches ==
+    remaining > 0 => holder # 0 /\ held[holder] = token
+
 \* A done entry is never overwritten or cleared.
 DoneIsFinal == [][ledger.status = "done" => ledger' = ledger]_vars
 
@@ -289,4 +319,5 @@ TypeOK ==
     /\ holder \in 0..Executions
     /\ token \in 0..Executions
     /\ held \in [Exec -> 0..Executions]
+    /\ remaining \in 0..LeaseTtl
 =============================================================================

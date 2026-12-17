@@ -188,8 +188,8 @@ class Harness:
             raise ValueError("database: None for <home>/harness.sqlite, or a URL")
         # Every store on one backend (ADR 0046).
         self.database: Path | str = database or home / "harness.sqlite"
-        # One pool for the harness's life (#110, ADR 0085); closed by close(),
-        # or when the harness is collected, so a failed build leaks none.
+        # Until the host is built, the harness closes the pool on collection.
+        # This also covers a build that raises partway through.
         self.pool: Pool | None = None if database is None else open_pool(database)
         self._closer = weakref.finalize(self, _close_pool, self.pool)
         stores = self._stores = Backend(self.database, pool=self.pool)
@@ -293,6 +293,11 @@ class Harness:
             human=None if human is None else MeteredHuman(human),
             observers=[*observers, self._recorder],
         )
+        if runtime == "langgraph" and self.pool is not None:
+            # A caller can retain the pooled host on its own (for example a
+            # Worker). Its stores must stay usable for the host's lifetime.
+            self._closer.detach()
+            self._closer = weakref.finalize(self.host, _close_pool, self.pool)
 
     def close(self) -> None:
         """Close the harness's Postgres pool, if it has one; once is enough,

@@ -64,7 +64,6 @@ def took_over(pool, thread_id, dead, idle):
     return lost, taken
 
 
-@stub_xfail("#53")
 async def test_X7_a_worker_killed_during_a_tool_batch_is_replaced(worker_pool):
     pool = worker_pool
     pool.start("w1", crash="analyst.query2", ttl_s=TTL)
@@ -96,7 +95,6 @@ async def test_X7_a_worker_killed_during_a_tool_batch_is_replaced(worker_pool):
     assert len({s["trace_id"] for s in spans}) == 1  # one trace across both workers
 
 
-@stub_xfail("#53")
 @pytest.mark.parametrize("sandbox", ["reattached", "rebuilt"])
 async def test_X7_a_worker_killed_during_a_contained_command_is_replaced(
     worker_pool, sandbox
@@ -127,7 +125,6 @@ async def test_X7_a_worker_killed_during_a_contained_command_is_replaced(
     one_holder_at_a_time(pool, "box")
 
 
-@stub_xfail("#53")
 async def test_X7_a_stalled_holder_writes_nothing_after_the_takeover(worker_pool):
     pool = worker_pool
     pool.start("w1", scenario="versions", ttl_s=TTL)

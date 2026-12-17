@@ -319,13 +319,16 @@ class HostBase:
         """The agent's span in its run's trace: as its version step saved it, or,
         for an agent started before #101, an id derived from its path. Never
         raises: tracing can't stop a run (invariant 18)."""
-        trace_id = self.traces.get(agent.thread_id) or derived_trace_id(agent.run_id)
+        trace_id = self._trace_id(agent)
         if isinstance(saved, dict):
             with suppress(ValidationError):
                 return AgentSpan.model_validate({**saved, "trace_id": trace_id})
         path = "/".join(agent.path)
         span_id = sha256(f"{trace_id}/{path}".encode()).hexdigest()[:16]
         return AgentSpan(trace_id=trace_id, span_id=span_id, started_at=time.time_ns())
+
+    def _trace_id(self, scope: RunScope) -> str:
+        return self.traces.get(scope.thread_id) or derived_trace_id(scope.run_id)
 
     def _saved(
         self, scope: RunScope, body: Callable[[], Awaitable[JsonValue]]

@@ -60,9 +60,10 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, closing, contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any, Literal, Protocol, cast
 from uuid import uuid4
 
 from langgraph.checkpoint.base import (
@@ -81,7 +82,8 @@ from langgraph.types import Command, Interrupt, StateSnapshot, interrupt
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from contract.attempts import AttemptStore
-from contract.fence import ThreadBusy, fenced
+from contract.fence import ThreadBusy, fenced, in_force
+from contract.leases import LeasedFence, QueuedAnswers, QueuedStart
 from contract.migrations import SCHEMA_SETUP
 from contract.pinning import Pinner
 from contract.runs import Answer, StampLog
@@ -119,7 +121,7 @@ from kernel.ports import (
 )
 from kernel.steps import report_settled
 from kernel.subagents import Tally
-from ports.postgres import Pool, one_at_a_time
+from ports.postgres import Pool, PostgresThreadLock, one_at_a_time
 from ports.postgres import fenced_transaction as postgres_fenced
 from runtimes.wiring import (
     AgentRuntime,
@@ -173,8 +175,6 @@ class LangGraphHost(HostBase, Host):
             marks=backend.marks.mark,
         )
         self.database = backend.database
-        # The invocation running each thread (one, by the fence).
-        self.executions: dict[str, _Execution] = {}
 
     async def start(
         self,
@@ -191,13 +191,107 @@ class LangGraphHost(HostBase, Host):
         A killed run may have side effects in flight under its run id, so it is
         resumed, never silently replaced. A run that raised is over (K2).
         """
-        if timeout_s is not None:
-            raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
         context = context or RunContext()
-        run_cap(max_cost_usd, context)  # a bad cap fails before anything is saved
+        self._validate_start(agent, max_cost_usd, timeout_s, context)
         return await _drained(
             self._start(thread_id, agent, task, max_cost_usd, context)
         )
+
+    def _validate_start(
+        self, agent: str, cap: float | None, timeout: float | None, context: RunContext
+    ) -> None:
+        if timeout is not None:
+            raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
+        run_cap(cap, context)
+        self.registry.agents[agent]
+
+    def _validate_submission(self, thread_id: str, request: QueuedStart) -> int | None:
+        self._validate_start(
+            request.agent, request.max_cost_usd, request.timeout_s, request.context
+        )
+        token = self._queue_revision(thread_id)
+        state, _ = self._queued_state(thread_id)
+        _can_start(thread_id, state)
+        return token
+
+    def _prepare_answers(
+        self,
+        thread_id: str,
+        answers: Mapping[str, Decision | Choice],
+        received_at: float,
+    ) -> tuple[str, str, QueuedAnswers, int | None]:
+        _validate_answers(answers)
+        token = self._queue_revision(thread_id)
+        state, start = self._queued_state(thread_id)
+        if not state.interrupts or start is None or "code_version" not in start:
+            raise RuntimeError(f"Thread {thread_id!r} has no paused worker run")
+        ids = _approval_ids(state)
+        request = QueuedAnswers(
+            answers={key: value for key, value in answers.items() if key in ids},
+            open_ids=frozenset(ids),
+            received_at=received_at,
+        )
+        return start["run_id"], start["code_version"], request, token
+
+    def _queue_revision(self, thread_id: str) -> int | None:
+        threads = self.backend.threads
+        if not isinstance(threads, PostgresThreadLock):
+            raise ValueError("Worker execution requires a Postgres host")
+        return threads._current_token(thread_id)
+
+    def _queued_state(
+        self, thread_id: str
+    ) -> tuple[StateSnapshot, dict[str, Any] | None]:
+        if not isinstance(self.database, str):
+            raise ValueError("Worker execution requires a Postgres host")
+        config = _config(thread_id)
+        with _saver(self.database, self.backend.pool) as saver:
+            graph = self._graph(saver)
+            state = graph.get_state(config)
+            saved = saver.get_tuple(state.config) if state.next else None
+            # The functional entrypoint's pending work keeps its input channel
+            # until it returns. A finished entrypoint has its run id in output.
+            start = (
+                None
+                if saved is None
+                else saved.checkpoint["channel_values"].get(graph.input_channels)
+            )
+            return state, start
+
+    def _queued_action(
+        self, fence: LeasedFence
+    ) -> Literal["start", "resume", "release"]:
+        """Pick start, resume or release from the durable checkpoint."""
+        fence.check_active()
+        lease = fence.lease
+        request = lease._request
+        state, start = self._queued_state(lease.thread_id)
+        if (
+            not state.next
+            and isinstance(state.values, dict)
+            and state.values.get("run_id") == lease.run_id
+        ):
+            return "release"
+        if start is None or start.get("run_id") != lease.run_id:
+            if isinstance(request, QueuedStart) and (not state.next or _raised(state)):
+                return "start"
+            return "release"
+        if _raised(state):
+            return "release"
+        if state.interrupts and (
+            isinstance(request, QueuedStart)
+            or (
+                isinstance(request, QueuedAnswers)
+                and request.open_ids != _approval_ids(state).keys()
+            )
+        ):
+            # A crash can land after the interrupt checkpoint but before the
+            # host saves its waiting paths or the worker releases the lease.
+            self.backend.stamps.paused(
+                lease.thread_id, [_request(i).scope.path for i in state.interrupts]
+            )
+            return "release"
+        return "resume"
 
     async def fork(self, thread_id: str, *, from_step: int) -> RunStatus:
         """A new run on a new thread from the first `from_step` turns (LangGraph time travel: the checkpoint after turn `from_step`, copied into the new thread)."""
@@ -225,8 +319,7 @@ class LangGraphHost(HostBase, Host):
         changes nothing (K9). A run started before version stamps is refused,
         accepted or not (ADR 0043).
         """
-        if any(isinstance(answer, Choice) for answer in answers.values()):
-            raise NotImplementedError("#132: resume with a Choice (F9)")
+        _validate_answers(answers)
         decisions = cast(Mapping[str, Decision], answers)
         return await _drained(self._resume(thread_id, decisions, accept_new_version))
 
@@ -238,18 +331,14 @@ class LangGraphHost(HostBase, Host):
         max_cost_usd: float | None,
         context: RunContext,
     ) -> RunStatus:
-        self.registry.agents[agent]  # an unknown agent fails before anything is saved
         with self._execution(thread_id) as graph:
-            state = await graph.aget_state(_config(thread_id))
-            if state.interrupts:
-                raise RuntimeError(f"Thread {thread_id!r} has a paused run: resume it")
-            if state.next and not any(t.error for t in state.tasks):
-                raise RuntimeError(
-                    f"Thread {thread_id!r} has an unfinished run: resume it"
-                )
+            _can_start(thread_id, await graph.aget_state(_config(thread_id)))
+            fence = in_force()
             run = {
                 "thread_id": thread_id,
-                "run_id": str(uuid4()),  # saved with the first checkpoint
+                "run_id": fence.lease.run_id
+                if isinstance(fence, LeasedFence)
+                else str(uuid4()),
                 "agent": agent,
                 "task": task,
                 "max_cost_usd": max_cost_usd,  # read back on every resume (K11)
@@ -259,6 +348,8 @@ class LangGraphHost(HostBase, Host):
                 # The run's trace, read back on every resume, in any process (P4).
                 "trace_id": new_trace_id(),
             }
+            if isinstance(fence, LeasedFence):
+                run["code_version"] = fence.code_version
             self.versions.begin(thread_id, run["run_id"])
             return await self._invoke(
                 graph,
@@ -278,9 +369,16 @@ class LangGraphHost(HostBase, Host):
             # A killed segment leaves its answered questions in the saved state,
             # so only a pause this host saw end its segment names who waits.
             self._resumed(thread_id, self.backend.stamps.waiting(thread_id), accept)
-            ids = {_request(i).approval_id: i.id for i in state.interrupts}
+            ids = _approval_ids(state)
             given = {key: value for key, value in answers.items() if key in ids}
-            saved = self.backend.answers.deliver(thread_id, ids, given, time.time())
+            fence = in_force()
+            request = fence.lease._request if isinstance(fence, LeasedFence) else None
+            received_at = (
+                request.received_at
+                if isinstance(request, QueuedAnswers)
+                else time.time()
+            )
+            saved = self.backend.answers.deliver(thread_id, ids, given, received_at)
             resume = {ids[key]: _wire(value) for key, value in given.items()}
             resume |= {ids[key]: answer for key, (answer, _) in saved.items()}
             return await self._invoke(
@@ -300,9 +398,11 @@ class LangGraphHost(HostBase, Host):
         """One segment: observers see it start and end with its status."""
         config = _config(thread_id)
         segment = execution.segment
-        self.executions[thread_id] = execution
-        self.backend.stamps.paused(thread_id, [])  # until this segment ends in a pause
+        token = _execution_state.set(execution)
         try:
+            self.backend.stamps.paused(
+                thread_id, []
+            )  # until this segment ends in a pause
             try:
                 output = await graph.ainvoke(input, config, durability="sync")
             except Exception as error:
@@ -328,8 +428,7 @@ class LangGraphHost(HostBase, Host):
             self.observers.run_finished(execution.run, status)
             return status
         finally:
-            del self.executions[thread_id]
-            self.traces.pop(thread_id, None)
+            _execution_state.reset(token)
 
     async def _report_raised(
         self, graph: Pregel, config: Any, execution: _Execution, error: Exception
@@ -356,6 +455,19 @@ class LangGraphHost(HostBase, Host):
         the tasks LangGraph starts for it make, to the host's stores, the
         kernel's and the saver, checks the fence's token (C6).
         """
+        lease = in_force()
+        if (
+            isinstance(lease, LeasedFence)
+            and lease.thread_id == thread_id
+            and not lease._entered
+        ):
+            lease.check_active()
+            # Only the worker's invocation borrows this fence. A nested direct
+            # call on the same thread still goes through the thread lock.
+            lease._entered = True
+            with _saver(self.backend.database, self.backend.pool) as saver:
+                yield self._graph(saver)
+            return
         threads = self.backend.threads
         fence = threads.acquire(thread_id)
         try:
@@ -384,12 +496,13 @@ class LangGraphHost(HostBase, Host):
                 agent=start["agent"],
                 context=context,
             )
-            execution = self.executions[scope.thread_id]
+            fence = in_force()
+            if fence is not None:
+                fence.check_active()
+            execution = _execution_state.get()
             execution.run = run
             # A run saved before #101 has no trace id: one from its run id.
-            self.traces[scope.thread_id] = start.get("trace_id") or derived_trace_id(
-                scope.run_id
-            )
+            execution.trace_id = start.get("trace_id") or derived_trace_id(scope.run_id)
             self.observers.run_started(run)  # once per segment, as RUN_STARTED
             self.observers.run_input(run, start["task"], start.get("max_cost_usd"))
             segment = execution.segment
@@ -422,6 +535,9 @@ class LangGraphHost(HostBase, Host):
 
         return run
 
+    def _trace_id(self, scope: RunScope) -> str:
+        return _execution_state.get().trace_id or derived_trace_id(scope.run_id)
+
     def _runtime(self, agent: Agent, scope: RunScope, context: RunContext) -> _Runtime:
         return _Runtime(self, agent, scope, context)
 
@@ -437,6 +553,9 @@ class LangGraphHost(HostBase, Host):
         """One durable step at `scope`; its first action counts its attempt."""
 
         async def counted() -> JsonValue:
+            fence = in_force()
+            if fence is not None:
+                fence.check_active()
             attempt = 1 if self.attempts is None else self.attempts.increment(scope)
             return await body(attempt)
 
@@ -485,7 +604,7 @@ class _Runtime(AgentRuntime):
         scope = child_scope(self.scope, effect.effect_id)
 
         async def body(attempt: int) -> JsonValue:
-            execution = self.host.executions[scope.thread_id]
+            execution = _execution_state.get()
             segment = execution.segment
             try:
                 result = await self.host.agents.run(
@@ -518,7 +637,7 @@ class _Runtime(AgentRuntime):
 
     def _ask(self, effect: AskHuman) -> Awaitable[EffectResult]:
         scope = child_scope(self.scope, effect.effect_id)
-        execution = self.host.executions[scope.thread_id]
+        execution = _execution_state.get()
         asked, received = execution.asked, execution.received
         observers = self.host.observers
 
@@ -668,9 +787,13 @@ class _Execution:
     asked_before: frozenset[str] = frozenset()
     # The run this invocation replays, as its entrypoint read it.
     run: RunInfo | None = None
+    trace_id: str | None = None
     # What the run has spent, counted from zero as this invocation replays it:
     # a pause reports it (ADR 0065).
     tally: Tally = field(default_factory=Tally)
+
+
+_execution_state: ContextVar[_Execution] = ContextVar("langgraph_execution")
 
 
 def _checkpoints(database: Path | str, pool: Pool | None = None) -> None:
@@ -785,6 +908,22 @@ def _config(thread_id: str) -> Any:
 def _raised(state: StateSnapshot) -> bool:
     """The run raised and saved its error: replaying won't fix it (K2)."""
     return any(task.error for task in state.tasks)
+
+
+def _can_start(thread_id: str, state: StateSnapshot) -> None:
+    if state.interrupts:
+        raise RuntimeError(f"Thread {thread_id!r} has a paused run: resume it")
+    if state.next and not _raised(state):
+        raise RuntimeError(f"Thread {thread_id!r} has an unfinished run: resume it")
+
+
+def _approval_ids(state: StateSnapshot) -> dict[str, str]:
+    return {_request(i).approval_id: i.id for i in state.interrupts}
+
+
+def _validate_answers(answers: Mapping[str, Decision | Choice]) -> None:
+    if any(isinstance(answer, Choice) for answer in answers.values()):
+        raise NotImplementedError("#132: resume with a Choice (F9)")
 
 
 def _request(pause: Interrupt) -> ApprovalRequest:

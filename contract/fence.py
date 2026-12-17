@@ -23,6 +23,9 @@ class Fence(BaseModel):
     thread_id: str
     token: int  # grows by one on every acquire of the thread
 
+    def check_active(self) -> None:
+        """An advisory lock has no deadline. Leased fences also check expiry."""
+
 
 class ThreadBusy(RuntimeError):
     """Another `start` or `resume` is running this thread, here or in another process."""
@@ -68,3 +71,4 @@ def check(fence: Fence, current: int | None) -> None:
             f"Thread {fence.thread_id!r} was taken by another execution"
             f" (token {current}, this one's {fence.token}); nothing was written"
         )
+    fence.check_active()

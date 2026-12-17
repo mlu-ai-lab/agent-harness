@@ -21,11 +21,10 @@ from kernel.effects import Decision
 from kernel.ids import RunScope
 from kernel.ports import Paused
 from tests.contract.test_stores import rows
-from tests.support import ScriptedModel, backends, final, response, stub_xfail
+from tests.support import ScriptedModel, backends, final, response
 
 pytestmark = [
     pytest.mark.parametrize("tmp_stores", backends(None)[1:], indirect=True),
-    stub_xfail("#53"),
 ]
 
 TTL = 10.0
