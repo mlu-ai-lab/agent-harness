@@ -331,7 +331,7 @@ The one sandbox a run's contained tools use, named from its thread and run ids, 
 _Avoid_: container (that is Docker's word; E2B's sandboxes aren't containers)
 
 **Sandbox log**:
-A run's finished contained commands, in the order they finished. A resume that finds the run sandbox gone replays them into a fresh one.
+A run's finished contained commands and the files written into its sandbox (the workspace copy and the file tools' writes), in the order they finished. A resume that finds the run sandbox gone replays them into a fresh one.
 
 **Sandbox rebuild**:
 Creating a fresh run sandbox and replaying the sandbox log into it, with no model call repeated.
@@ -353,6 +353,12 @@ The copy of an agent's workspace folder inside its run sandbox. The agent's file
 **Apply**:
 The one approved step that writes the workspace copy's changes, as a patch, to the real files, through the ledger.
 _Avoid_: sync, commit (apply writes once and never pulls changes back)
+
+**Baseline**:
+What the workspace copy started as, read from the sandbox log's copy entry and moved by each apply. The patch runs from the baseline to the copy, and an apply fails when a real file no longer holds it (ADR 0104).
+
+**Shown argument**:
+An argument an approval request carries that the call itself doesn't, read in the host's ask step, such as `apply_changes`'s patch. The request's hash covers it, so a change before the answer asks again (ADR 0104).
 
 **Trim**:
 A pure change to the model view that drops or shortens old content (tool results, repeated file reads, oversized messages). The transcript keeps everything.
