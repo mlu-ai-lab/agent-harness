@@ -27,6 +27,8 @@ calls an `OpenTelemetryObserver(content=True)` on that provider watches (O2).
 `workspace`, `workspace_ref` and `workspace_gone` hand ports/harness.py the
 Pydantic AI workspace pieces Harness's sandbox backends take (F7, ADR 0096), as
 `to_pydantic_ai` hands it messages: that module never imports pydantic_ai.
+`file_entry` and `tool_refusal` do the same for Harness `FileSystem` (F2,
+ADR 0104).
 """
 
 import inspect
@@ -52,8 +54,10 @@ from pydantic_ai.exceptions import (
     ModelHTTPError,
     ModelRateLimitError,
     ModelRequestTimeout,
+    ModelRetry,
     ModelServerError,
     ModelUnavailableError,
+    ToolFailed,
     UserError,
 )
 from pydantic_ai.messages import ModelMessage
@@ -67,6 +71,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.workspaces import (
+    FileEntry,
     Workspace,
     WorkspaceBackend,
     WorkspaceRef,
@@ -665,3 +670,24 @@ def workspace_ref(provider: str, id: str) -> WorkspaceRef:
 def workspace_gone(error: BaseException) -> bool:
     """Whether a workspace backend raised for a workspace that is gone or unusable."""
     return isinstance(error, WorkspaceUnavailableError)
+
+
+# ---- Harness FileSystem's pieces, for ports/harness.py's file tools (F2, ADR 0104)
+
+
+def file_entry(name: str, path: str, *, is_dir: bool, size: int | None) -> FileEntry:
+    """A Pydantic AI `FileEntry`, which a workspace backend's `stat` and `list_dir`
+    return."""
+    return FileEntry(name=name, path=path, is_dir=is_dir, size=size)
+
+
+def tool_refusal(error: BaseException) -> Literal["invalid_args", "permanent"] | None:
+    """How a file tool's refusal reaches the model: `invalid_args` for a call the
+    model can fix (`ModelRetry`: a path outside the folder, a denied pattern, an
+    edit that doesn't match), `permanent` for one it can't (`ToolFailed`: a
+    read-only workspace); None for any other error."""
+    if isinstance(error, ModelRetry):
+        return "invalid_args"
+    if isinstance(error, ToolFailed):
+        return "permanent"
+    return None

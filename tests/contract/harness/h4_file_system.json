@@ -1,0 +1,29 @@
+{
+  "results": [
+    "[src/app.py | 6 lines | hash:af626eb7a9c3]\ndef add(a, b):\n    return a + b\n\n\ndef sub(a, b):\n    return a - b\n",
+    "README.md  (38 bytes)\nconfig/\nkeys/\nsrc/",
+    "[3 matching lines in 2 files]\nsrc/app.py:1:def add(a, b):\nsrc/app.py:5:def sub(a, b):\nsrc/greet.py:1:def greet(name):",
+    "src/app.py\nsrc/greet.py",
+    "Wrote 10 chars (1 lines) to src/new.py. [hash:e13df8c44af5]",
+    "Edited src/app.py. [hash:898a00a8ceda]",
+    "[src/app.py | 6 lines | hash:898a00a8ceda]\ndef add(a, b):\n    return a + b\n\n\ndef sub(a, b):\n    return a - b  # sub\n"
+  ],
+  "refused": [
+    {
+      "kind": "invalid_args",
+      "error": "`/outside.txt` is outside the project root `/workspace`; the file tools only work inside it. Create or clone it inside the project, or use a shell tool if you have one."
+    },
+    {
+      "kind": "invalid_args",
+      "error": "`/etc/passwd` is outside the project root `/workspace`; the file tools only work inside it. Create or clone it inside the project, or use a shell tool if you have one."
+    },
+    {
+      "kind": "invalid_args",
+      "error": "Path 'config/.env.local' is protected (matches '**/.env.*')."
+    },
+    {
+      "kind": "invalid_args",
+      "error": "Path 'keys/deploy.pem' is denied by pattern '**/*.pem'."
+    }
+  ]
+}

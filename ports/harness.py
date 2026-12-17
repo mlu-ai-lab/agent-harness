@@ -9,8 +9,11 @@ When a piece needs Pydantic AI messages, `ports/model.py` converts our `Msg`
 """
 
 import asyncio
+import os
+import posixpath
+import re
 import shutil
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from importlib.metadata import version
 from pathlib import Path
 
@@ -23,6 +26,7 @@ from pydantic_ai_harness.docker_container import (
 )
 from pydantic_ai_harness.e2b_sandbox import E2BSandbox as HarnessE2B
 from pydantic_ai_harness.e2b_sandbox import E2BSandboxBackend
+from pydantic_ai_harness.file_system import FileSystem, FileSystemToolset
 from pydantic_ai_harness.tool_output_limits import Band, Spill
 from pydantic_ai_harness.tool_output_limits._capability import _select_action
 from pydantic_ai_harness.tool_output_limits._payload import measure
@@ -30,8 +34,15 @@ from pydantic_ai_harness.tool_output_limits._payload import measure
 from contract.memory import MemoryHit, MemoryProvider
 from contract.messages import Msg
 from contract.sandbox import CommandResult, Sandbox, SandboxBackend, SandboxGone
-from kernel.effects import ToolSpec
-from ports.model import workspace, workspace_gone, workspace_ref
+from contract.workspace import COPY_ROOT, FileTools
+from kernel.effects import ToolFailure, ToolSpec
+from ports.model import (
+    file_entry,
+    tool_refusal,
+    workspace,
+    workspace_gone,
+    workspace_ref,
+)
 
 # The release the blocks are written and pinned against (ADR 0069).
 HARNESS_VERSION = "0.82.0"
@@ -208,11 +219,96 @@ class E2BSandbox(SandboxBackend):
 
 
 # ---- Workspace (F2, #161): Harness FileSystem with its path patterns
+#
+# Harness's `FileSystemToolset` does every check (the path resolved and kept
+# inside the folder, the allow, deny and read-only patterns, binary files,
+# paging) and works on a Pydantic AI workspace backend. Ours are filesystem-only
+# (no commands, so searches walk files in Python) and show the folder at
+# `/workspace` whatever it is, so results and refusals never name a host path:
+# `_LocalFiles` for a folder on this machine, `_SandboxFiles` for the
+# workspace's copy in a run sandbox (ADR 0104).
+
+FILE_TOOLS = (
+    "read_file",
+    "write_file",
+    "edit_file",
+    "list_directory",
+    "search_files",
+    "find_files",
+)
+_WRITES = frozenset({"write_file", "edit_file"})
+_DESCRIPTIONS = {
+    "read_file": "Read a text file, given its path relative to the folder: a header"
+    " with its line count and content hash, then its lines. offset (1-indexed) and"
+    " limit page through a long file.",
+    "write_file": "Create or overwrite a text file. With expected_hash, the write is"
+    " refused when the file changed since you read that hash.",
+    "edit_file": "Replace old_text with new_text in a file. old_text must appear"
+    " exactly once: include enough surrounding lines to make it unique.",
+    "list_directory": "List a directory's entries, with / after a directory and the"
+    " size of each file.",
+    "search_files": "Search file contents with a regular expression; returns"
+    " path:line:text for each matching line.",
+    "find_files": "Find files whose path matches a glob pattern (such as **/*.py).",
+}
+_GUTTER = re.compile(r"^ *\d+\t", re.MULTILINE)  # read_file's line numbers
 
 
-class HarnessFileSystem:
+def _file_tool_specs() -> list[ToolSpec]:
+    """The file tools' specs, their argument schemas taken from Harness's tools.
+
+    `edit_file` keeps one `old_text`/`new_text` pair: Harness's direct call,
+    which `call` uses, takes no `replacements` batch.
+    """
+    toolset = FileSystem(tools=FILE_TOOLS).get_toolset()
+    assert isinstance(toolset, FileSystemToolset)
+    specs = []
+    for name in FILE_TOOLS:
+        schema = toolset.tools[name].tool_def.parameters_json_schema
+        if name == "edit_file":
+            properties = {
+                key: value
+                for key, value in schema["properties"].items()
+                if key != "replacements"
+            }
+            for key in ("old_text", "new_text"):
+                description = properties[key].get("description")
+                properties[key] = {"type": "string"} | (
+                    {"description": description} if description else {}
+                )
+            schema = {
+                "type": "object",
+                "properties": properties,
+                "required": ["path", "old_text", "new_text"],
+                "additionalProperties": False,
+            }
+        specs.append(
+            ToolSpec(
+                name=name,
+                description=_DESCRIPTIONS[name],
+                input_schema=schema,
+                risk="write" if name in _WRITES else "read",
+            )
+        )
+    return specs
+
+
+FILE_TOOL_SPECS = _file_tool_specs()
+
+
+def file_tool_specs() -> list[ToolSpec]:
+    """The file tools `HarnessFileSystem` runs, by Harness `FileSystem`'s names."""
+    return [spec.model_copy(deep=True) for spec in FILE_TOOL_SPECS]
+
+
+class HarnessFileSystem(FileTools):
     """The workspace's file tools (read, write, edit, list, grep, glob) on `root`,
-    refusing what the path patterns refuse. `read_only_patterns` None: Harness's."""
+    refusing what the path patterns refuse. `read_only_patterns` None: Harness's
+    (`.git`, `.env` files, keys and secrets are readable, never written).
+
+    The tools see the folder at `/workspace`. `in_sandbox` runs them on the
+    workspace's copy in a run sandbox instead of a folder on this machine.
+    """
 
     def __init__(
         self,
@@ -222,14 +318,233 @@ class HarnessFileSystem:
         denied_patterns: Sequence[str] = (),
         read_only_patterns: Sequence[str] | None = None,
     ):
-        raise NotImplementedError("#161: HarnessFileSystem (F2)")
+        self._backend: _Files = _LocalFiles(Path(root))
+        self._toolset = _toolset(allowed_patterns, denied_patterns, read_only_patterns)
+
+    @classmethod
+    def in_sandbox(
+        cls,
+        box: Sandbox,
+        files: Collection[str],
+        *,
+        allowed_patterns: Sequence[str] = (),
+        denied_patterns: Sequence[str] = (),
+        read_only_patterns: Sequence[str] | None = None,
+    ) -> HarnessFileSystem:
+        """The file tools on the copy under `/workspace` in `box`. A sandbox lists
+        nothing, so `files` names the copy's files (relative paths): listings and
+        searches walk them, and a write adds its file."""
+        tools = cls.__new__(cls)
+        tools._backend = _SandboxFiles(box, files)
+        tools._toolset = _toolset(allowed_patterns, denied_patterns, read_only_patterns)
+        return tools
 
     def tools(self) -> list[ToolSpec]:
-        raise NotImplementedError("#161: HarnessFileSystem.tools (F2)")
+        return file_tool_specs()
 
     async def call(self, tool: str, args: Mapping[str, JsonValue]) -> JsonValue:
         """A file tool's result; a refused path raises ToolFailure."""
-        raise NotImplementedError("#161: HarnessFileSystem.call (F2)")
+        if tool not in FILE_TOOLS:
+            raise ToolFailure("invalid_args", f"{tool!r} is not a file tool")
+        try:
+            result = await getattr(self._toolset, tool)(**args, workspace=self._backend)
+        except Exception as error:
+            kind = tool_refusal(error)
+            if kind is None:
+                raise
+            raise ToolFailure(kind, str(error)) from error
+        if tool == "read_file":  # the lines as they are, so the model can quote them
+            return _GUTTER.sub("", _text(result))
+        return _text(result)
+
+
+def _toolset(
+    allowed: Sequence[str], denied: Sequence[str], read_only: Sequence[str] | None
+) -> FileSystemToolset:
+    patterns = {} if read_only is None else {"read_only_patterns": list(read_only)}
+    toolset = FileSystem(
+        allowed_patterns=list(allowed),
+        denied_patterns=list(denied),
+        tools=FILE_TOOLS,
+        **patterns,
+    ).get_toolset()
+    assert isinstance(toolset, FileSystemToolset)
+    return toolset
+
+
+def _text(result: object) -> str:
+    """A tool's result as text: a file Harness returns as media is described."""
+    if isinstance(result, str):
+        return result
+    parts = []
+    for part in result if isinstance(result, list) else [result]:
+        if isinstance(part, str):
+            parts.append(part)
+        else:
+            kind = getattr(part, "media_type", "binary")
+            size = len(getattr(part, "data", b""))
+            parts.append(f"[{kind} file, {size} bytes: not shown as text]")
+    return "\n".join(parts)
+
+
+class _Files:
+    """A filesystem-only workspace backend showing its files at `/workspace`:
+    Pydantic AI's `SupportsFilesystem`, by its method names. It has no `run`, so
+    Harness walks the files itself instead of running `rg` or `find`."""
+
+    ref = None  # never attached by ref: it reaches its files directly
+
+    async def working_dir(self) -> str:
+        return COPY_ROOT
+
+    @staticmethod
+    def _relative(path: str) -> str:
+        """`path` relative to `/workspace` ("" for the root); FileNotFoundError
+        when it isn't below it."""
+        path = posixpath.normpath(path)
+        if path == COPY_ROOT:
+            return ""
+        if not path.startswith(COPY_ROOT + "/"):
+            raise FileNotFoundError(path)
+        return path[len(COPY_ROOT) + 1 :]
+
+    @staticmethod
+    def _entry(path: str, *, is_dir: bool, size: int | None) -> object:
+        name = posixpath.basename(path) or path
+        return file_entry(name, path, is_dir=is_dir, size=size)
+
+
+class _LocalFiles(_Files):
+    """A folder on this machine, shown at `/workspace`."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder.resolve()
+
+    def _local(self, path: str) -> Path:
+        return self.folder / self._relative(path)
+
+    async def read_bytes(self, path: str) -> bytes:
+        local = self._local(path)
+        if local.is_dir():
+            raise IsADirectoryError(path)
+        return local.read_bytes()
+
+    async def write_bytes(self, path: str, data: bytes) -> None:
+        local = self._local(path)
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(data)
+
+    async def stat(self, path: str) -> object:
+        local = self._local(path)
+        is_dir = local.is_dir()
+        size = None if is_dir else local.stat().st_size
+        return self._entry(posixpath.normpath(path), is_dir=is_dir, size=size)
+
+    async def list_dir(self, path: str) -> list[object]:
+        local, base = self._local(path), posixpath.normpath(path)
+        entries = []
+        for child in sorted(local.iterdir(), key=lambda p: p.name):
+            is_dir = child.is_dir()
+            try:
+                size = None if is_dir else child.stat().st_size
+            except OSError:  # a broken link: listed, without a size
+                size = None
+            entries.append(
+                self._entry(posixpath.join(base, child.name), is_dir=is_dir, size=size)
+            )
+        return entries
+
+    async def make_dir(self, path: str) -> None:
+        self._local(path).mkdir(parents=True, exist_ok=True)
+
+    async def remove(self, path: str) -> None:
+        local = self._local(path)
+        if local == self.folder:
+            raise ValueError("can't remove the folder itself")
+        if local.is_dir() and not local.is_symlink():
+            shutil.rmtree(local)
+        else:
+            local.unlink()
+
+    async def exists(self, path: str) -> bool:
+        try:
+            return self._local(path).exists()
+        except FileNotFoundError:
+            return False
+
+    async def realpath(self, path: str) -> str:
+        """Where `path` leads through symlinks, as a `/workspace` path; a link out
+        of the folder leads to a path outside it, which the tools refuse."""
+        try:
+            local = self._local(path)
+        except FileNotFoundError:
+            return posixpath.normpath(path)
+        real = Path(os.path.realpath(local))
+        if not real.is_relative_to(self.folder):
+            return "/" + "outside-the-folder" + real.as_posix()
+        relative = real.relative_to(self.folder).as_posix()
+        return COPY_ROOT if relative == "." else f"{COPY_ROOT}/{relative}"
+
+
+class _SandboxFiles(_Files):
+    """The workspace's copy under `/workspace` in a run sandbox. A sandbox lists
+    nothing, so the copy's files are named up front; directories are the folders
+    above them, and a file's size is read when asked."""
+
+    def __init__(self, box: Sandbox, files: Collection[str]):
+        self.box, self.files = box, set(files)
+
+    def _is_dir(self, relative: str) -> bool:
+        prefix = relative + "/" if relative else ""
+        return any(name.startswith(prefix) for name in self.files) or not relative
+
+    async def read_bytes(self, path: str) -> bytes:
+        relative = self._relative(path)
+        if relative not in self.files and self._is_dir(relative):
+            raise IsADirectoryError(path)
+        return await self.box.read(posixpath.normpath(path))
+
+    async def write_bytes(self, path: str, data: bytes) -> None:
+        relative = self._relative(path)
+        await self.box.write(posixpath.normpath(path), data)
+        self.files.add(relative)
+
+    async def stat(self, path: str) -> object:
+        relative = self._relative(path)
+        if relative not in self.files and self._is_dir(relative):
+            return self._entry(posixpath.normpath(path), is_dir=True, size=None)
+        data = await self.box.read(posixpath.normpath(path))
+        return self._entry(posixpath.normpath(path), is_dir=False, size=len(data))
+
+    async def list_dir(self, path: str) -> list[object]:
+        relative, base = self._relative(path), posixpath.normpath(path)
+        if not self._is_dir(relative):
+            if relative in self.files:
+                raise NotADirectoryError(path)
+            raise FileNotFoundError(path)
+        prefix = relative + "/" if relative else ""
+        children: dict[str, bool] = {}
+        for name in self.files:
+            if name.startswith(prefix):
+                head, _, rest = name[len(prefix) :].partition("/")
+                children[head] = children.get(head, False) or bool(rest)
+        return [
+            self._entry(posixpath.join(base, child), is_dir=is_dir, size=None)
+            for child, is_dir in sorted(children.items())
+        ]
+
+    async def make_dir(self, path: str) -> None:
+        raise PermissionError("the workspace copy has no empty directories")
+
+    async def remove(self, path: str) -> None:
+        raise PermissionError("the file tools remove nothing from the workspace copy")
+
+    async def exists(self, path: str) -> bool:
+        try:
+            await self.stat(path)
+        except FileNotFoundError, NotADirectoryError:
+            return False
+        return True
 
 
 # ---- Compaction (F4, #162): ClearToolResults, DeduplicateFileReads, ClampOversizedMessages
