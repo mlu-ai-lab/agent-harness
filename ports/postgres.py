@@ -26,7 +26,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLine, AuditLog
-from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
+from contract.fence import Fence, StaleFence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.forks import ForkLog, ForkSource
 from contract.inbox import InboxEntry, InboxStore
@@ -71,7 +71,15 @@ from contract.rows import (
     still_open,
     timeline_fact,
 )
-from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
+from contract.runs import (
+    AnswerStore,
+    CallMarks,
+    RunRequest,
+    RunRequests,
+    SegmentStore,
+    Stamped,
+    StampLog,
+)
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import spend_tenant
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
@@ -148,6 +156,11 @@ _LEDGER_TENANT: LiteralString = (
 _FENCES = (
     "CREATE TABLE IF NOT EXISTS thread_fences (thread_id TEXT PRIMARY KEY,"
     " token BIGINT NOT NULL)"
+)
+# An acquire's, or a lease claim's, next token for the thread (C6, S7).
+_BUMP: LiteralString = (
+    "INSERT INTO thread_fences VALUES (%s, 1) ON CONFLICT (thread_id)"
+    " DO UPDATE SET token = thread_fences.token + 1 RETURNING token"
 )
 
 
@@ -930,11 +943,7 @@ class PostgresThreadLock(_Store, ThreadLock):
             self._give_back(db)
             raise
         try:
-            row = db.execute(
-                "INSERT INTO thread_fences VALUES (%s, 1) ON CONFLICT (thread_id)"
-                " DO UPDATE SET token = thread_fences.token + 1 RETURNING token",
-                (thread_id,),
-            ).fetchone()
+            row = db.execute(_BUMP, (thread_id,)).fetchone()
         except BaseException:
             _unlock(db, key)
             self._give_back(db)
@@ -1301,6 +1310,12 @@ _LATER: tuple[LiteralString, ...] = (
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS trace_id TEXT",
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS finished TEXT",
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS redact BOOLEAN DEFAULT FALSE",
+    # S7 (#53, ADR 0106): one lease row per thread, and the queued runs' requests.
+    "CREATE TABLE IF NOT EXISTS run_leases (thread_id TEXT PRIMARY KEY,"
+    " run_id TEXT NOT NULL, code_version TEXT NOT NULL, queued BOOLEAN NOT NULL,"
+    " worker TEXT, token BIGINT, expires_at DOUBLE PRECISION)",
+    "CREATE TABLE IF NOT EXISTS run_requests (thread_id TEXT NOT NULL,"
+    " run_id TEXT NOT NULL, request TEXT NOT NULL, PRIMARY KEY (thread_id, run_id))",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1410,10 +1425,39 @@ class PostgresRetentionStore(RetentionStore):
         raise NotImplementedError("#128: PostgresRetentionStore.get (S9)")
 
 
-class PostgresLeaseStore(LeaseStore):
-    """The lease table (S7, ADR 0086): `FOR UPDATE SKIP LOCKED` claims, and a
-    takeover's token is the thread's next fence token (C6). `clock` gives the
-    time leases expire by."""
+class PostgresRunRequests(_Store, RunRequests):
+    """The requests `submit` queued (S7), one row per run, never rewritten."""
+
+    def put(self, thread_id: str, request: RunRequest) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO run_requests VALUES (%s, %s, %s)",
+                (thread_id, request.run_id, request.model_dump_json()),
+            )
+
+    def get(self, thread_id: str, run_id: str) -> RunRequest | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT request FROM run_requests WHERE thread_id = %s AND run_id = %s",
+                (thread_id, run_id),
+            ).fetchone()
+        return None if row is None else RunRequest.model_validate_json(row[0])
+
+
+class PostgresLeaseStore(_Store, LeaseStore):
+    """The lease table (S7, ADR 0086, ADR 0106): one row per thread, naming the
+    run to run next and its code version. `queued`: waiting for a claim. A held
+    lease has a `worker`, a `token` and an `expires_at` by `clock`; a released
+    one has none of them, so a paused run's row waits until `enqueue` queues it
+    again.
+
+    `claim` takes a queued row, or an expired lease, with `FOR UPDATE SKIP
+    LOCKED`, and bumps the thread's fence token (`thread_fences`, C6) in the same
+    transaction: the lease's token is the fence token, so a takeover makes every
+    write under the old lease raise `StaleFence`. `renew` and `release` match the
+    lease's token, so a stale holder changes no row: its renew raises
+    `StaleFence`, its release does nothing.
+    """
 
     def __init__(
         self,
@@ -1422,16 +1466,70 @@ class PostgresLeaseStore(LeaseStore):
         pool: ConnectionPool | None = None,
         clock: Clock = time.time,
     ):
-        self.url, self.pool, self.clock = url, pool, clock
+        super().__init__(url, pool=pool)
+        self.clock = clock
 
     def enqueue(self, thread_id: str, run_id: str, *, code_version: str) -> None:
-        raise NotImplementedError("#53: PostgresLeaseStore.enqueue (S7)")
+        """A held lease stays held: its row is claimed again once released."""
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO run_leases (thread_id, run_id, code_version, queued)"
+                " VALUES (%s, %s, %s, TRUE) ON CONFLICT (thread_id) DO UPDATE SET"
+                " run_id = excluded.run_id, code_version = excluded.code_version,"
+                " queued = TRUE",
+                (thread_id, run_id, code_version),
+            )
 
     def claim(self, worker: str, *, code_version: str, ttl_s: float) -> Lease | None:
-        raise NotImplementedError("#53: PostgresLeaseStore.claim (S7)")
+        now = self.clock()
+        with self._db() as db, db.transaction():
+            row = db.execute(
+                "SELECT thread_id, run_id FROM run_leases WHERE code_version = %s"
+                " AND ((token IS NULL AND queued) OR expires_at <= %s)"
+                " LIMIT 1 FOR UPDATE SKIP LOCKED",
+                (code_version, now),
+            ).fetchone()
+            if row is None:
+                return None
+            thread_id, run_id = row
+            bumped = db.execute(_BUMP, (thread_id,)).fetchone()
+            assert bumped is not None  # an upsert always returns its row
+            lease = Lease(
+                thread_id=thread_id,
+                run_id=run_id,
+                worker=worker,
+                token=bumped[0],
+                expires_at=now + ttl_s,
+            )
+            db.execute(
+                "UPDATE run_leases SET queued = FALSE, worker = %s, token = %s,"
+                " expires_at = %s WHERE thread_id = %s",
+                (worker, lease.token, lease.expires_at, thread_id),
+            )
+        return lease
 
     def renew(self, lease: Lease, *, ttl_s: float) -> Lease:
-        raise NotImplementedError("#53: PostgresLeaseStore.renew (S7)")
+        """Raises StaleFence once another worker, or a direct start, took the
+        thread; a lease that expired with nobody taking it renews."""
+        expires_at = self.clock() + ttl_s
+        with self._db() as db:
+            renewed = db.execute(
+                "UPDATE run_leases SET expires_at = %s WHERE thread_id = %s"
+                " AND token = %s AND token = (SELECT token FROM thread_fences"
+                " WHERE thread_fences.thread_id = run_leases.thread_id)",
+                (expires_at, lease.thread_id, lease.token),
+            ).rowcount
+        if not renewed:
+            raise StaleFence(
+                f"Thread {lease.thread_id!r} was taken over: lease token"
+                f" {lease.token} is no longer the thread's"
+            )
+        return lease.model_copy(update={"expires_at": expires_at})
 
     def release(self, lease: Lease) -> None:
-        raise NotImplementedError("#53: PostgresLeaseStore.release (S7)")
+        with self._db() as db:
+            db.execute(
+                "UPDATE run_leases SET worker = NULL, token = NULL, expires_at = NULL"
+                " WHERE thread_id = %s AND token = %s",
+                (lease.thread_id, lease.token),
+            )

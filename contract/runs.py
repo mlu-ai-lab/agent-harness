@@ -2,7 +2,8 @@
 state a thread's next run continues (ADR 0095).
 
 Each store has a SQLite implementation in contract/sqlite.py and a Postgres one
-in ports/postgres.py, so `runtimes/langgraph.py` keeps no SQL of its own.
+in ports/postgres.py, so `runtimes/langgraph.py` keeps no SQL of its own. Queued
+runs' requests are Postgres only, as the lease table is (S7).
 """
 
 from collections.abc import Mapping
@@ -161,3 +162,26 @@ def previous_state(
         return None
     same = (last.agent, last.tenant_id, last.user_id)
     return last.state if same == (agent, context.tenant_id, context.user_id) else None
+
+
+class RunRequest(BaseModel):
+    """A start queued for a worker (S7, ADR 0106): what `Host.start` would be
+    given, the run id it runs under, and the code version that queued it."""
+
+    run_id: str
+    agent: str
+    task: str
+    code_version: str
+    max_cost_usd: float | None = None
+    context: RunContext = RunContext()
+
+
+class RunRequests(Protocol):
+    """The requests `submit` queued, kept after the run starts: `answer` reads
+    a paused run's code version from its request."""
+
+    def put(self, thread_id: str, request: RunRequest) -> None:
+        raise NotImplementedError
+
+    def get(self, thread_id: str, run_id: str) -> RunRequest | None:
+        raise NotImplementedError

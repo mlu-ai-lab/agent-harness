@@ -88,6 +88,7 @@ from ports.postgres import (
     PostgresRecordingStore,
     PostgresRetentionStore,
     PostgresRunFiles,
+    PostgresRunRequests,
     PostgresSandboxLog,
     PostgresSegmentStore,
     PostgresStampLog,
@@ -270,6 +271,13 @@ def forked(
         for decided in recordings.decisions(source.run_id):
             if decided.thread_id == source.thread_id and reusable(decided.path, k):
                 recordings.decide(decided.model_copy(update=moved))
+
+    @cached_property
+    def requests(self) -> PostgresRunRequests:
+        """Queued runs' requests (S7): Postgres only, as the lease table is."""
+        if not isinstance(self.database, str):
+            raise ValueError("Workers need Postgres: SQLite runs in one process")
+        return PostgresRunRequests(self.database, pool=self.pool)
 
 
 class MemoryStamps(StampLog):
