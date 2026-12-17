@@ -85,9 +85,10 @@ class ModelStep:
     step that runs again after a kill charges the calls it lost before it calls
     again (K11, ADR 0062), each at its request's ceiling when `model` gives one
     (`CallCeiling`, ADR 0078). Without it nothing is charged: a host that can't
-    be resumed after a kill loses no call. A step whose lost calls spend what
-    it may draw on reads the answer it kept before a kill, if any, and folds
-    it rather than stop (#129).
+    be resumed after a kill loses no call. The charge and the call run inside
+    the step's kept outcome (`Events.kept`), so a step that kept its answer
+    before a kill folds it, with the charge saved with it, and neither charges
+    nor calls again (#129, #171).
     """
 
     def __init__(
@@ -146,50 +147,29 @@ class ModelStep:
         request: ModelRequest,
         lost: int,
     ) -> ModelResult:
-        """Charge the `lost` calls before calling again (ADR 0062), call, and keep
-        the first answer the step saved."""
-        charge = Usage()
-        if lost and isinstance(effect, MeteredCall):
-            ceiling = self.ceiling(request) if self.ceiling is not None else None
-            charge, spent = lost_charge(effect, lost, ceiling)
-            if spent:  # the lost calls spent what this one may draw on
-                return await self._stopped(effect, scope, lost, ceiling, charge)
-        try:
-            with self.observers.effect_scope(watch, effect):
-                result = await self.model.complete(request)
-        except ModelFailure as failure:
-            if not lost:
-                raise
-            raise ChargedFailure(failure.kind, str(failure), charge) from failure
+        """The answer the step kept before a kill, if any, without calling the
+        model (#171); otherwise charge the `lost` calls before calling again
+        (ADR 0062), call, and keep that answer with their charge."""
 
-        async def answered() -> ModelResult:
-            return result
+        async def first() -> ModelResult:
+            charge = Usage()
+            if lost and isinstance(effect, MeteredCall):
+                ceiling = self.ceiling(request) if self.ceiling is not None else None
+                charge, spent = lost_charge(effect, lost, ceiling)
+                if spent:  # the lost calls spent what this one may draw on
+                    raise ChargedFailure("permanent", COST_SPENT, charge, spent=True)
+            try:
+                with self.observers.effect_scope(watch, effect):
+                    result = await self.model.complete(request)
+            except ModelFailure as failure:
+                if not lost:
+                    raise
+                raise ChargedFailure(failure.kind, str(failure), charge) from failure
+            return ChargedResult(**dict(result), lost=charge) if lost else result
 
-        result = await self.events.kept(scope, answered, model_result)
-        if lost:  # after `kept`: this run's lost calls, whichever answer was kept
-            result = ChargedResult(**dict(result), lost=charge)
-        return result
-
-    async def _stopped(
-        self,
-        effect: MeteredCall,
-        scope: RunScope,
-        lost: int,
-        ceiling: Decimal | None,
-        charge: Usage,
-    ) -> ModelResult:
-        """A step whose lost calls spent what it may draw on: it calls no more.
-        If it kept an answer before a kill, that answer is folded, its call no
-        lost one (#129); otherwise the step stops, the charge counted."""
-
-        async def stop() -> ModelResult:
-            raise ChargedFailure("permanent", COST_SPENT, charge, spent=True)
-
-        kept = await self.events.kept(scope, stop, model_result)
-        if lost == 1:
-            return kept
-        rest, _ = lost_charge(effect, lost - 1, ceiling)
-        return ChargedResult(**dict(kept), lost=rest)
+        # A kept answer comes back with the charge saved with it: the calls lost
+        # before the one that answered. A run after it marks but never calls.
+        return await self.events.kept(scope, first, model_result)
 
     def _failed(
         self, watch: EffectContext, effect: CallLLM, failure: ModelFailure
