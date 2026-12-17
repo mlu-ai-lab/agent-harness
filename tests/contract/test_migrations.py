@@ -59,7 +59,7 @@ def open_every_store(backend, where):
 
 
 def applied(where) -> list[int]:
-    return [int(v) for (v,) in rows(where, "harness_migrations", ["v"])]
+    return sorted(int(v) for (v,) in rows(where, "harness_migrations", ["v"]))
 
 
 def by_table(where) -> dict[str, set[tuple[str, str]]]:
