@@ -1241,7 +1241,8 @@ async def reference(name, variant, scratch, step):
     from agents.harness import Harness
     from kernel.context import RunContext
     from kernel.ports import Paused
-    from tests.blocks import FakeSandboxBackend, reference_agent, reference_tools
+    from tests.blocks import FakeSandboxBackend, reference_agent, reference_tools, seen
+    from tests.blocks_scenario import CrashObserver
 
     spec = reference_script(name)
     scratch = scratch.resolve()
@@ -1269,6 +1270,9 @@ async def reference(name, variant, scratch, step):
         tools=reference_tools(name),
         runtime="langgraph",
         home=scratch / "home",
+        # `before_tool:<name>`, `after_tool:<name>` and `after_saved:<path>` kill
+        # between saved steps, so a resume repeats no model call
+        observers=[CrashObserver()],
         **options,
     )
     thread = f"{THREAD}-{name}"
@@ -1285,7 +1289,11 @@ async def reference(name, variant, scratch, step):
     else:
         status = await harness.resume(thread, {})
     saved.write_text(status.model_dump_json())
-    return {"status": status.model_dump(mode="json"), "copy": str(copy)}
+    return {
+        "status": status.model_dump(mode="json"),
+        "copy": str(copy),
+        "seen": [seen(request) for request in model.requests],  # each call's view
+    }
 
 
 # ---- J5: workers (M2b, #53) --------------------------------------------------

@@ -1075,7 +1075,7 @@ def reference_journey(name):
         r = Run(run_id, f"{name}.{variant}")
         spec = journey_spec(name) or {"turns": [{}]}
         answer = None
-        for k, _ in enumerate(spec["turns"]):
+        for k, turn in enumerate(spec["turns"]):
             before = model_calls(r.scratch)
             crash = spec.get("crash") if k == spec.get("crash_turn", 0) else None
             argv = py(str(DRIVE), name, variant, str(r.scratch), f"turn-{k}")
@@ -1084,15 +1084,25 @@ def reference_journey(name):
             )
             if r.stub:
                 return r.finish()
+            views = list((res or {}).get("seen", []))  # what each model call saw
             if crash:
                 r.check(f"turn {k} killed at {crash}", code == 9, code)
                 argv = py(str(DRIVE), name, variant, str(r.scratch), f"resume-{k}")
                 code, res = r.step(f"resume-{k}", argv)
+                views += (res or {}).get("seen", [])
             for _ in range(5):
                 if not (res and "requests" in res.get("status", {})):
                     break
                 argv = py(str(DRIVE), name, variant, str(r.scratch), f"approve-{k}")
                 code, res = r.step(f"approve-{k}", argv)
+                views += (res or {}).get("seen", [])
+            # An earlier turn on the thread reaches this turn's model (ADR 0095).
+            for wanted in turn.get("sees", []):
+                r.check(
+                    f"turn {k}'s model saw {wanted!r}",
+                    bool(views) and all(wanted in view for view in views),
+                    views[-1:],
+                )
             result = ((res or {}).get("status") or {}).get("result") or {}
             r.check(f"turn {k} is done", result.get("status") == "done", result)
             answer = result.get("answer")

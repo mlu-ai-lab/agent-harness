@@ -20,7 +20,6 @@ from kernel.context import RunContext
 from kernel.ports import Finished, Paused
 from ports.model import PydanticAIModel
 from tests.blocks import docker_missing, reference_agent, reference_tools
-from tests.support import stub_xfail
 
 KEYS = {
     "ANTHROPIC_API_KEY": "anthropic:claude-sonnet-4-6",
@@ -116,7 +115,6 @@ async def test_L4_recommender_recommends_real_new_items_and_answers(
     assert checks["answer"] in json.dumps((await finished(harness, status)).answer)
 
 
-@stub_xfail("#159")
 async def test_L5_chat_agent_uses_turn_one_in_turn_three(tmp_path, live_model):
     copy = copy_of("chat", tmp_path)
     harness = Harness.from_dir(
