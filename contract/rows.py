@@ -11,9 +11,11 @@ from typing import Any
 
 from pydantic import JsonValue
 
+from contract.audit import AuditLine
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
 from contract.runs import Stamped, typed
+from contract.tenancy import APIKey
 from kernel.context import RunContext
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -134,3 +136,44 @@ def still_open(
         for approval_id, answer, at in saved
         if approval_id in open_ids
     }
+
+
+def audit_row(line: AuditLine) -> tuple[Any, ...]:
+    """An audit line as its (at, who, tenant_id, action, thread_id, run_id,
+    outcome, detail) columns."""
+    return (
+        line.at,
+        line.who,
+        line.tenant_id,
+        line.action,
+        line.thread_id,
+        line.run_id,
+        line.outcome,
+        json_text(line.detail),
+    )
+
+
+def audit_line(row: Sequence[Any]) -> AuditLine:
+    at, who, tenant_id, action, thread_id, run_id, outcome, detail = row
+    return AuditLine(
+        at=at,
+        who=who,
+        tenant_id=tenant_id,
+        action=action,
+        thread_id=thread_id,
+        run_id=run_id,
+        outcome=outcome,
+        detail=json.loads(detail),
+    )
+
+
+def api_key(row: Sequence[Any]) -> APIKey:
+    """A (key_id, user_id, tenant_id, created_at, revoked_at) row."""
+    key_id, user_id, tenant_id, created_at, revoked_at = row
+    return APIKey(
+        key_id=key_id,
+        user_id=user_id,
+        tenant_id=tenant_id,
+        created_at=created_at,
+        revoked_at=revoked_at,
+    )

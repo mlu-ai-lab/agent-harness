@@ -25,6 +25,7 @@ from contract.pinning import Pinner, PinStore
 from contract.runs import Stamped, StampLog
 from contract.sqlite import (
     SQLiteAnswerStore,
+    SQLiteAPIKeys,
     SQLiteApprovalStore,
     SQLiteAttemptStore,
     SQLiteAuditLog,
@@ -40,6 +41,7 @@ from contract.sqlite import (
     SQLiteSegmentStore,
     SQLiteStampLog,
     SQLiteThreadLock,
+    SQLiteThreadOwners,
 )
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins, servers
@@ -53,6 +55,7 @@ from kernel.version import Started, VersionChanged, VersionStamp, resumed
 from ports.postgres import (
     Pool,
     PostgresAnswerStore,
+    PostgresAPIKeys,
     PostgresApprovalStore,
     PostgresAttemptStore,
     PostgresAuditLog,
@@ -68,6 +71,7 @@ from ports.postgres import (
     PostgresSegmentStore,
     PostgresStampLog,
     PostgresThreadLock,
+    PostgresThreadOwners,
 )
 
 
@@ -147,6 +151,16 @@ class Backend:
     @cached_property
     def audit(self):
         return self._open(SQLiteAuditLog, PostgresAuditLog)
+
+    @cached_property
+    def owners(self):
+        """Which tenant owns each thread (S3)."""
+        return self._open(SQLiteThreadOwners, PostgresThreadOwners)
+
+    @cached_property
+    def api_keys(self):
+        """API key records and digests (S3)."""
+        return self._open(SQLiteAPIKeys, PostgresAPIKeys)
 
     @cached_property
     def sandboxes(self):
