@@ -684,15 +684,6 @@ class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):
     appends; a run's appends come from its one execution (C6), so the order
     it reads is the order its commands finished."""
 
-    SCHEMA = (
-        "CREATE TABLE IF NOT EXISTS sandbox_log (seq BIGINT GENERATED ALWAYS AS"
-        " IDENTITY PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
-        " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
-        "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
-        " backend TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL,"
-        " built BOOLEAN NOT NULL DEFAULT FALSE)",
-    )
-
     def append(self, scope: RunScope, command: JsonValue) -> None:
         with self._fenced() as db:
             db.execute(
@@ -828,6 +819,13 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE TABLE IF NOT EXISTS run_files (thread_id TEXT NOT NULL,"
     " run_id TEXT NOT NULL, path TEXT NOT NULL, data BYTEA NOT NULL,"
     " PRIMARY KEY (thread_id, run_id, path))",
+    # F7 (#160): contained commands and the sandboxes the harness made.
+    "CREATE TABLE IF NOT EXISTS sandbox_log (seq BIGINT GENERATED ALWAYS AS"
+    " IDENTITY PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
+    " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
+    "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
+    " backend TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL,"
+    " built BOOLEAN NOT NULL DEFAULT FALSE)",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

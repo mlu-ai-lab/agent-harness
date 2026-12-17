@@ -642,15 +642,6 @@ class SQLiteSandboxLog(_Store, SandboxLog, SandboxIndex):
     order its commands finished; a second append for a scope changes nothing.
     """
 
-    SCHEMA = (
-        "CREATE TABLE IF NOT EXISTS sandbox_log (seq INTEGER PRIMARY KEY"
-        " AUTOINCREMENT, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
-        " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
-        "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
-        " backend TEXT NOT NULL, expires_at REAL NOT NULL,"
-        " built INTEGER NOT NULL DEFAULT 0)",
-    )
-
     def append(self, scope: RunScope, command: JsonValue) -> None:
         with self._fenced() as db:
             db.execute(
@@ -809,6 +800,13 @@ _LATER = (
     "CREATE TABLE IF NOT EXISTS run_files (thread_id TEXT NOT NULL,"
     " run_id TEXT NOT NULL, path TEXT NOT NULL, data BLOB NOT NULL,"
     " PRIMARY KEY (thread_id, run_id, path))",
+    # F7 (#160): contained commands and the sandboxes the harness made.
+    "CREATE TABLE IF NOT EXISTS sandbox_log (seq INTEGER PRIMARY KEY"
+    " AUTOINCREMENT, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
+    " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
+    "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
+    " backend TEXT NOT NULL, expires_at REAL NOT NULL,"
+    " built INTEGER NOT NULL DEFAULT 0)",
 )
 
 _CHANGES = [

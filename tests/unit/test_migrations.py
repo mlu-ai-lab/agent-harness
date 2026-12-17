@@ -122,3 +122,17 @@ def test_postgres_a_failing_change_is_rolled_back_with_its_row():
             migrate(db, broken)
         assert recorded(db) == [1, 2]
         assert migrate(db, THINGS) == 2
+
+
+@pytest.mark.parametrize("backend", ["sqlite", "postgres"])
+def test_every_store_schema_statement_is_a_migration(backend):
+    """A store's `SCHEMA` is only created through `migrations()`: a class that
+    declares one the list misses would never get its tables."""
+    import ports.postgres as postgres_stores
+
+    module = postgres_stores if backend == "postgres" else sqlite_stores
+    changes = {m.sql for m in module.migrations()}
+    for cls in vars(module).values():
+        if isinstance(cls, type) and issubclass(cls, module._Store):
+            missing = [s for s in cls.SCHEMA if s not in changes]
+            assert not missing, f"{cls.__name__}: put new tables in _LATER"
