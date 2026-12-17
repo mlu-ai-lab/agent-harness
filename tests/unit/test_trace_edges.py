@@ -2,6 +2,7 @@
 at their durable times, once per question (#119), and the context two
 OpenTelemetry observers set around one step (#121)."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -13,6 +14,8 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 import runtimes.langgraph
 import runtimes.plain
 from agents.harness import Harness
+from agents.tools import tool
+from contract.fence import Fence, StaleFence
 from kernel.effects import CallLLM
 from kernel.ids import RunScope
 from kernel.observer import AgentSpan, Observers
@@ -21,7 +24,7 @@ from kernel.steps import ModelStep, ToolStep
 from kernel.version import VersionStamp
 from ports.model import TRACE_CONTENT, PydanticAIModel
 from ports.otel import OpenTelemetryObserver
-from tests.support import ScriptedModel, Tools, call, response, spec
+from tests.support import ScriptedModel, Tools, call, final, response, spec
 from tests.unit.test_otel import (
     HELPER,
     LEAD,
@@ -85,6 +88,49 @@ async def test_a_run_that_raised_emits_its_agent_spans_with_an_error(tmp_path, r
         assert span.attributes["error.type"] == "RuntimeError"
         assert "SECRET" not in str(span.status.description)
     assert "SECRET" not in json.dumps(exported)
+
+
+async def test_a_segment_that_lost_its_fence_is_no_raised_run(tmp_path):
+    """It may be resumed, so its root span waits for the run's real end."""
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    @tool(risk="write")
+    async def send(value: str) -> str:
+        """Send a value."""
+        entered.set()
+        await release.wait()
+        return "sent " + value
+
+    lead = tmp_path / "lead.md"
+    lead.write_text("---\ndescription: Sends\ntools: [send]\n---\nSend x.\n")
+    model = ScriptedModel(
+        {
+            ("llm:0",): response(calls=[("call_0", "send", {"value": "x"})]),
+            ("llm:1",): final("done"),
+        }
+    )
+    spans = capture()
+    h = Harness(
+        [lead],
+        model=model,
+        tools=[send],
+        runtime="langgraph",
+        home=tmp_path / "home",
+        observers=[OpenTelemetryObserver(spans.provider)],
+    )
+    run = asyncio.create_task(h.run("lead", "Send x", thread="t1"))
+    await asyncio.wait_for(entered.wait(), 30)
+    threads = h.host.backend.threads
+    threads.release(Fence(thread_id="t1", token=1))  # the lock is lost mid-step
+    taken = threads.acquire("t1")
+    release.set()
+    with pytest.raises(StaleFence):
+        await asyncio.wait_for(run, 30)
+    assert named(spans.spans(), "invoke_agent ") == []
+    threads.release(taken)
+    assert isinstance(await h.resume("t1", {}), Finished)
+    [root] = named(spans.spans(), "invoke_agent lead")
+    assert root["parent_id"] is None
 
 
 # Approval spans (#119)
