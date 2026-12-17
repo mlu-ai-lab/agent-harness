@@ -93,6 +93,9 @@ class PlainHost(HostBase, Host):
             result = await self.agents.start(
                 configured, task, scope, self.registry.run_step_budget, cost, context
             )
+        except Exception as error:  # nothing is saved: the run is over (K2)
+            self.observers.run_raised(run, type(error).__name__, str(error))
+            raise
         finally:
             self.traces.pop(thread_id, None)
         self.events.run_finished(scope, 0, result)
@@ -184,16 +187,20 @@ class _PlainRuntime(AgentRuntime):
                 else:
                     results[effect.effect_id] = result
                     report_settled(
-                        self.observers, watch[effect.effect_id], effect, result
+                        self.observers, watch[effect.effect_id], effect, result, now
                     )
             if not waiting:
                 return [results[effect.effect_id] for effect in effects]
             if asked and len(waiting) == len(open_):
                 ids = [effect.request.approval_id for effect in waiting]
                 raise FailClosed(f"HumanPort left approvals unanswered: {ids}")
+            for effect in waiting:
+                request = effect.request
+                self.observers.human_requested(watch[effect.effect_id], request)
+                if not asked:  # asked again later rounds: not a new question
+                    at = self.desk.asked_at(request)
+                    self.observers.human_asked(watch[effect.effect_id], request, at)
             open_, asked = waiting, True
-            for effect in open_:
-                self.observers.human_requested(watch[effect.effect_id], effect.request)
             answers = await self.human.ask([effect.request for effect in open_])
 
     def is_control_flow(self, exc: BaseException) -> bool:

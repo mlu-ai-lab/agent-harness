@@ -56,7 +56,7 @@ The model describes the functions below. If your diff changes any of them, or ch
 
 | Code | What it does | Model action in `Ledger.tla` |
 |---|---|---|
-| `kernel/steps.py` `ToolStep.run` | builds the context and key, and turns a `ToolFailure` into the step's `EffectResult`. Its observer callbacks and its `TOOL_CALL_RESULT` write touch no ledger state; a sink write that raises ends the step like a crash | `Get` to `Save` as a whole |
+| `kernel/steps.py` `ToolStep.run` | builds the context and key, and turns a `ToolFailure` into the step's `EffectResult`. Its observer callbacks, its observers' effect scope (entered around the tool call, guarded, never swallowing its exception) and its `TOOL_CALL_RESULT` write touch no ledger state; a sink write that raises ends the step like a crash | `Get` to `Save` as a whole |
 | `contract/ledger.py` `_LedgeredTools._claim` | `store.get`, then `store.start` if there is no row, looping on `KeyError` | `Get`, `Start` |
 | `contract/ledger.py` `_LedgeredTools.run` | returns a stored `done` result, returns `unknown_outcome` for a started non-idempotent call, and records the outcome | `Get` (the checks), `Send` (the `except`/`else` branches) |
 | `kernel/steps.py` `_Boundary.run`, `_Boundary._once` | timeouts, classification, the only retry loop | `Outcomes`, `Send` |

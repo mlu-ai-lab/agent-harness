@@ -47,6 +47,7 @@ write nothing, and a step that re-runs writes keys that are already stored.
 """
 
 import asyncio
+import logging
 import re
 import time
 from collections.abc import (
@@ -76,7 +77,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.errors import GraphBubbleUp, GraphInterrupt, is_invalid_resume
 from langgraph.func import entrypoint, task
 from langgraph.pregel import Pregel
-from langgraph.types import Command, Interrupt, interrupt
+from langgraph.types import Command, Interrupt, StateSnapshot, interrupt
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from contract.attempts import AttemptStore
@@ -126,6 +127,8 @@ from runtimes.wiring import (
 )
 
 __all__ = ["LangGraphHost", "ThreadBusy"]
+
+_log = logging.getLogger(__name__)
 
 
 class LangGraphHost(HostBase, Host):
@@ -252,7 +255,7 @@ class LangGraphHost(HostBase, Host):
     ) -> RunStatus:
         with self._execution(thread_id) as graph:
             state = await graph.aget_state(_config(thread_id))
-            if not state.next or any(t.error for t in state.tasks):
+            if not state.next or _raised(state):
                 # Nothing left, or a run that raised: replaying won't fix it (K2).
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
             # A killed segment leaves its answered questions in the saved state,
@@ -270,6 +273,7 @@ class LangGraphHost(HostBase, Host):
                 _Execution(
                     segment=self.backend.segments.next(thread_id),
                     received={key: at for key, (_, at) in saved.items()},
+                    asked_before=frozenset(ids),
                 ),
             )
 
@@ -282,7 +286,11 @@ class LangGraphHost(HostBase, Host):
         self.executions[thread_id] = execution
         self.backend.stamps.paused(thread_id, [])  # until this segment ends in a pause
         try:
-            output = await graph.ainvoke(input, config, durability="sync")
+            try:
+                output = await graph.ainvoke(input, config, durability="sync")
+            except Exception as error:
+                await self._report_raised(graph, config, execution, error)
+                raise
             state = await graph.aget_state(config)
             status: RunStatus
             if state.interrupts:
@@ -305,6 +313,22 @@ class LangGraphHost(HostBase, Host):
         finally:
             del self.executions[thread_id]
             self.traces.pop(thread_id, None)
+
+    async def _report_raised(
+        self, graph: Pregel, config: Any, execution: _Execution, error: Exception
+    ) -> None:
+        """Tell observers the run raised, if its saved state says so (K2): a
+        segment that failed without saving its error (a lost fence) may still
+        be resumed, so it ends like a kill, with nothing reported."""
+        if execution.run is None:
+            return  # raised before the run started
+        try:
+            over = _raised(await graph.aget_state(config))
+        except Exception:
+            _log.warning("can't read whether %s raised", config, exc_info=True)
+            return
+        if over:
+            self.observers.run_raised(execution.run, type(error).__name__, str(error))
 
     @contextmanager
     def _execution(self, thread_id: str) -> Generator[Pregel]:
@@ -500,12 +524,15 @@ class _Runtime(AgentRuntime):
                 except GraphInterrupt as pause:
                     asked.update((i.id, i) for i in pause.args[0])
                     observers.human_requested(watch, emitted.request)
+                    if emitted.request.approval_id not in execution.asked_before:
+                        at = self.desk.asked_at(emitted.request)
+                        observers.human_asked(watch, emitted.request, at)
                     raise
                 except ValidationError as error:
                     if not is_invalid_resume(error):
                         raise
                     answer = None  # rejected; asked again under the same id
-            report_settled(observers, watch, emitted, result)
+            report_settled(observers, watch, emitted, result, arrived)
             return result.model_dump(mode="json")
 
         return _parsed(EffectResult, self.host.step(scope, body))
@@ -615,6 +642,9 @@ class _Execution:
     received: dict[str, float] = field(default_factory=dict)
     # The questions asked in this invocation, by interrupt id.
     asked: dict[str, Interrupt] = field(default_factory=dict)
+    # The approval ids the last pause asked, as the saved state names them:
+    # asking one again isn't a new question (P4).
+    asked_before: frozenset[str] = frozenset()
     # The run this invocation replays, as its entrypoint read it.
     run: RunInfo | None = None
     # What the run has spent, counted from zero as this invocation replays it:
@@ -720,6 +750,11 @@ async def _joined(pending: list[Awaitable[EffectResult]]) -> list[EffectResult]:
 
 def _config(thread_id: str) -> Any:
     return {"configurable": {"thread_id": thread_id}}
+
+
+def _raised(state: StateSnapshot) -> bool:
+    """The run raised and saved its error: replaying won't fix it (K2)."""
+    return any(task.error for task in state.tasks)
 
 
 def _request(pause: Interrupt) -> ApprovalRequest:

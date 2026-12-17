@@ -119,7 +119,8 @@ class ModelStep:
                     self._failed(watch, effect, stop)
                     raise stop
         try:
-            result = await self.model.complete(request)
+            with self.observers.effect_scope(watch, effect):
+                result = await self.model.complete(request)
         except ModelFailure as failure:
             if not lost:
                 self._failed(watch, effect, failure)
@@ -191,7 +192,8 @@ class ToolStep:
             mcp_server=self.mcp_servers.get(spec.name),
         )
         try:
-            value = await self.tools.run(effect.call, ctx)
+            with self.observers.effect_scope(watch, effect):
+                value = await self.tools.run(effect.call, ctx)
         except ToolFailure as failure:
             result = EffectResult(
                 effect_id=effect.effect_id, error_kind=failure.kind, error=str(failure)
@@ -379,14 +381,20 @@ class AgentStep:
 
 
 def report_settled(
-    observers: Observers, watch: EffectContext, effect: AskHuman, result: EffectResult
+    observers: Observers,
+    watch: EffectContext,
+    effect: AskHuman,
+    result: EffectResult,
+    at: float | None,
 ) -> None:
     """A host's ask step settled `effect`: the decision, if any, then the result.
 
-    Hosts call this inside the ask step with the request as the human saw it.
-    A stale or expired answer has no decision, so only its result is reported.
+    Hosts call this inside the ask step with the request as the human saw it
+    and `at`, when the answer arrived (None: unknown, so now). A stale or
+    expired answer has no decision, so only its result is reported.
     """
     if result.error_kind is None:
         decision = Decision.model_validate(result.value)
         observers.human_resolved(watch, effect.request, decision)
+        observers.human_answered(watch, effect.request, decision, at)
     observers.effect_finished(watch, effect, result, Usage())

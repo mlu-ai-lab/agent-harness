@@ -13,8 +13,13 @@ random trace id with the run and each agent's span id and start time in the
 agent's version step, and hands them over through `AgentSpans` (`AgentSpan`).
 Every child names its agent's saved span id as its parent, in whichever process
 runs it; the agent's own span is emitted once, when the agent finishes, with
-that id and start time, so no span stays open across a pause. Effect callbacks
-fire inside durable steps, so a replayed finished step emits nothing.
+that id and start time, so no span stays open across a pause. A run that raised
+(`RunErrors`) emits the spans of its agents still open, with an error. Effect
+callbacks fire inside durable steps, so a replayed finished step emits nothing.
+
+The observer changes the current context only inside `EffectScopes`, which the
+step leaves however its call ends; the approval spans take the host's durable
+times through `HumanWaits`, the question's once (ADR 0079).
 
 Spans carry metadata only (names, ids, effect paths, attempts, models, token
 usage, cost, status). `content=True` adds the task and answer of each agent,
@@ -31,10 +36,9 @@ as generations.
 
 import json
 import logging
-import time
 from collections.abc import Generator
 from contextlib import contextmanager
-from contextvars import ContextVar, Token
+from contextvars import ContextVar
 from copy import copy
 from dataclasses import dataclass
 
@@ -72,7 +76,10 @@ from kernel.observer import (
     AgentSpan,
     AgentSpans,
     EffectContext,
+    EffectScopes,
+    HumanWaits,
     Observer,
+    RunErrors,
     RunInfo,
     RunInputs,
 )
@@ -105,16 +112,18 @@ class _Agent:
 
 
 @dataclass
-class _Step:
-    """A tool or model step in flight in this process: its span, if any, and
-    what it made current."""
+class _Ended:
+    """How an agent ended: its answer, or the error its run raised."""
 
-    span: trace.Span | None
-    attached: Token[Context]
-    content: Token[tuple[object, ...]] | None = None
+    answer: JsonValue = None
+    status: str = "done"  # an `AgentResult` status, or "raised"
+    error_type: str | None = None
+    message: str | None = None
 
 
-class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
+class OpenTelemetryObserver(
+    Observer, RunInputs, AgentSpans, RunErrors, HumanWaits, EffectScopes
+):
     """The harness's spans on `tracer_provider`; metadata only unless `content`."""
 
     def __init__(self, tracer_provider: TracerProvider, *, content: bool = False):
@@ -123,7 +132,7 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
         self.tracer = _pinnable(tracer_provider.get_tracer(SCOPE))
         self.agents: dict[_Key, _Agent] = {}  # each running agent's span and stamp
         self.tasks: dict[_Key, str] = {}  # with content: each agent's task
-        self.steps: dict[tuple[_Key, int], _Step] = {}  # by key and attempt
+        self.tools: dict[tuple[_Key, int], trace.Span] = {}  # by key and attempt
 
     # Runs and agents
 
@@ -146,8 +155,23 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
         """The root agent's span when the run finished; nothing when it paused."""
         try:
             if isinstance(outcome, Finished):
-                key = (run.thread_id, run.run_id, ())
-                self._agent_ended(key, run.agent, outcome.result)
+                result = outcome.result
+                ended = _Ended(result.answer, result.status)
+                self._agent_ended((run.thread_id, run.run_id, ()), run.agent, ended)
+        finally:
+            self._forget(run)
+
+    def run_raised(self, run: RunInfo, error_type: str, message: str) -> None:
+        """The span of every agent of the run still open here, the root's
+        included, with the error the run raised; children first, while their
+        parents' saved ids are still at hand."""
+        try:
+            mine = (run.thread_id, run.run_id)
+            ended = _Ended(None, "raised", error_type, message)
+            open_ = [k for k in self.agents if k[:2] == mine]
+            for key in sorted(open_, key=lambda k: len(k[2]), reverse=True):
+                name = run.agent if not key[2] else self.agents[key].stamp.agent
+                self._agent_ended(key, name, ended)
         finally:
             self._forget(run)
 
@@ -166,28 +190,45 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
             }
             if self.content:
                 attributes["gen_ai.tool.call.arguments"] = _json(call.args)
-            parent = self._parent(key)
-            span = self.tracer.start_span(
+            self.tools[(key, ctx.attempt)] = self.tracer.start_span(
                 f"execute_tool {call.name}",
-                context=parent,
+                context=self._parent(key),
                 kind=SpanKind.INTERNAL,
                 attributes=attributes,
             )
-            # Current while the tool runs, so its own instrumentation nests here.
-            attached = otel_context.attach(trace.set_span_in_context(span, parent))
-            self.steps[(key, ctx.attempt)] = _Step(span, attached)
-        elif isinstance(effect, CallLLM):
-            step = {**_common(key), "harness.attempt": ctx.attempt}
-            current = otel_context.set_value(_STEP, step, self._parent(key))
-            attached = otel_context.attach(current)
-            content = (
-                TRACE_CONTENT.set((*TRACE_CONTENT.get(), self.provider))
-                if self.content
-                else None
-            )
-            self.steps[(key, ctx.attempt)] = _Step(None, attached, content)
         elif isinstance(effect, RunAgent) and self.content:
             self.tasks[key] = effect.task
+
+    @contextmanager
+    def effect_scope(self, ctx: EffectContext, effect: Effect) -> Generator[None]:
+        """While a tool runs, its span is current, so its own instrumentation
+        nests there; while a model is called, its agent's span is, with the
+        step's `harness.*` attributes for `HarnessSpanProcessor`."""
+        key = _key(ctx)
+        parent = self._parent(key)
+        if isinstance(effect, CallTool):
+            span = self.tools.get((key, ctx.attempt))
+            current = (
+                parent if span is None else trace.set_span_in_context(span, parent)
+            )
+        elif isinstance(effect, CallLLM):
+            step = {**_common(key), "harness.attempt": ctx.attempt}
+            current = otel_context.set_value(_STEP, step, parent)
+        else:
+            yield
+            return
+        attached = otel_context.attach(current)
+        content = (
+            TRACE_CONTENT.set((*TRACE_CONTENT.get(), self.provider))
+            if self.content and isinstance(effect, CallLLM)
+            else None
+        )
+        try:
+            yield
+        finally:
+            if content is not None:
+                TRACE_CONTENT.reset(content)
+            otel_context.detach(attached)
 
     def effect_finished(
         self,
@@ -199,18 +240,11 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
         key = _key(ctx)
         if isinstance(effect, RunAgent):
             ended = AgentResult.model_validate(result.value)
-            self._agent_ended(key, effect.agent, ended)
+            self._agent_ended(key, effect.agent, _Ended(ended.answer, ended.status))
             return
-        step = self.steps.pop((key, ctx.attempt), None)
-        if step is None:
-            return
-        try:
-            if step.span is not None:
-                self._tool_ended(step.span, result)
-        finally:
-            if step.content is not None:
-                TRACE_CONTENT.reset(step.content)
-            otel_context.detach(step.attached)
+        span = self.tools.pop((key, ctx.attempt), None)
+        if span is not None:
+            self._tool_ended(span, result)
 
     def _tool_ended(self, span: trace.Span, result: EffectResult) -> None:
         if result.error_kind is None:
@@ -222,20 +256,34 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
             span.set_status(Status(StatusCode.ERROR, shown or result.error_kind))
         span.end()
 
-    # Human waits
+    # Human waits: the spans come from `HumanWaits`, at the host's times
 
     def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None:
-        attributes = self._approval(ctx, request)
-        if self.content:
-            attributes["gen_ai.tool.call.arguments"] = _json(request.args)
-        self._point("approval.requested", _key(ctx), attributes)
+        pass  # every time the question is asked; `human_asked` only the first
 
     def human_resolved(
         self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
     ) -> None:
+        pass  # `human_answered` follows, with the time the answer arrived
+
+    def human_asked(
+        self, ctx: EffectContext, request: ApprovalRequest, at: float
+    ) -> None:
+        attributes = self._approval(ctx, request)
+        if self.content:
+            attributes["gen_ai.tool.call.arguments"] = _json(request.args)
+        self._point("approval.requested", _key(ctx), attributes, at)
+
+    def human_answered(
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest,
+        decision: Decision,
+        at: float,
+    ) -> None:
         attributes = self._approval(ctx, request)
         attributes["harness.approved"] = decision.approved
-        self._point("approval.resolved", _key(ctx), attributes)
+        self._point("approval.resolved", _key(ctx), attributes, at)
 
     def _approval(self, ctx: EffectContext, request: ApprovalRequest) -> Attributes:
         return {
@@ -244,17 +292,17 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
             "harness.approval_id": request.approval_id,
         }
 
-    def _point(self, name: str, key: _Key, attributes: Attributes) -> None:
-        now = time.time_ns()
+    def _point(self, name: str, key: _Key, attributes: Attributes, at: float) -> None:
+        moment = round(at * 1e9)  # nanoseconds, as OpenTelemetry counts
         parent = self._parent(key)
         span = self.tracer.start_span(
-            name, context=parent, attributes=attributes, start_time=now
+            name, context=parent, attributes=attributes, start_time=moment
         )
-        span.end(end_time=now)
+        span.end(end_time=moment)
 
     # Agent spans
 
-    def _agent_ended(self, key: _Key, name: str, result: AgentResult) -> None:
+    def _agent_ended(self, key: _Key, name: str, ended: _Ended) -> None:
         """Emit the agent's span once, with the id and start time its host saved."""
         agent = self.agents.pop(key, None)
         task = self.tasks.pop(key, None)
@@ -266,10 +314,14 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
         if agent is not None:
             attributes["harness.prompt_hash"] = agent.stamp.prompt_hash
             attributes["harness.version_stamp"] = agent.stamp.model_dump_json()
+        if ended.error_type is not None:
+            attributes["error.type"] = ended.error_type
         if self.content:
             if task is not None:
                 attributes["gen_ai.input.messages"] = _messages("user", task)
-            attributes["gen_ai.output.messages"] = _messages("assistant", result.answer)
+            if ended.error_type is None:
+                answer = _messages("assistant", ended.answer)
+                attributes["gen_ai.output.messages"] = answer
         parent = self._parent(key) if key[2] else Context()
         if agent is None:
             if not key[2]:
@@ -285,8 +337,11 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
                     attributes=attributes,
                     start_time=agent.span.started_at,
                 )
-        if result.status != "done":
-            span.set_status(Status(StatusCode.ERROR, f"agent {result.status}"))
+        if ended.error_type is not None:  # the message may quote arguments
+            shown = ended.message if self.content else None
+            span.set_status(Status(StatusCode.ERROR, shown or ended.error_type))
+        elif ended.status != "done":
+            span.set_status(Status(StatusCode.ERROR, f"agent {ended.status}"))
         span.end()
 
     def _parent(self, key: _Key) -> Context:
@@ -309,6 +364,8 @@ class OpenTelemetryObserver(Observer, RunInputs, AgentSpans):
         for table in (self.agents, self.tasks):
             for key in [k for k in table if k[:2] == mine]:
                 del table[key]
+        for step in [s for s in self.tools if s[0][:2] == mine]:
+            del self.tools[step]  # a tool step that raised: never exported
 
 
 class HarnessSpanProcessor(SpanProcessor):

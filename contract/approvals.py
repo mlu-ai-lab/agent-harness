@@ -5,7 +5,14 @@ from pydantic import ValidationError
 
 from kernel.agent import FailClosed
 from kernel.approval import args_hash, review
-from kernel.effects import AskHuman, CallTool, Decision, EffectResult, ToolSpec
+from kernel.effects import (
+    ApprovalRequest,
+    AskHuman,
+    CallTool,
+    Decision,
+    EffectResult,
+    ToolSpec,
+)
 from kernel.ids import RunScope
 from kernel.pipeline import Allow, CheckContext, Extension, NeedsApproval, Stage
 
@@ -77,6 +84,12 @@ class ApprovalDesk:
         ttl = self.ttl.get(request.tool, DEFAULT_TTL_S)
         expires = request.model_copy(update={"expires_at": now + ttl})
         return effect.model_copy(update={"request": expires})
+
+    def asked_at(self, request: ApprovalRequest) -> float | None:
+        """When `stamp` stamped `request`, read back from its `expires_at`."""
+        if request.expires_at is None:
+            return None
+        return request.expires_at - self.ttl.get(request.tool, DEFAULT_TTL_S)
 
     def settle(
         self, effect: AskHuman, answer: object | None, now: float
