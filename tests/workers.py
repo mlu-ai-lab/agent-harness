@@ -21,6 +21,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 from tests.support import ROOT, ExecutionLog
 
@@ -155,9 +156,7 @@ class WorkerPool:
     def statuses(self, thread_id: str) -> list[dict]:
         return [e["status"] for e in self.events("status", thread_id=thread_id)]
 
-    def wait(
-        self, found: Callable[[], object], what: str, timeout: float = WAIT_S
-    ) -> object:
+    def wait(self, found: Callable[[], Any], what: str, timeout: float = WAIT_S) -> Any:
         """Poll `found` until it is truthy; a worker's stub is raised here."""
         deadline = time.monotonic() + timeout
         while True:
