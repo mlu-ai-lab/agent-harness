@@ -10,11 +10,13 @@ import asyncio
 import base64
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from mcp import ClientSession, StdioServerParameters, stdio_client, types
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, ValidationError
 
 from contract.messages import DocumentPart, ImagePart, TextPart
 from kernel.context import (
@@ -50,6 +52,14 @@ class MCPServer(BaseModel):
     credentials: dict[str, str] = Field(default_factory=dict)
     # an unlisted tool gets MCPToolConfig()'s defaults
     tools: dict[str, MCPToolConfig] = Field(default_factory=dict)
+    # streamable_http with OAuth (S4, #103): the mcp SDK's OAuthClientProvider over
+    # the run's user and tenant's MCPTokens, encrypted with the tenant's TOKEN_KEY
+    oauth: bool = False
+
+
+# The secret, resolved for the handle `tenant:<tenant_id>`, that encrypts that
+# tenant's MCP OAuth tokens (S4): a Fernet key (urlsafe base64 of 32 bytes).
+TOKEN_KEY = "MCP_TOKEN_KEY"
 
 
 class MCPTools(ToolPort):
@@ -60,7 +70,15 @@ class MCPTools(ToolPort):
     JSON (ADR 0053).
     """
 
-    def __init__(self, servers: Sequence[MCPServer], credentials: CredentialResolver):
+    def __init__(
+        self,
+        servers: Sequence[MCPServer],
+        credentials: CredentialResolver,
+        *,
+        tokens: Path | str | None = None,  # the database MCPTokens live in (S4)
+    ):
+        if any(server.oauth for server in servers):
+            raise NotImplementedError("#103: MCP servers with OAuth (S4)")
         self.servers: dict[str, MCPServer] = {}
         for server in servers:
             if server.name in self.servers:
@@ -284,3 +302,37 @@ def _part(content: types.ContentBlock) -> TextPart | ImagePart | DocumentPart:
         # Links stay inert, including local files and authenticated resources.
         return TextPart(text=str(content.uri))
     raise ToolFailure("permanent", "Unsupported MCP tool result content")
+
+
+class MCPTokens:
+    """The mcp SDK's `TokenStorage` for one server, user and tenant (S4, ADR 0083).
+
+    Tokens and client information are stored encrypted with the tenant's key
+    (`TOKEN_KEY`), one row per server, user and tenant in the given database (a
+    SQLite file or a postgresql:// URL); a row never holds them in plain text,
+    and another tenant's key can't open it: `get_tokens` is then None. The time
+    tokens were set is kept with them, so a resumed process knows they expired.
+    """
+
+    def __init__(
+        self,
+        database: Path | str,
+        *,
+        server: str,
+        user_id: str,
+        tenant_id: str,
+        key: SecretStr,
+    ):
+        raise NotImplementedError("#103: MCPTokens (S4)")
+
+    async def get_tokens(self) -> OAuthToken | None:
+        raise NotImplementedError("#103: MCPTokens.get_tokens (S4)")
+
+    async def set_tokens(self, tokens: OAuthToken) -> None:
+        raise NotImplementedError("#103: MCPTokens.set_tokens (S4)")
+
+    async def get_client_info(self) -> OAuthClientInformationFull | None:
+        raise NotImplementedError("#103: MCPTokens.get_client_info (S4)")
+
+    async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
+        raise NotImplementedError("#103: MCPTokens.set_client_info (S4)")

@@ -15,6 +15,14 @@ from tests.blocks import (
     mem0_offline,
     require_docker,
 )
+from tests.server import (
+    API,
+    FakeOIDC,
+    FakeSecretManager,
+    HeaderAuth,
+    load_previous,
+    service_harness,
+)
 from tests.support import (
     CrashSink,
     ExecutionLog,
@@ -173,3 +181,67 @@ def long_runs(tmp_path):
     """(Building blocks) Long scripted runs of a coding and a chat agent, and
     `record(name)` to record one."""
     return LongRuns(tmp_path / "long-runs")
+
+
+@pytest.fixture
+def fake_oidc():
+    """(M2a) An OIDC issuer in this process: JWKS over HTTP, tokens for any user,
+    tenant, audience and expiry, `rotate()`; `.config` is its OIDCConfig."""
+    issuer = FakeOIDC()
+    yield issuer
+    issuer.close()
+
+
+@pytest.fixture
+async def api_client(tmp_path, tmp_stores, fake_oidc):
+    """(M2a) A factory for the FastAPI app over a LangGraph Harness on `tmp_stores`'
+    backend: `await api_client(files, model, auth="oidc" | "header", scores=...,
+    harness=..., **harness_options)` returns an `API` (tests/server.py) whose
+    `client(user, tenant)` is an HTTPX client authenticated as that user.
+
+    With auth "oidc" the app verifies `fake_oidc`'s tokens and the database's API
+    keys; with "header" it trusts the test headers (`HeaderAuth`)."""
+    made = []
+
+    async def make(
+        files=None, model=None, *, harness=None, auth="oidc", scores=None, **options
+    ):
+        from server.app import create_app
+
+        database = tmp_stores.database if tmp_stores.backend == "postgres" else None
+        if harness is None:
+            root = tmp_path / f"api-{len(made)}"
+            harness = service_harness(root, files, model, database=database, **options)
+        if auth == "oidc":
+            from server.auth import Authenticator, OIDCVerifier, api_keys
+
+            keys = api_keys(harness.database)
+            checker = Authenticator(oidc=OIDCVerifier(fake_oidc.config), keys=keys)
+            api = API(harness, None, fake_oidc, keys=keys)
+        else:
+            checker, api = HeaderAuth(), API(harness, None, None)
+        api.app = create_app(harness, auth=checker, scores=scores)
+        lifespan = api.app.router.lifespan_context(api.app)
+        await lifespan.__aenter__()
+        made.append((api, lifespan))
+        return api
+
+    yield make
+    for api, lifespan in reversed(made):
+        await api.close()
+        await lifespan.__aexit__(None, None, None)
+
+
+@pytest.fixture
+def fake_secret_manager():
+    """(M2a) A `SecretStore` serving secrets by path; logs lookups; `lose(path)`."""
+    return FakeSecretManager()
+
+
+@pytest.fixture
+def previous_schema(tmp_path, tmp_stores):
+    """(M2a) Every store's tables as the last release made them, with sample rows,
+    on `tmp_stores`' backend: a fresh SQLite file, or its fresh Postgres schema."""
+    if tmp_stores.backend == "postgres":
+        return load_previous("postgres", tmp_stores.database)
+    return load_previous("sqlite", tmp_path / "previous.sqlite")

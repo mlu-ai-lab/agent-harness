@@ -335,14 +335,18 @@ class Harness:
         thread: str | None = None,
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
+        timeout_s: float | None = None,
     ) -> RunStatus:
         """Start `agent` on `task` in `thread`, a fresh one when None.
 
         `max_cost_usd` caps the run's model spend; the agent's own cap, if tighter,
         wins (K11). `context` is who the run acts for (K6), saved with the run and
         never re-supplied on resume; None is RunContext(). Its `budget_usd` is a
-        third cap: the tightest of the three applies.
+        third cap: the tightest of the three applies. `timeout_s` stops the run
+        like a cancel, error "timeout"; the agent file's own, if tighter, wins (K10).
         """
+        if timeout_s is not None:
+            raise NotImplementedError("#177: Harness.run(timeout_s) (K10)")
         return await self.host.start(
             thread or str(uuid4()),
             agent,
@@ -758,6 +762,7 @@ _BLOCKS = {
     "memory": "#164",
     "guardrails": "#165",
     "ask_user": "#132",
+    "timeout_s": "#177",
 }
 
 

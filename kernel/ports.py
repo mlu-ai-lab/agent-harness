@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Mapping
 from decimal import Decimal
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field, JsonValue, PrivateAttr, SecretStr
 
@@ -147,6 +147,10 @@ class Runtime(Protocol):
         raise NotImplementedError
 
 
+class NoActiveRun(RuntimeError):
+    """Input for a thread with no unfinished run (K10): nothing to steer or follow."""
+
+
 class Host(Protocol):
     async def start(
         self,
@@ -156,6 +160,8 @@ class Host(Protocol):
         *,
         max_cost_usd: float | None = None,
         context: RunContext | None = None,  # None: RunContext(); saved with the run id
+        timeout_s: float
+        | None = None,  # K10: the agent's own timeout_s, if tighter, wins
     ) -> RunStatus:
         raise NotImplementedError
 
@@ -166,4 +172,21 @@ class Host(Protocol):
         *,
         accept_new_version: bool = False,
     ) -> RunStatus:
+        raise NotImplementedError
+
+    async def send_input(
+        self,
+        thread_id: str,
+        message: JsonValue,
+        *,
+        kind: Literal["steer", "follow_up"],
+    ) -> None:
+        """Save `message` in the thread's inbox (K10): a steer joins after the current
+        step, a follow-up when the root agent would end. Raises NoActiveRun when the
+        thread has no unfinished run."""
+        raise NotImplementedError
+
+    async def cancel(self, thread_id: str) -> None:
+        """Stop the thread's run at its next step boundary, error "cancelled"; a
+        paused run ends now, its questions denied as cancelled (K10)."""
         raise NotImplementedError

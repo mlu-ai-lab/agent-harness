@@ -64,6 +64,16 @@ run *args:
     @HARNESS_STRICT_OFF="${HARNESS_STRICT_OFF-anthropic-vertex}" PYTHONPATH="{{justfile_directory()}}${PYTHONPATH:+:$PYTHONPATH}" \
         uv run --quiet --project "{{justfile_directory()}}" python -m agents.cli "$@"
 
+# `just resume <thread> [--approve <id>]... [--deny <id> --reason <text>]... [--answer <id> <choice>]...
+# [--answers <json> | --answers-file <path>] [--json]` answers a paused run in ./.harness/ that
+# `just run --runtime langgraph` left (D3, ADR 0082); exit codes as `just run`'s.
+# Answer a paused run from the shell
+[no-cd]
+[no-exit-message]
+resume *args:
+    @HARNESS_STRICT_OFF="${HARNESS_STRICT_OFF-anthropic-vertex}" PYTHONPATH="{{justfile_directory()}}${PYTHONPATH:+:$PYTHONPATH}" \
+        uv run --quiet --project "{{justfile_directory()}}" python -c 'import sys, agents.cli as cli; sys.exit(cli.resume())' "$@"
+
 # Live provider checks: L1, real calls per provider (tests/live/test_providers.py: Claude on
 # Vertex AI with Google ADC, ADR 0041; Claude, GPT and Gemini on API keys, each skipped while
 # its key is unset, ADR 0064), and L2, the pinned model on the Ollama `just ollama` starts

@@ -7,7 +7,7 @@ description: Run the agent harness (mlu-ai/agent-harness) for real through its p
 
 The harness is a Python library. Its user is an agent developer who builds brains, wraps them with `make_agent`, and calls `Host.start(thread, agent, task)` / `Host.resume(thread, answers)` on a runtime (`PlainHost`, `LangGraphHost`). This skill drives exactly that surface. The simple path (`Harness`, markdown agent files and `@tool`, ADR 0018) is sugar over that surface; the `simple` journey drives it through `examples/counter`. Each step runs in a fresh process, as the crash suite does. Only the external systems are faked (model, tools, human, campaign service), behind the ports the harness already defines, using the repo's own test kit (`tests/support.py`, `tests/scenario.py`).
 
-There is no server, port or UI in M0. The threads/runs API (S1) arrives in M2. Add a journey for it when it lands.
+The threads/runs API (S1, M2a) has one journey, `server` (J4): verify.py runs `tests/server_app.py` under uvicorn in its own process, kills and restarts it between steps, and each step talks HTTP from a fresh process. There is no UI.
 
 All commands run from the repo root. `V=.claude/skills/verify-agent-harness/scripts/verify.py`.
 

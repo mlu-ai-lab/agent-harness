@@ -678,6 +678,21 @@ class FakeMCPServer:
         """Log these stdio environment variables or HTTP headers with every call."""
         (self.folder / "credentials.json").write_text(json.dumps(list(names)))
 
+    def oauth(self, *, valid=(), refresh=None):
+        """Require these bearer tokens over HTTP; `refresh` maps a refresh token to
+        the token response `POST /token` gives for it (M2a, S4)."""
+        (self.folder / "oauth.json").write_text(
+            json.dumps({"valid": list(valid), "refresh": dict(refresh or {})})
+        )
+
+    def token_requests(self):
+        path = self.folder / "token.jsonl"
+        return (
+            [json.loads(line) for line in path.read_text().splitlines()]
+            if path.exists()
+            else []
+        )
+
     def down(self):
         """Every server stops: HTTP servers are killed, and a new stdio server exits
         before it reads a request."""

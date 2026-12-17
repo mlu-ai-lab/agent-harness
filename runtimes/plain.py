@@ -79,7 +79,10 @@ class PlainHost(HostBase, Host):
         *,
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
+        timeout_s: float | None = None,
     ) -> RunStatus:
+        if timeout_s is not None:
+            raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
         context = context or RunContext()
         cost = run_cap(max_cost_usd, context)
         configured = self.registry.agents[agent]

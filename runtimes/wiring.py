@@ -15,6 +15,7 @@ from contextlib import suppress
 from functools import cached_property
 from hashlib import sha256
 from pathlib import Path
+from typing import Literal
 
 from pydantic import JsonValue, ValidationError
 
@@ -26,7 +27,9 @@ from contract.sqlite import (
     SQLiteAnswerStore,
     SQLiteApprovalStore,
     SQLiteAttemptStore,
+    SQLiteAuditLog,
     SQLiteCallMarks,
+    SQLiteInboxStore,
     SQLiteLedgerStore,
     SQLiteOutboxStore,
     SQLitePinStore,
@@ -48,7 +51,9 @@ from ports.postgres import (
     PostgresAnswerStore,
     PostgresApprovalStore,
     PostgresAttemptStore,
+    PostgresAuditLog,
     PostgresCallMarks,
+    PostgresInboxStore,
     PostgresLedgerStore,
     PostgresOutboxStore,
     PostgresPinStore,
@@ -116,6 +121,14 @@ class Backend:
     @cached_property
     def threads(self):
         return self._open(SQLiteThreadLock, PostgresThreadLock)
+
+    @cached_property
+    def inbox(self):
+        return self._open(SQLiteInboxStore, PostgresInboxStore)
+
+    @cached_property
+    def audit(self):
+        return self._open(SQLiteAuditLog, PostgresAuditLog)
 
 
 class MemoryStamps(StampLog):
@@ -188,6 +201,21 @@ class HostBase:
             observers=self.observers,
             events=self.events,
         )
+
+    async def send_input(
+        self,
+        thread_id: str,
+        message: JsonValue,
+        *,
+        kind: Literal["steer", "follow_up"],
+    ) -> None:
+        """Save `message` in the inbox for the thread's unfinished run (K10);
+        raises NoActiveRun when it has none."""
+        raise NotImplementedError("#177: Host.send_input (K10)")
+
+    async def cancel(self, thread_id: str) -> None:
+        """Stop the thread's run at its next step boundary, error "cancelled" (K10)."""
+        raise NotImplementedError("#177: Host.cancel (K10)")
 
     def _desk(self, agent: Agent) -> ApprovalDesk:
         """The C2 rules `agent`'s ask step settles its questions by."""

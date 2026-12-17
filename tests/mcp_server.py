@@ -19,6 +19,13 @@ request arrived and before it answers. Every call is appended to
 `<folder>/calls.jsonl` with its arguments and the credentials it arrived with:
 the environment variables and HTTP headers named in `<folder>/credentials.json`.
 While `<folder>/down` exists, a new stdio server exits before it reads anything.
+
+OAuth over HTTP (M2a, S4): while `<folder>/oauth.json` exists,
+`{"valid": [access tokens], "refresh": {refresh token: token response}}`, every
+MCP request needs `Authorization: Bearer <a valid token>` (else a 401), and
+`POST /token` answers a `refresh_token` grant with that token response, after
+which its access token is valid too. Each token request is appended to
+`<folder>/token.jsonl`.
 """
 
 import contextlib
@@ -139,11 +146,60 @@ async def serve_stdio(folder: Path) -> None:
         group.cancel_scope.cancel()
 
 
+def with_oauth(folder: Path, app):
+    """`app` behind oauth.json's bearer check, with its token endpoint."""
+    from urllib.parse import parse_qsl
+
+    async def reply(send, status: int, body: dict, headers=()) -> None:
+        data = json.dumps(body).encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": status,
+                "headers": [(b"content-type", b"application/json"), *headers],
+            }
+        )
+        await send({"type": "http.response.body", "body": data})
+
+    async def guarded(scope, receive, send):
+        config_path = folder / "oauth.json"
+        if scope["type"] != "http" or not config_path.exists():
+            return await app(scope, receive, send)
+        config = read_json(config_path, {})
+        if scope["path"] == "/token":
+            body = b""
+            while True:
+                message = await receive()
+                body += message.get("body", b"")
+                if not message.get("more_body"):
+                    break
+            form = dict(parse_qsl(body.decode()))
+            append(folder / "token.jsonl", json.dumps(form))
+            issued = config.get("refresh", {}).get(form.get("refresh_token"))
+            if form.get("grant_type") != "refresh_token" or issued is None:
+                return await reply(send, 400, {"error": "invalid_grant"})
+            config["valid"] = [*config.get("valid", []), issued["access_token"]]
+            config_path.write_text(json.dumps(config))
+            return await reply(send, 200, issued)
+        headers = dict(scope.get("headers", []))
+        token = headers.get(b"authorization", b"").decode().removeprefix("Bearer ")
+        if token not in config.get("valid", []):
+            return await reply(
+                send,
+                401,
+                {"error": "invalid_token"},
+                [(b"www-authenticate", b"Bearer")],
+            )
+        return await app(scope, receive, send)
+
+    return guarded
+
+
 async def serve_http(folder: Path, port: int) -> None:
     import uvicorn
 
     server, bus = build(folder, "http")
-    app = server.streamable_http_app()
+    app = with_oauth(folder, server.streamable_http_app())
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     async with anyio.create_task_group() as group:
         group.start_soon(watch, folder, bus)
