@@ -30,7 +30,15 @@ from kernel.context import RunContext
 from kernel.effects import ToolFailure, Usage
 from kernel.ports import Finished, Paused, ToolContext
 from kernel.version import VersionStamp
-from tests.support import FakeService, ScriptedModel, final, response, stub_xfail
+from tests.server import database_text
+from tests.support import (
+    FakeService,
+    ScriptedModel,
+    backends,
+    final,
+    response,
+    stub_xfail,
+)
 
 ALICE = RunContext(user_id="alice", tenant_id="acme")
 SERVICE = "INSPECTOR_SERVICE"  # the fake service's file, for the tools below
@@ -301,3 +309,34 @@ async def test_U70_a_fork_reuses_the_first_k_steps_and_runs_the_rest_live(
     old_root = {tuple(s["path"]): s["stamp"] for s in stamp_before}[()]
     assert root["prompt_hash"] != old_root["prompt_hash"]  # a new version stamp
     assert inspected(capsys, "orig")["runs"][0]["stamps"] == stamp_before
+
+
+ROUTED = {"lead": "---\ndescription: Looks up\ntools: [lookup]\n---\nLook it up.\n"}
+
+
+@stub_xfail("#51")
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
+async def test_U69_the_inspect_route_gives_the_same_json(
+    api_client, monkeypatch, capsys
+):
+    model = ScriptedModel(
+        {
+            ("llm:0",): response(calls=[("call_0", "lookup", {"topic": "signups"})]),
+            ("llm:1",): final("looked up"),
+        }
+    )
+    api = await api_client(ROUTED, model, auth="header", tools=[lookup])
+    alice = api.client("alice", "acme")
+    thread, run, _ = await api.start(alice, "lead", "Look signups up")
+    await api.wait(alice, thread, run, "done")
+    before = database_text(api.database)
+    routed = await alice.get(f"/threads/{thread}/inspect")
+    assert routed.status_code == 200, routed.text
+    monkeypatch.setenv("HARNESS_DATABASE", str(api.database))
+    assert routed.json() == inspected(capsys, thread)
+    assert [r["run_id"] for r in routed.json()["runs"]] == [run]
+    other = await api.client("bob", "globex").get(f"/threads/{thread}/inspect")
+    assert other.status_code == 404  # another tenant's thread
+    after = database_text(api.database)
+    audit = {table for table in after if before.get(table) != after[table]}
+    assert audit <= {name for name in after if "audit" in name}  # only audit lines
