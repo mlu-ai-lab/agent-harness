@@ -21,19 +21,21 @@
 
 "kernel/subagents.py" = "a653073b9d825bae29095f9e9baab3a749ec98c77b736864ff3973ab6b92e311"
 
-"kernel/steps.py" = "82f48dc7be08853b13f7dbdfa1c3a48f99bdd910216f6394f6dd7e2d58481834"
+"kernel/steps.py" = "21d1fddffb147c748983c029c0c217ec20bc75a9966b69dc1b250f95baff0a65"
 
 "kernel/effects.py" = "cb701b9b208867147a97646abd1f58917caed1b43bc12723d705ccb5d6602fc9"
 
-"kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
+"kernel/events.py" = "abea9f4233d4919454054c91a346f6ebf4bb039df9441db55292d50d346a0c6f"
 
 "kernel/ids.py" = "cf2f2c1fcf3b215df902e96945de83150a8d150d86d0c4e331d2428ff895342b"
 
 "runtimes/plain.py" = "ddafa5d114e27b7070779e3e70a1f057f9f1b5aa5834d4dd252898008ce90ef9"
 
-"runtimes/langgraph.py" = "c7d3e16404f71603820fea85bc55555fd91909d817a384413f0abd5f9a024841"
+"runtimes/langgraph.py" = "a329028435a0bca067debadfca5de83cd0c97610dbfefb4ae264ab8558296495"
 
-"kernel/charges.py" = "a0613d9380b00d7c870372f5fa5c6a4150287326e7f8a0af92840af63f337264"
+"kernel/charges.py" = "694e9fff5504ee79dbf6e66b294875aee17917581c11311b6f555c6e5e52bad1"
+
+"ports/model.py" = "bae3801498cb4b77c17b8071d9867e67033e2da4db6a30ca6e1f5243214ac712"
 
 "runtimes/wiring.py" = "155db73b5e71c90e5759f94d557ee95d1830cee67b16d9179b7ae7cca112fd33"
 
@@ -82,9 +84,16 @@ holds = ["TypeOK", "StoredOnce", "DeliveredOnce", "NoneMissed", "EveryEventArriv
 [[check]]
 name = "cost-cap"
 spec = "CostCap"
-about = "a root and two concurrent children sharing a cap, calls of unknown cost, batches of up to two model calls, kills at any point, lost calls charged from durable marks"
-constants = { Cap = 5, MaxCost = 2, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3 }
-holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound"]
+about = "a root and two concurrent children sharing a cap, calls of unknown cost, batches of up to two model calls, kills at any point, lost calls charged from durable marks at the basis, answers kept before their events"
+constants = { Cap = 5, MaxCost = 2, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3, Ceil = 0 }
+holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound", "KeptAnswerFolded", "StopsOnlyWhenBoundSpent"]
+
+[[check]]
+name = "cost-cap-ceiling"
+spec = "CostCap"
+about = "the cost cap with a model port that bounds every request (ADR 0078): lost calls charged at the ceiling, which bounds what the provider billed for them"
+constants = { Cap = 5, MaxCost = 3, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3, Ceil = 3 }
+holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound", "KeptAnswerFolded", "StopsOnlyWhenBoundSpent"]
 
 # Broken variants of the real code. Each one rewrites the model the way the code
 # change would, and must make `breaks` fail on its check. `edits` are exact
@@ -323,14 +332,14 @@ name = "lost-calls-charged-after-the-call"
 code = "kernel/steps.py ModelStep.run: charge the lost calls with the answer but call the model first, so each kill still adds one call per running agent"
 check = "cost-cap"
 breaks = "BilledWithinBound"
-edits = [['IF k > 0 /\ Spends(a, k)', 'IF FALSE']]
+edits = [['IF k > 0 /\ Spends(a, k) /\ kept[a] = 0', 'IF FALSE'], ['ELSE IF k > 0 /\ Spends(a, k)', 'ELSE IF FALSE']]
 
 [[mutant]]
 name = "no-basis-charges-nothing"
 code = "kernel/charges.py lost_charge: with no saved call to estimate from, charge nothing instead of everything left"
 check = "cost-cap"
 breaks = "BilledWithinBound"
-edits = [['Spends(a, k) == Basis(a) = 0 \/ k * Basis(a) >= Left(a)', 'Spends(a, k) == k * Basis(a) >= Left(a)']]
+edits = [['Spends(a, k) == Each(a) = 0 \/ k * Each(a) >= Left(a)', 'Spends(a, k) == k * Each(a) >= Left(a)']]
 
 [[mutant]]
 name = "batch-call-draws-on-shares"
@@ -338,3 +347,24 @@ code = "kernel/agent.py _Gate.plan: the root's own call in a batch of delegation
 check = "cost-cap"
 breaks = "BilledWithinBound"
 edits = [['Left(a) == IF a = Root /\ phase[Root] = "batch"', 'Left(a) == IF FALSE']]
+
+[[mutant]]
+name = "lost-calls-charged-at-the-basis"
+code = "kernel/charges.py lost_charge (or kernel/steps.py ModelStep): charge a lost call at the basis though the model port bounds its request, so a lost call that cost more than any saved one goes uncounted (#125, the code before ADR 0078)"
+check = "cost-cap-ceiling"
+breaks = "BilledWithinBound"
+edits = [['Each(a) == IF Ceil > 0 THEN Ceil ELSE Basis(a)', 'Each(a) == Basis(a)']]
+
+[[mutant]]
+name = "no-basis-fails-closed-despite-a-ceiling"
+code = "kernel/charges.py lost_charge: use the ceiling only once a basis exists, so a kill during a capped run's first call charges everything left and stops it (#126)"
+check = "cost-cap-ceiling"
+breaks = "StopsOnlyWhenBoundSpent"
+edits = [['Each(a) == IF Ceil > 0 THEN Ceil ELSE Basis(a)', 'Each(a) == IF Ceil > 0 /\ Basis(a) > 0 THEN Ceil ELSE Basis(a)']]
+
+[[mutant]]
+name = "kept-answer-charged-as-lost"
+code = "kernel/steps.py ModelStep.run: stop on a lost-call charge that spends what the step may draw on without reading the answer it kept, so a step killed after keeping its answer stops without folding the answer the stream shows (#129, the code before ADR 0078)"
+check = "cost-cap"
+breaks = "KeptAnswerFolded"
+edits = [['IF k > 0 /\ Spends(a, k) /\ kept[a] = 0', 'IF k > 0 /\ Spends(a, k)']]

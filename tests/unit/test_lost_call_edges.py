@@ -2,7 +2,8 @@
 charged at its request's ceiling, a bound, not at the basis (#125), so a kill
 during a capped run's first model call doesn't stop it (#126); a run recorded
 without an AttemptStore replays with its lost-call charge (#127); and a step
-re-run after it kept its answer folds that answer, uncharged and uncalled (#129).
+re-run after it kept its answer folds that answer rather than stop, when the
+lost-call charge would stop it (#129).
 
 The scripted model charges USAGE (PRICE, 0.01) per call.
 """
@@ -23,7 +24,7 @@ from kernel.ports import ModelRequest
 from kernel.steps import ModelStep
 from ports.jsonschema import JsonSchemaValidator
 from ports.model import PydanticAIModel
-from ports.prices import price
+from ports.prices import price, window
 from ports.replay import MeteredModel, ReplayModel, ReplayTools
 from runtimes.plain import PlainHost
 from tests.function_model import NAME, counter_model
@@ -136,13 +137,12 @@ def test_the_ceiling_counts_at_least_a_token_per_byte_of_the_request():
     port = PydanticAIModel(counter_model("x")[0])
     text = "word " * 2000
     ceiling = port.ceiling(request(text, max_tokens=10))
-    assert ceiling is not None
-    assert ceiling > price(NAME, Usage(input=len(text.encode()), output=10))
+    floor = price(NAME, Usage(input=len(text.encode()), output=10))
+    assert ceiling is not None and floor is not None
+    assert ceiling > floor
 
 
 def test_with_no_max_tokens_the_output_is_bounded_by_the_context_window():
-    from ports.prices import window
-
     port = PydanticAIModel(counter_model("x")[0])
     context = window(NAME)
     assert context
@@ -172,27 +172,14 @@ def test_a_step_rerun_after_its_answer_was_kept_folds_it_uncalled(tmp_path):
     assert killed is None
     resumed = run_module(DRIVER, tmp_path, "resume", "0.02", "sink")
     result = AgentResult.model_validate(resumed["result"])
-    # llm:2's answer was kept, and the stream shows it, before the kill. The
-    # step folds it without calling again or charging it as lost, so the run
-    # goes on to tool:3 and stops before llm:4, its cap spent by two calls.
+    # llm:2's answer was kept, and the stream shows it, before the kill. Its
+    # call, charged as lost, would spend the cap, so the step calls no more:
+    # it folds that answer, uncharged, the run goes on to tool:3 and stops
+    # before llm:4, its cap spent by two calls.
     assert (result.status, result.error) == ("stopped", SPENT)
     assert result.usage.cost_usd == 2 * PRICE
     log = (tmp_path / "executions.log").read_text().splitlines()
     assert log == ["llm /llm:0", "tool record", "llm /llm:2", "tool record"]
-
-
-@pytest.mark.crash
-def test_a_kept_answer_is_paid_once(tmp_path):
-    killed = run_module(
-        DRIVER, tmp_path, "start", "0.05", "sink", crash="after_emit:/llm:2"
-    )
-    assert killed is None
-    resumed = run_module(DRIVER, tmp_path, "resume", "0.05", "sink")
-    result = AgentResult.model_validate(resumed["result"])
-    assert result.status == "done"
-    assert result.usage.cost_usd == 3 * PRICE
-    log = (tmp_path / "executions.log").read_text().splitlines()
-    assert log.count("llm /llm:2") == 1
 
 
 # #127: a run recorded without an AttemptStore replays with its charge.
@@ -229,3 +216,19 @@ async def test_a_step_rerun_without_attempts_replays_with_its_charge(tmp_path):
     replayed = (await replay.start("r", "test", "task", max_cost_usd=0.05)).result
     assert replayed.status == "done"
     assert replayed.usage.cost_usd == paid.usage.cost_usd
+
+
+@pytest.mark.crash
+def test_with_a_sink_a_lost_call_that_spends_the_cap_still_stops(tmp_path):
+    # The charge now runs inside the kept outcome; a stop raised there is saved
+    # as the step's outcome like any failure, and the agent stops.
+    killed = run_module(
+        DRIVER, tmp_path, "start", "0.02", "sink", crash="after_llm:/llm:2"
+    )
+    assert killed is None
+    resumed = run_module(DRIVER, tmp_path, "resume", "0.02", "sink")
+    result = AgentResult.model_validate(resumed["result"])
+    assert (result.status, result.error) == ("stopped", SPENT)
+    assert result.usage.cost_usd == 2 * PRICE  # llm:0, and llm:2's lost call
+    log = (tmp_path / "executions.log").read_text().splitlines()
+    assert log == ["llm /llm:0", "tool record", "llm /llm:2"]

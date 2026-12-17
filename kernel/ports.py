@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Mapping
-from typing import Any, Protocol
+from decimal import Decimal
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field, JsonValue, PrivateAttr, SecretStr
 
@@ -88,6 +89,20 @@ type RunStatus = Finished | Paused
 
 class ModelPort(Protocol):
     async def complete(self, request: ModelRequest) -> ModelResult:
+        raise NotImplementedError
+
+
+@runtime_checkable
+class CallCeiling(Protocol):
+    """Optional beside `ModelPort`: the most one request can cost (ADR 0078).
+
+    A bound, not an estimate: `ceiling(request)` must be at least what the
+    provider bills for that request, whatever it answers; None when the port
+    can't bound it. A model step charges each call a kill lost at its ceiling,
+    since a lost call is the same request again (K11).
+    """
+
+    def ceiling(self, request: ModelRequest) -> Decimal | None:
         raise NotImplementedError
 
 

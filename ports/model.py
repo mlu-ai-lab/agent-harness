@@ -26,11 +26,13 @@ calls an `OpenTelemetryObserver(content=True)` on that provider watches (O2).
 """
 
 import inspect
+import json
 import os
 from base64 import b64decode, b64encode
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import replace
+from decimal import Decimal
 from itertools import groupby
 from typing import Any, Literal, cast, get_args
 
@@ -74,8 +76,15 @@ from contract.messages import (
     ToolResultPart,
 )
 from kernel.effects import ModelFailure
-from kernel.ports import ModelPort, ModelRequest, ModelResult, ToolContext, Usage
-from ports.prices import price
+from kernel.ports import (
+    CallCeiling,
+    ModelPort,
+    ModelRequest,
+    ModelResult,
+    ToolContext,
+    Usage,
+)
+from ports.prices import price, window
 
 # The tracer providers whose spans may carry the content (prompts, responses, tool
 # arguments and results) of the model call running in this context; set only by
@@ -85,7 +94,7 @@ TRACE_CONTENT: ContextVar[tuple[object, ...]] = ContextVar(
 )
 
 
-class PydanticAIModel(ModelPort):
+class PydanticAIModel(ModelPort, CallCeiling):
     """`model`, e.g. "anthropic-vertex:claude-sonnet-5-5"; `CallLLM.settings["model"]`,
     when set, picks the model per call. A Pydantic AI `Model` instance stands in for
     a name (tests pass a `FunctionModel`).
@@ -131,6 +140,7 @@ class PydanticAIModel(ModelPort):
         self.strict = strict
         self.strict_off = strict_off()
         self._fallback = [_Named(f, self.strict_off) for f in fallback]
+        self._name = model if isinstance(model, str) else model.model_name
         self._limiter = ConcurrencyLimiter(max_concurrency) if max_concurrency else None
         self._default = self._chain(model)
         self._picked: dict[str, Model] = {}
@@ -175,6 +185,24 @@ class PydanticAIModel(ModelPort):
             model=answered,
         )
 
+    def ceiling(self, request: ModelRequest) -> Decimal | None:
+        """The most `request` can cost on whichever model of its chain answers
+        (ADR 0078): its input at a token per byte of its messages and tools, plus
+        the provider's framing (`FRAMING`), at the dearer of the input and cache
+        write prices, and its output at `max_tokens`, or the context window when
+        unset, both within that window. None when a model has no price, or no
+        `max_tokens` and no known window."""
+        picked = request.settings.get("model")
+        names = [picked if isinstance(picked, str) else self._name]
+        names += [f.name for f in self._fallback]
+        sent = [request.messages, [t.model_dump(mode="json") for t in request.tools]]
+        size = len(json.dumps(sent, separators=(",", ":")).encode())
+        asked = request.settings.get("max_tokens")
+        output = asked if type(asked) is int and asked > 0 else None
+        bounds = [_ceiling(name, size + FRAMING, output) for name in names]
+        known = [b for b in bounds if b is not None]
+        return max(known) if len(known) == len(bounds) else None
+
     def _instrumented(self) -> InstrumentationSettings | bool:
         """This call's instrumentation: none without a provider; with one, content
         only when the tracing adapter asked for it on this provider."""
@@ -202,7 +230,26 @@ class PydanticAIModel(ModelPort):
         return ConcurrencyLimitedModel(chain, limiter=self._limiter)
 
 
+def _ceiling(name: str, tokens: int, output: int | None) -> Decimal | None:
+    """`tokens` in and `output` out (the window when None) on `name`, at most."""
+    context = window(name)
+    output = output or context
+    if output is None:
+        return None
+    if context:
+        tokens, output = min(tokens, context), min(output, context)
+    plain = price(name, Usage(input=tokens, output=output))
+    cached = price(name, Usage(input=tokens, cache_write=tokens, output=output))
+    if plain is None or cached is None:
+        return None
+    return max(plain, cached)
+
+
 VERTEX = "anthropic-vertex:"
+# Tokens a provider adds around a request's own content, which a request's bytes
+# don't show: role markers and the tool-use system prompt (346 tokens at most on
+# Claude). Every token of the content itself is at least a byte (ADR 0078).
+FRAMING = 1024
 GEMINI = "google-gla:"  # Gemini on Google AI Studio, with an API key
 GEMINI_KEY = "GEMINI_API_KEY"
 ANSWERED = "harness_model"  # the response metadata key naming the model that answered

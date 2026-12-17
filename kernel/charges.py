@@ -3,9 +3,10 @@
 A kill while a model call is in flight loses its result, but the provider may
 have billed it. A durable host marks each capped model call before it starts
 (`kernel/steps.py` `ModelStep`), so a step that runs again knows how many of
-its calls were lost. Each lost call is charged at the step's basis before the
-step calls again; a charge that spends what the call may draw on stops the
-agent instead. Pure: the types that carry a charge through a host's save, a
+its calls were lost. Each lost call is charged before the step calls again:
+at the ceiling of its request when the model port gives
+one, else at the basis; a charge that spends what the call may draw on stops
+the agent instead. Pure: the types that carry a charge through a host's save, a
 recording and the gate, and the rule that computes it.
 """
 
@@ -62,17 +63,22 @@ class ChargedFailure(ModelFailure):
         return {"lost": self.lost.model_dump(mode="json"), "spent": self.spent}
 
 
-def lost_charge(effect: MeteredCall, lost: int) -> tuple[Usage, bool]:
+def lost_charge(
+    effect: MeteredCall, lost: int, ceiling: Decimal | None = None
+) -> tuple[Usage, bool]:
     """What `lost` calls of a step are charged, and whether that spends what
     the step may draw on, so it must not call the model again.
 
-    Each lost call is charged at the basis. With no basis there is nothing to
-    estimate from, so the cap can't be enforced: the charge is everything left,
-    and the step fails closed (ADR 0062).
+    A lost call is the step's own request, sent again, so its `ceiling`, the
+    most that request can cost, bounds it: each lost call is charged that
+    (ADR 0078). With no ceiling each is charged at the basis, an estimate; with
+    neither there is nothing to charge from, so the cap can't be enforced: the
+    charge is everything left, and the step fails closed (ADR 0062).
     """
-    if effect.basis is None:
+    each = effect.basis if ceiling is None else ceiling
+    if each is None:
         return Usage(cost_usd=max(effect.left, Decimal(0))), True
-    cost = effect.basis * lost
+    cost = each * lost
     return Usage(cost_usd=cost), cost >= effect.left
 
 

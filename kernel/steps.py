@@ -35,6 +35,7 @@ from kernel.charges import (
     ChargedResult,
     MeteredCall,
     lost_charge,
+    model_result,
     step_cost,
 )
 from kernel.context import CredentialMissing, CredentialResolver, RunContext
@@ -58,6 +59,7 @@ from kernel.observer import EffectContext, Observers
 from kernel.pipeline import Extension, Pipeline
 from kernel.ports import (
     ArgsValidator,
+    CallCeiling,
     ModelPort,
     ModelRequest,
     ModelResult,
@@ -81,8 +83,11 @@ class ModelStep:
     never reads the message itself (invariant 15). `mark` is a durable host's
     call marks: a capped call (`MeteredCall`) is marked before it starts, so a
     step that runs again after a kill charges the calls it lost before it calls
-    again (K11, ADR 0062). Without it nothing is charged: a host that can't be
-    resumed after a kill loses no call.
+    again (K11, ADR 0062), each at its request's ceiling when `model` gives one
+    (`CallCeiling`, ADR 0078). Without it nothing is charged: a host that can't
+    be resumed after a kill loses no call. A step whose lost calls spend what
+    it may draw on reads the answer it kept before a kill, if any, and folds
+    it rather than stop (#129).
     """
 
     def __init__(
@@ -96,13 +101,19 @@ class ModelStep:
         mark: Mark | None = None,
     ):
         self.model = Pipeline(list(extensions)).wrap_model(model)
+        self.ceiling = model.ceiling if isinstance(model, CallCeiling) else None
         self.observers = observers or Observers()
         self.events = events or Events(None)
         self.brain = brain
         self.mark = mark
 
     async def run(self, effect: CallLLM, scope: RunScope, attempt: int) -> ModelResult:
-        watch = EffectContext.at(scope, attempt)
+        marks = 0
+        if isinstance(effect, MeteredCall) and self.mark is not None:
+            marks = self.mark(scope)  # saved before the call starts
+        # A host without an AttemptStore counts every attempt as 1; a capped
+        # call's marks count its attempts, so a recording keeps each (#127).
+        watch = EffectContext.at(scope, max(attempt, marks))
         self.observers.effect_started(watch, effect)
         request = ModelRequest(
             path=scope.path,
@@ -110,28 +121,14 @@ class ModelStep:
             tools=effect.tools,
             settings=effect.settings,
         )
-        lost, charge = 0, Usage()
-        if isinstance(effect, MeteredCall) and self.mark is not None:
-            lost = self.mark(scope) - 1  # saved before the call starts
-            if lost:
-                charge, spent = lost_charge(effect, lost)
-                if spent:  # the lost calls spent what this one may draw on
-                    stop = ChargedFailure("permanent", COST_SPENT, charge, spent=True)
-                    self._failed(watch, effect, stop)
-                    raise stop
+
         try:
-            with self.observers.effect_scope(watch, effect):
-                result = await self.model.complete(request)
+            result = await self._answer(
+                watch, effect, scope, request, max(marks - 1, 0)
+            )
         except ModelFailure as failure:
-            if not lost:
-                self._failed(watch, effect, failure)
-                raise
-            charged = ChargedFailure(failure.kind, str(failure), charge)
-            self._failed(watch, effect, charged)
-            raise charged from failure
-        result = await self.events.kept(scope, result)
-        if lost:  # after `kept`: this run's lost calls, whichever answer was kept
-            result = ChargedResult(**dict(result), lost=charge)
+            self._failed(watch, effect, failure)
+            raise
         if self.brain is not None:
             self.events.model_said(scope, self.brain, result.message)
         # The value the brain folds (kernel/batch.py), so observers see the same.
@@ -140,6 +137,59 @@ class ModelStep:
         )
         self.observers.effect_finished(watch, effect, value, step_cost(result))
         return result
+
+    async def _answer(
+        self,
+        watch: EffectContext,
+        effect: CallLLM,
+        scope: RunScope,
+        request: ModelRequest,
+        lost: int,
+    ) -> ModelResult:
+        """Charge the `lost` calls before calling again (ADR 0062), call, and keep
+        the first answer the step saved."""
+        charge = Usage()
+        if lost and isinstance(effect, MeteredCall):
+            ceiling = self.ceiling(request) if self.ceiling is not None else None
+            charge, spent = lost_charge(effect, lost, ceiling)
+            if spent:  # the lost calls spent what this one may draw on
+                return await self._stopped(effect, scope, lost, ceiling, charge)
+        try:
+            with self.observers.effect_scope(watch, effect):
+                result = await self.model.complete(request)
+        except ModelFailure as failure:
+            if not lost:
+                raise
+            raise ChargedFailure(failure.kind, str(failure), charge) from failure
+
+        async def answered() -> ModelResult:
+            return result
+
+        result = await self.events.kept(scope, answered, model_result)
+        if lost:  # after `kept`: this run's lost calls, whichever answer was kept
+            result = ChargedResult(**dict(result), lost=charge)
+        return result
+
+    async def _stopped(
+        self,
+        effect: MeteredCall,
+        scope: RunScope,
+        lost: int,
+        ceiling: Decimal | None,
+        charge: Usage,
+    ) -> ModelResult:
+        """A step whose lost calls spent what it may draw on: it calls no more.
+        If it kept an answer before a kill, that answer is folded, its call no
+        lost one (#129); otherwise the step stops, the charge counted."""
+
+        async def stop() -> ModelResult:
+            raise ChargedFailure("permanent", COST_SPENT, charge, spent=True)
+
+        kept = await self.events.kept(scope, stop, model_result)
+        if lost == 1:
+            return kept
+        rest, _ = lost_charge(effect, lost - 1, ceiling)
+        return ChargedResult(**dict(kept), lost=rest)
 
     def _failed(
         self, watch: EffectContext, effect: CallLLM, failure: ModelFailure

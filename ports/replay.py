@@ -17,6 +17,7 @@ import re
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from decimal import Decimal
 
 from pydantic import BaseModel, JsonValue
 
@@ -54,6 +55,7 @@ from kernel.effects import (
 from kernel.ids import RunScope
 from kernel.observer import EffectContext, Observer, RunInfo, RunInputs
 from kernel.ports import (
+    CallCeiling,
     HumanPort,
     ModelPort,
     ModelRequest,
@@ -363,7 +365,7 @@ def _tick() -> None:
         meter[0] += 1
 
 
-class MeteredModel(ModelPort):
+class MeteredModel(ModelPort, CallCeiling):
     """`model`, counted by the replay (if any) whose context each call runs in."""
 
     def __init__(self, model: ModelPort):
@@ -372,6 +374,12 @@ class MeteredModel(ModelPort):
     async def complete(self, request: ModelRequest) -> ModelResult:
         _tick()
         return await self.model.complete(request)
+
+    def ceiling(self, request: ModelRequest) -> Decimal | None:
+        """The live port's ceiling for `request`, if it gives one (ADR 0078)."""
+        if isinstance(self.model, CallCeiling):
+            return self.model.ceiling(request)
+        return None
 
 
 class MeteredTools(ToolPort):

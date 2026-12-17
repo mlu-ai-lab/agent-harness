@@ -719,16 +719,16 @@ def _task(path: tuple[str, ...], body: Callable[[], Awaitable[JsonValue]]):
     return task(name=name)(body)()
 
 
-async def _kept(scope: RunScope, outcome: JsonValue) -> JsonValue:
-    """Save a model step's outcome in a nested task before events about it are written.
+async def _kept(
+    scope: RunScope, first: Callable[[], Awaitable[JsonValue]]
+) -> JsonValue:
+    """Run `first` as a model step's nested outcome task, saved before events
+    about it are written.
 
     A model step killed after writing events runs again; this task then returns
-    the outcome saved first, so the brain folds what the stream already shows (C5).
+    the outcome saved first without running `first`, so the brain folds what the
+    stream already shows (C5).
     """
-
-    async def first() -> JsonValue:
-        return outcome
-
     return await _task((*scope.path, "outcome"), first)
 
 
