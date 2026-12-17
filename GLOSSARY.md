@@ -203,7 +203,10 @@ The sha256 of what an effect asked for, in compact, key-sorted UTF-8 JSON: a mod
 _Avoid_: args hash (that one binds an approval to one call's arguments)
 
 **Run input**:
-What a run was started with: its task and cost cap. Hosts hand it to observers that implement `RunInputs`, right after `run_started`; the Recorder keeps it so the run can be replayed.
+What a run was started with: its task and cost cap. Hosts hand it to observers that implement `RunInputs`, right after `run_started`; the Recorder keeps it, with the run context, so the run can be replayed.
+
+**Recorded ask**:
+How one ask settled in a recorded run, by run scope and approval id: its decision, or the stale error its brain saw. A replay's ask step (`RecordedDesk`) settles the same ask with the same result and asks no human (ADR 0080).
 
 **Live call**:
 A call that reaches one of the harness's real model or tool ports. A replay counts them as `live_calls`; a correct replay makes none.
@@ -236,7 +239,11 @@ The agent author's per-tool settings for an MCP tool: risk (`read`, `write`, `ir
 _Avoid_: annotation (that is what the server says about its tool)
 
 **Annotation**:
-What an MCP server says about its own tool (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). `explain()` shows public annotations. Annotations carry no authority.
+What an MCP server says about its own tool (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). `explain()` shows public annotations, and those of servers an inspection context lists. Annotations carry no authority.
+
+**Inspection context**:
+A run context an author gives `Harness(inspection=...)` so the build can list the MCP servers that need credentials, for `explain()` and the name checks. Its secrets are resolved like a run's and never kept (ADR 0080).
+_Avoid_: run context (no run acts for it)
 
 **Pinned tool list**:
 An MCP server's tools and schemas as the run's pin step fetched them at run start. The run sees only these; a tool added mid-run reaches the next run.

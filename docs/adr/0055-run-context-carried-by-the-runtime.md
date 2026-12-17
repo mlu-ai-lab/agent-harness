@@ -1,6 +1,6 @@
 # 0055 · The run context travels with the run's runtimes; secrets through `ToolContext`
 
-Status: proposed for Mi's review in the PR for #99, 2026-12-10
+Status: proposed for Mi's review in the PR for #99, 2026-12-10. Amended by ADR 0080: the recorded run keeps the whole run context and its own cap (#109).
 
 - The host hands the run context to `AgentStep.start`, which builds each agent's runtime with it (`runtime(agent, scope, context)`); the runtime's `ToolStep` puts it in every `ToolContext`, and its sub-agent step passes the same value to the child's `AgentStep.run`. Reason: the context belongs to the run, so it travels as a value with the run's steps; a host map keyed by thread would be hidden state, and passing the parent's own value means a sub-agent can't get another one.
 - `LangGraphHost` saves the context as JSON in the entrypoint's input, next to the task and `max_cost_usd`, and the entrypoint reads it back on every resume; an input with no context (a run started before K6) acts for `RunContext()`. Reason: the saved input is the first checkpoint, written with the run id before any effect, and the only thing a resumed or killed run re-reads.

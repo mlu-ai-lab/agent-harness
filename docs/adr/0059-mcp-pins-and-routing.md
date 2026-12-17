@@ -1,6 +1,6 @@
 # 0059 · MCP tools join a run at its pin step and are routed by the pin
 
-Status: proposed for Mi's review in the PR for #102, 2026-12-10
+Status: proposed for Mi's review in the PR for #102, 2026-12-10. Amended by ADR 0080: an inspection context lists credentialed servers at build (#116).
 
 - The host's pin step (`<agent path>/pin`) awaits `MCPTools.pin` for each server the agent names, with the run's context, and saves the tool lists in `Pins.mcp` next to the skills (`Pinner.capture`). Reason: one durable snapshot feeds the model, the allowlist, the version stamp and a replay, and a resume reads it back without listing anything.
 - `AgentStep` takes one pin callback, `pin(scope, agent, context)`, and binds the result to a run-local copy of the agent (`Agent.with_pins`); `Agent.tools` (the brain's, then the pinned ones) feeds the gate's allowlist, the tool steps, the approval desk and `stamp`. Reason: one list for every reader, so the model, the allowlist and the stamp can't disagree.
