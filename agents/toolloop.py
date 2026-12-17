@@ -35,6 +35,18 @@ again on every replay. Call `super()` for the default.
               system, task, *rest = super().model_view(state)
               return [system, task, *rest[-2:]]
 
+- `continue_thread(previous, task, pins) -> ToolLoopState`: the start of a run
+  that continues its thread's last done run (ADR 0095). By default the run
+  starts as `start` makes it, with the previous transcript before its task:
+  prompt, catalogue, MCP tools, answer, counters and turn are this run's own.
+  The carried transcript is where compaction (#162) trims. Carry only the last
+  ten messages:
+
+      class ShortMemory(ToolLoopBrain):
+          def continue_thread(self, previous, task, pins):
+              kept = previous.model_copy(update={"messages": previous.messages[-10:]})
+              return super().continue_thread(kept, task, pins)
+
 - `plan_call(turn, index, call) -> Planned`: what one tool call, other than
   `final_answer`, becomes: an effect, or a reply the brain gives itself. Keep ids
   positional (`tool_id(turn, index)`, `agent_id(turn, index)`). Answer `clock`
@@ -238,6 +250,16 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             catalogue=SkillsExtension.catalogue(pins),
             mcp_tools=[tool for name in self.mcp for tool in pins.mcp.get(name, [])],
             messages=[Msg(role="user", parts=[TextPart(text=task)])],
+        )
+
+    def continue_thread(
+        self, previous: ToolLoopState, task: str, pins: Pins
+    ) -> ToolLoopState:
+        """A run on the thread of `previous`, a done run of this agent (ADR 0095):
+        this run's start, after the previous run's transcript."""
+        fresh = self.start(task, pins)
+        return fresh.model_copy(
+            update={"messages": [*previous.messages, *fresh.messages]}
         )
 
     def decide(self, state: ToolLoopState) -> list[Effect]:

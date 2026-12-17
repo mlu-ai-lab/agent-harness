@@ -326,6 +326,8 @@ class AgentStep:
         context: RunContext | None = None,
         basis: Decimal | None = None,
         tally: Tally | None = None,
+        previous: Mapping[str, JsonValue] | None = None,
+        keep: Callable[[dict[str, JsonValue]], None] | None = None,
     ) -> AgentResult:
         """Run `agent` on `task` at `scope.path`: pin, stamp, then its own loop.
 
@@ -339,12 +341,17 @@ class AgentStep:
         which irreversible actions already ran (K4, ADR 0027, ADR 0040), and a
         done one, contained calls included, as its record of them, when its
         ledger can list (ADR 0096).
+
+        A host continuing its thread (ADR 0095) passes the root's `previous`
+        state, which the version step starts from (`started`), and `keep`,
+        which gets the root's final state if it ends done. Sub-agents get
+        neither: each starts fresh.
         """
         context = context or RunContext()
         pins = await self.pin(child_scope(scope, PIN), agent, context)
         agent = agent.with_pins(pins)  # its MCP tools join; a clash fails closed
         first = await self.version(
-            child_scope(scope, VERSION), lambda: started(agent, task, pins)
+            child_scope(scope, VERSION), lambda: started(agent, task, pins, previous)
         )
         result = await run_agent(
             agent,
@@ -357,6 +364,7 @@ class AgentStep:
             events=self.events,
             basis=basis,
             tally=tally,
+            keep=keep,
         )
         try:
             listed = self.listings.side_effects(scope)

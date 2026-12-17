@@ -70,8 +70,9 @@ def recording(run_id: str, row: Sequence[Any]) -> Recording:
 
 
 def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
-    """A (thread id, agent, task, cost cap, context JSON or NULL) row."""
-    thread_id, agent, task, max_cost_usd, context = row
+    """A (thread id, agent, task, cost cap, context JSON or NULL, previous state
+    JSON or NULL) row."""
+    thread_id, agent, task, max_cost_usd, context, previous = row
     return RecordedRun(
         thread_id=thread_id,
         run_id=run_id,
@@ -81,6 +82,7 @@ def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
         context=RunContext()
         if context is None
         else RunContext.model_validate_json(context),
+        previous=None if previous is None else json.loads(previous),
     )
 
 

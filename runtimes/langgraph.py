@@ -7,7 +7,10 @@ anything else is a SQLite file, with its `SqliteSaver`. The host's own tables
 (stamp log, segments, answers) are stores in `contract/runs.py`, built on the
 same backend, so this module keeps no SQL of its own. The run is one entrypoint
 whose input (thread, run id, agent, task, cost cap, run context, trace id) is
-the first checkpoint. Every step is its own `@task`, named by its effect path
+the first checkpoint. A done run's output, the entrypoint's per-thread
+memory, also carries its root's final state; the thread's next run of the same
+agent and actor reads it under the fence and saves it in its own input, so it
+goes on from that state on every resume and replay (ADR 0095). Every step is its own `@task`, named by its effect path
 and called in the kernel's listed order: model and tool calls, sub-agents
 (invariant 5), each question, and each agent's pin step at `<agent path>/pin`
 (C3) and version step right after it at `<agent path>/version` (K9). A task's
@@ -84,7 +87,7 @@ from contract.attempts import AttemptStore
 from contract.fence import ThreadBusy, fenced
 from contract.migrations import SCHEMA_SETUP
 from contract.pinning import Pinner
-from contract.runs import Answer, StampLog
+from contract.runs import Answer, Carried, StampLog, carried, previous_state
 from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
@@ -243,7 +246,8 @@ class LangGraphHost(HostBase, Host):
             state = await graph.aget_state(_config(thread_id))
             if state.interrupts:
                 raise RuntimeError(f"Thread {thread_id!r} has a paused run: resume it")
-            if state.next and not any(t.error for t in state.tasks):
+            raised = _raised(state)
+            if state.next and not raised:
                 raise RuntimeError(
                     f"Thread {thread_id!r} has an unfinished run: resume it"
                 )
@@ -258,6 +262,16 @@ class LangGraphHost(HostBase, Host):
                 "context": context.model_dump(mode="json"),
                 # The run's trace, read back on every resume, in any process (P4).
                 "trace_id": new_trace_id(),
+                # The state this run continues (ADR 0095): the thread's last
+                # output, read under the fence, with any final writes a kill left
+                # before its checkpoint applied; saved here, so every resume
+                # continues the same state. A run that raised wrote no output,
+                # and the earlier one it leaves isn't the last run's: none.
+                "previous": None
+                if raised
+                else previous_state(
+                    carried(state.values.get("carried")), agent, context
+                ),
             }
             self.versions.begin(thread_id, run["run_id"])
             return await self._invoke(
@@ -390,12 +404,16 @@ class LangGraphHost(HostBase, Host):
             self.traces[scope.thread_id] = start.get("trace_id") or derived_trace_id(
                 scope.run_id
             )
+            continued = start.get("previous")  # None before #184 (ADR 0095)
             self.observers.run_started(run)  # once per segment, as RUN_STARTED
+            if continued is not None:
+                self.observers.run_continues(run, continued)
             self.observers.run_input(run, start["task"], start.get("max_cost_usd"))
             segment = execution.segment
             # The run id is saved by now (it is the saved input), so a kill from
             # here on is resumed under the run id this event names (X9).
             self.events.run_started(scope, segment)
+            kept: list[dict[str, JsonValue]] = []
             try:
                 result = await self.agents.start(
                     agent,
@@ -405,6 +423,8 @@ class LangGraphHost(HostBase, Host):
                     run_cap(start.get("max_cost_usd"), context),
                     context,
                     tally=execution.tally,
+                    previous=continued,
+                    keep=kept.append,
                 )
             except GraphInterrupt:
                 # Only this interrupt reaches the thread's state, so it carries
@@ -418,7 +438,14 @@ class LangGraphHost(HostBase, Host):
                     self.events.run_paused(scope, segment, requests)
                 raise GraphInterrupt(tuple(asked)) from None
             self.events.run_finished(scope, segment, result)
-            return {"run_id": scope.run_id, "result": result.model_dump(mode="json")}
+            # Saved with the run's last checkpoint: the thread's next run goes
+            # on from the root's final state if this run is done, else afresh.
+            last = Carried.of(start["agent"], context, kept[0]) if kept else None
+            return {
+                "run_id": scope.run_id,
+                "result": result.model_dump(mode="json"),
+                "carried": None if last is None else last.model_dump(mode="json"),
+            }
 
         return run
 

@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from agents.toolloop import ToolLoopBrain
+from agents.toolloop import NUDGE, ToolLoopBrain
 from contract.outbox import Outbox
 from contract.pinning import Pinner
 from features.skills import SkillLibrary, SkillSource
@@ -58,10 +58,19 @@ GOLDEN_PATHS = [
 
 
 def tool_texts(request):
-    """The text of every tool result the model was sent, in order."""
+    """The text of every tool result the model was sent since this run's task,
+    the last user message that isn't a nudge, in order. A run that continues
+    its thread's last run (ADR 0095) also sends that run's transcript first."""
+    users = [
+        i
+        for i, m in enumerate(request.messages)
+        if m.get("role") == "user"
+        and "".join(p.get("text", "") for p in m.get("parts", [])) != NUDGE
+    ]
+    turn = request.messages[users[-1] :] if users else request.messages
     return [
         "".join(text["text"] for text in result["parts"])
-        for message in request.messages
+        for message in turn
         if message.get("role") == "tool"
         for result in message["parts"]
     ]

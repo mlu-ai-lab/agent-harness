@@ -38,11 +38,16 @@ def test_rows_decode_to_their_records():
         "request_hash": "h",
         "result": {"x": 1},
     }
-    run = recorded_run("r", ("t", "lead", "task", None, None))  # no context kept
-    assert (run.max_cost_usd, run.context) == (None, RunContext())
+    run = recorded_run("r", ("t", "lead", "task", None, None, None))  # none kept
+    assert (run.max_cost_usd, run.context, run.previous) == (None, RunContext(), None)
     context = '{"user_id": "u42"}'
-    assert recorded_run("r", ("t", "lead", "task", 1.0, context)).context == (
+    assert recorded_run("r", ("t", "lead", "task", 1.0, context, None)).context == (
         RunContext(user_id="u42")
     )
+    previous = '{"v":2,"messages":[]}'  # the state a continued run started from
+    assert recorded_run("r", ("t", "lead", "task", None, None, previous)).previous == {
+        "v": 2,
+        "messages": [],
+    }
     stale = recorded_decision("r", ("t", '["tool:0.0"]', "a1", "h", None, "Stale: x"))
     assert (stale.decision, stale.stale) == (None, "Stale: x")

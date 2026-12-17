@@ -39,7 +39,8 @@ class RecordingStore(Protocol):
 
 
 class RecordedRun(BaseModel):
-    """What a run was started with: its root agent, task, cost cap and run context.
+    """What a run was started with: its root agent, task, cost cap and run context,
+    and the state it continued, if it continued its thread (ADR 0095).
 
     The context holds the credentials handle, never a secret (K6). A run recorded
     before it was kept acts for `RunContext()`, with the tighter of its cap and
@@ -52,6 +53,9 @@ class RecordedRun(BaseModel):
     task: str
     max_cost_usd: float | None = None  # the run's own; the context's budget is apart
     context: RunContext = RunContext()
+    # The final state of the thread's last run, which the root's brain started
+    # from; None for a run that started fresh, or one recorded before #184.
+    previous: dict[str, JsonValue] | None = None
 
 
 class RecordedDecision(BaseModel):
