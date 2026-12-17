@@ -36,6 +36,11 @@ Three things LangGraph doesn't give on its own, and how this module adds them:
   advisory lock on a connection held for the execution, which the server also
   drops if that connection drops while the holder runs on; the next acquire
   bumps the token, and the stale holder's next write raises `StaleFence`.
+  A worker's run (S7, ADR 0106) holds the thread by its lease instead: inside
+  `leased(lease)` the execution takes no lock and runs under the lease's token,
+  which the claim bumped as an acquire does, and `resume` continues the leased
+  run, starting it from its queued request (`queue`) under the run id `submit`
+  returned when it has no saved input yet.
 
 UI events (C5): each `start`/`resume` call is one segment, one AG-UI run
 `<run_id>.<segment>`. The entrypoint writes RUN_STARTED once the run id is saved
@@ -81,10 +86,11 @@ from langgraph.types import Command, Interrupt, StateSnapshot, interrupt
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from contract.attempts import AttemptStore
-from contract.fence import ThreadBusy, fenced
+from contract.fence import Fence, ThreadBusy, fenced
+from contract.leases import held
 from contract.migrations import SCHEMA_SETUP
 from contract.pinning import Pinner
-from contract.runs import Answer, StampLog
+from contract.runs import Answer, RunRequest, StampLog
 from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
@@ -199,6 +205,55 @@ class LangGraphHost(HostBase, Host):
             self._start(thread_id, agent, task, max_cost_usd, context)
         )
 
+    def queue(
+        self,
+        thread_id: str,
+        agent: str,
+        task: str,
+        *,
+        code_version: str,
+        max_cost_usd: float | None = None,
+        context: RunContext | None = None,
+        timeout_s: float | None = None,
+    ) -> str:
+        """Save a start for a worker of `code_version` to run (S7): `start`'s
+        checks, then the request; returns the run id the run will have."""
+        if timeout_s is not None:
+            raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
+        context = context or RunContext()
+        run_cap(max_cost_usd, context)
+        self.registry.agents[agent]
+        request = RunRequest(
+            run_id=str(uuid4()),
+            agent=agent,
+            task=task,
+            code_version=code_version,
+            max_cost_usd=max_cost_usd,
+            context=context,
+        )
+        self.backend.requests.put(thread_id, request)
+        return request.run_id
+
+    async def deliver(
+        self, thread_id: str, answers: Mapping[str, Decision | Choice]
+    ) -> RunRequest:
+        """Save answers to the thread's paused run for the worker that continues
+        it, as `resume` saves them before it continues (C2); the run's request."""
+        if any(isinstance(answer, Choice) for answer in answers.values()):
+            raise NotImplementedError("#132: resume with a Choice (F9)")
+        with _saver(self.backend.database, self.backend.pool) as saver:
+            state = await self._graph(saver).aget_state(_config(thread_id))
+        if not state.interrupts:
+            raise RuntimeError(f"Thread {thread_id!r} has no paused run")
+        ids = {_request(i).approval_id: i.id for i in state.interrupts}
+        given = {key: value for key, value in answers.items() if key in ids}
+        self.backend.answers.deliver(thread_id, ids, given, time.time())
+        run_id = _request(state.interrupts[0]).scope.run_id
+        request = self.backend.requests.get(thread_id, run_id)
+        if request is None:
+            raise RuntimeError(f"Run {run_id!r} was not queued for a worker")
+        return request
+
     async def fork(self, thread_id: str, *, from_step: int) -> RunStatus:
         """A new run on a new thread from the first `from_step` turns (LangGraph time travel: the checkpoint after turn `from_step`, copied into the new thread)."""
         raise NotImplementedError("#51: Host.fork (S8)")
@@ -240,38 +295,66 @@ class LangGraphHost(HostBase, Host):
     ) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved
         with self._execution(thread_id) as graph:
-            state = await graph.aget_state(_config(thread_id))
-            if state.interrupts:
-                raise RuntimeError(f"Thread {thread_id!r} has a paused run: resume it")
-            if state.next and not any(t.error for t in state.tasks):
-                raise RuntimeError(
-                    f"Thread {thread_id!r} has an unfinished run: resume it"
-                )
-            run = {
-                "thread_id": thread_id,
-                "run_id": str(uuid4()),  # saved with the first checkpoint
-                "agent": agent,
-                "task": task,
-                "max_cost_usd": max_cost_usd,  # read back on every resume (K11)
-                # Read back on every resume, never re-supplied; only the
-                # credentials handle, never a secret (K6).
-                "context": context.model_dump(mode="json"),
-                # The run's trace, read back on every resume, in any process (P4).
-                "trace_id": new_trace_id(),
-            }
-            self.versions.begin(thread_id, run["run_id"])
-            return await self._invoke(
-                graph,
-                thread_id,
-                run,
-                _Execution(segment=self.backend.segments.first(thread_id)),
+            return await self._begin(
+                graph, thread_id, str(uuid4()), agent, task, max_cost_usd, context
             )
+
+    async def _begin(
+        self,
+        graph: Pregel,
+        thread_id: str,
+        run_id: str,
+        agent: str,
+        task: str,
+        max_cost_usd: float | None,
+        context: RunContext,
+    ) -> RunStatus:
+        state = await graph.aget_state(_config(thread_id))
+        if state.interrupts:
+            raise RuntimeError(f"Thread {thread_id!r} has a paused run: resume it")
+        if state.next and not any(t.error for t in state.tasks):
+            raise RuntimeError(f"Thread {thread_id!r} has an unfinished run: resume it")
+        run = {
+            "thread_id": thread_id,
+            "run_id": run_id,  # saved with the first checkpoint
+            "agent": agent,
+            "task": task,
+            "max_cost_usd": max_cost_usd,  # read back on every resume (K11)
+            # Read back on every resume, never re-supplied; only the
+            # credentials handle, never a secret (K6).
+            "context": context.model_dump(mode="json"),
+            # The run's trace, read back on every resume, in any process (P4).
+            "trace_id": new_trace_id(),
+        }
+        self.versions.begin(thread_id, run_id)
+        return await self._invoke(
+            graph,
+            thread_id,
+            run,
+            _Execution(segment=self.backend.segments.first(thread_id)),
+        )
 
     async def _resume(
         self, thread_id: str, answers: Mapping[str, Decision], accept: bool
     ) -> RunStatus:
         with self._execution(thread_id) as graph:
             state = await graph.aget_state(_config(thread_id))
+            lease = held()
+            if lease is not None and await _saved_run(graph, state) != lease.run_id:
+                # A queued run nobody started yet, or whose first holder died
+                # before its input was saved: start it under its queued run id.
+                request = self.backend.requests.get(thread_id, lease.run_id)
+                if request is None:
+                    raise RuntimeError(f"Run {lease.run_id!r} has no queued request")
+                return await self._begin(
+                    graph,
+                    thread_id,
+                    request.run_id,
+                    request.agent,
+                    request.task,
+                    request.max_cost_usd,
+                    request.context,
+                )
             if not state.next or _raised(state):
                 # Nothing left, or a run that raised: replaying won't fix it (K2).
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
@@ -354,18 +437,27 @@ class LangGraphHost(HostBase, Host):
 
         The execution runs inside the fence (`fenced`), so every write it and
         the tasks LangGraph starts for it make, to the host's stores, the
-        kernel's and the saver, checks the fence's token (C6).
+        kernel's and the saver, checks the fence's token (C6). A worker's lease
+        on the thread is its hold: its token is the fence, and no lock is taken
+        (S7, ADR 0106).
         """
+        lease = held()
+        if lease is not None and lease.thread_id == thread_id:
+            with self._fenced(Fence(thread_id=thread_id, token=lease.token)) as graph:
+                yield graph
+            return
         threads = self.backend.threads
         fence = threads.acquire(thread_id)
         try:
-            with (
-                fenced(fence),
-                _saver(self.backend.database, self.backend.pool) as saver,
-            ):
-                yield self._graph(saver)
+            with self._fenced(fence) as graph:
+                yield graph
         finally:
             threads.release(fence)
+
+    @contextmanager
+    def _fenced(self, fence: Fence) -> Generator[Pregel]:
+        with fenced(fence), _saver(self.backend.database, self.backend.pool) as saver:
+            yield self._graph(saver)
 
     def _graph(self, saver: BaseCheckpointSaver) -> Pregel:
         @entrypoint(checkpointer=saver)
@@ -780,6 +872,17 @@ async def _joined(pending: list[Awaitable[EffectResult]]) -> list[EffectResult]:
 
 def _config(thread_id: str) -> Any:
     return {"configurable": {"thread_id": thread_id}}
+
+
+async def _saved_run(graph: Pregel, state: StateSnapshot) -> str | None:
+    """The run id of the thread's last saved run: a finished run's output, or an
+    unfinished one's saved input; None on a thread with no run saved."""
+    if not state.next:
+        return (state.values or {}).get("run_id")
+    saver = cast(BaseCheckpointSaver, graph.checkpointer)
+    saved = await saver.aget_tuple(state.config)
+    assert saved is not None  # an unfinished run has its input checkpoint
+    return saved.checkpoint["channel_values"]["__start__"]["run_id"]
 
 
 def _raised(state: StateSnapshot) -> bool:
