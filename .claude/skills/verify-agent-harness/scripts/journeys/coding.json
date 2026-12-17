@@ -1,15 +1,32 @@
 {
+  "sandbox": true,
   "turns": [
     {
       "task": "Make the project's failing test pass.",
       "script": {
         "llm:0": {
           "text": "First I run the tests to see what fails.",
-          "calls": [["call_0", "run_tests", {}]]
+          "calls": [
+            [
+              "call_0",
+              "run_command",
+              {
+                "command": "cd /workspace && python -m unittest -v"
+              }
+            ]
+          ]
         },
         "llm:1": {
           "text": "median fails for an even count. I read stats.py.",
-          "calls": [["call_1", "read_file", {"path": "stats.py"}]]
+          "calls": [
+            [
+              "call_1",
+              "read_file",
+              {
+                "path": "stats.py"
+              }
+            ]
+          ]
         },
         "llm:2": {
           "text": "median returns the upper middle value; it should average the two middle values.",
@@ -27,12 +44,30 @@
         },
         "llm:3": {
           "text": "I run the tests again.",
-          "calls": [["call_3", "run_tests", {}]]
+          "calls": [
+            [
+              "call_3",
+              "run_command",
+              {
+                "command": "cd /workspace && python -m unittest -v"
+              }
+            ]
+          ]
         },
         "llm:4": {
+          "text": "Every test passes. I apply the fix.",
           "calls": [
             [
               "call_4",
+              "apply_changes",
+              {}
+            ]
+          ]
+        },
+        "llm:5": {
+          "calls": [
+            [
+              "call_5",
               "final_answer",
               {
                 "answer": "median returned the upper middle value for an even count; it now averages the two middle values, and every test passes."
@@ -47,7 +82,25 @@
   "crash_turn": 0,
   "answer": "median returned the upper middle value for an even count; it now averages the two middle values, and every test passes.",
   "commands": [
-    {"cwd": "project", "argv": ["python", "-m", "unittest", "-q"]},
-    {"cwd": "project", "argv": ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]}
+    {
+      "cwd": "project",
+      "argv": [
+        "python",
+        "-m",
+        "unittest",
+        "-q"
+      ]
+    },
+    {
+      "cwd": "project",
+      "argv": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ]
+    }
   ]
 }

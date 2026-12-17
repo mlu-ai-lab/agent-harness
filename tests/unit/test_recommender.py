@@ -194,3 +194,40 @@ def test_G6_holds_for_the_recommender():
     from tests.arch.test_examples import problems
 
     assert problems(FOLDER) == []
+
+
+async def test_a_requested_report_reaches_the_reports_folder_once_approved(tmp_path):
+    from agents.harness import Harness
+    from kernel.ports import Finished, Paused
+    from tests.blocks import FakeSandboxBackend
+
+    copy = tmp_path / "recommender"
+    shutil.copytree(FOLDER, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    journey = json.loads(JOURNEY.read_text())
+    [turn] = [t for t in journey["turns"] if "report" in t["task"]]
+    model = ScriptedModel(
+        {
+            tuple(path.split("/")): response(calls=[tuple(c) for c in reply["calls"]])
+            for path, reply in turn["script"].items()
+        }
+    )
+    harness = Harness.from_dir(
+        copy / "agents",
+        model=model,
+        tools=reference_tools("recommender"),
+        runtime="langgraph",
+        home=tmp_path / "home",
+        sandbox=FakeSandboxBackend(tmp_path / "sandboxes"),
+    )
+    status = await harness.run("recommender", turn["task"])
+    assert isinstance(status, Paused)
+    report = copy / "reports" / "report-user-007.md"
+    assert not report.exists()  # written only in the workspace copy so far
+    [request] = status.requests
+    assert "+++ b/report-user-007.md" in request.args["patch"]
+    done = await harness.resume(
+        status, {request.approval_id: Harness.approve(request, "Mi")}
+    )
+    assert isinstance(done, Finished) and done.result.status == "done"
+    [(path, wanted)] = journey["files"].items()
+    assert wanted in (copy / path).read_text()

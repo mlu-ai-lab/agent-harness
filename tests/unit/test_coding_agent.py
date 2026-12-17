@@ -1,8 +1,9 @@
-"""The coding reference agent (B1, #157): `just run` fixes its toy project.
+"""The coding reference agent (B1, #157): it fixes its toy project through its
+workspace (F2, #161) and applies the fix once approved.
 
-The command runs in-process, as U45 does, from a fresh copy of examples/coding/
-with a scripted model: the same script J1's journey drives
-(verify-agent-harness's journeys/coding.json).
+The run starts from a fresh copy of examples/coding/ with a scripted model, the
+same script J1's journey drives (verify-agent-harness's journeys/coding.json),
+and a fake sandbox, as the journey runs it.
 """
 
 import json
@@ -12,12 +13,12 @@ import sys
 
 import pytest
 
-from agents.cli import main
-from tests.blocks import reference_agent
+from agents.harness import Harness
+from kernel.ports import Finished, Paused
+from tests.blocks import FakeSandboxBackend, reference_agent, reference_tools
 from tests.support import ROOT, ScriptedModel, response
 
 JOURNEY = ROOT / ".claude" / "skills" / "verify-agent-harness" / "scripts" / "journeys"
-TOOLS = "examples.coding.tools"
 
 
 def suite_passes(project) -> bool:
@@ -59,40 +60,45 @@ def test_the_toy_project_starts_with_a_failing_test(copy):
     assert not suite_passes(copy / "project")
 
 
-def test_just_run_fixes_the_toy_project(copy, capsys):
+async def test_the_journey_fixes_the_toy_project_through_its_workspace(copy, tmp_path):
     task, answer, model = journey_model()
-    code = main(["coding", task, "--tools", TOOLS, "--json"], model=model)
-    out = json.loads(capsys.readouterr().out)
-    assert (code, out["status"], out["answer"]) == (0, "done", answer)
+    harness = Harness.from_dir(
+        copy / "agents",
+        model=model,
+        tools=reference_tools("coding"),
+        runtime="langgraph",
+        home=tmp_path / "home",
+        sandbox=FakeSandboxBackend(tmp_path / "sandboxes"),
+    )
+    status = await harness.run("coding", task)
+    assert isinstance(status, Paused)  # apply_changes waits for a person
+    assert not suite_passes(copy / "project")  # the fix is only in the copy
+    [request] = status.requests
+    assert request.tool == "apply_changes"
+    assert (
+        "+    return (ordered[middle - 1] + ordered[middle]) / 2"
+        in request.args["patch"]
+    )
+    done = await harness.resume(
+        status, {request.approval_id: Harness.approve(request, "Mi")}
+    )
+    assert isinstance(done, Finished)
+    assert (done.result.status, done.result.answer) == ("done", answer)
     assert suite_passes(copy / "project")
-    assert len(model.requests) == 5
+    assert len(model.requests) == 6
 
 
-def test_the_tools_stay_inside_the_project(copy):
+def test_the_agent_uses_the_workspace_and_sandbox_through_its_file():
+    from agents.agentfile import load_agent_file
+
+    file = load_agent_file(reference_agent("coding") / "agents" / "coding.md")
+    assert file.sandbox is not None and file.workspace == "../project"
+    assert file.tools == ["check_python"]
+
+
+def test_check_python_reads_syntax_without_running_it():
     from examples.coding import tools
 
-    (copy / "secret.txt").write_text("outside")
-    assert tools.read_file("../secret.txt").startswith("error:")
-    assert tools.write_file("../escaped.txt", "x").startswith("error:")
-    assert tools.edit_file("../secret.txt", "outside", "in").startswith("error:")
-    assert tools.list_directory("..").startswith("error:")
-    assert not (copy / "escaped.txt").exists()
-    assert (copy / "secret.txt").read_text() == "outside"
-
-
-def test_an_edit_needs_one_exact_match(copy):
-    from examples.coding import tools
-
-    before = (copy / "project" / "stats.py").read_text()
-    assert "appears 0 times" in tools.edit_file("stats.py", "no such text", "x")
-    assert "appears" in tools.edit_file("stats.py", "values", "xs")  # many times
-    assert (copy / "project" / "stats.py").read_text() == before
-
-
-def test_the_tools_list_read_and_test_the_project(copy):
-    from examples.coding import tools
-
-    assert tools.list_directory().splitlines() == ["stats.py", "test_stats.py"]
-    assert "def median" in tools.read_file("stats.py")
-    assert tools.run_tests().startswith("exit code 1\n")
-    assert "test_even_count" in tools.run_tests()
+    assert tools.check_python("def f():\n    return 1\n") == "ok"
+    assert tools.check_python("def f(:\n").startswith("syntax error on line 1")
+    assert tools.check_python("raise SystemExit(3)\n") == "ok"  # never run
