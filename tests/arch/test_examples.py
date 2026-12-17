@@ -54,6 +54,8 @@ def problems(folder: Path) -> list[str]:
             continue
         if path.suffix != ".py":
             continue  # markdown agent files and data
+        if path.relative_to(folder).parts[0] == "project":
+            continue  # the coding agent's toy project is its data (ADR 0077)
         tree = ast.parse(path.read_text())
         if path.name == "__init__.py" and not tree.body:
             continue
