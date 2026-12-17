@@ -31,7 +31,7 @@ async def test_U47_paused_usage_sums_every_saved_result(tmp_path):
     # paused child's call: tokens and cost both.
     assert paused.usage == calls(1) + calls(2) + calls(1)
     assert paused.usage.input == 4 * CALL.input
-    assert paused.usage.cost_usd == 4 * CALL.cost_usd
+    assert paused.usage.cost_usd == Decimal("0.0404")  # 4 calls at 0.0101
 
 
 async def test_U47_the_finished_run_adds_only_the_calls_after_the_pause(tmp_path):
@@ -72,8 +72,8 @@ async def test_U47_capped_and_uncapped_runs_report_the_same(tmp_path):
 async def test_U47_the_paused_figure_is_never_saved(tmp_path):
     _, paused = await start(tmp_path)
     assert paused.usage.cost_usd == Decimal("0.0404")
-    # No step saved this sum: it is neither in the checkpoints, the state nor
-    # any store, all in the one SQLite file (and its write-ahead log).
-    saved = b"".join(p.read_bytes() for p in tmp_path.glob("harness.sqlite*"))
+    # No step saved this sum: it is in none of the files the run wrote, which
+    # hold the checkpoints, the state and every store.
+    saved = b"".join(p.read_bytes() for p in tmp_path.rglob("*") if p.is_file())
     assert b"0.0101" in saved  # each call's own cost is saved with its result
     assert b"0.0404" not in saved

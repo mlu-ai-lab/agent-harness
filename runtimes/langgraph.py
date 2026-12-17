@@ -114,6 +114,7 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.steps import report_settled
+from kernel.subagents import Tally
 from ports.postgres import fenced_transaction as postgres_fenced
 from ports.postgres import one_at_a_time
 from runtimes.wiring import (
@@ -287,7 +288,10 @@ class LangGraphHost(HostBase, Host):
             if state.interrupts:
                 requests = [_request(i) for i in state.interrupts]
                 status = Paused(
-                    run_id=requests[0].scope.run_id, segment=segment, requests=requests
+                    run_id=requests[0].scope.run_id,
+                    segment=segment,
+                    requests=requests,
+                    usage=execution.tally.usage,
                 )
                 self.backend.stamps.paused(thread_id, [r.scope.path for r in requests])
             else:
@@ -356,6 +360,7 @@ class LangGraphHost(HostBase, Host):
                     self.registry.run_step_budget,
                     run_cap(start.get("max_cost_usd"), context),
                     context,
+                    tally=execution.tally,
                 )
             except GraphInterrupt:
                 # Only this interrupt reaches the thread's state, so it carries
@@ -440,7 +445,12 @@ class _Runtime(AgentRuntime):
             segment = execution.segment
             try:
                 result = await self.host.agents.run(
-                    effect, scope, attempt, segment=segment, context=self.context
+                    effect,
+                    scope,
+                    attempt,
+                    segment=segment,
+                    context=self.context,
+                    tally=execution.tally,
                 )
             except GraphInterrupt:
                 # The step ends this segment suspended. Its own questions are
@@ -607,6 +617,9 @@ class _Execution:
     asked: dict[str, Interrupt] = field(default_factory=dict)
     # The run this invocation replays, as its entrypoint read it.
     run: RunInfo | None = None
+    # What the run has spent, counted from zero as this invocation replays it:
+    # a pause reports it (ADR 0065).
+    tally: Tally = field(default_factory=Tally)
 
 
 def _checkpoints(database: Path | str) -> None:

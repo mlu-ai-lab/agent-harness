@@ -17,11 +17,11 @@
 
 "contract/sqlite.py" = "703676f75f1fc63ceac5edc6fdf0219b840d668b4099e55878b8579b2851139b"
 
-"kernel/agent.py" = "566e6925452fa5b85ae81eba507f01b3e00eefcb3727ecb2c0d18ff487aff229"
+"kernel/agent.py" = "f4eb625306cc1ddbd93b0db3bff3600e09d51542d658f3c00a2ebd1455695527"
 
-"kernel/subagents.py" = "37b87d4931c35498b1b2a49a3b2a7eacb4b6cdd2c7ae0b3daf937e95e8f49d93"
+"kernel/subagents.py" = "a653073b9d825bae29095f9e9baab3a749ec98c77b736864ff3973ab6b92e311"
 
-"kernel/steps.py" = "929e07e774073fa8abc01717a689ebc11e8e92597da787a004f52f326f54fd75"
+"kernel/steps.py" = "a978475c409c634fd47f4d7dd7a346ce15b73471db1cbcba2c92ed284e6526df"
 
 "kernel/effects.py" = "41699e75d594c32df6513fd0f76a7e4c6f5f6c5077af2f1b7dbb4457d668b773"
 
@@ -31,7 +31,7 @@
 
 "runtimes/plain.py" = "6792ed5e7f17420114ec7d4baebc4cb226d5291bf64183f77fe6db1010db02aa"
 
-"runtimes/langgraph.py" = "fe673141e77d0772641d991c40d6ca844bd49ae834589a6bc8f1ce773a51772e"
+"runtimes/langgraph.py" = "ce69c79cc9cf363a9cb80650e1af628c80b7e9942a850f192f0ba38871b81b9f"
 
 "kernel/charges.py" = "a0613d9380b00d7c870372f5fa5c6a4150287326e7f8a0af92840af63f337264"
 

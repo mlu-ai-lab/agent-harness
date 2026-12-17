@@ -42,7 +42,15 @@ from kernel.pipeline import (
     most_restrictive,
 )
 from kernel.ports import ArgsValidator, ModelResult, Runtime
-from kernel.subagents import Delegation, charge, cost_shares, left, shares, spend
+from kernel.subagents import (
+    Delegation,
+    Tally,
+    charge,
+    cost_shares,
+    left,
+    shares,
+    spend,
+)
 
 STRIKES = 3  # the third invalid_args per tool per agent run is permanent (K5)
 COST_SPENT = "cost budget spent"
@@ -296,6 +304,7 @@ class _Gate(Runtime):
         scope: RunScope,
         events: Events,
         basis: Decimal | None = None,
+        tally: Tally | None = None,
     ):
         self.configured, self.rt, self.validator, self.scope = (
             agent,
@@ -326,6 +335,7 @@ class _Gate(Runtime):
         self.largest = self.basis = basis
         self.left: Decimal | None = None
         self.events = events
+        self.tally = tally  # the run's spend this execution, for a pause (ADR 0065)
 
     def _path(self, effect_id: str) -> tuple[str, ...]:
         return child_path(self.scope.path, effect_id)
@@ -348,14 +358,20 @@ class _Gate(Runtime):
         try:
             result = await pending  # the saved result on a replay or a resume
         except ChargedFailure as failure:  # no answer, but its lost calls count
-            self.usages[effect_id] = failure.lost
+            self._spent(effect_id, failure.lost)
             raise
-        self.usages[effect_id] = step_cost(result)
+        self._spent(effect_id, step_cost(result))
         # The call that answered, not lost ones; a free call is no basis.
         answered = result.usage.cost_usd
         if answered and (self.largest is None or answered > self.largest):
             self.largest = answered
         return result
+
+    def _spent(self, effect_id: str, usage: Usage) -> None:
+        """Record what a finished call or child cost, for its batch and the run."""
+        self.usages[effect_id] = usage
+        if self.tally is not None:
+            self.tally.add(self._path(effect_id), usage)
 
     def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
         return self.rt.tool(effect)  # reached only by calls that passed `_screen`
@@ -411,7 +427,7 @@ class _Gate(Runtime):
     ) -> EffectResult:
         result = await pending
         self.charged += charge(result)  # a sum: the finish order can't change it
-        self.usages[effect_id] = spend(result)
+        self._spent(effect_id, spend(result))
         return result
 
     def ask(self, effects: list[AskHuman]) -> Awaitable[list[EffectResult]]:
@@ -605,6 +621,7 @@ async def run_agent(
     scope: RunScope,
     events: Events | None = None,
     basis: Decimal | None = None,
+    tally: Tally | None = None,
 ) -> AgentResult:
     """Run one agent's loop at `scope` (its run scope: thread, run id, own path)
     from `start`, the state its brain started with, as the version step saved it.
@@ -617,10 +634,11 @@ async def run_agent(
     runtime returned, which on a resume are the saved ones (ADR 0040). `events`
     receives the UI events the loop writes itself (C5); without it, none.
     `basis` is what a model call lost to a kill is charged until this agent has
-    saved a call of its own: its parent's largest (ADR 0062).
+    saved a call of its own: its parent's largest (ADR 0062). `tally`, the
+    run's spend this execution, gets every cost the gate records (ADR 0065).
     """
     brain = agent.brain
-    gate = _Gate(agent, rt, validator, scope, events or Events(None), basis)
+    gate = _Gate(agent, rt, validator, scope, events or Events(None), basis, tally)
     state = load_state(brain, start)
     cap = min((c for c in (cost, agent.max_cost_usd) if c is not None), default=None)
     steps = used = 0  # own steps (max_steps); steps charged incl. sub-agents (budget)

@@ -64,7 +64,7 @@ from kernel.ports import (
     ToolContext,
     ToolPort,
 )
-from kernel.subagents import Delegation, outcome
+from kernel.subagents import Delegation, Tally, outcome
 from kernel.version import Started, started
 
 type Mark = Callable[[RunScope], int]
@@ -292,11 +292,14 @@ class AgentStep:
         cost: Decimal | None = None,
         context: RunContext | None = None,
         basis: Decimal | None = None,
+        tally: Tally | None = None,
     ) -> AgentResult:
         """Run `agent` on `task` at `scope.path`: pin, stamp, then its own loop.
 
         `cost` is the run's cost cap, or a child's share of it, and `basis` what
         the child charges a lost model call until it saves one (ADR 0062).
+        `tally` is the run's spend this execution, which a pausing host reports
+        (ADR 0065); the same for every agent in the run.
         `context` is the run's context, the same for every agent in the run
         (K6). A run that isn't done lists the side effects that ran or are
         unknown under `scope.path`, the root's too: the caller must see which
@@ -318,6 +321,7 @@ class AgentStep:
             scope=scope,
             events=self.events,
             basis=basis,
+            tally=tally,
         )
         if result.status == "done":
             return result
@@ -332,10 +336,12 @@ class AgentStep:
         *,
         segment: int = 0,
         context: RunContext | None = None,
+        tally: Tally | None = None,
     ) -> EffectResult:
         """The sub-agent step at `scope` (the parent's path plus the effect id).
 
-        The child acts under its parent's `context`, unchanged (K6).
+        The child acts under its parent's `context`, unchanged (K6), and adds to
+        the run's `tally` (ADR 0065).
 
         `segment` is the run's current segment: the step announces the sub-agent
         once per segment it runs in, and its end once (C5). A host whose step is
@@ -364,6 +370,7 @@ class AgentStep:
                 effect.cost,
                 context,
                 basis=effect.basis,
+                tally=tally,
             )
         reported = outcome(effect.effect_id, result, result.side_effects)
         self.events.subagent_ended(scope, reported)
