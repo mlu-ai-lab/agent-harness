@@ -209,5 +209,23 @@ def why(status: RunStatus, thread: str) -> str | None:
     return None if run.status == "done" else f"{run.status}: {run.error}"
 
 
+def resume(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -> int:
+    """`just resume` (D3, #147, ADR 0082): answer a paused run from the shell.
+
+        just resume <thread> [--approve <id>]... [--deny <id> --reason <text>]...
+            [--answer <id> <choice>]... [--answers <json> | --answers-file <path>]
+            [--json] [--tools pkg.module] [--model <id>] [--runtime langgraph]
+
+    Calls `Host.resume` on the LangGraph host over ./.harness/ and ./agents, as
+    `just run --runtime langgraph` left them: the call the HTTP resume route makes.
+    `--answers` maps ids to a Decision's or a Choice's fields. The approver or
+    answerer recorded is `shell:<OS user>`. An id not open in the pause, a deny
+    without a reason, a choice the question doesn't offer and `--runtime plain`
+    exit 64 with nothing applied. Otherwise the exit code and `--json` are `just
+    run`'s: 0 done, 1 failed, 2 paused again, 3 stopped.
+    """
+    raise NotImplementedError("#147: just resume (D3)")
+
+
 if __name__ == "__main__":
     sys.exit(main())

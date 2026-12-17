@@ -54,6 +54,9 @@ from kernel.subagents import (
 
 STRIKES = 3  # the third invalid_args per tool per agent run is permanent (K5)
 COST_SPENT = "cost budget spent"
+# A cancelled or timed-out run ends stopped with one of these errors (K10, #177).
+CANCELLED = "cancelled"
+TIMEOUT = "timeout"
 
 
 class FailClosed(Exception):
@@ -179,8 +182,11 @@ def make_agent(
     max_steps: int = 50,
     max_cost_usd: float | None = None,
     extensions: Sequence[Extension] = (),
+    timeout_s: float | None = None,  # K10; markdown key `timeout_s`
 ) -> Agent:
     cap = cost_cap(max_cost_usd)
+    if timeout_s is not None:
+        raise NotImplementedError("#177: make_agent(timeout_s) (K10)")
     if any(tool.risk == "contained" for tool in brain.tools):
         # A contained tool needs "ledger" and "sandbox" (K7, F7, ADR 0070).
         raise NotImplementedError("#160: make_agent with a contained tool (F7)")

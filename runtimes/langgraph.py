@@ -148,7 +148,12 @@ class LangGraphHost(HostBase, Host):
         observers: Sequence[Observer] = (),
         database: Path | str | None = None,
         credentials: CredentialResolver | None = None,
+        pool: object | None = None,  # psycopg_pool.ConnectionPool (#110, ADR 0085)
     ):
+        """`pool`: the server's shared Postgres pool, for every store, the thread
+        lock and the checkpointer; None opens connections from the URL."""
+        if pool is not None:
+            raise NotImplementedError("#110: LangGraphHost on a shared pool")
         if database is None:
             raise ValueError("LangGraphHost needs a database: a SQLite file or a URL")
         self.backend = backend = Backend(database)
@@ -179,12 +184,15 @@ class LangGraphHost(HostBase, Host):
         *,
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
+        timeout_s: float | None = None,
     ) -> RunStatus:
         """Start a new run; refused while the thread's run is paused or was killed.
 
         A killed run may have side effects in flight under its run id, so it is
         resumed, never silently replaced. A run that raised is over (K2).
         """
+        if timeout_s is not None:
+            raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
         context = context or RunContext()
         run_cap(max_cost_usd, context)  # a bad cap fails before anything is saved
         return await _drained(

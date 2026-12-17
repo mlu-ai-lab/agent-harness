@@ -19,13 +19,17 @@ from typing import LiteralString
 import psycopg
 from psycopg import errors
 from psycopg.rows import tuple_row
+from psycopg_pool import ConnectionPool
 from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
+from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles
+from contract.inbox import InboxEntry, InboxStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
+from contract.migrations import Migration
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
 from contract.recording import (
@@ -73,13 +77,19 @@ _FENCES = (
 class _Store:
     """`SCHEMA` is created when a store opens, as the SQLite stores' is, with
     the thread tokens every write checks. A URL whose `search_path` names no
-    existing schema is refused."""
+    existing schema is refused.
+
+    `pool` (#110, ADR 0085): the server's one shared pool; a store given it opens
+    no connection of its own. None: a connection per operation, from the URL.
+    """
 
     SCHEMA: tuple[LiteralString, ...] = ()
     # Columns added to a `SCHEMA` table after it first shipped: (table, column).
     ADDED: tuple[tuple[LiteralString, LiteralString], ...] = ()
 
-    def __init__(self, url: str):
+    def __init__(self, url: str, *, pool: ConnectionPool | None = None):
+        if pool is not None:
+            raise NotImplementedError("#110: a Postgres store on a shared pool")
         self.url = url
         with self._db() as db:
             _schema(db)
@@ -670,8 +680,8 @@ class PostgresThreadLock(_Store, ThreadLock):
     token, and every write under the old fence raises `StaleFence`.
     """
 
-    def __init__(self, url: str):
-        super().__init__(url)
+    def __init__(self, url: str, *, pool: ConnectionPool | None = None):
+        super().__init__(url, pool=pool)
         # Each fence's lock connection and key, until its release.
         self.held: dict[tuple[str, int], tuple[psycopg.Connection, int]] = {}
 
@@ -738,3 +748,34 @@ class PostgresRunFiles(RunFiles):
         limit: int | None = None,
     ) -> bytes:
         raise NotImplementedError("#163: PostgresRunFiles.read (F5)")
+
+
+class PostgresInboxStore(_Store, InboxStore):
+    """A run's steers, follow-ups and cancel (K10): `take` is fenced like a write."""
+
+    def put(self, thread_id: str, run_id: str, kind: str, message: JsonValue) -> int:
+        raise NotImplementedError("#177: PostgresInboxStore.put (K10)")
+
+    def take(self, scope: RunScope, kinds: frozenset[str]) -> list[InboxEntry]:
+        raise NotImplementedError("#177: PostgresInboxStore.take (K10)")
+
+    def cancel(self, thread_id: str, run_id: str) -> None:
+        raise NotImplementedError("#177: PostgresInboxStore.cancel (K10)")
+
+    def cancelled(self, thread_id: str, run_id: str) -> bool:
+        raise NotImplementedError("#177: PostgresInboxStore.cancelled (K10)")
+
+
+class PostgresAuditLog(_Store, AuditLog):
+    """`audit(...)`: one row per line, never rewritten (S3)."""
+
+    def write(self, line: AuditLine) -> None:
+        raise NotImplementedError("#176: PostgresAuditLog.write (S3)")
+
+    def lines(self, *, tenant_id: str | None = None) -> list[AuditLine]:
+        raise NotImplementedError("#176: PostgresAuditLog.lines (S3)")
+
+
+def migrations() -> list[Migration]:
+    """Every Postgres store's schema as numbered changes, oldest first (#92)."""
+    raise NotImplementedError("#92: the Postgres migrations")

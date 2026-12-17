@@ -13,9 +13,12 @@ from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
+from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles
+from contract.inbox import InboxEntry, InboxStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
+from contract.migrations import Migration
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
 from contract.recording import (
@@ -670,3 +673,40 @@ class SQLiteRunFiles(RunFiles):
         limit: int | None = None,
     ) -> bytes:
         raise NotImplementedError("#163: SQLiteRunFiles.read (F5)")
+
+
+class SQLiteInboxStore(InboxStore):
+    """A run's steers, follow-ups and cancel (K10): `take` is fenced like a write."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def put(self, thread_id: str, run_id: str, kind: str, message: JsonValue) -> int:
+        raise NotImplementedError("#177: SQLiteInboxStore.put (K10)")
+
+    def take(self, scope: RunScope, kinds: frozenset[str]) -> list[InboxEntry]:
+        raise NotImplementedError("#177: SQLiteInboxStore.take (K10)")
+
+    def cancel(self, thread_id: str, run_id: str) -> None:
+        raise NotImplementedError("#177: SQLiteInboxStore.cancel (K10)")
+
+    def cancelled(self, thread_id: str, run_id: str) -> bool:
+        raise NotImplementedError("#177: SQLiteInboxStore.cancelled (K10)")
+
+
+class SQLiteAuditLog(AuditLog):
+    """`audit(...)`: one row per line, never rewritten (S3)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def write(self, line: AuditLine) -> None:
+        raise NotImplementedError("#176: SQLiteAuditLog.write (S3)")
+
+    def lines(self, *, tenant_id: str | None = None) -> list[AuditLine]:
+        raise NotImplementedError("#176: SQLiteAuditLog.lines (S3)")
+
+
+def migrations() -> list[Migration]:
+    """Every SQLite store's schema as numbered changes, oldest first (#92)."""
+    raise NotImplementedError("#92: the SQLite migrations")

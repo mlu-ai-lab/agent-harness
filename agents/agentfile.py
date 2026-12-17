@@ -13,6 +13,7 @@
     answer_retries: 2            # default 2
     text_nudges: 1               # default 1
     max_cost_usd: 0.50           # default no cap
+    timeout_s: 600               # default none; the run's own, if tighter, wins (K10)
     mcp: [github]                # MCP servers from <folder>/mcp.yaml
     # The building blocks (ADRs 0068-0076), each off unless its key is set:
     sandbox: {backend: docker, image: python:3.14-slim, network: false, ttl_s: 3600}
@@ -114,6 +115,7 @@ class Frontmatter(BaseModel):
     answer_retries: int | None = Field(None, strict=True, ge=0)  # None: the brain's
     text_nudges: int | None = Field(None, strict=True, ge=0)  # default
     max_cost_usd: float | None = None  # this agent's cost cap (K11)
+    timeout_s: float | None = Field(None, gt=0)  # this agent's run timeout (K10)
     mcp: list[str] = Field(default_factory=list)  # MCP servers by name (P3)
     # The building blocks, off by default (ADRs 0068-0076).
     sandbox: Sandbox | None = None
