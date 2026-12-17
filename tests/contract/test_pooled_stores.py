@@ -21,6 +21,7 @@ from contract.fence import Fence, StaleFence, fenced
 from contract.ledger import LedgerExtension
 from kernel.agent import Registry, make_agent
 from kernel.ports import Finished
+from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from tests.contract import test_stores as db
 from tests.support import (
@@ -141,10 +142,10 @@ def pooled_host(database, pool, model):
         tools=Tools(),
         database=database,
         pool=pool,
+        validator=JsonSchemaValidator(),
     )
 
 
-@pytest.mark.xfail(strict=True, reason="#110: pooled_host has no ArgsValidator")
 @pytest.mark.parametrize("tmp_stores", POSTGRES, indirect=True)
 async def test_DB10_a_store_given_a_pool_opens_no_connection_of_its_own(
     tmp_stores, pool, monkeypatch
@@ -196,7 +197,6 @@ def test_DB10_no_connection_returns_holding_a_lock_or_a_transaction(tmp_stores, 
             pool.putconn(connection)
 
 
-@pytest.mark.xfail(strict=True, reason="#110: pooled_host has no ArgsValidator")
 @pytest.mark.parametrize("tmp_stores", POSTGRES, indirect=True)
 async def test_DB10_closing_the_pool_closes_every_connection(tmp_stores, pool):
     database = tmp_stores.database
