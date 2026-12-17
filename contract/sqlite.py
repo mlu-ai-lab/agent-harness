@@ -724,12 +724,6 @@ class SQLiteRunFiles(_Store, RunFiles):
     must be that result's.
     """
 
-    SCHEMA = (
-        "CREATE TABLE IF NOT EXISTS run_files (thread_id TEXT NOT NULL,"
-        " run_id TEXT NOT NULL, path TEXT NOT NULL, data BLOB NOT NULL,"
-        " PRIMARY KEY (thread_id, run_id, path))",
-    )
-
     def put(self, scope: RunScope, data: bytes) -> RunFile:
         saved = RunFile(path=file_path(scope), size=len(data))
         with self._fenced() as db:
@@ -811,6 +805,10 @@ _LATER = (
     # ADR 0080: a run's context and an ask gone stale.
     "ALTER TABLE recorded_runs ADD COLUMN context TEXT",
     "ALTER TABLE recorded_asks ADD COLUMN stale TEXT",
+    # F5 (#163): tools' full outputs over the agent's limit (`SQLiteRunFiles`).
+    "CREATE TABLE IF NOT EXISTS run_files (thread_id TEXT NOT NULL,"
+    " run_id TEXT NOT NULL, path TEXT NOT NULL, data BLOB NOT NULL,"
+    " PRIMARY KEY (thread_id, run_id, path))",
 )
 
 _CHANGES = [

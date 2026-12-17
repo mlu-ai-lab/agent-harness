@@ -762,12 +762,6 @@ class PostgresRunFiles(_Store, RunFiles):
     """Tools' full outputs over the agent's limit, with their run (F5), as
     SQLiteRunFiles keeps them: a step that runs again writes its file again."""
 
-    SCHEMA = (
-        "CREATE TABLE IF NOT EXISTS run_files (thread_id TEXT NOT NULL,"
-        " run_id TEXT NOT NULL, path TEXT NOT NULL, data BYTEA NOT NULL,"
-        " PRIMARY KEY (thread_id, run_id, path))",
-    )
-
     def put(self, scope: RunScope, data: bytes) -> RunFile:
         saved = RunFile(path=file_path(scope), size=len(data))
         with self._fenced() as db:
@@ -830,6 +824,10 @@ _LATER: tuple[LiteralString, ...] = (
     # ADR 0080: a run's context and an ask gone stale.
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS context TEXT",
     "ALTER TABLE recorded_asks ADD COLUMN IF NOT EXISTS stale TEXT",
+    # F5 (#163): tools' full outputs over the agent's limit (`PostgresRunFiles`).
+    "CREATE TABLE IF NOT EXISTS run_files (thread_id TEXT NOT NULL,"
+    " run_id TEXT NOT NULL, path TEXT NOT NULL, data BYTEA NOT NULL,"
+    " PRIMARY KEY (thread_id, run_id, path))",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
