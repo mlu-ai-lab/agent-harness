@@ -416,6 +416,13 @@ One record per server request: who, tenant, route, thread and run, and the outco
 **API key**:
 A per-user secret for scripts and CI that acts as its user, in that user's tenant. Only its hash is stored.
 
+**Secret store**:
+What a secret manager is to the credentials broker (S4): something that reads a secret by path. The broker turns a credentials handle and a secret name into the path with its template (`{kind}`, `{id}`, `{name}` from a ref like `user:42`).
+_Avoid_: vault, credential store (the run never holds one)
+
+**Tenant token key**:
+The secret, resolved for the handle `tenant:<id>`, that encrypts that tenant's MCP OAuth tokens at rest, so one tenant's key can't open another's.
+
 **Idempotency key (start)**:
 A key a client sends with "start a run"; a repeat with the same key starts nothing and returns the first run. Not the ledger's idempotency key.
 
