@@ -297,15 +297,15 @@ def test_U46_max_steps_exits_3(folder, capsys):
 
 
 def test_U46_a_spent_run_step_budget_exits_3(folder, capsys):
-    # The run's step budget (500 by default) runs out before the agent's own.
+    # The run's step budget (500 by default) runs out before any agent's own:
+    # ten children share it, each looping until its share is spent.
+    agent_file(folder, "lead", delegates=["looper"], max_steps=10_000)
     agent_file(folder, "looper", tools=["shout"], max_steps=10_000)
+    model = calling("shout", {"text": "hi"})
+    asks = [(f"c{n}", "ask_looper", {"task": "Shout."}) for n in range(10)]
+    model.script[("llm:0",)] = response(calls=asks)
     code, result, _ = run_json(
-        capsys,
-        "looper",
-        "Shout forever.",
-        "--tools",
-        HERE,
-        model=calling("shout", {"text": "hi"}),
+        capsys, "lead", "Shout forever.", "--tools", HERE, model=model
     )
     assert code == 3
     assert result["status"] == "stopped"

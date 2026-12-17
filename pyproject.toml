@@ -21,6 +21,8 @@ dependencies = [
     "mcp==2.3.0",
     "opentelemetry-sdk==1.46.1",
     "opentelemetry-exporter-otlp-proto-http==1.46.1",
+    # Developer tools (D2, ADR 0067): `just run` parses its options with it, in agents/cli.py only.
+    "cyclopts==5.7.6",
 ]
 
 [dependency-groups]

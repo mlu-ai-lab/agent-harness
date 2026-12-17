@@ -53,6 +53,17 @@ crash *args:
 verify *args:
     uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive all {{args}}
 
+# `just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>]`
+# reads ./agents in the folder you call it from (D2, ADR 0065, ADR 0067). Exit 0 done, 1 failed,
+# 2 paused, 3 stopped, 64 a usage error. Secrets as for `just live`: keys through
+# `doppler run -- just run ...`, Claude on Vertex through Google ADC, the same HARNESS_STRICT_OFF.
+# Run an agent once from the shell; stdout holds the answer, or one JSON object with --json
+[no-cd]
+[no-exit-message]
+run *args:
+    @HARNESS_STRICT_OFF="${HARNESS_STRICT_OFF-anthropic-vertex}" PYTHONPATH="{{justfile_directory()}}${PYTHONPATH:+:$PYTHONPATH}" \
+        uv run --quiet --project "{{justfile_directory()}}" python -m agents.cli "$@"
+
 # Live provider checks: L1, real calls per provider (tests/live/test_providers.py: Claude on
 # Vertex AI with Google ADC, ADR 0041; Claude, GPT and Gemini on API keys, each skipped while
 # its key is unset, ADR 0064), and L2, the pinned model on the Ollama `just ollama` starts
