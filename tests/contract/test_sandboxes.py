@@ -11,7 +11,6 @@ import pytest
 
 from contract.sandbox import SandboxGone
 from tests.blocks import docker_name
-from tests.support import stub_xfail
 
 DATA = b"line one\n\x00\xff binary tail"
 # Leaves the sandbox: fails with no network, whatever the image ships.
@@ -41,14 +40,12 @@ async def keeps_the_promises(backend, new_backend, name):
     await backend.delete(name)  # already gone: no error
 
 
-@stub_xfail("#160")
 async def test_SB1_docker_sandbox(docker_sandbox):
     await keeps_the_promises(
         docker_sandbox.backend, docker_sandbox.new_backend, docker_sandbox.name()
     )
 
 
-@stub_xfail("#160")
 async def test_SB1_docker_sandbox_with_network_reaches_out(docker_sandbox):
     name = docker_sandbox.name()
     box = await docker_sandbox.backend.create(name, network=True)
@@ -57,7 +54,6 @@ async def test_SB1_docker_sandbox_with_network_reaches_out(docker_sandbox):
 
 
 @pytest.mark.skipif(not os.environ.get("E2B_API_KEY"), reason="E2B_API_KEY is unset")
-@stub_xfail("#160")
 async def test_SB1_e2b_sandbox():
     from ports.harness import E2BSandbox
 
