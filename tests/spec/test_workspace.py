@@ -14,7 +14,7 @@ from agents.harness import Harness
 from contract.sandbox import sandbox_name
 from kernel.ports import Finished, Paused
 from tests.blocks import blocks_harness, seen
-from tests.support import ScriptedModel, final, response, stub_xfail
+from tests.support import ScriptedModel, final, response
 
 PROJECT = Path(__file__).parents[1] / "contract" / "harness" / "workspace"
 CODER = """---
@@ -76,7 +76,6 @@ def copy_of(fake_sandbox, name):
     }
 
 
-@stub_xfail("#161")
 async def test_U50_edits_change_the_copy_and_an_approved_patch_changes_the_real_files(
     tmp_path, fake_sandbox
 ):
@@ -114,7 +113,6 @@ async def test_U50_edits_change_the_copy_and_an_approved_patch_changes_the_real_
     assert (tmp_path / "outside.txt").read_text() == "not yours"
 
 
-@stub_xfail("#161")
 async def test_U50_a_denial_leaves_the_real_files_unchanged(tmp_path, fake_sandbox):
     folder = project(tmp_path)
     model = ScriptedModel(edit_then_apply())
@@ -128,7 +126,6 @@ async def test_U50_a_denial_leaves_the_real_files_unchanged(tmp_path, fake_sandb
     assert (folder / "src" / "app.py").read_text() == ORIGINAL
 
 
-@stub_xfail("#161")
 async def test_U50_a_patch_that_changed_after_approval_is_asked_again(
     tmp_path, fake_sandbox
 ):
@@ -152,7 +149,6 @@ async def test_U50_a_patch_that_changed_after_approval_is_asked_again(
     assert (folder / "src" / "app.py").read_text() == EDITED + "\n# later\n"
 
 
-@stub_xfail("#161")
 async def test_U50_a_real_file_changed_since_the_copy_fails_the_apply(
     tmp_path, fake_sandbox
 ):

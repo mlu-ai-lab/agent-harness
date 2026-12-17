@@ -63,7 +63,6 @@ def test_X13_a_lost_sandbox_is_rebuilt_from_its_log_with_no_model_call(tmp_path)
     assert set(model_calls(tmp_path).values()) == {1}
 
 
-@stub_xfail("#161")
 def test_X14_a_kill_after_apply_changes_wrote_the_real_files_applies_once(tmp_path):
     _, paused = run_blocks(tmp_path, "workspace", "start")
     assert paused["status"]["requests"], paused["status"]
