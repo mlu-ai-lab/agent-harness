@@ -400,6 +400,10 @@ An open format for agent-built UI cards. Questions and approvals are also writte
 
 ## Server and operations (M2)
 
+**Run status**:
+What the run API lists for a run: `running`, `paused`, `done`, `stopped` or `failed`. Read from the run's last event in the outbox (a pause's interrupts, or the result's status), and `running` while the server's task runs it.
+_Avoid_: state (that is LangGraph's saved state), outcome (that is AG-UI's `RUN_FINISHED` field)
+
 **Steer**:
 New input sent to a running run that joins after its current step: the batch in flight finishes, then the model sees the message on its next call.
 _Avoid_: interrupt (a steer never stops a step half-way)

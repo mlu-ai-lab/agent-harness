@@ -19,7 +19,13 @@ from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.inbox import InboxEntry, InboxStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.migrations import Migration, migrate
-from contract.outbox import OutboxStore
+from contract.outbox import (
+    OutboxStore,
+    StoredEvent,
+    ThreadEvents,
+    stored_event,
+    thread_prefix,
+)
 from contract.pinning import PinStore
 from contract.recording import (
     RecordedDecision,
@@ -205,7 +211,7 @@ class SQLitePinStore(_Store, PinStore):
             )
 
 
-class SQLiteOutboxStore(_Store, OutboxStore):
+class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
     """`outbox(seq, key, event)`: one row per key, numbered densely in commit order.
 
     `append` looks the key up and inserts it in one write transaction, so a
@@ -241,6 +247,17 @@ class SQLiteOutboxStore(_Store, OutboxStore):
                 "SELECT event FROM outbox WHERE seq > ? ORDER BY seq", (after,)
             ).fetchall()
         return [json.loads(event) for (event,) in rows]
+
+    def thread(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
+        """By the stored key's prefix, compared exactly (no LIKE wildcards)."""
+        prefix = thread_prefix(thread_id)
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT seq, key, event FROM outbox"
+                " WHERE seq > ? AND substr(key, 1, ?) = ? ORDER BY seq",
+                (after, len(prefix), prefix),
+            ).fetchall()
+        return [stored_event(*row) for row in rows]
 
 
 class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):

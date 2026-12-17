@@ -138,8 +138,9 @@ async def test_api_client_reaches_the_app_stubs(api_client, tmp_path):
         FILES, None, auth="header", harness=journey_harness(tmp_path)
     )
     client = api.client("alice", "acme")
-    with pytest.raises(NotImplementedError, match="#175"):
-        await client.post("/threads")
+    assert (await client.post("/threads")).status_code == 200  # #175 built it
+    with pytest.raises(NotImplementedError, match="#179"):
+        await client.post("/threads/t/runs/r/cancel")
     assert {"done", "stopped", "failed"} == set(FINAL)
 
 
@@ -163,13 +164,13 @@ def test_server_process_serves_and_dies(tmp_path):
     server.start()
     try:
         response = httpx.post(
-            f"{server.url}/threads", headers=trusted_headers("a", "b")
+            f"{server.url}/threads/t/runs/r/cancel", headers=trusted_headers("a", "b")
         )
         assert response.status_code == 500  # the stub
         deadline = time.monotonic() + 5
         while "NotImplementedError" not in server.log() and time.monotonic() < deadline:
             time.sleep(0.05)
-        with pytest.raises(NotImplementedError, match="#175"):
+        with pytest.raises(NotImplementedError, match="#179"):
             server.stub()
     finally:
         server.kill()
