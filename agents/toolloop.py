@@ -1,7 +1,7 @@
 """A reusable tool-loop brain (A1): model → pending tool calls → one batch → model.
 
 Pure: no I/O, no clock, no randomness (invariant 2). Messages are `Msg` with typed
-parts (agents/messages.py); the kernel carries them as opaque JSON (invariant 15).
+parts (contract/messages.py); the kernel carries them as opaque JSON (invariant 15).
 A reply's text is its text parts; its tool calls are its tool call parts, in order.
 One tool message answers every call of a turn, one tool result each, in call order.
 
@@ -88,7 +88,7 @@ from itertools import groupby
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from agents.messages import Msg, TextPart, ToolCallPart, ToolResultPart
+from contract.messages import Msg, TextPart, ToolCallPart, ToolResultPart
 from features.skills import READ_SKILL, SkillsExtension
 from kernel.brain import Brain, Pins
 from kernel.effects import (

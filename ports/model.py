@@ -1,7 +1,7 @@
 """The model port over Pydantic AI (P1, P2): the one module that imports pydantic_ai,
 and the one that imports anthropic (for the Vertex client).
 
-`PydanticAIModel` converts `Msg` (agents/messages.py) to and from Pydantic AI
+`PydanticAIModel` converts `Msg` (contract/messages.py) to and from Pydantic AI
 messages inside; nothing else sees Pydantic AI types (ADR 0021). How it names
 models, falls back, maps failures and prices calls is ADR 0036. `tool_schema`
 is the schema `@tool` uses (ADR 0023), and `tool_args` checks a call against it
@@ -62,7 +62,7 @@ from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_core import to_jsonable_python
 
-from agents.messages import (
+from contract.messages import (
     Citation,
     DocumentPart,
     ImagePart,
@@ -495,7 +495,7 @@ def _file(
     if part.data is not None:
         data = b64decode(part.data)
         return pai.BinaryContent(data, media_type=part.media_type, identifier=title)
-    assert part.url is not None  # exactly one of data and url (agents/messages.py)
+    assert part.url is not None  # exactly one of data and url (contract/messages.py)
     if isinstance(part, ImagePart):
         return pai.ImageUrl(part.url, media_type=part.media_type)
     return pai.DocumentUrl(part.url, media_type=part.media_type, identifier=title)
