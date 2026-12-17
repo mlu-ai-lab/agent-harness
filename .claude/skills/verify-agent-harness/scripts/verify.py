@@ -1038,6 +1038,84 @@ def service_actions(scratch):
         return conn.execute("select key, campaign from actions order by key").fetchall()
 
 
+# ---- J1–J3: the reference agents (building blocks, ADR 0068) ----------------------
+
+
+def journey_spec(name):
+    """scripts/journeys/<name>.json, written by the agent's ticket (#157–#159)."""
+    path = SKILL / "scripts" / "journeys" / f"{name}.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def model_calls(scratch):
+    path = scratch / "executions.log"
+    lines = path.read_text().splitlines() if path.exists() else []
+    return Counter(line for line in lines if line.startswith("llm "))
+
+
+def reference_journey(name):
+    """A reference agent from examples/, scripted, one fresh process per step: each
+    turn runs to done, approving what it asks; the journey's `crash` label kills
+    its `crash_turn`, and a resume in a new process finishes it."""
+
+    def run(run_id, variant, opts):
+        r = Run(run_id, f"{name}.{variant}")
+        spec = journey_spec(name) or {"turns": [{}]}
+        answer = None
+        for k, _ in enumerate(spec["turns"]):
+            before = model_calls(r.scratch)
+            crash = spec.get("crash") if k == spec.get("crash_turn", 0) else None
+            argv = py(str(DRIVE), name, variant, str(r.scratch), f"turn-{k}")
+            code, res = r.step(
+                f"turn-{k}", argv, {"CRASH_AT": crash} if crash else None
+            )
+            if r.stub:
+                return r.finish()
+            if crash:
+                r.check(f"turn {k} killed at {crash}", code == 9, code)
+                argv = py(str(DRIVE), name, variant, str(r.scratch), f"resume-{k}")
+                code, res = r.step(f"resume-{k}", argv)
+            for _ in range(5):
+                if not (res and "requests" in res.get("status", {})):
+                    break
+                argv = py(str(DRIVE), name, variant, str(r.scratch), f"approve-{k}")
+                code, res = r.step(f"approve-{k}", argv)
+            result = ((res or {}).get("status") or {}).get("result") or {}
+            r.check(f"turn {k} is done", result.get("status") == "done", result)
+            answer = result.get("answer")
+            twice = {
+                c: n for c, n in (model_calls(r.scratch) - before).items() if n > 1
+            }
+            r.check(f"turn {k}: no model call ran twice", not twice, twice)
+        if "answer" in spec:
+            r.check(
+                "the last answer is the journey's", answer == spec["answer"], answer
+            )
+        if "answer_contains" in spec:
+            wanted = spec["answer_contains"]
+            r.check(
+                f"the last answer names {wanted!r}",
+                wanted in json.dumps(answer),
+                answer,
+            )
+        for command in spec.get("commands", []):  # e.g. the toy project's tests
+            done = subprocess.run(
+                command["argv"],
+                cwd=r.scratch / name / command.get("cwd", "."),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            r.check(
+                f"{' '.join(command['argv'])} exits 0",
+                done.returncode == 0,
+                done.stdout[-500:],
+            )
+        return r.finish()
+
+    return run
+
+
 JOURNEYS = {
     "loop": (["done", "budget", "model-failure"], simple("loop", check_loop)),
     "human": (["approve", "deny"], simple("human", check_human)),
@@ -1058,6 +1136,9 @@ JOURNEYS = {
     "tracing": (["sqlite", "postgres"], tracing),
     "fence": (["sqlite", "postgres"], fence),
     "mcp": (["plain", "langgraph"], mcp),
+    "coding": (["langgraph"], reference_journey("coding")),
+    "recommender": (["langgraph"], reference_journey("recommender")),
+    "chat": (["langgraph"], reference_journey("chat")),
 }
 
 

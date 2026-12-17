@@ -1,0 +1,31 @@
+# Reference agents (J1–J3)
+
+The three agents in `examples/` that prove the building blocks (ADR 0068): a coding agent that fixes a toy project (B1), a recommender on synthetic data (B2) and a chat assistant (B3). An agent author runs each from its agent files and `@tool` module alone, so each journey drives it the same way, with a scripted model, in fresh processes, with one kill and a resume.
+
+## Sub-features
+
+- `coding` (J1, #157): the coding agent fixes its toy project; the project's tests pass in the journey's copy afterwards.
+- `recommender` (J2, #158): recommends for a fixed user and answers a data question.
+- `chat` (J3, #159): three turns on one thread, with a kill between turns; turn 3 uses a fact from turn 1.
+- Each block ticket extends the journeys of the two agents it switches over.
+
+## How to get to it (user POV)
+
+- `examples/<agent>/agents/<agent>.md` is the entry agent, `examples/<agent>/tools.py` its `@tool` module, `examples/<agent>/data/` its data (ADR 0077).
+- From the shell: `cd examples/<agent> && just run <agent> '<ask>' --tools examples.<agent>.tools --runtime langgraph`.
+
+## Driving it with verify.py
+
+- `$V drive coding`, `$V drive recommender`, `$V drive chat` (variant `langgraph`).
+- Each journey reads `scripts/journeys/<agent>.json`, which the agent's ticket writes:
+  - `turns`: a list of `{"task": "...", "script": {"llm:0": {"text": "...", "calls": [["call_0", "tool", {...}]]}, "agent:0.1/llm:0": {...}}}`, one per run on the thread.
+  - `crash` and `crash_turn`: the `CRASH_AT` label that kills that turn's first process (for example `after_llm:/llm:1` or `sandbox:<command>`); a resume in a new process finishes it.
+  - `sandbox`: true when the agent's file turns the sandbox on; the journey then gives the Harness a `FakeSandboxBackend`.
+  - `answer` or `answer_contains`: the last turn's answer.
+  - `commands`: `{"cwd": "project", "argv": ["python", "-m", "pytest", "-q"]}` entries run in the journey's copy of the agent's folder, each expected to exit 0.
+- Checks: every turn ends done (approving each pause), the killed turn finishes after its resume, no model call runs twice within a turn, the last answer matches, and each command exits 0.
+
+## Gotchas
+
+- `PENDING` until the agent's folder exists and then until its journey file exists; the line names the ticket.
+- The journey copies `examples/<agent>/` into the scratch dir first, so a run never edits the repo's files.

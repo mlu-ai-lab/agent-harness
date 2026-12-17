@@ -1207,6 +1207,83 @@ def probe(variant, scratch):
         }
 
 
+# ---- J1–J3: the reference agents (building blocks, ADR 0068) ----------------------
+
+JOURNEY_SCRIPTS = Path(__file__).with_name("journeys")
+REFERENCE = {"coding": "#157", "recommender": "#158", "chat": "#159"}
+
+
+def reference_script(name):
+    """`journeys/<name>.json`, which the agent's ticket writes: each turn's task and
+    scripted replies by effect path (`"agent:0.1/llm:0"`), the kill label, the
+    answer, and whether the agent needs the sandbox."""
+    from tests.blocks import reference_agent
+
+    reference_agent(name)  # NotImplementedError until the agent's ticket lands
+    path = JOURNEY_SCRIPTS / f"{name}.json"
+    if not path.exists():
+        raise NotImplementedError(f"{REFERENCE[name]}: {path.name}, the {name} journey")
+    return json.loads(path.read_text())
+
+
+def scripted_reply(reply):
+    calls = [tuple(c) for c in reply.get("calls", [])]
+    return response(reply.get("text", ""), calls=calls)
+
+
+async def reference(name, variant, scratch, step):
+    """One step of a reference agent's journey: `turn-<k>`, `resume-<k>` or
+    `approve-<k>`, on a copy of examples/<name>/ in the scratch dir."""
+    import shutil
+
+    from agents.harness import Harness
+    from kernel.context import RunContext
+    from kernel.ports import Paused
+    from tests.blocks import FakeSandboxBackend, reference_agent, reference_tools
+
+    spec = reference_script(name)
+    copy = scratch / name
+    if not copy.exists():
+        shutil.copytree(reference_agent(name), copy)
+    action, _, k = step.partition("-")
+    turn = spec["turns"][int(k)]
+    model = ScriptedModel(
+        {
+            tuple(path.split("/")): scripted_reply(reply)
+            for path, reply in turn["script"].items()
+        },
+        ExecutionLog(scratch / "executions.log"),
+    )
+    options = (
+        {"sandbox": FakeSandboxBackend(scratch / "sandboxes")}
+        if spec.get("sandbox")
+        else {}
+    )
+    harness = Harness.from_dir(
+        copy / "agents",
+        model=model,
+        tools=reference_tools(name),
+        runtime="langgraph",
+        home=scratch / "home",
+        **options,
+    )
+    thread = f"{THREAD}-{name}"
+    saved = scratch / "status.json"
+    context = RunContext(user_id="verify-user", tenant_id="verify-tenant")
+    if action == "turn":
+        status = await harness.run(name, turn["task"], thread=thread, context=context)
+    elif action == "approve":
+        paused = Paused.model_validate_json(saved.read_text())
+        approvals = {
+            r.approval_id: Harness.approve(r, "verify") for r in paused.requests
+        }
+        status = await harness.resume(thread, approvals)
+    else:
+        status = await harness.resume(thread, {})
+    saved.write_text(status.model_dump_json())
+    return {"status": status.model_dump(mode="json"), "copy": str(copy)}
+
+
 JOURNEYS = {
     "loop": loop,
     "human": human,
@@ -1224,6 +1301,14 @@ JOURNEYS = {
     "fence": fence,
     "mcp": mcp,
     "probe": probe,
+    **{
+        name: (
+            lambda variant, scratch, step="turn-0", name=name: reference(
+                name, variant, scratch, step
+            )
+        )
+        for name in REFERENCE
+    },
 }
 
 
