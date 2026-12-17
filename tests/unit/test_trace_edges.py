@@ -24,6 +24,7 @@ from kernel.steps import ModelStep, ToolStep
 from kernel.version import VersionStamp
 from ports.model import TRACE_CONTENT, PydanticAIModel
 from ports.otel import OpenTelemetryObserver
+from runtimes.langgraph import LangGraphHost
 from tests.support import ScriptedModel, Tools, call, final, response, spec
 from tests.unit.test_otel import (
     HELPER,
@@ -120,6 +121,7 @@ async def test_a_segment_that_lost_its_fence_is_no_raised_run(tmp_path):
     )
     run = asyncio.create_task(h.run("lead", "Send x", thread="t1"))
     await asyncio.wait_for(entered.wait(), 30)
+    assert isinstance(h.host, LangGraphHost)
     threads = h.host.backend.threads
     threads.release(Fence(thread_id="t1", token=1))  # the lock is lost mid-step
     taken = threads.acquire("t1")
