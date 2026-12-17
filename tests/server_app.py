@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from agents.tools import tool
-from tests.server import Gate, HeaderAuth, service_harness
+from tests.server import HeaderAuth, service_harness
 from tests.support import ExecutionLog, ScriptedModel, final, response, text
 
 LEAD = """---
@@ -102,11 +102,16 @@ def seen(folder: Path) -> list[dict]:
 
 
 def journey_harness(
-    folder: Path, *, database=None, gate: Gate | None = None, **options
+    folder: Path,
+    *,
+    database=None,
+    hold: Callable[[], Awaitable[None]] | None = None,
+    **options,
 ):
+    """The journey's Harness; `hold` holds each `hold` call (else the file gate)."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    hold = gate.hold if gate is not None else file_gate(folder)
+    hold = hold or file_gate(folder)
     return service_harness(
         folder,
         FILES,
