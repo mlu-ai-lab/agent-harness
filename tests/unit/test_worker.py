@@ -3,14 +3,16 @@ that DB11 and X7 leave open. Postgres only, on a fresh schema."""
 
 import asyncio
 
+import psycopg
 import pytest
 
 from agents.harness import Harness
 from contract.leases import leased
+from contract.migrations import advisory_key
 from kernel.ports import Finished
 from ports.postgres import PostgresLeaseStore
 from server.worker import Worker, answer, submit
-from tests.contract.test_stores import advisory_holders, blocking_harness
+from tests.contract.test_stores import blocking_harness
 from tests.support import ScriptedModel, backends, final
 
 pytestmark = pytest.mark.parametrize("tmp_stores", backends(None)[1:], indirect=True)
@@ -30,6 +32,20 @@ def greeter(tmp_path, url, model=None):
         home=tmp_path / "home",
         database=url,
     ).host
+
+
+def thread_lock_free(url, thread_id):
+    """Whether this schema's advisory lock on the thread is free (taken and
+    given back at once)."""
+    with psycopg.connect(url, autocommit=True) as db:
+        row = db.execute("SELECT current_schema()").fetchone()
+        assert row is not None
+        key = advisory_key(row[0], "thread", thread_id)
+        got = db.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()
+        assert got is not None
+        if got[0]:
+            db.execute("SELECT pg_advisory_unlock(%s)", (key,))
+        return got[0]
 
 
 async def run_leased(host, store, worker="w"):
@@ -53,7 +69,7 @@ async def test_a_leased_run_keeps_its_queued_run_id_and_takes_no_thread_lock(
             harness.host, store, "t", "lead", "Send x", code_version="v1"
         )
         await asyncio.wait_for(entered.wait(), 30)
-        assert not advisory_holders(url)  # the lease is its hold on the thread
+        assert thread_lock_free(url, "t")  # the lease is its hold on the thread
         release.set()
         for _ in range(600):
             events = harness.outbox.thread("t")
@@ -63,6 +79,7 @@ async def test_a_leased_run_keeps_its_queued_run_id_and_takes_no_thread_lock(
         assert {e.run_id for e in events} == {run_id}
         await asyncio.sleep(0.5)  # its release
     finally:
+        release.set()  # a failed check must not leave the run waiting
         serving.cancel()
         await asyncio.gather(serving, return_exceptions=True)
     fake_clock.advance(TTL * 6)
