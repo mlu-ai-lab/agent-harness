@@ -654,7 +654,8 @@ class SQLiteSandboxLog(_Store, SandboxLog, SandboxIndex):
         " AUTOINCREMENT, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
         " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
         "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
-        " backend TEXT NOT NULL, expires_at REAL NOT NULL)",
+        " backend TEXT NOT NULL, expires_at REAL NOT NULL,"
+        " built INTEGER NOT NULL DEFAULT 0)",
     )
 
     def append(self, scope: RunScope, command: JsonValue) -> None:
@@ -677,10 +678,22 @@ class SQLiteSandboxLog(_Store, SandboxLog, SandboxIndex):
     def track(self, name: str, backend: str, expires_at: float) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO sandboxes VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE"
-                " SET backend = excluded.backend, expires_at = excluded.expires_at",
+                "INSERT INTO sandboxes (name, backend, expires_at) VALUES (?, ?, ?)"
+                " ON CONFLICT (name) DO UPDATE SET backend = excluded.backend,"
+                " expires_at = excluded.expires_at, built = 0",
                 (name, backend, expires_at),
             )
+
+    def built(self, name: str) -> None:
+        with self._fenced() as db:
+            db.execute("UPDATE sandboxes SET built = 1 WHERE name = ?", (name,))
+
+    def building(self, name: str) -> bool:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT built FROM sandboxes WHERE name = ?", (name,)
+            ).fetchone()
+        return row is not None and not row[0]
 
     def untrack(self, name: str) -> None:
         with self._fenced() as db:

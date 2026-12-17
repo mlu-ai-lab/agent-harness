@@ -115,25 +115,35 @@ class SandboxExtension:
         """The run's sandbox: attached by name, or created and rebuilt from the log.
 
         A rebuild replays the run's finished commands in the order they
-        finished. If any exits other than it did, the rebuilt sandbox stays and
+        finished; the index marks the sandbox building until the replay ends, so
+        one a kill left half-built is deleted and rebuilt. If any exits other
+        than it did, the rebuilt sandbox stays and
         this raises `permanent`, once, naming them (ADR 0096).
         """
         name = sandbox_name(scope.thread_id, scope.run_id)
         lock = self._locks.get(name)
         if lock is None:
             lock = self._locks[name] = asyncio.Lock()
+        index = self.log if isinstance(self.log, SandboxIndex) else None
         async with lock:
             try:
-                return await self.backend.attach(name)
+                box = await self.backend.attach(name)
             except SandboxGone:
                 pass
-            if isinstance(self.log, SandboxIndex):  # before it exists, so a kill
-                expires = time.time() + self.ttl_s  # mid-create leaves it swept
-                self.log.track(name, backend_kind(self.backend), expires)
+            else:
+                if index is None or not index.building(name):
+                    return box
+                # A kill cut its create or replay short: never use it half-built.
+                await self.backend.delete(name)
+            if index is not None:  # before it exists, so a kill mid-create
+                expires = time.time() + self.ttl_s  # leaves it swept
+                index.track(name, backend_kind(self.backend), expires)
             box = await self.backend.create(name, network=self.network)
             changed = await _replay(
                 box, self.log.commands(scope.thread_id, scope.run_id)
             )
+            if index is not None:
+                index.built(name)
         if changed:
             raise ToolFailure(
                 "permanent",

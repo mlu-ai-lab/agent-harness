@@ -75,7 +75,17 @@ class SandboxIndex(Protocol):
     holds each (its class name) and when it expires, for the sweep."""
 
     def track(self, name: str, backend: str, expires_at: float) -> None:
-        """Record `name`, before it is created; tracking it again moves its expiry."""
+        """Record `name` as building, before it is created; tracking it again
+        moves its expiry and marks it building again."""
+        raise NotImplementedError
+
+    def built(self, name: str) -> None:
+        """`name` is created and its log replayed: no longer building."""
+        raise NotImplementedError
+
+    def building(self, name: str) -> bool:
+        """Whether `name` was tracked and never built: a kill cut its create or
+        its replay short, so it can't stand for the run's sandbox."""
         raise NotImplementedError
 
     def untrack(self, name: str) -> None:

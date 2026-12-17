@@ -726,7 +726,8 @@ class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):
         " IDENTITY PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
         " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
         "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
-        " backend TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL)",
+        " backend TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL,"
+        " built BOOLEAN NOT NULL DEFAULT FALSE)",
     )
 
     def append(self, scope: RunScope, command: JsonValue) -> None:
@@ -749,10 +750,22 @@ class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):
     def track(self, name: str, backend: str, expires_at: float) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO sandboxes VALUES (%s, %s, %s) ON CONFLICT (name) DO UPDATE"
-                " SET backend = excluded.backend, expires_at = excluded.expires_at",
+                "INSERT INTO sandboxes (name, backend, expires_at) VALUES (%s, %s, %s)"
+                " ON CONFLICT (name) DO UPDATE SET backend = excluded.backend,"
+                " expires_at = excluded.expires_at, built = FALSE",
                 (name, backend, expires_at),
             )
+
+    def built(self, name: str) -> None:
+        with self._fenced() as db:
+            db.execute("UPDATE sandboxes SET built = TRUE WHERE name = %s", (name,))
+
+    def building(self, name: str) -> bool:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT built FROM sandboxes WHERE name = %s", (name,)
+            ).fetchone()
+        return row is not None and not row[0]
 
     def untrack(self, name: str) -> None:
         with self._fenced() as db:

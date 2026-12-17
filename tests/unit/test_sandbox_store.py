@@ -71,3 +71,13 @@ def test_the_index_lists_expired_sandboxes_per_backend(log):
     log.untrack("box-a")  # already gone: no error
     assert log.tracked("box-a") is None
     assert log.expired("E2B", 500.0) == ["box-c"]
+
+
+def test_a_tracked_sandbox_is_building_until_built(log):
+    assert log.building("box-a") is False  # never tracked
+    log.track("box-a", "Docker", 100.0)
+    assert log.building("box-a") is True  # a kill here leaves it half-built
+    log.built("box-a")
+    assert log.building("box-a") is False
+    log.track("box-a", "Docker", 400.0)  # a rebuild starts over
+    assert log.building("box-a") is True
