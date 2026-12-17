@@ -3,21 +3,70 @@
     {
       "task": "My sister Priya lives in Hobart. Please remember that.",
       "script": {
-        "llm:0": {"calls": [["call_0", "final_answer", {"answer": "Got it: Priya lives in Hobart."}]]}
+        "llm:0": {
+          "calls": [
+            [
+              "call_0",
+              "final_answer",
+              {
+                "answer": "Got it: Priya lives in Hobart."
+              }
+            ]
+          ]
+        }
       }
     },
     {
       "task": "I want to buy her three gifts at 24.50 dollars each. What is the total?",
       "script": {
-        "llm:0": {"text": "Let me add that up.", "calls": [["call_0", "calculate", {"expression": "3 * 24.50"}]]},
-        "llm:1": {"calls": [["call_1", "final_answer", {"answer": "73.5 dollars in total."}]]}
-      }
+        "llm:0": {
+          "text": "Let me add that up.",
+          "calls": [
+            [
+              "call_0",
+              "calculate",
+              {
+                "expression": "3 * 24.50"
+              }
+            ]
+          ]
+        },
+        "llm:1": {
+          "calls": [
+            [
+              "call_1",
+              "final_answer",
+              {
+                "answer": "73.5 dollars in total."
+              }
+            ]
+          ]
+        }
+      },
+      "sees": [
+        "My sister Priya lives in Hobart."
+      ]
     },
     {
       "task": "Which city should I ship my sister's gifts to? One word.",
       "script": {
-        "llm:0": {"calls": [["call_0", "final_answer", {"answer": "Hobart"}]]}
-      }
+        "llm:0": {
+          "calls": [
+            [
+              "call_0",
+              "final_answer",
+              {
+                "answer": "Hobart"
+              }
+            ]
+          ]
+        }
+      },
+      "sees": [
+        "My sister Priya lives in Hobart.",
+        "I want to buy her three gifts",
+        "73.5"
+      ]
     }
   ],
   "crash": "before_tool:calculate",
