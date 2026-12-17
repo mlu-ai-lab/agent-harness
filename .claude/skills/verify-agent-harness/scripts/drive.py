@@ -12,6 +12,7 @@ already defines; the doubles come from the repo's own test kit (tests/support.py
 
 import asyncio
 import json
+import os
 import sys
 import tempfile
 import traceback
@@ -1210,6 +1211,7 @@ def probe(variant, scratch):
 # ---- J1–J3: the reference agents (building blocks, ADR 0068) ----------------------
 
 JOURNEY_SCRIPTS = Path(__file__).with_name("journeys")
+REPO = Path.cwd()  # verify.py starts each step at the repo root; a journey may chdir
 REFERENCE = {"coding": "#157", "recommender": "#158", "chat": "#159"}
 
 
@@ -1242,9 +1244,11 @@ async def reference(name, variant, scratch, step):
     from tests.blocks import FakeSandboxBackend, reference_agent, reference_tools
 
     spec = reference_script(name)
+    scratch = scratch.resolve()
     copy = scratch / name
     if not copy.exists():
         shutil.copytree(reference_agent(name), copy)
+    os.chdir(copy)  # an author runs the agent from its folder, as `just run` does
     action, _, k = step.partition("-")
     turn = spec["turns"][int(k)]
     model = ScriptedModel(
@@ -1324,7 +1328,7 @@ if __name__ == "__main__":
         print(json.dumps(main(*sys.argv[1:])))
     except NotImplementedError as error:
         frame = traceback.extract_tb(error.__traceback__)[-1]
-        where = f"{Path(frame.filename).resolve().relative_to(Path.cwd())}:{frame.name}"
+        where = f"{Path(frame.filename).resolve().relative_to(REPO)}:{frame.name}"
         print(
             json.dumps({"stub": "NotImplementedError", "message": str(error) or where})
         )

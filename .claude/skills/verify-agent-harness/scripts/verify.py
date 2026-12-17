@@ -1083,10 +1083,20 @@ def reference_journey(name):
             result = ((res or {}).get("status") or {}).get("result") or {}
             r.check(f"turn {k} is done", result.get("status") == "done", result)
             answer = result.get("answer")
+            # A kill after a model call returns loses that call: it runs once more
+            # on the resume, and no other call runs twice.
+            killed = "llm " + crash.removeprefix("after_llm:") if crash else None
             twice = {
-                c: n for c, n in (model_calls(r.scratch) - before).items() if n > 1
+                c: n
+                for c, n in (model_calls(r.scratch) - before).items()
+                if n > (2 if c == killed else 1)
             }
-            r.check(f"turn {k}: no model call ran twice", not twice, twice)
+            r.check(
+                f"turn {k}: no model call ran twice"
+                + (f", except the killed {killed!r} once more" if killed else ""),
+                not twice,
+                twice,
+            )
         if "answer" in spec:
             r.check(
                 "the last answer is the journey's", answer == spec["answer"], answer

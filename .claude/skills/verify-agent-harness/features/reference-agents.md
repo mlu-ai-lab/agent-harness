@@ -23,9 +23,11 @@ The three agents in `examples/` that prove the building blocks (ADR 0068): a cod
   - `sandbox`: true when the agent's file turns the sandbox on; the journey then gives the Harness a `FakeSandboxBackend`.
   - `answer` or `answer_contains`: the last turn's answer.
   - `commands`: `{"cwd": "project", "argv": ["python", "-m", "pytest", "-q"]}` entries run in the journey's copy of the agent's folder, each expected to exit 0.
-- Checks: every turn ends done (approving each pause), the killed turn finishes after its resume, no model call runs twice within a turn, the last answer matches, and each command exits 0.
+- Checks: every turn ends done (approving each pause), the killed turn finishes after its resume, no model call runs twice within a turn except the call an `after_llm:` kill lost, which runs once more, the last answer matches, and each command exits 0.
 
 ## Gotchas
 
 - `PENDING` until the agent's folder exists and then until its journey file exists; the line names the ticket.
 - The journey copies `examples/<agent>/` into the scratch dir first, so a run never edits the repo's files.
+- Each step runs from the copy's folder, as `just run` does: the coding agent's tools work on `./project` until the workspace (#161) roots them at the agent file's folder.
+- `coding` kills its turn at `after_llm:/llm:3`, after the edit is saved; the evidence's `executions.log` shows `llm /llm:3` twice and every other call once.
