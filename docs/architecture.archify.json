@@ -1,0 +1,877 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Agent Harness: layers and a run's path",
+    "output": "docs/architecture.html",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mlu-ai/agent-harness.git",
+      "provider": "github",
+      "revision": "8635d27397bdaa890df4fdf7761e2e1b526db916"
+    },
+    "views": [
+      {
+        "id": "step-1-model-port",
+        "label": "1. The model port",
+        "focus": [
+          "model",
+          "provider",
+          "msg"
+        ],
+        "note": "ports/model.py turns our Msg transcript into a Pydantic AI call and back; it implements the kernel's ModelPort."
+      },
+      {
+        "id": "step-2-kernel",
+        "label": "2. The kernel loop",
+        "focus": [
+          "agentstep",
+          "loop",
+          "pipeline",
+          "steps"
+        ],
+        "note": "run_agent asks the brain for effects, checks tool calls against the pipeline and runs each batch through durable steps."
+      },
+      {
+        "id": "step-3-agents",
+        "label": "3. The agents layer",
+        "focus": [
+          "you",
+          "harness",
+          "toolloop",
+          "tools"
+        ],
+        "note": "Markdown agent files and @tool functions become a ToolLoopBrain; Harness wires them to a host."
+      },
+      {
+        "id": "step-4-contract-runtimes",
+        "label": "4. Guarantees and hosts",
+        "focus": [
+          "extensions",
+          "pinner",
+          "sqlite",
+          "plain",
+          "langgraph"
+        ],
+        "note": "contract/ makes tool calls fail closed and stores them; runtimes/ runs the loop in process or durably."
+      },
+      {
+        "id": "step-5-rest",
+        "label": "5. Skills and other ports",
+        "focus": [
+          "skills",
+          "mcp",
+          "postgres"
+        ],
+        "note": "features/ and ports/ are siblings: skills, MCP and Postgres here; AG-UI, tracing, prices and replay are in the README."
+      }
+    ],
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "The API you call"
+        },
+        "backend": {
+          "label": "Module"
+        },
+        "database": {
+          "label": "Store"
+        },
+        "security": {
+          "label": "Fail-closed check"
+        },
+        "external": {
+          "label": "Outside the repository"
+        }
+      }
+    },
+    "feedback_links": false
+  },
+  "components": [
+    {
+      "id": "you",
+      "type": "external",
+      "label": "Your agent",
+      "sublabel": "agents/<name>.md + @tool",
+      "sources": [
+        {
+          "path": "examples/counter/agents",
+          "label": "example agent files"
+        },
+        {
+          "path": "examples/counter/demo.py",
+          "line": 1,
+          "end_line": 40,
+          "label": "example run"
+        }
+      ],
+      "pos": [
+        300,
+        40
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "harness",
+      "type": "frontend",
+      "label": "Harness",
+      "sublabel": "agents/harness.py",
+      "emphasis": true,
+      "explanation": "The simple agent API (ADR 0018): loads agent files, builds the registry with the ledger, approvals, skills and permissions extensions, and picks PlainHost or LangGraphHost by the runtime name.",
+      "sources": [
+        {
+          "path": "agents/harness.py",
+          "line": 115,
+          "end_line": 140,
+          "label": "class Harness"
+        },
+        {
+          "path": "agents/harness.py",
+          "line": 240,
+          "end_line": 270,
+          "label": "_host picks the runtime"
+        }
+      ],
+      "pos": [
+        300,
+        170
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "toolloop",
+      "type": "backend",
+      "label": "ToolLoopBrain",
+      "sublabel": "agents/toolloop.py",
+      "explanation": "A reusable Brain (A1): model, then pending tool calls, then one batch, then the model again. It is the only layer that reads messages.",
+      "sources": [
+        {
+          "path": "agents/toolloop.py",
+          "line": 170,
+          "end_line": 200,
+          "label": "class ToolLoopBrain"
+        },
+        {
+          "path": "kernel/brain.py",
+          "line": 26,
+          "end_line": 43,
+          "label": "the Brain protocol"
+        }
+      ],
+      "pos": [
+        560,
+        170
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "tools",
+      "type": "backend",
+      "label": "@tool functions",
+      "sublabel": "agents/tools.py",
+      "sources": [
+        {
+          "path": "agents/tools.py",
+          "line": 79,
+          "end_line": 130,
+          "label": "@tool"
+        },
+        {
+          "path": "agents/tools.py",
+          "line": 133,
+          "end_line": 147,
+          "label": "FunctionTools, the ToolPort"
+        }
+      ],
+      "pos": [
+        820,
+        170
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "plain",
+      "type": "backend",
+      "label": "PlainHost",
+      "sublabel": "runtimes/plain.py",
+      "sources": [
+        {
+          "path": "runtimes/plain.py",
+          "line": 43,
+          "end_line": 112,
+          "label": "start runs AgentStep"
+        },
+        {
+          "path": "runtimes/wiring.py",
+          "line": 145,
+          "end_line": 190,
+          "label": "HostBase builds AgentStep"
+        }
+      ],
+      "pos": [
+        40,
+        320
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "langgraph",
+      "type": "backend",
+      "label": "LangGraphHost",
+      "sublabel": "runtimes/langgraph.py",
+      "explanation": "Runs the kernel loop on LangGraph's functional API (R1): one entrypoint per run, each durable step its own @task, under the thread fence (C6).",
+      "sources": [
+        {
+          "path": "runtimes/langgraph.py",
+          "line": 1,
+          "end_line": 45,
+          "label": "module docstring"
+        },
+        {
+          "path": "runtimes/langgraph.py",
+          "line": 130,
+          "end_line": 200,
+          "label": "class LangGraphHost"
+        },
+        {
+          "path": "runtimes/langgraph.py",
+          "line": 322,
+          "end_line": 330,
+          "label": "the entrypoint"
+        }
+      ],
+      "pos": [
+        300,
+        320
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "agentstep",
+      "type": "backend",
+      "label": "AgentStep",
+      "sublabel": "kernel/steps.py",
+      "sources": [
+        {
+          "path": "kernel/steps.py",
+          "line": 254,
+          "end_line": 330,
+          "label": "class AgentStep"
+        }
+      ],
+      "pos": [
+        300,
+        470
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "loop",
+      "type": "backend",
+      "label": "run_agent",
+      "sublabel": "kernel/agent.py, the loop",
+      "emphasis": true,
+      "explanation": "One agent's loop: brain.decide returns effects, the gate checks tool calls against the pipeline, run_batch runs them through the host's Runtime, brain.fold takes the results. Messages stay opaque JSON (invariant 15).",
+      "sources": [
+        {
+          "path": "kernel/agent.py",
+          "line": 278,
+          "end_line": 320,
+          "label": "_Gate, the Runtime it wraps"
+        },
+        {
+          "path": "kernel/agent.py",
+          "line": 520,
+          "end_line": 545,
+          "label": "checks each tool call"
+        },
+        {
+          "path": "kernel/agent.py",
+          "line": 597,
+          "end_line": 690,
+          "label": "run_agent"
+        }
+      ],
+      "pos": [
+        560,
+        470
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "pipeline",
+      "type": "security",
+      "label": "Extension pipeline",
+      "sublabel": "kernel/pipeline.py",
+      "sources": [
+        {
+          "path": "kernel/pipeline.py",
+          "line": 43,
+          "end_line": 109,
+          "label": "Extension and Pipeline"
+        }
+      ],
+      "pos": [
+        560,
+        590
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "steps",
+      "type": "backend",
+      "label": "ModelStep, ToolStep",
+      "sublabel": "kernel/steps.py",
+      "sources": [
+        {
+          "path": "kernel/steps.py",
+          "line": 76,
+          "end_line": 125,
+          "label": "ModelStep"
+        },
+        {
+          "path": "kernel/steps.py",
+          "line": 156,
+          "end_line": 215,
+          "label": "ToolStep"
+        },
+        {
+          "path": "runtimes/wiring.py",
+          "line": 323,
+          "end_line": 349,
+          "label": "AgentRuntime builds them"
+        }
+      ],
+      "pos": [
+        820,
+        470
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "extensions",
+      "type": "security",
+      "label": "Fail-closed extensions",
+      "sublabel": "ledger, approvals, permissions",
+      "explanation": "The ledger wraps the tool port so no write or irreversible call takes effect twice (C1); approvals gate requires_approval tools (C2); permissions hold each agent's allowlist and call limits (C4).",
+      "sources": [
+        {
+          "path": "contract/ledger.py",
+          "line": 58,
+          "end_line": 93,
+          "label": "LedgerExtension"
+        },
+        {
+          "path": "contract/approvals.py",
+          "line": 40,
+          "end_line": 60,
+          "label": "ApprovalsExtension"
+        },
+        {
+          "path": "contract/permissions.py",
+          "line": 30,
+          "end_line": 46,
+          "label": "PermissionsExtension"
+        }
+      ],
+      "pos": [
+        540,
+        740
+      ],
+      "size": [
+        200,
+        58
+      ]
+    },
+    {
+      "id": "pinner",
+      "type": "backend",
+      "label": "Pinner",
+      "sublabel": "contract/pinning.py",
+      "sources": [
+        {
+          "path": "contract/pinning.py",
+          "line": 34,
+          "end_line": 50,
+          "label": "class Pinner"
+        }
+      ],
+      "pos": [
+        40,
+        740
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "msg",
+      "type": "backend",
+      "label": "Msg",
+      "sublabel": "contract/messages.py",
+      "explanation": "Our transcript format (P6, ADR 0021): Msg with typed parts. It lives in contract/ so ports/ can read it without importing agents/ (ADR 0066); agents/messages.py re-exports it.",
+      "sources": [
+        {
+          "path": "contract/messages.py",
+          "line": 1,
+          "end_line": 28,
+          "label": "module docstring"
+        },
+        {
+          "path": "contract/messages.py",
+          "line": 126,
+          "end_line": 143,
+          "label": "class Msg"
+        },
+        {
+          "path": "agents/messages.py",
+          "line": 1,
+          "end_line": 29,
+          "label": "the public re-export"
+        }
+      ],
+      "pos": [
+        820,
+        740
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "sqlite",
+      "type": "database",
+      "label": "SQLite stores",
+      "sublabel": "contract/sqlite.py, one file",
+      "sources": [
+        {
+          "path": "contract/sqlite.py",
+          "line": 113,
+          "end_line": 120,
+          "label": "connect"
+        },
+        {
+          "path": "runtimes/wiring.py",
+          "line": 62,
+          "end_line": 80,
+          "label": "Backend picks SQLite or Postgres"
+        }
+      ],
+      "pos": [
+        300,
+        740
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "skills",
+      "type": "backend",
+      "label": "Skills",
+      "sublabel": "features/skills.py",
+      "sources": [
+        {
+          "path": "features/skills.py",
+          "line": 49,
+          "end_line": 60,
+          "label": "SkillLibrary"
+        },
+        {
+          "path": "features/skills.py",
+          "line": 100,
+          "end_line": 132,
+          "label": "SkillsExtension"
+        }
+      ],
+      "pos": [
+        40,
+        900
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "model",
+      "type": "backend",
+      "label": "PydanticAIModel",
+      "sublabel": "ports/model.py, model port",
+      "emphasis": true,
+      "explanation": "The model port (P1, P2): the one module that imports pydantic_ai. It converts Msg to Pydantic AI messages and back, and builds the provider client from the model name.",
+      "sources": [
+        {
+          "path": "ports/model.py",
+          "line": 88,
+          "end_line": 130,
+          "label": "class PydanticAIModel"
+        },
+        {
+          "path": "ports/model.py",
+          "line": 352,
+          "end_line": 392,
+          "label": "Msg to Pydantic AI and back"
+        },
+        {
+          "path": "kernel/ports.py",
+          "line": 84,
+          "end_line": 87,
+          "label": "the ModelPort protocol"
+        }
+      ],
+      "pos": [
+        820,
+        900
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "provider",
+      "type": "external",
+      "label": "Model provider",
+      "sublabel": "Claude, Gemini, GPT, Ollama",
+      "sources": [
+        {
+          "path": "ports/model.py",
+          "line": 222,
+          "end_line": 245,
+          "label": "_build: a model by name"
+        }
+      ],
+      "pos": [
+        820,
+        1040
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "mcp",
+      "type": "backend",
+      "label": "MCPTools",
+      "sublabel": "ports/mcp.py, to MCP servers",
+      "sources": [
+        {
+          "path": "ports/mcp.py",
+          "line": 117,
+          "end_line": 177,
+          "label": "MCPTools.run"
+        }
+      ],
+      "pos": [
+        1080,
+        900
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "Postgres stores",
+      "sublabel": "ports/postgres.py",
+      "sources": [
+        {
+          "path": "ports/postgres.py",
+          "line": 1,
+          "end_line": 20,
+          "label": "module docstring"
+        },
+        {
+          "path": "ports/postgres.py",
+          "line": 122,
+          "end_line": 130,
+          "label": "PostgresLedgerStore"
+        }
+      ],
+      "pos": [
+        300,
+        900
+      ],
+      "size": [
+        160,
+        58
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "agents/",
+      "wraps": [
+        "harness",
+        "toolloop",
+        "tools"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "runtimes/",
+      "wraps": [
+        "plain",
+        "langgraph"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "kernel/",
+      "wraps": [
+        "agentstep",
+        "loop",
+        "pipeline",
+        "steps"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "contract/",
+      "wraps": [
+        "extensions",
+        "pinner",
+        "msg",
+        "sqlite"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "ports/ and features/",
+      "wraps": [
+        "model",
+        "mcp",
+        "postgres",
+        "skills"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "you-harness",
+      "from": "you",
+      "to": "harness",
+      "label": "from_dir, run",
+      "variant": "emphasis"
+    },
+    {
+      "id": "harness-toolloop",
+      "from": "harness",
+      "to": "toolloop",
+      "label": "builds"
+    },
+    {
+      "id": "harness-plain",
+      "from": "harness",
+      "to": "plain",
+      "label": "runtime=plain",
+      "fromSide": "left",
+      "toSide": "top"
+    },
+    {
+      "id": "harness-langgraph",
+      "from": "harness",
+      "to": "langgraph",
+      "label": "runtime=langgraph"
+    },
+    {
+      "id": "plain-agentstep",
+      "from": "plain",
+      "to": "agentstep",
+      "label": "start",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "langgraph-agentstep",
+      "from": "langgraph",
+      "to": "agentstep",
+      "label": "start, resume"
+    },
+    {
+      "id": "agentstep-pinner",
+      "from": "agentstep",
+      "to": "pinner",
+      "label": "pin step",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "pinner-skills",
+      "from": "pinner",
+      "to": "skills",
+      "label": "pins skills"
+    },
+    {
+      "id": "agentstep-loop",
+      "from": "agentstep",
+      "to": "loop",
+      "label": "run_agent",
+      "variant": "emphasis"
+    },
+    {
+      "id": "loop-toolloop",
+      "from": "loop",
+      "to": "toolloop",
+      "label": "decide, fold",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "loop-pipeline",
+      "from": "loop",
+      "to": "pipeline",
+      "label": "check tool calls"
+    },
+    {
+      "id": "pipeline-extensions",
+      "from": "pipeline",
+      "to": "extensions",
+      "label": "check, wrap",
+      "variant": "security"
+    },
+    {
+      "id": "loop-steps",
+      "from": "loop",
+      "to": "steps",
+      "label": "run_batch",
+      "variant": "emphasis"
+    },
+    {
+      "id": "steps-model",
+      "from": "steps",
+      "to": "model",
+      "label": "ModelPort",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "right"
+    },
+    {
+      "id": "model-provider",
+      "from": "model",
+      "to": "provider",
+      "label": "Pydantic AI",
+      "variant": "emphasis"
+    },
+    {
+      "id": "model-msg",
+      "from": "model",
+      "to": "msg",
+      "label": "converts",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "steps-tools",
+      "from": "steps",
+      "to": "tools",
+      "label": "ToolPort",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "steps-mcp",
+      "from": "steps",
+      "to": "mcp",
+      "label": "ToolPort",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "extensions-sqlite",
+      "from": "extensions",
+      "to": "sqlite",
+      "label": "stores"
+    },
+    {
+      "id": "extensions-postgres",
+      "from": "extensions",
+      "to": "postgres",
+      "label": "postgresql:// URL",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Layer rule (ADR 0065)",
+      "items": [
+        "kernel <- contract <- {features, ports} <- runtimes <- agents",
+        "A package imports only layers below it; features/ and ports/ never import each other",
+        "import-linter checks it in just check (pyproject.toml)"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Reading order",
+      "items": [
+        "1. ports/model.py",
+        "2. kernel/",
+        "3. agents/",
+        "4. contract/ and runtimes/",
+        "5. features/ and the other ports/",
+        "The guided views follow these steps"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Fail closed",
+      "items": [
+        "Writes and irreversible calls take effect once (ledger, C1)",
+        "requires_approval tools pause for a human (C2)",
+        "The thread fence allows one execution per thread (C6, contract/fence.py)"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Not drawn",
+      "items": [
+        "ports/agui.py writes UI events to contract/outbox.py, once per key",
+        "ports/otel.py traces runs; observers only watch (invariant 18)",
+        "ports/prices.py, replay.py, credentials.py, jsonschema.py",
+        "tests/, examples/, scripts/ and reference/, outside the rule"
+      ]
+    }
+  ]
+}
