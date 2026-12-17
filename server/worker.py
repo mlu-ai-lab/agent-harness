@@ -9,7 +9,7 @@ again. Workers are version-tagged: each claims only runs stamped with its own
 code version, and a draining worker finishes the runs of its version, then stops.
 
 `submit` and `answer` are what the start, resume and webhook routes call once
-workers run the runs (M2b); the M2b T0 (#180) names them (ADR 0092).
+workers run the runs (M2b); the M2b T0 (#180) names them (ADR 0099).
 """
 
 from collections.abc import Mapping

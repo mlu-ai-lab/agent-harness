@@ -1,4 +1,4 @@
-# 0092 · Concrete M2b test boundaries
+# 0099 · Concrete M2b test boundaries
 
 Status: proposed for Mi's review in the M2b T0 PR (#180), 2026-12-17
 

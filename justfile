@@ -75,7 +75,7 @@ resume *args:
         uv run --quiet --project "{{justfile_directory()}}" python -c 'import sys, agents.cli as cli; sys.exit(cli.resume())' "$@"
 
 # Operations (S8 #51, S9 #128): each reads HARNESS_DATABASE (a postgresql:// URL or a
-# SQLite file), or ./.harness/harness.sqlite, as `just run` writes it (ADR 0092).
+# SQLite file), or ./.harness/harness.sqlite, as `just run` writes it (ADR 0099).
 # A thread's timeline: steps, tool calls, costs, approvals, stamps, unknown outcomes
 [no-cd]
 [no-exit-message]

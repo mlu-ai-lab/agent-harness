@@ -7,7 +7,7 @@ run's task carries a sentinel the scripted model echoes into its tool call and
 its answer, so "the contents are gone" is "no row of any table holds the
 sentinel" (`database_text`). `just retention` is `agents.cli.retention(argv,
 clock=fake_clock)` on HARNESS_DATABASE, with windows from HARNESS_RETENTION_DAYS
-(ADR 0092); the fake clock starts at the real time and is moved on by days.
+(ADR 0099); the fake clock starts at the real time and is moved on by days.
 """
 
 import json

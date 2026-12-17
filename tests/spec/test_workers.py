@@ -6,7 +6,7 @@ runs go on being queued, a v2 worker starts and a v1 worker drains. A run's
 code version is the one that queued it (`submit(code_version=...)`), and the
 pool's claim log says which worker, of which version, ran what. `just fork`
 runs in this process as the new code (HARNESS_CODE_VERSION=v2), with
-HARNESS_DATABASE naming the pool's database (ADR 0092).
+HARNESS_DATABASE naming the pool's database (ADR 0099).
 """
 
 import json

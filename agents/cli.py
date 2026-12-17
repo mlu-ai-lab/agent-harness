@@ -231,7 +231,7 @@ def resume(argv: Sequence[str] | None = None, *, model: ModelPort | None = None)
 
 # ---- M2b operations (S8 #51, S9 #128): one function per recipe, as `resume` ----
 # Each reads the stores at HARNESS_DATABASE (a postgresql:// URL or a SQLite file),
-# or ./.harness/harness.sqlite when it is unset, as `just run` writes them (ADR 0092).
+# or ./.harness/harness.sqlite when it is unset, as `just run` writes them (ADR 0099).
 
 
 def inspect(argv: Sequence[str] | None = None) -> int:

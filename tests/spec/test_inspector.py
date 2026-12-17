@@ -5,7 +5,7 @@ scripted model. `just inspect` and `just fork` are `agents.cli.inspect(argv)`
 and `agents.cli.fork(argv, model=...)`, run in this process from that folder:
 they read the stores at HARNESS_DATABASE, or ./.harness/harness.sqlite as the
 Harness here writes them, and `just fork` builds the agents in ./agents with the
-`@tool` functions of `--tools` modules, as `just run` does (ADR 0092).
+`@tool` functions of `--tools` modules, as `just run` does (ADR 0099).
 
 The inspector's JSON, per thread: `thread_id`, and `runs`, each with `run_id`,
 `agent`, `status`, `context`, `trace_id`, `forked_from`, `stamps` (agent path and
@@ -13,7 +13,7 @@ version stamp), `steps` (effect path, status, attempts), `tool_calls` (path,
 tool, arguments hash, ledger status), `costs` (`usage`, `lost_calls`),
 `approvals` and `questions` (who and when), and `unknown_outcomes`. A step k is
 the root agent's k-th turn, counted from 1: one model call and the batch it
-asked for (ADR 0092).
+asked for (ADR 0099).
 """
 
 import json
