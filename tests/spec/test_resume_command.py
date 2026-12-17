@@ -76,7 +76,6 @@ def script(again=False):
 def folder(tmp_path, monkeypatch):
     (tmp_path / "agents").mkdir()
     (tmp_path / "agents" / "lead.md").write_text(LEAD)
-    (tmp_path / "agents" / "asker.md").write_text(ASKER)
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
@@ -86,7 +85,7 @@ def paused(capsys, model, agent="lead"):
 
     A question appears in `requests` with its `question_id` (ADR 0091)."""
     # `just run` reports a setup error as a failed run: load the agents first.
-    Harness.from_dir(Path("agents"), model=model, home=Path("check"))
+    Harness.from_dir(Path("agents"), model=model, tools=[publish], home=Path("check"))
     code = main(
         [agent, "Publish", "--json", "--runtime", "langgraph", "--tools", HERE],
         model=model,
@@ -170,6 +169,7 @@ def test_U65_answer_a_question_with_a_choice(folder, capsys):
             ("llm:1",): final("postgres it is"),
         }
     )
+    (folder / "agents" / "asker.md").write_text(ASKER)
     thread, _run, [question] = paused(capsys, model, agent="asker")
     question_id = question.get("question_id") or question.get("approval_id")
     code, out, _ = resumed(
@@ -209,6 +209,7 @@ def test_U65_a_choice_the_question_doesnt_offer_exits_64(folder, capsys):
             ("llm:1",): final("chosen"),
         }
     )
+    (folder / "agents" / "asker.md").write_text(ASKER)
     thread, _, [question] = paused(capsys, model, agent="asker")
     question_id = question.get("question_id") or question.get("approval_id")
     code, _, _ = resumed(
