@@ -1,12 +1,15 @@
 """`just run` (D2, ADR 0065, ADR 0067): run one agent once from the shell.
 
-    just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>]
+    just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>] [--thread <id>]
 
 The agent comes from the agent files in the current folder's `agents/`
 (`Harness.from_dir`), and the run's stores live in `.harness/` beside it.
 `--tools` imports a module and collects every `@tool` function in it; give it
 once per module. An agent that names a tool no module provides fails closed,
 before any model call. `--model` replaces every agent file's model.
+`--thread` runs on that thread, continuing its last done run of the same agent
+(ADR 0095), on the langgraph runtime, which keeps threads between calls; without
+it, every call is a fresh thread.
 
 Without `--json`, stdout holds only the answer; with it, one result object
 (`result`), shaped after Claude Code's `--output-format json` where the spec's
@@ -63,8 +66,9 @@ class Options:
     ask: str
     json: bool
     tools: tuple[str, ...]
-    runtime: Literal["plain", "langgraph"]
+    runtime: Literal["plain", "langgraph"] | None  # None: langgraph with a thread
     model: str | None
+    thread: str | None = None
 
 
 app = App(
@@ -84,8 +88,9 @@ def options(
     *,
     json: Annotated[bool, Parameter(negative=())] = False,
     tools: Annotated[tuple[str, ...], Parameter(negative=())] = (),
-    runtime: Literal["plain", "langgraph"] = "plain",
+    runtime: Literal["plain", "langgraph"] | None = None,
     model: str | None = None,
+    thread: str | None = None,
 ) -> Options:
     """Run AGENT on ASK once.
 
@@ -100,11 +105,16 @@ def options(
     tools
         A module whose @tool functions the agents may use; once per module.
     runtime
-        A paused run needs langgraph: the plain runtime never pauses.
+        A paused run needs langgraph: the plain runtime never pauses. Default:
+        langgraph with --thread, plain otherwise.
     model
         The model every agent calls, replacing its file's.
+    thread
+        The thread to run on: a run continues the thread's last done run of
+        the same agent. Needs langgraph, which keeps the thread between calls.
+        Default: a fresh thread.
     """
-    return Options(agent, ask, json, tools, runtime, model)
+    return Options(agent, ask, json, tools, runtime, model, thread)
 
 
 def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -> int:
@@ -116,12 +126,22 @@ def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         return USAGE_ERROR  # Cyclopts has said why on stderr
     if given is None:  # --help
         return 0
+    if given.thread == "":
+        print("just run: --thread needs an id", file=sys.stderr)
+        return USAGE_ERROR
+    if given.thread is not None and given.runtime == "plain":
+        print(
+            "just run: --thread needs the langgraph runtime: the plain runtime"
+            " keeps nothing between calls",
+            file=sys.stderr,
+        )
+        return USAGE_ERROR
     try:
         harness = build(given, model)
     except SETUP_ERRORS as error:
         print(f"just run: {error}", file=sys.stderr)
         return EXIT["failed"]
-    thread = str(uuid4())
+    thread = given.thread or str(uuid4())
     status = asyncio.run(harness.run(given.agent, given.ask, thread=thread))
     outcome = result(status, thread)
     if given.json:
@@ -156,7 +176,7 @@ def build(given: Options, model: ModelPort | None) -> Harness:
         agents=list(files.values()),
         model=model,
         tools=list(found.values()),
-        runtime=given.runtime,
+        runtime=given.runtime or ("plain" if given.thread is None else "langgraph"),
     )
 
 
