@@ -419,6 +419,14 @@ The durable table that holds a run's steers and follow-ups until the run reads t
 A worker's short claim on a run in the lease table, renewed every few seconds. A worker that takes over an expired lease gets a higher fencing number (the thread's fence token), so every write the old holder tries fails.
 _Avoid_: lock (that is the thread lock, C6), job
 
+**Takeover**:
+A worker claiming a run whose lease expired. The claim bumps the thread's fence token, so the new holder resumes the run from its last checkpoint and every write the old holder still tries raises `StaleFence`.
+_Avoid_: failover, steal
+
+**Run request**:
+What `submit` saved for a queued start: the agent, the task, the cost cap, the run context, the code version and the run id the run will have. The worker that first claims the run starts it from its request; `answer` reads a paused run's code version from it.
+_Avoid_: job, task (that is the run's input text)
+
 **Code version**:
 The version string of the code a worker runs, from its deployment's config. A run is stamped with the code version that started it.
 _Avoid_: version stamp (that is what one agent ran on, K9)
