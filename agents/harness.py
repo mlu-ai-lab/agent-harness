@@ -293,6 +293,10 @@ class Harness:
             human=None if human is None else MeteredHuman(human),
             observers=[*observers, self._recorder],
         )
+        # From here the pool lives as long as the host, which the harness holds:
+        # a caller may keep only `harness.host`, as a worker does (S7, DB11).
+        self._closer.detach()
+        self._closer = weakref.finalize(self.host, _close_pool, self.pool)
 
     def close(self) -> None:
         """Close the harness's Postgres pool, if it has one; once is enough,
