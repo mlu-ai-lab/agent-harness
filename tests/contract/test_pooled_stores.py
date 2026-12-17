@@ -21,6 +21,7 @@ from contract.fence import Fence, StaleFence, fenced
 from contract.ledger import LedgerExtension
 from kernel.agent import Registry, make_agent
 from kernel.ports import Finished
+from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from tests.contract import test_stores as db
 from tests.support import (
@@ -31,7 +32,6 @@ from tests.support import (
     call,
     run_scope,
     spec,
-    stub_xfail,
 )
 
 POSTGRES = backends(None)[1:]
@@ -117,7 +117,6 @@ SUITES = [
 ]
 
 
-@stub_xfail("#110")
 @pytest.mark.parametrize("tmp_stores", POSTGRES, indirect=True)
 @pytest.mark.parametrize("suite", SUITES, ids=lambda s: s.__name__.split("_")[1])
 def test_DB10_db1_to_db8_pass_on_one_shared_pool(tmp_stores, pool, suite, monkeypatch):
@@ -143,10 +142,10 @@ def pooled_host(database, pool, model):
         tools=Tools(),
         database=database,
         pool=pool,
+        validator=JsonSchemaValidator(),
     )
 
 
-@stub_xfail("#110")
 @pytest.mark.parametrize("tmp_stores", POSTGRES, indirect=True)
 async def test_DB10_a_store_given_a_pool_opens_no_connection_of_its_own(
     tmp_stores, pool, monkeypatch
@@ -167,7 +166,6 @@ async def test_DB10_a_store_given_a_pool_opens_no_connection_of_its_own(
     assert pool.get_stats()["pool_max"] == 6
 
 
-@stub_xfail("#110")
 @pytest.mark.parametrize("tmp_stores", POSTGRES, indirect=True)
 def test_DB10_no_connection_returns_holding_a_lock_or_a_transaction(tmp_stores, pool):
     stores = PooledStores(database=tmp_stores.database, pool=pool)
@@ -199,7 +197,6 @@ def test_DB10_no_connection_returns_holding_a_lock_or_a_transaction(tmp_stores, 
             pool.putconn(connection)
 
 
-@stub_xfail("#110")
 @pytest.mark.parametrize("tmp_stores", POSTGRES, indirect=True)
 async def test_DB10_closing_the_pool_closes_every_connection(tmp_stores, pool):
     database = tmp_stores.database

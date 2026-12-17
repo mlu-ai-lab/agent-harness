@@ -119,8 +119,8 @@ from kernel.ports import (
 )
 from kernel.steps import report_settled
 from kernel.subagents import Tally
+from ports.postgres import Pool, one_at_a_time
 from ports.postgres import fenced_transaction as postgres_fenced
-from ports.postgres import one_at_a_time
 from runtimes.wiring import (
     AgentRuntime,
     Backend,
@@ -149,16 +149,15 @@ class LangGraphHost(HostBase, Host):
         observers: Sequence[Observer] = (),
         database: Path | str | None = None,
         credentials: CredentialResolver | None = None,
-        pool: object | None = None,  # psycopg_pool.ConnectionPool (#110, ADR 0085)
+        pool: Pool | None = None,
     ):
-        """`pool`: the server's shared Postgres pool, for every store, the thread
-        lock and the checkpointer; None opens connections from the URL."""
-        if pool is not None:
-            raise NotImplementedError("#110: LangGraphHost on a shared pool")
+        """`pool`: the server's shared Postgres pool (#110, ADR 0085), for every
+        store, the thread lock and the checkpointer; None opens connections
+        from the URL."""
         if database is None:
             raise ValueError("LangGraphHost needs a database: a SQLite file or a URL")
-        self.backend = backend = Backend(database)
-        _checkpoints(backend.database)
+        self.backend = backend = Backend(database, pool=pool)
+        _checkpoints(backend.database, pool)
         super().__init__(
             registry,
             model=model,
@@ -360,7 +359,10 @@ class LangGraphHost(HostBase, Host):
         threads = self.backend.threads
         fence = threads.acquire(thread_id)
         try:
-            with fenced(fence), _saver(self.backend.database) as saver:
+            with (
+                fenced(fence),
+                _saver(self.backend.database, self.backend.pool) as saver,
+            ):
                 yield self._graph(saver)
         finally:
             threads.release(fence)
@@ -567,7 +569,7 @@ class _SavesNow(BaseCheckpointSaver):
     this saver the row is committed before the submit returns: a finished
     task's result before its caller resumes, the input checkpoint before the
     entrypoint runs. The writes are small, and each execution has its own saver
-    on its own connection.
+    on its own connection, or on the shared pool.
     """
 
     async def aget_tuple(self, config: Any) -> CheckpointTuple | None:
@@ -623,9 +625,9 @@ class _SQLiteSaver(_SavesNow, SqliteSaver):
 
 
 class _PostgresSaver(_SavesNow, PostgresSaver):
-    """LangGraph's Postgres saver on one autocommit connection; each save is one
-    transaction, committed before `put` or `put_writes` returns, that first
-    checks the fence in force (C6).
+    """LangGraph's Postgres saver on one autocommit connection or the shared
+    pool; each save is one transaction, committed before `put` or `put_writes`
+    returns, that first checks the fence in force (C6).
 
     LangGraph runs a save as one pipeline; a pipeline can't read the token and
     decide before its writes, so a save runs as LangGraph's own fallback for a
@@ -671,21 +673,23 @@ class _Execution:
     tally: Tally = field(default_factory=Tally)
 
 
-def _checkpoints(database: Path | str) -> None:
+def _checkpoints(database: Path | str, pool: Pool | None = None) -> None:
     """Create LangGraph's checkpoint tables before the first save. On Postgres,
     one process at a time: two first opens of a schema would race to create them."""
     if isinstance(database, str):
         with (
-            one_at_a_time(database, SCHEMA_SETUP),
-            _postgres_saver(database) as saver,
+            one_at_a_time(database, SCHEMA_SETUP, pool=pool),
+            _postgres_saver(database, pool) as saver,
         ):
             saver.setup()
 
 
-def _saver(database: Path | str) -> AbstractContextManager[BaseCheckpointSaver]:
+def _saver(
+    database: Path | str, pool: Pool | None = None
+) -> AbstractContextManager[BaseCheckpointSaver]:
     """LangGraph's saver on the host's database, for one execution."""
     if isinstance(database, str):
-        return _postgres_saver(database)
+        return _postgres_saver(database, pool)
     return _sqlite_saver(database)
 
 
@@ -696,7 +700,14 @@ def _sqlite_saver(path: Path) -> Generator[BaseCheckpointSaver]:
 
 
 @contextmanager
-def _postgres_saver(url: str) -> Generator[PostgresSaver]:
+def _postgres_saver(url: str, pool: Pool | None = None) -> Generator[PostgresSaver]:
+    """On the shared pool, LangGraph's own pool mode: each call takes a pooled
+    connection and hands it back; otherwise one connection from the URL."""
+    if pool is not None:
+        # The saver asks for dict rows on each cursor it opens, so the pool's
+        # tuple-row connections serve it as they are.
+        yield _PostgresSaver(cast(Any, pool))
+        return
     with _PostgresSaver.from_conn_string(url) as saver:
         yield saver
 

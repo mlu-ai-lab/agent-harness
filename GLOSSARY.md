@@ -67,6 +67,10 @@ _Avoid_: driver, engine (that is the runtime)
 One numbered plain-SQL change to a backend's schema. `harness_migrations` records each version applied; opening any store applies the ones above it, each once, in its own transaction (ADR 0085, ADR 0102). LangGraph's checkpoint tables have their own (`checkpoint_migrations`).
 _Avoid_: schema version (the number, not the change), upgrade (that is K9's state upgrade)
 
+**Shared pool**:
+The one `psycopg_pool` connection pool a server or a Postgres `Harness` opens at startup and closes at shutdown (ADR 0085). Every Postgres store, the thread lock and LangGraph's saver take their connections from it; a store given only a URL connects per operation instead.
+_Avoid_: connection cache
+
 **Thread lock**:
 What keeps a thread to one live execution at a time: a `flock` on SQLite, a session advisory lock on Postgres. Taking it gives a fence.
 _Avoid_: lease (that is S7's timed claim on a run, M2), mutex
