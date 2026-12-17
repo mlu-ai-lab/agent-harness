@@ -131,13 +131,16 @@ class Harness:
         database: str | None = None,
         credentials: CredentialResolver = EnvCredentials(),  # noqa: B008
         mcp: Sequence[MCPServer] = (),
+        inspection: RunContext | None = None,
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
         your own extensions per agent the layer builds, by name. `database`:
         None for <home>/harness.sqlite, or a "postgresql://" URL for every store
         and the checkpointer. `credentials` resolves a run's secrets (K6); `mcp`
-        lists the MCP servers agents name (P3).
+        lists the MCP servers agents name (P3). `inspection`: a run context whose
+        credentials the build may use to list the servers that need them, for
+        explain() and the name checks; it is not kept (ADR 0080).
         """
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
@@ -226,7 +229,7 @@ class Harness:
         for agent in self.registry.agents.values():
             _check_bindings(agent.brain, self.tool_port)
 
-        self._mcp_details = self._inspect_mcp()
+        self._mcp_details = self._inspect_mcp(inspection)
         self._check_mcp_names()
         self.outbox = Outbox(outbox)
         # Every run is recorded (E2). The live ports are metered so a replay can
@@ -477,8 +480,9 @@ class Harness:
         )
         return required_capabilities((), names) | ({"approvals"} if approval else set())
 
-    def _inspect_mcp(self) -> dict[str, Any]:
-        """Read public catalogues for build-time checks and explain()."""
+    def _inspect_mcp(self, inspection: RunContext | None) -> dict[str, Any]:
+        """Read the catalogues for build-time checks and explain(): the public
+        ones, and with an inspection context those that need credentials too."""
         names = dict.fromkeys(
             name
             for agent in self.registry.agents.values()
@@ -491,11 +495,13 @@ class Harness:
             async def describe(name: str) -> tuple[str, dict]:
                 server = self._mcp.servers[name]
                 tools = {}
-                # Build has no run context. A private catalogue is fetched only
-                # by the pin step, with the credentials of the run it belongs to.
-                if not server.credentials:
+                # Without an inspection context a private catalogue is fetched
+                # only by the pin step, with the credentials of its run.
+                if inspection is not None or not server.credentials:
                     try:
-                        listing = await self._mcp.describe(name, RunContext())
+                        listing = await self._mcp.describe(
+                            name, inspection or RunContext()
+                        )
                     except ToolFailure as failure:
                         if failure.kind != "retryable":
                             raise
@@ -619,7 +625,7 @@ class _ReplayHost(PlainHost):
 
 
 class _ReplayHarness(Harness):
-    def _inspect_mcp(self) -> dict[str, Any]:
+    def _inspect_mcp(self, inspection: RunContext | None) -> dict[str, Any]:
         return {}  # replay uses only the recorded catalogues
 
 
