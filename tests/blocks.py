@@ -309,7 +309,7 @@ def mem0_offline() -> None:
     os.environ["MEM0_TELEMETRY"] = "False"
     from mem0.utils.factory import EmbedderFactory
 
-    EmbedderFactory.create = classmethod(  # ty: ignore[invalid-assignment]
+    EmbedderFactory.create = classmethod(
         lambda cls, provider, config, vector_config: HashEmbedding()
     )
 

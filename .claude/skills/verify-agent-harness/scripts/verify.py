@@ -1092,7 +1092,7 @@ def reference_journey(name):
                 "the last answer is the journey's", answer == spec["answer"], answer
             )
         if "answer_contains" in spec:
-            wanted = spec["answer_contains"]
+            wanted = str(spec["answer_contains"])
             r.check(
                 f"the last answer names {wanted!r}",
                 wanted in json.dumps(answer),

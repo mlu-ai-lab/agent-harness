@@ -142,6 +142,7 @@ def test_H2_outputs_over_the_limit_give_pinned_heads_and_tails():
         if len(text) <= 1000:
             assert piece is None, name  # under the limit nothing changes
         else:
+            assert piece is not None, name
             head, tail = piece
             assert text.startswith(head) and text.endswith(tail), name
             assert 0 < len(head) <= 200 and 0 < len(tail) <= 100, name
