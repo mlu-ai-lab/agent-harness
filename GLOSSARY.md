@@ -215,7 +215,7 @@ _Avoid_: live call (one call to a real port; a live check makes many)
 ## Run context and credentials
 
 **Run context**:
-Who a run acts for and with what: user id, tenant id, budget, credentials handle, and (empty until M2 and M3) permissions and memory scope. Saved at run start with the run id; a resume reads it back and never changes it; sub-agents inherit it.
+Who a run acts for and with what: user id, tenant id, budget, credentials handle, permissions (empty until M2) and memory scope (from the building blocks). Saved at run start with the run id; a resume reads it back and never changes it; sub-agents inherit it.
 _Avoid_: request context, session (a run context belongs to one run)
 
 **Credentials handle**:
@@ -252,7 +252,7 @@ The `invoke_agent` span of one agent or sub-agent. Its id and start time are sav
 _Avoid_: open span (no span stays open across a pause)
 
 **Trace content**:
-Prompts, model responses, tool arguments and tool results on a span. Off by default, so spans carry metadata only; on only with `OpenTelemetryObserver(content=True)`.
+Prompts, model responses, tool arguments and tool results on a span. Off by default, so spans carry metadata only; on only with `OpenTelemetryObserver(content=True)`, and redacted before export once the observer has a redactor (F6).
 _Avoid_: payload, body
 
 ## Budgets
@@ -285,6 +285,78 @@ The run context's cap for one run, in US dollars (`budget_usd`), set by the call
 
 **Cost share**:
 What one sub-agent may spend: what its parent had left when the batch started, split evenly among the batch's delegations. Unused share returns to the parent.
+
+## Building blocks
+
+**Building block**:
+A feature extension an agent author turns on in an agent file, with no code: sandbox, workspace, compaction, large outputs, memory, guardrails or ask-the-user. Done only when two reference agents use it unchanged (ADR 0068).
+_Avoid_: plugin, capability (a capability is Pydantic AI's word for its own extensions)
+
+**Reference agent**:
+One of the three agents in `examples/` (coding, recommender, chat) that prove the building blocks. Only markdown agent files, `@tool` functions and data.
+_Avoid_: demo, sample agent
+
+**Contained**:
+A tool risk level: the tool acts only inside the run's sandbox. It needs no approval, goes through the ledger like a write, and can be replayed into a fresh sandbox.
+_Avoid_: sandboxed write, safe (a contained tool still changes the sandbox)
+
+**Run sandbox**:
+The one sandbox a run's contained tools use, named from its thread and run ids, deleted when the run finishes or after its time-to-live.
+_Avoid_: container (that is Docker's word; E2B's sandboxes aren't containers)
+
+**Sandbox log**:
+A run's finished contained commands, in the order they finished. A resume that finds the run sandbox gone replays them into a fresh one.
+
+**Sandbox rebuild**:
+Creating a fresh run sandbox and replaying the sandbox log into it, with no model call repeated.
+_Avoid_: replay (that is E2's re-run of a recorded run)
+
+**Workspace copy**:
+The copy of an agent's workspace folder inside its run sandbox. The agent's file tools change only the copy.
+
+**Apply**:
+The one approved step that writes the workspace copy's changes, as a patch, to the real files, through the ledger.
+_Avoid_: sync, commit (apply writes once and never pulls changes back)
+
+**Trim**:
+A pure change to the model view that drops or shortens old content (tool results, repeated file reads, oversized messages). The transcript keeps everything.
+
+**Summary step**:
+A saved model call that summarises the run so far for the model view. A replay serves it from the recording, and a resume reuses it.
+_Avoid_: compaction (the whole feature: trims and summaries)
+
+**Run file**:
+A tool's full output, saved with its run when it is over the agent's limit, keyed by thread, run and effect path. The model sees its head, tail and path.
+_Avoid_: artifact (a later shared folder, F2)
+
+**Memory provider**:
+What stores and finds an agent's memories behind the `MemoryProvider` port. The built-in one uses Harness's stores, and its reads are pinned per run. An external one (mem0) has its reads recorded instead.
+
+**Memory scope**:
+Whose memory a run reads and writes: `user`, `tenant` or `agent`, from the run context. Tenants never mix.
+
+**Redactor**:
+A pure function that replaces secrets and personal data in a text with placeholders. It runs on tool results and on trace content.
+
+**Injection check**:
+A pure check that flags a tool result that looks like a prompt injection. It warns the model or replaces the result. Untrusted input still can't grant a tool, whatever it says.
+
+**Policy**:
+An agent author's function that returns `Allow`, `Block` or `NeedsApproval` for a tool call, in the guardrails stage, before approval.
+
+**Question**:
+What a run pauses for: a typed question to a human, answered through `Host.resume` by id. An approval is the yes/no question about one exact call; `ask_user` asks the others.
+_Avoid_: interrupt (that is how AG-UI carries a question)
+
+**Decision question**:
+A question with two or more options, each with what it gets and gives up, exactly one recommended, and optional high, medium or low scores on named qualities.
+
+**Choice**:
+The answer to a question asked with `ask_user`: an option id with an optional note, or free text. Advice for the model, never control.
+_Avoid_: decision (that is an approval's answer)
+
+**A2UI**:
+An open format for agent-built UI cards. Questions and approvals are also written to the outbox in A2UI form, so any A2UI client can show them.
 
 ## Process
 

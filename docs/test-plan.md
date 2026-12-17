@@ -39,7 +39,7 @@ tests/
 
 ## 3. Interface first
 
-Tests import the public interface agreed in each milestone's grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox) "Public interface (M1a)" (message parts, model port, prices, structured answers, version stamps, record and replay, cost cap) and "Public interface (M1b)" (Postgres stores, fencing, run context and credentials, OpenTelemetry observer, MCP, Ollama). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
+Tests import the public interface agreed in each milestone's grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox) "Public interface (M1a)" (message parts, model port, prices, structured answers, version stamps, record and replay, cost cap) "Public interface (M1b)" (Postgres stores, fencing, run context and credentials, OpenTelemetry observer, MCP, Ollama) and "Public interface (building blocks)" (the `contained` risk level, questions, sandbox, run files, memory, guardrails, the block extensions and their agent-file keys). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
 
 ## 4. Shared fixtures (adapt from `reference/prototype/step8`)
 
@@ -56,6 +56,11 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | `span_exporter` | (M1b) OpenTelemetry's in-memory span exporter behind a tracer provider, for `OpenTelemetryObserver` and Pydantic AI's model spans | — |
 | `fake_mcp_server` | (M1b) An in-process server built with the `mcp` SDK, on stdio and streamable HTTP: configurable tools, annotations and errors; can add a tool or change a schema mid-run and send `tools/list_changed`; counts calls | — |
 | `fake_credentials` | (M1b) A `CredentialResolver` that returns a sentinel secret per name and logs each lookup with its handle | — |
+| `docker_sandbox` | (Building blocks) A `DockerSandbox` on a small pinned image, deleted after the test. Skips locally with a reason when Docker is missing; CI always has Docker, so it never skips there | — |
+| `fake_sandbox` | (Building blocks) An in-memory `SandboxBackend` that keeps files and a command log per name, can be told to lose a sandbox (to test the rebuild), and counts commands | — |
+| `mem0_local` | (Building blocks) mem0 as a library with an in-memory vector store and fact extraction off, so M1 runs without a network | — |
+| `secret_sentinels` | (Building blocks) A sentinel secret and a sentinel piece of personal data, plus a helper that looks for them in every store row, span, event, recording and model view | — |
+| `long_runs` | (Building blocks) Recordings of long runs of the coding and chat reference agents, for compaction's bake-off and U52 | — |
 
 ## 5. Catalogue
 
@@ -110,6 +115,17 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | U45 | (Developer tools, #146) `just run` on `examples/counter`, with a scripted model and no network (the test calls `agents.cli.main(argv, model=...)` with its model, ADR 0067): `just run lead '<ask>' --tools <module>` prints only the answer on stdout and exits 0; with `--json` stdout is one JSON object with exactly `type` `result`, `answer`, `status` `done`, `is_error` `false`, `reason` `null`, `cost`, `run_id` and `thread_id`, and exits 0; the plain and LangGraph runtimes give the same answer; `--tools` collects every `@tool` function in the module; an agent naming a tool that no `--tools` module provides exits 1 with the tool's name on stderr and makes no model call | D2, K7 | new |
 | U46 | (Developer tools, #146) `just run` statuses and exit codes: with `--runtime langgraph` and an approval-gated tool, the run exits 2 and `--json` gives `status` `paused`, `reason` and `answer` `null`, `cost` equal to `Paused.usage.cost_usd` (U47), and `requests` with each pending request's approval id, tool name, arguments and arguments hash, plus the `run_id` and `thread_id` of the paused run; a model failure exits 1 with `status` `failed`, `is_error` `true` and `reason` `null`; an agent whose `max_cost_usd` is spent exits 3 with `status` `stopped`, `is_error` `true`, `reason` `cost` and its partial answer; an agent that reaches `max_steps` exits 3 with `status` `stopped` and `reason` `steps`, and so does a run whose run step budget is spent; a model with no price gives `cost` `null`; `--model` replaces the agent file's model; without `--json` a run with no answer prints nothing on stdout; a usage error exits with none of 0–3 and prints nothing on stdout | D2, K2, K11, C2 | new |
 | U47 | (Developer tools, #146) Spend on a paused run, on LangGraph, with a scripted model at a fixed cost per call: a parent makes one model call, then delegates to two parallel children; one finishes after two calls, the other makes one call and asks for approval. `Paused.usage` sums the parent's call, the finished child's `AgentResult.usage` and the paused child's call, tokens and `cost_usd` both. After approving, the finished run's `AgentResult.usage` equals `Paused.usage` plus the calls made after the pause, each call counted once. A run that pauses twice reports at its second pause the whole run so far, never the sum of both pauses' figures. A model with no price gives `cost_usd` `None`. Uncapped and capped runs report the same figures; nothing in the checkpoint, state or stores changes | D2, K11, K4, C2 | new |
+| U48 | (Building blocks) The `contained` risk level: a contained tool runs with no approval; an agent with a contained tool and no extensions providing `"ledger"` and `"sandbox"` fails closed at `make_agent`; a contained call goes through the ledger (a stored result is served, not re-run); the version stamp records the policy `contained`; with the default config the sandbox has no network (a command that reaches out fails); a tool that copies a file out of the sandbox is `irreversible` and pauses for approval, and a denial leaves nothing outside the sandbox | F7, K7, C1, C4, K9 | new |
+| U49 | (Building blocks) Sandbox lifecycle on `fake_sandbox`: the run's sandbox name is `sandbox_name(thread_id, run_id)` and stays the same across a pause and resume; a finished run's sandbox is deleted; a sandbox older than its `ttl_s` is deleted; no environment variable or file in the sandbox holds a value from `fake_credentials` | F7, K6 | new |
+| U50 | (Building blocks) Workspace: the folder is copied into the sandbox at run start; file tools change only the copy; a path outside the copy is refused; `apply_changes` shows the patch in its approval request and, once approved, changes the real files exactly as the patch says; a denial leaves them unchanged; an edited patch needs a new approval; a real file changed since the copy fails the apply as `permanent`, naming the file | F2, C2, C1, inv 7 | new |
+| U51 | (Building blocks) Compaction trims: with `clear_tool_results`, `deduplicate_file_reads` and `clamp_oversized_messages` on, the model view the scripted model receives is trimmed while the saved transcript is unchanged; a replay sends the same model views (no divergence); an agent without `compaction:` sends exactly the views it sent before | F4, E2 | new |
+| U52 | (Building blocks) Compaction summaries: a run that passes `threshold_tokens`, and one whose model calls `compact`, emit one summary model call each; the next model view holds the summary, the last `keep_tokens` verbatim and every user instruction verbatim; a second summary is built on the first; a replay serves each summary from the recording with `live_calls == 0`; a resume after the summary step reuses it; a failing summary call falls back to clearing old tool results and the run continues; a `ToolLoopState` v2 upgrades to v3 | F4, E2, K8 | new |
+| U53 | (Building blocks) Large outputs: a tool result over `limit_chars` reaches the model as its head, its tail and a path; `read_output` returns the middle; the file is stored once per effect path, also when the step re-runs; a replay and a resume see the same file and views; `read_output` on another run's path gets `invalid_args`; under the limit nothing changes | F5, E2 | new |
+| U54 | (Building blocks) Memory rules: a built-in read sees the memory the run started with, even after a write in the same run, across a pause and resume; a mem0 read is recorded and a replay serves it with no call to mem0; `remember` and `forget` go through the ledger, so a repeated step writes once; `memory_scope` `user`, `tenant` and `agent` keep scopes apart, two tenants never see each other's memory, and a scope whose id is missing fails closed; text recalled from memory that names a tool doesn't grant it | F3, C3, C1, K6, inv 10, inv 12 | new |
+| U55 | (Building blocks) Redaction, with `secret_sentinels` in a tool result: the model view, AG-UI events and recordings hold the redacted text, never the sentinels; the redact-result stage runs after the tool and before events, whatever order extensions are registered in; an agent without `guardrails:` is unchanged | F6, K7, inv 8 | new |
+| U56 | (Building blocks) Injection defence and policy: a tool result with a known injection string reaches the model with a warning (`warn`) or replaced (`replace`); a policy returning `Block` stops a call before any approval is asked; `NeedsApproval` pauses it; with two policies the most restrictive wins in either order | F6, K7, inv 12 | new |
+| U57 | (Building blocks) Questions: a decision question and an approval in one batch, and a question from a parallel sub-agent, come out as one pause; `Host.resume` answers them by id in one call; a `Choice` reaches the model as the `ask_user` result; a free-text question takes a `Choice` with text; a malformed question (one option, two recommended, a score for an unnamed quality) gets `invalid_args` naming the rule; an answer after `expires_at` is stale and asked again; answers are saved in the approval store and a replay serves them with no pause | F9, C2, K3, E2 | new |
+| U58 | (Building blocks) A2UI: each question and approval in a pause is also written to the outbox as an A2UI message, once per key, across a resume; the message names the question's options, the recommended one and the scores; the text renderer prints options, gains, costs, the recommended and current marks, and the score table in quality order | F9, C5 | new |
 | A1 | Full investigation scenario on the plain runtime: correct answer, one side effect, valid AG-UI stream | K2, K4, A1, C5 | prototype |
 
 ### Crash scenarios: `tests/crash/` (M0 on SQLite; from M1b on SQLite and Postgres)
@@ -129,6 +145,12 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | X11 (Developer tools, #146) | U47's run that pauses twice, with a cost cap: after the first approval, killed right after the model serves the paused child's next call, then resumed until it pauses again (the finished child is done before the first pause, so no other call is in flight) | `Paused.usage` includes the lost call's charge (ADR 0062) and equals the spend of the uninterrupted run plus that charge; after approving, the finished run's `AgentResult.usage` equals `Paused.usage` plus the calls after the pause | D2, K11 |
 | X7 (M2) | Kill a worker mid-run while a second worker is idle | The second worker takes the run after the lease expires and finishes it; same result as X0; nothing finished re-runs; no thread is ever held by two workers; spans from both workers share one trace id | S7, R1 |
 | X8 (M1b) | Run X1 and X3 with the OpenTelemetry adapter and an in-memory exporter, on both backends | Replayed completed steps emit no spans; the in-flight step emits a second span with `harness.attempt` = 2; every span of the run, before and after the kill, shares one trace id and has the right parent; a pause for approval leaves no open span | P4 |
+| X12 (Building blocks) | A run with sandbox commands, killed during its third contained command; the sandbox is left running | Resume reattaches to the same sandbox by name; the first two commands don't run again; the killed command returns `unknown_outcome`; no model call ran twice | F7, C1 |
+| X13 (Building blocks) | As X12, but the sandbox is deleted while the process is down | Resume creates a fresh sandbox, replays the two finished commands into it in finish order, and the run finishes with X12's answer; no model call ran twice | F7 |
+| X14 (Building blocks) | Right after `apply_changes` wrote the real files, before its result was saved | The real files hold the patch once; resume returns the stored result without applying again | F2, C1 |
+| X15 (Building blocks) | Right after the summary model call returned, before its result was saved; and again right after it was saved | The first: only the summary call repeats. The second: no summary call repeats, and the next model view holds the saved summary | F4, R1 |
+| X16 (Building blocks) | Right after a `remember` committed in the provider (built-in and mem0) | One memory entry, under the same idempotency key; the run finishes with the uninterrupted answer | F3, C1 |
+| X17 (Building blocks) | While a question and an approval wait; and right after their answers were saved, before the run continued | Neither kill asks again; the answers apply once and the run finishes with the uninterrupted answer | F9, C2 |
 | X10 (M1b) | A run capped with `max_cost_usd`, a parent and two parallel sub-agents, on a scripted model with a fixed cost per call, killed during model calls three times, then resumed to the end | The calls the scripted model served (counted across processes) cost at most the cap plus one call per running agent; the run ends `stopped` with error `cost budget spent` or `done` under the cap; `just formal`'s `cost-cap` check reports no expected break | K11, #83 |
 
 ### Contract suites: `tests/contract/`
@@ -155,7 +177,14 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | RR1 | Run record (spec E1): schema round-trips; outcome equals the ledger's committed side effects; version stamp present | run record export | M3 |
 | O1 | Observers: callbacks arrive in order with effect paths; after a kill mid-step, the re-run's `EffectContext.attempt` is 2 (`RecordingObserver`, M0); an observer or exporter that raises doesn't change the result, retries or checkpoints; a human wait produces `approval.requested` and `approval.resolved` sharing the approval id; the OpenTelemetry adapter's spans carry the GenAI and `harness.*` attributes, and model spans carry them via the span processor (M1b) | test observer, OpenTelemetry adapter | M0 / M1b |
 | O2 | Tracing content: with defaults, no exported span attribute or event carries the prompt, a model response, a tool argument or a tool result (sentinel strings checked over every span); with `content=True` they appear | OpenTelemetry adapter | M1b |
-| M1 | Memory provider: write then read; no duplicate after replay; tenant isolation; delete deletes | built-in and every external provider | M3 |
+| M1 | Memory provider: write then read; no duplicate after replay; tenant isolation; delete deletes | built-in (SQLite and Postgres) and mem0 (`mem0_local`) | Building blocks |
+| SB1 | Sandbox backends: create a named sandbox, run a command, write and read a file, attach to it by name from a new backend object, `SandboxGone` after delete, delete twice without error, no network by default | `DockerSandbox` (`docker_sandbox`), `E2BSandbox` (skipped while `E2B_API_KEY` is unset) | Building blocks |
+| H1 | Harness trims: fixed message lists give pinned model views for each trim, so a Harness upgrade that changes a trim fails the test | `ports/harness.py` trims | Building blocks |
+| H2 | Harness output limits: fixed outputs give pinned heads, tails and stored files | `ports/harness.py` limits | Building blocks |
+| H3 | Harness detectors and defender: fixed texts (secrets, personal data, Australian numbers, known injections, clean text) give pinned redactions and verdicts | `ports/harness.py` redactor and injection check | Building blocks |
+| H4 | Harness file system: the file tools' results on a fixed folder, and the paths refused by the path patterns, equal pinned JSON files | `ports/harness.py` file system | Building blocks |
+| O3 | Trace redaction: with `content=True` and a redactor, no exported span attribute or event carries a sentinel from `secret_sentinels`; with no redactor they appear | OpenTelemetry adapter | Building blocks |
+| UI1 | A2UI: the messages `to_a2ui` builds for fixed questions and approvals validate against `a2ui-agent-sdk`'s schema and equal pinned JSON files | `ports/a2ui.py` | Building blocks |
 
 ### Architecture: `tests/arch/`
 
@@ -166,6 +195,7 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | G3 | Nothing imports `reference/` | AGENTS.md |
 | G4 | Only `runtimes/langgraph.py` calls LangGraph `invoke`/`stream` (sync or async), and every call passes `durability="sync"` | R1 |
 | G5 | (Developer tools, #145) Layer rule: `lint-imports`, as `just check` runs it, passes on the tree; the contract in `pyproject.toml` covers exactly `kernel`, `contract`, `features`, `ports`, `runtimes` and `agents`, in the order `kernel` ← `contract` ← {`features`, `ports`} ← `runtimes` ← `agents` with `features` and `ports` independent; on a temporary copy of the tree, a module under `ports/` that imports `agents`, or one under `features/` that imports `ports`, makes it fail | D1, inv 1 |
+| G6 | (Building blocks) Each `examples/<agent>/` folder of a reference agent holds only markdown agent files, `@tool` modules and data; a tool module imports `agents.tools`, the standard library and the libraries its tools call, never `kernel`, `contract`, `features`, `ports` or `runtimes` | B1–B3, ADR 0068 |
 
 ### Live: `tests/live/` (from M1a; nightly in CI from M1b)
 
@@ -173,6 +203,19 @@ Tests import the public interface agreed in each milestone's grilling session: `
 |---|---|
 | L1 | One real call per configured provider through `PydanticAIModel`: text, a tool call, `Usage` with a cost, and a thinking round trip (the signed thinking part sent back on the next call is accepted). Providers: Claude on Vertex AI (Google Application Default Credentials, no key file), and Gemini, Claude and GPT on API keys, each skipped while its key is unset (ADR 0064): `just live` on Mi's machine, and nightly in CI from M1b (CI1). The same run then replays from its recording with zero live calls (M1a done) |
 | L2 | (M1b) Ollama, built by config only (#54): through `PydanticAIModel("ollama:<model>")` against a local Ollama with a small, pinned tool-calling model: text, a tool call, `Usage` with tokens and `cost_usd` `None`; the run replays from its recording with zero live calls |
+| L3 | (Building blocks) The coding reference agent on a real model makes a toy project's failing test pass, in a fresh copy; skipped while no provider key is set |
+| L4 | (Building blocks) The recommender reference agent on a real model recommends only real items new to a fixed user, and answers one fixed question about the synthetic data correctly; skipped while no provider key is set |
+| L5 | (Building blocks) The chat reference agent on a real model uses a fact from turn 1 correctly in turn 3 of one thread; skipped while no provider key is set |
+
+### Verify journeys (building blocks)
+
+Each reference agent gets a journey in the verify-agent-harness skill, driven with a scripted model in fresh processes, with a kill and resume. Each block ticket extends the journeys of the agents it switches over.
+
+| ID | Journey |
+|---|---|
+| J1 | `coding`: the coding reference agent fixes its toy project |
+| J2 | `recommender`: the recommender reference agent recommends for a fixed user and answers a data question |
+| J3 | `chat`: three turns on one thread, with a kill between turns |
 
 ### CI checks (M1b)
 
@@ -220,6 +263,23 @@ These tickets follow M1b and have no T0: each writes its listed tests first, in 
 | #146 `just run` (D2), with the spend on a paused run | U45, U46, U47, X11 |
 | #148 Architecture page (D4) | none: a docs change; archify's Code Analysis runs once by hand, and its findings become issues |
 
+### Building blocks owning areas
+
+Each building-blocks test ID belongs to exactly one ticket; T0 (#155) comes first and blocks them all. The reference agents (#157–#159) come before the blocks, and each block switches two of them over (ADR 0068). #156 adds no test ID; P1, P2, P5, P6 and the crash suite stay green through it.
+
+| Ticket | Test IDs |
+|---|---|
+| #157 Coding reference agent (B1) | G6, L3, J1 |
+| #158 Recommender reference agent (B2) | L4, J2 |
+| #159 Chat reference agent (B3) | L5, J3 |
+| #160 Sandbox (F7, arena) | U48, U49, X12, X13, SB1 |
+| #161 Workspace (F2) | U50, X14, H4 |
+| #162 Compaction (F4, arena) | U51, U52, X15, H1 |
+| #163 Large outputs (F5) | U53, H2 |
+| #164 Memory (F3, arena) | U54, X16, M1 |
+| #165 Guardrails (F6) | U55, U56, O3, H3 |
+| #132 Ask the user (F9, arena) | U57, U58, X17, UI1 |
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
@@ -227,10 +287,10 @@ For every guarantee, ask how each of these could break it, and add an outer test
 | Adversary | Ask | Existing tests |
 |---|---|---|
 | A wrong or malicious model output | Can it call a tool it wasn't given, pass bad arguments, or request a hidden host tool? | U14, U9 |
-| A crash at the worst moment | What if the process dies mid-step, after an external commit, after events were sent? | X1, X3, X4, X6, X10 |
+| A crash at the worst moment | What if the process dies mid-step, after an external commit, after events were sent? | X1, X3, X4, X6, X10, X12–X17 |
 | A second run or replay | Can anything from one run (approval, ledger entry, memory) leak into another? | X5, U7 |
 | A stale or mismatched human decision | Can an approval for other arguments, another run or an expired time authorise this call? | X2, X5, U6 |
-| Untrusted content | Can a skill, memory entry, tool result or MCP annotation grant a tool or override a trusted source? | U11, U14, U43 |
+| Untrusted content | Can a skill, memory entry, tool result or MCP annotation grant a tool or override a trusted source? | U11, U14, U43, U54, U56 |
 | A missing safeguard | What if an extension the agent needs isn't loaded? | U16 |
 | Ordering and concurrency | Does any result depend on which parallel step finished first? | U1 (property-based), X0 |
 | Something changing mid-run | What if a skill, prompt, model, tool, MCP tool list or config changes while a run is paused? | X5, U12, U36, U44 |
@@ -238,7 +298,8 @@ For every guarantee, ask how each of these could break it, and add an outer test
 | Watchers that act | Can tracing or eval code change what the agent does, or break a run when it fails? | O1, X8 |
 | A dead worker | What if the process running a run dies and nobody restarts it by hand? | X7 |
 | A stale executor | What if a process that lost its thread's lock keeps running and writing? | DB8 |
-| A leaked secret | Can a credential reach run state, a store, a recording, a trace, an event or the model? | U42, O2 |
+| A leaked secret | Can a credential reach run state, a store, a recording, a trace, an event or the model? | U42, O2, U49, U55, O3 |
+| An escape from the sandbox | Can a sandbox command reach the network, a real file or a secret without the ledger and an approval? | U48, U49, U50 |
 
 ## 6. Tickets
 
@@ -250,13 +311,14 @@ For every guarantee, ask how each of these could break it, and add an outer test
 ## 7. Tests scheduled after M0
 
 - **Mutation testing** on `kernel/` and `contract/` after M0 (e.g. `mutmut`), to check the tests actually catch broken logic.
-- **New crash scenarios** for each new guarantee (memory writes in M3, cancellation in M2).
+- **New crash scenarios** for each new guarantee (cancellation in M2; the building blocks' are X12–X17).
 - **Standing check on the 'own the loop' decision:** re-run `reference/spikes/pydantic_ai_trunk` on major Pydantic AI releases (Temporal and DBOS). It is reference code, not part of CI.
 - **M1a:** in the catalogue above (U22, U35–U40, P1, P2, P5, P6, L1).
 - **M1b:** in the catalogue above (U41–U44, DB1–DB8, X8, X10, P3, P4, O1's M1b part, O2, L2, CI1), plus R2 and the crash catalogue on Postgres.
 - **Developer tools** (after M1b): in the catalogue above (G5, U45–U47, X11). `just resume` (D3, #147) gets its tests in its grilling.
+- **Building blocks:** in the catalogue above (U48–U58, X12–X17, SB1, M1, H1–H4, O3, UI1, G6, L3–L5, J1–J3).
 - **M2 server:** a client reconnecting with `Last-Event-ID` receives every later event exactly once (S1); a cancel or timeout during tool calls leaves no open call in the transcript (K10); start, approve, cancel, send new input and resume a run over HTTP (S1, S2, K10); cancelling during an irreversible call gives `unknown_outcome`; one tenant never sees another's runs (S3); per-user tokens never appear in the model context (S4); a schedule starts a run (S5); feedback attaches to a run id (E4).
-- **M3 features** (F2–F10, A4, P7): their tests are added to this catalogue in the M3 grilling session, before its T0. The same applies to any Later component when it is scheduled.
+- **M3 features** (F8's per-period budgets, F10, A4, P7): their tests are added to this catalogue in the M3 grilling session, before its T0. The same applies to any Later component when it is scheduled.
 - **Eval building blocks** get tests in their milestone:
   - E2 (M1a): U37 and U38. E2 (M3): replay from step k re-runs only steps after k; a production run promoted to an eval case replays in E3.
   - E3 (M3): an eval trial never reaches a real side-effect tool; two trials of one case share no state; pass@k and pass^k computed correctly on a fixed set of outcomes.
