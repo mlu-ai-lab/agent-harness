@@ -41,6 +41,7 @@ dev = [
     # M2a T0 (#174): the server tests' client, and fake_oidc's token signing.
     "httpx==0.28.1",
     "pyjwt[crypto]==2.15.1",
+    "uvicorn==0.56.0",  # tests/server_app.py: the server in its own process (J4)
     "mem0ai==2.2.1",
     "a2ui-agent-sdk==0.14.1",
 ]
