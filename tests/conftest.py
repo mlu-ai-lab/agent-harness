@@ -38,6 +38,7 @@ from tests.support import (
     stores,
     write_skill,
 )
+from tests.workers import FakeClock, WorkerPool
 
 # mem0 reads these once, when it is first imported (mem0_local): no telemetry,
 # and its own files in a temp folder rather than ~/.mem0.
@@ -198,13 +199,21 @@ async def api_client(tmp_path, tmp_stores, fake_oidc):
     backend: `await api_client(files, model, auth="oidc" | "header", scores=...,
     harness=..., **harness_options)` returns an `API` (tests/server.py) whose
     `client(user, tenant)` is an HTTPX client authenticated as that user.
+    `webhooks` (M2b) are the senders `POST /webhooks/{source}` accepts.
 
     With auth "oidc" the app verifies `fake_oidc`'s tokens and the database's API
     keys; with "header" it trusts the test headers (`HeaderAuth`)."""
     made = []
 
     async def make(
-        files=None, model=None, *, harness=None, auth="oidc", scores=None, **options
+        files=None,
+        model=None,
+        *,
+        harness=None,
+        auth="oidc",
+        scores=None,
+        webhooks=None,
+        **options,
     ):
         from server.app import create_app
 
@@ -220,7 +229,7 @@ async def api_client(tmp_path, tmp_stores, fake_oidc):
             api = API(harness, None, fake_oidc, keys=keys)
         else:
             checker, api = HeaderAuth(), API(harness, None, None)
-        api.app = create_app(harness, auth=checker, scores=scores)
+        api.app = create_app(harness, auth=checker, scores=scores, webhooks=webhooks)
         lifespan = api.app.router.lifespan_context(api.app)
         await lifespan.__aenter__()
         made.append((api, lifespan))
@@ -245,3 +254,22 @@ def previous_schema(tmp_path, tmp_stores):
     if tmp_stores.backend == "postgres":
         return load_previous("postgres", tmp_stores.database)
     return load_previous("sqlite", tmp_path / "previous.sqlite")
+
+
+@pytest.fixture
+def fake_clock(tmp_path):
+    """(M2b) A clock in a file that the lease table, the workers and the retention
+    job read: `fake_clock()`, `.advance(seconds)`, `.days(n)`. Starts at the real
+    time."""
+    return FakeClock(tmp_path / "pool" / "clock")
+
+
+@pytest.fixture
+def worker_pool(tmp_path, fake_clock):
+    """(M2b) Worker processes on a fresh Postgres schema, each with a code version,
+    reading `fake_clock`: `.start(name, ...)`, `.kill`, `.freeze`, `.thaw`,
+    `.claims()`, `.submit`, `.answer`. Skips without TEST_DATABASE_URL."""
+    with postgres_schema() as url:
+        pool = WorkerPool(tmp_path / "pool", url, fake_clock)
+        yield pool
+        pool.close()

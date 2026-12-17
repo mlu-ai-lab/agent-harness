@@ -34,6 +34,7 @@ from contract.sqlite import (
     SQLiteOutboxStore,
     SQLitePinStore,
     SQLiteRecordingStore,
+    SQLiteRetentionStore,
     SQLiteRunFiles,
     SQLiteSandboxLog,
     SQLiteSegmentStore,
@@ -60,6 +61,7 @@ from ports.postgres import (
     PostgresOutboxStore,
     PostgresPinStore,
     PostgresRecordingStore,
+    PostgresRetentionStore,
     PostgresRunFiles,
     PostgresSandboxLog,
     PostgresSegmentStore,
@@ -142,6 +144,10 @@ class Backend:
     def sandboxes(self):
         """The sandbox log and index (F7)."""
         return self._open(SQLiteSandboxLog, PostgresSandboxLog)
+
+    @cached_property
+    def retention(self):
+        return self._open(SQLiteRetentionStore, PostgresRetentionStore)
 
 
 class MemoryStamps(StampLog):
