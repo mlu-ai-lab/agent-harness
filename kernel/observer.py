@@ -7,14 +7,19 @@ callback raises. Effect callbacks fire inside the effect's durable step, after
 the step counts its attempt (ADR 0009), so a replayed finished step fires
 nothing and a step re-entered after a crash reports its next attempt.
 
-Two optional protocols sit beside `Observer`, for observers that need more than
+Optional protocols sit beside `Observer`, for observers that need more than
 `RunInfo` and `EffectContext` carry: `RunInputs` (what a run was started with,
-ADR 0044) and `AgentSpans` (each agent's place in its run's trace, ADR 0061).
+ADR 0044), `AgentSpans` (each agent's place in its run's trace, ADR 0061), and
+`RunErrors`, `HumanWaits` and `EffectScopes` (a run that raised, when a human
+wait's moments happened, and a context around a port call; ADR 0079).
 """
 
 import copy
 import logging
-from collections.abc import Sequence
+import time
+from collections.abc import Generator, Sequence
+from contextlib import AbstractContextManager, ExitStack, contextmanager
+from types import TracebackType
 from typing import Annotated, Protocol, runtime_checkable
 
 from pydantic import AfterValidator, BaseModel, Field
@@ -131,7 +136,64 @@ class AgentSpans(Protocol):
         raise NotImplementedError
 
 
-class Observers(Observer, RunInputs, AgentSpans):
+@runtime_checkable
+class RunErrors(Protocol):
+    """Optional beside `Observer`: a run that raised instead of finishing (K2).
+
+    Hosts call it once when a run ends by raising after `run_started`, with the
+    exception's type name and message, before the exception reaches their
+    caller; `run_finished` isn't called. A segment that may still be resumed
+    (a kill, a lost fence) isn't a raised run, and neither is cancellation.
+    """
+
+    def run_raised(self, run: RunInfo, error_type: str, message: str) -> None:
+        raise NotImplementedError
+
+
+@runtime_checkable
+class HumanWaits(Protocol):
+    """Optional beside `Observer`: when each moment of a human wait happened.
+
+    `human_asked` comes once per question, the first time it is asked, with the
+    time the host stamped it; a question asked again (a later pause, a later
+    round) doesn't repeat it. `human_answered` comes right after
+    `human_resolved`, with the time the answer arrived (saved with it by a host
+    that pauses). Times are seconds since the epoch, as `time.time()` counts.
+    """
+
+    def human_asked(
+        self, ctx: EffectContext, request: ApprovalRequest, at: float
+    ) -> None:
+        raise NotImplementedError
+
+    def human_answered(
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest,
+        decision: Decision,
+        at: float,
+    ) -> None:
+        raise NotImplementedError
+
+
+@runtime_checkable
+class EffectScopes(Protocol):
+    """Optional beside `Observer`: a context around a model or tool call.
+
+    The step enters it right after `effect_started`, around the port call, and
+    leaves it however the call ends, raised or cancelled included, before
+    `effect_finished`. `Observers` nests every observer's scope, so they are
+    left in the reverse order they were entered. A tracer makes its span
+    current here, so what the call starts nests under it.
+    """
+
+    def effect_scope(
+        self, ctx: EffectContext, effect: Effect
+    ) -> AbstractContextManager[object]:
+        raise NotImplementedError
+
+
+class Observers(Observer, RunInputs, AgentSpans, RunErrors, HumanWaits, EffectScopes):
     """Every observer behind one call: copies in, nothing out, errors dropped."""
 
     def __init__(self, observers: Sequence[Observer] = ()):
@@ -169,6 +231,41 @@ class Observers(Observer, RunInputs, AgentSpans):
     def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
         self._each("run_finished", run, outcome)
 
+    def run_raised(self, run: RunInfo, error_type: str, message: str) -> None:
+        for observer in self.observers:
+            if isinstance(observer, RunErrors):
+                _call(observer, "run_raised", (run, error_type, message))
+
+    def human_asked(
+        self, ctx: EffectContext, request: ApprovalRequest, at: float | None = None
+    ) -> None:
+        """`at` is when the host stamped the question; now if it can't tell."""
+        args = (ctx, request, time.time() if at is None else at)
+        for observer in self.observers:
+            if isinstance(observer, HumanWaits):
+                _call(observer, "human_asked", args)
+
+    def human_answered(
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest,
+        decision: Decision,
+        at: float | None = None,
+    ) -> None:
+        """`at` is when the answer arrived; now if the host can't tell."""
+        args = (ctx, request, decision, time.time() if at is None else at)
+        for observer in self.observers:
+            if isinstance(observer, HumanWaits):
+                _call(observer, "human_answered", args)
+
+    @contextmanager
+    def effect_scope(self, ctx: EffectContext, effect: Effect) -> Generator[None]:
+        with ExitStack() as stack:
+            for observer in self.observers:
+                if isinstance(observer, EffectScopes):
+                    stack.enter_context(_Scope(observer, ctx, effect))
+            yield
+
     def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None:
         self._each("human_requested", ctx, request)
 
@@ -176,6 +273,42 @@ class Observers(Observer, RunInputs, AgentSpans):
         self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
     ) -> None:
         self._each("human_resolved", ctx, request, decision)
+
+
+class _Scope:
+    """One observer's `effect_scope`, guarded like a callback: an error entering
+    or leaving it is logged, and it never swallows the call's exception."""
+
+    def __init__(self, observer: EffectScopes, ctx: EffectContext, effect: Effect):
+        self.observer, self.args = observer, (ctx, effect)
+        self.scope: AbstractContextManager[object] | None = None
+
+    def __enter__(self) -> None:
+        try:
+            scope = self.observer.effect_scope(*copy.deepcopy(self.args))
+            scope.__enter__()
+            self.scope = scope
+        except Exception:
+            _log.warning(
+                "observer %r failed in effect_scope", self.observer, exc_info=True
+            )
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool:
+        if self.scope is not None:
+            try:
+                self.scope.__exit__(kind, error, traceback)
+            except Exception:
+                _log.warning(
+                    "observer %r failed leaving effect_scope",
+                    self.observer,
+                    exc_info=True,
+                )
+        return False
 
 
 def _call(observer: object, callback: str, args: tuple[object, ...]) -> None:
