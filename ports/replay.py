@@ -8,7 +8,7 @@ A replayed request whose hash differs from the recording's, or that has no
 recording, raises `Diverged` with its path. `Diverged` is control flow, not an
 error: it passes every `except Exception` on its way (the tool boundary turns
 exceptions into tool errors), so the replay stops at the effect, before any port
-below it could run. `RecordedHuman` settles each ask as the recorded run did.
+below it could run. `RecordedDesk` settles each ask as the recorded run did.
 `live_calls` counts the calls that reach a live port while a replay runs;
 `MeteredModel`, `MeteredTools` and `MeteredHuman` are the live ports' counters.
 """
@@ -20,6 +20,7 @@ from contextvars import ContextVar
 
 from pydantic import BaseModel, JsonValue
 
+from contract.approvals import ApprovalDesk
 from contract.pinning import Pinner, PinStore, SkillCatalogue
 from contract.recording import (
     RecordedDecision,
@@ -192,6 +193,7 @@ class Recorder(Observer, RunInputs):
                 decision=None
                 if result.error_kind is not None
                 else Decision.model_validate(result.value),
+                stale=result.error if result.error_kind is not None else None,
             )
         )
 
@@ -259,35 +261,40 @@ class ReplayTools(ToolPort):
         return result.value
 
 
-class RecordedHuman(HumanPort):
-    """Settles each ask as the recorded run did, found by its scope and approval id.
+class RecordedDesk(ApprovalDesk):
+    """The replay's ask step: each ask settles with the result the recorded run's
+    did, found by its scope and approval id, and no human is asked (ADR 0080).
 
-    A recorded denial is denied again with the same approver and message. A
-    recorded stale ask gets an answer for other arguments, so it goes stale
-    again and the kernel asks again under the next id, as it did on the run. An
-    ask with no recording, or for other arguments, is a divergence at the gated
-    call.
+    A recorded decision answers it again, a denial with the same approver and
+    message. A recorded stale ask goes stale with the same error, so the kernel
+    asks a gated call again under the next id, and a brain that asked the
+    question itself folds the text it folded on the run. An ask with no
+    recording, or for other arguments, is a divergence at its path.
     """
 
     def __init__(self, decisions: Sequence[RecordedDecision]):
+        super().__init__(None)
         self.asks = {(d.path, d.approval_id): d for d in decisions}
 
-    async def ask(self, requests: list[ApprovalRequest]) -> dict[str, Decision]:
-        answers = {}
-        for request in requests:
-            path = request.scope.path
-            recorded = self.asks.get((path, request.approval_id))
-            if recorded is None:
-                raise _diverged(path, f"no recorded answer to {request.approval_id}")
-            if recorded.args_hash != request.args_hash:
-                raise _diverged(path, "the question was recorded for other arguments")
-            answers[request.approval_id] = recorded.decision or Decision(
-                approved=False,
-                args_hash=f"stale:{request.args_hash}",  # never the request's own
-                approver="replay",
-                message="stale in the recorded run",
-            )
-        return answers
+    def settle(
+        self, effect: AskHuman, answer: object | None, now: float
+    ) -> EffectResult:
+        request = effect.request
+        path = request.scope.path
+        recorded = self.asks.get((path, request.approval_id))
+        if recorded is None:
+            raise _diverged(path, f"no recorded answer to {request.approval_id}")
+        if recorded.args_hash != request.args_hash:
+            raise _diverged(path, "the question was recorded for other arguments")
+        if recorded.decision is not None:
+            value = recorded.decision.model_dump(mode="json")
+            return EffectResult(effect_id=effect.effect_id, value=value)
+        return EffectResult(
+            effect_id=effect.effect_id,
+            error_kind="retryable",
+            # A stale ask recorded before its error was kept (ADR 0044).
+            error=recorded.stale or "Stale: the decision was for other arguments",
+        )
 
 
 class RecordedPins(Pinner):

@@ -189,6 +189,10 @@ class HostBase:
             events=self.events,
         )
 
+    def _desk(self, agent: Agent) -> ApprovalDesk:
+        """The C2 rules `agent`'s ask step settles its questions by."""
+        return ApprovalDesk.of(agent.extensions, agent.tools)
+
     async def stamps(self, thread_id: str) -> dict[tuple[str, ...], list[VersionStamp]]:
         """The version stamps the thread's latest run recorded, by agent path,
         oldest first: one per agent, two after an accepted version change (K9)."""
@@ -346,4 +350,4 @@ class AgentRuntime:
             credentials=host.credentials,
             mcp_servers=agent.mcp_servers,
         )
-        self.desk = ApprovalDesk.of(agent.extensions, agent.tools)
+        self.desk = host._desk(agent)
