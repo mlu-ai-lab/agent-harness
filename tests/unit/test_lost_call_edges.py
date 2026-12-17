@@ -19,6 +19,7 @@ from contract.sqlite import SQLiteLedgerStore, SQLiteRecordingStore
 from kernel.agent import Registry, make_agent
 from kernel.charges import ChargedResult, MeteredCall
 from kernel.effects import AgentResult, ToolSpec, Usage
+from kernel.events import Events
 from kernel.ids import RunScope
 from kernel.ports import ModelRequest
 from kernel.steps import ModelStep
@@ -30,6 +31,7 @@ from runtimes.plain import PlainHost
 from tests.function_model import NAME, counter_model
 from tests.support import (
     PRICE,
+    MemorySink,
     ScriptBrain,
     ScriptedModel,
     response,
@@ -180,6 +182,65 @@ def test_a_step_rerun_after_its_answer_was_kept_folds_it_uncalled(tmp_path):
     assert result.usage.cost_usd == 2 * PRICE
     log = (tmp_path / "executions.log").read_text().splitlines()
     assert log == ["llm /llm:0", "tool record", "llm /llm:2", "tool record"]
+
+
+# #171: with budget left, a step that kept its answer folds it uncalled too.
+
+
+@pytest.mark.crash
+def test_with_budget_left_a_kept_answer_is_folded_without_a_call(tmp_path):
+    killed = run_module(
+        DRIVER, tmp_path, "start", "0.05", "sink", crash="after_emit:/llm:2"
+    )
+    assert killed is None
+    resumed = run_module(DRIVER, tmp_path, "resume", "0.05", "sink")
+    result = AgentResult.model_validate(resumed["result"])
+    # llm:2 kept its answer before the kill: the step folds it without calling
+    # the model again, and the one call it made is its answer's, not a lost one.
+    assert result.status == "done"
+    assert result.usage.cost_usd == 3 * PRICE
+    log = (tmp_path / "executions.log").read_text().splitlines()
+    assert log == [
+        "llm /llm:0",
+        "tool record",
+        "llm /llm:2",
+        "tool record",
+        "llm /llm:4",
+        "tool record",
+    ]
+
+
+@pytest.mark.crash
+def test_a_kept_answer_keeps_the_charge_for_the_calls_lost_before_it(tmp_path):
+    lost = run_module(
+        DRIVER, tmp_path, "start", "0.05", "sink", crash="after_llm:/llm:2"
+    )
+    assert lost is None
+    # The second run charges the call the first lost, calls, keeps its answer
+    # with that charge, and is killed before the step is saved.
+    kept = run_module(
+        DRIVER, tmp_path, "resume", "0.05", "sink", crash="after_emit:/llm:2"
+    )
+    assert kept is None
+    resumed = run_module(DRIVER, tmp_path, "resume", "0.05", "sink")
+    result = AgentResult.model_validate(resumed["result"])
+    assert result.status == "done"
+    assert result.usage.cost_usd == 4 * PRICE  # three answers and one lost call
+    log = (tmp_path / "executions.log").read_text().splitlines()
+    assert log.count("llm /llm:2") == 2
+
+
+async def test_a_step_that_kept_its_answer_does_not_call_the_model():
+    answer = response("kept")
+
+    async def saved(scope, first):
+        return answer.model_dump(mode="json")
+
+    model = bounded("0.01")
+    step = ModelStep(model, [], events=Events(MemorySink(), keep=saved), mark=Marks(1))
+    result = await step.run(metered("0.10", basis="0.01"), SCOPE, 2)
+    assert model.requests == []
+    assert result == answer  # its earlier lost calls were saved with it
 
 
 # #127: a run recorded without an AttemptStore replays with its charge.
