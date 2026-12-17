@@ -130,7 +130,8 @@ class Recorder(Observer, RunInputs):
                     run_id=run.run_id,
                     agent=run.agent,
                     task=task,
-                    max_cost_usd=_tighter(max_cost_usd, run.context.budget_usd),
+                    max_cost_usd=max_cost_usd,
+                    context=run.context,
                 )
             )
 
@@ -383,9 +384,3 @@ class MeteredHuman(HumanPort):
     async def ask(self, requests: list[ApprovalRequest]) -> dict[str, Decision]:
         _tick()
         return await self.human.ask(requests)
-
-
-def _tighter(max_cost_usd: float | None, budget_usd: float | None) -> float | None:
-    """The run's cap and its context's budget as one cap, so a replay, which runs
-    with no context, stops where either stopped the run (K11, ADR 0055)."""
-    return min((c for c in (max_cost_usd, budget_usd) if c is not None), default=None)

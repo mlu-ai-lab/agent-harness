@@ -14,6 +14,7 @@ from pydantic import JsonValue
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
 from contract.runs import Stamped, typed
+from kernel.context import RunContext
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
@@ -69,20 +70,23 @@ def recording(run_id: str, row: Sequence[Any]) -> Recording:
 
 
 def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
-    """A (thread id, agent, task, cost cap) row."""
-    thread_id, agent, task, max_cost_usd = row
+    """A (thread id, agent, task, cost cap, context JSON or NULL) row."""
+    thread_id, agent, task, max_cost_usd, context = row
     return RecordedRun(
         thread_id=thread_id,
         run_id=run_id,
         agent=agent,
         task=task,
         max_cost_usd=max_cost_usd,
+        context=RunContext()
+        if context is None
+        else RunContext.model_validate_json(context),
     )
 
 
 def recorded_decision(run_id: str, row: Sequence[Any]) -> RecordedDecision:
-    """A (thread id, path, approval id, args hash, decision) row."""
-    thread_id, path, approval_id, args_hash, decision = row
+    """A (thread id, path, approval id, args hash, decision, stale) row."""
+    thread_id, path, approval_id, args_hash, decision, stale = row
     return RecordedDecision(
         thread_id=thread_id,
         run_id=run_id,
@@ -90,6 +94,7 @@ def recorded_decision(run_id: str, row: Sequence[Any]) -> RecordedDecision:
         approval_id=approval_id,
         args_hash=args_hash,
         decision=None if decision is None else Decision.model_validate_json(decision),
+        stale=stale,
     )
 
 

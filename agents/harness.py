@@ -348,9 +348,10 @@ class Harness:
 
         The replay runs on a PlainHost of its own, over agents rebuilt from this
         harness's sources, with stores in a temporary directory: it writes nothing
-        to `home`, is not recorded, and your observers don't see it. Recorded
-        decisions answer its questions (ADR 0039). Of the extensions you passed
-        by agent name, only the pure hooks run (ADR 0044).
+        to `home`, is not recorded, and your observers don't see it. It acts for
+        the run's recorded context (ADR 0080). Recorded decisions answer its
+        questions (ADR 0039). Of the extensions you passed by agent name, only
+        the pure hooks run (ADR 0044).
         """
         started = self._recordings.started(run_id)
         if started is None:
@@ -406,6 +407,7 @@ class Harness:
                     started.agent,
                     started.task,
                     max_cost_usd=started.max_cost_usd,
+                    context=started.context,
                 )
             diverged = first_divergence()
             if diverged is not None:
