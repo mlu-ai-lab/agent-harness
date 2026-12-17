@@ -11,7 +11,6 @@ import ast
 from pathlib import Path
 
 from tests.blocks import EXAMPLES, REFERENCE_AGENTS, reference_agent
-from tests.support import stub_xfail
 
 OURS = {
     "kernel",
@@ -78,7 +77,6 @@ def problems(folder: Path) -> list[str]:
     return found
 
 
-@stub_xfail("#157")
 def test_G6_reference_agents_are_agent_files_tools_and_data():
     reference_agent("coding")  # NotImplementedError until #157 lands
     present = [n for n in REFERENCE_AGENTS if (EXAMPLES / n / "agents").is_dir()]

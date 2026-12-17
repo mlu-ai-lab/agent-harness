@@ -60,9 +60,11 @@ async def finished(harness, status, *, approvals=5):
     return status.result
 
 
-@stub_xfail("#157")
-async def test_L3_coding_agent_makes_the_failing_test_pass(tmp_path, live_model):
+async def test_L3_coding_agent_makes_the_failing_test_pass(
+    tmp_path, live_model, monkeypatch
+):
     copy = copy_of("coding", tmp_path)
+    monkeypatch.chdir(copy)  # its tools work on ./project, as `just run` runs them
     if missing := docker_missing():
         pytest.skip(f"the coding agent's sandbox needs Docker: {missing}")
     project = copy / "project"
