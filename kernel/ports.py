@@ -190,3 +190,10 @@ class Host(Protocol):
         """Stop the thread's run at its next step boundary, error "cancelled"; a
         paused run ends now, its questions denied as cancelled (K10)."""
         raise NotImplementedError
+
+    async def fork(self, thread_id: str, *, from_step: int) -> RunStatus:
+        """A new thread and run id with the same run context; the root agent's
+        first `from_step` turns (their sub-agents included) are reused from the
+        saved steps or the recording, the rest run live on the current code (S8,
+        #51, ADR 0088). The original thread is unchanged."""
+        raise NotImplementedError
