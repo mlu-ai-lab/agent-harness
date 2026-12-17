@@ -49,7 +49,9 @@ async def test_a_leased_run_keeps_its_queued_run_id_and_takes_no_thread_lock(
         Worker(harness.host, store, code_version="v1", renew_s=0.1).serve()
     )
     try:
-        run_id = await submit(harness.host, store, "t", "lead", "Send x", code_version="v1")
+        run_id = await submit(
+            harness.host, store, "t", "lead", "Send x", code_version="v1"
+        )
         await asyncio.wait_for(entered.wait(), 30)
         assert not advisory_holders(url)  # the lease is its hold on the thread
         release.set()
@@ -92,7 +94,7 @@ async def test_a_queued_run_starts_after_the_threads_last_run_finished(
     host = greeter(tmp_path, url)
     first = await host.start("t", "greeter", "Hi")  # a direct start, before workers
     run_id = await submit(host, store, "t", "greeter", "Hi again", code_version="v1")
-    lease, status = await run_leased(host, store)
+    _, status = await run_leased(host, store)
     assert isinstance(status, Finished) and status.run_id == run_id != first.run_id
 
 
@@ -119,7 +121,9 @@ async def test_submit_checks_what_start_checks_and_queues_nothing_it_refuses(
     with pytest.raises(KeyError):
         await submit(host, store, "t", "nobody", "Hi", code_version="v1")
     with pytest.raises(ValueError):
-        await submit(host, store, "t", "greeter", "Hi", code_version="v1", max_cost_usd=-1)
+        await submit(
+            host, store, "t", "greeter", "Hi", code_version="v1", max_cost_usd=-1
+        )
     with pytest.raises(NotImplementedError, match="#177"):
         await submit(host, store, "t", "greeter", "Hi", code_version="v1", timeout_s=5)
     assert store.claim("probe", code_version="v1", ttl_s=TTL) is None
