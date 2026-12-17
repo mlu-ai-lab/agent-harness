@@ -1288,6 +1288,41 @@ async def reference(name, variant, scratch, step):
     return {"status": status.model_dump(mode="json"), "copy": str(copy)}
 
 
+# ---- J5: workers (M2b, #53) --------------------------------------------------
+
+
+async def workers(variant, scratch, step="run"):
+    """Two worker processes on one Postgres schema (S7): `w1` is killed in its
+    second step of `counter`, `w2` (idle until then) takes the run over once the
+    lease expires and finishes it. The pool's clock is moved on, not waited for."""
+    from tests.workers import FakeClock, WorkerPool
+
+    database = m1b_database("postgres", scratch)
+    pool_root = scratch / "pool"
+    pool = WorkerPool(pool_root, database, FakeClock(pool_root / "clock"))
+    try:
+        pool.start("w1", scenario="versions", crash="tool:step:b")
+        run_id = await pool.submit("verify", "counter", "Count", scenario="versions")
+        pool.wait(lambda: pool.claims("verify"), "w1 claims the run")
+        pool.start("w2", scenario="versions")
+        killed = pool.wait_exit("w1")
+        pool.clock.advance(16)  # past w1's 15 s lease
+        done = pool.wait_status("verify", "done")
+        return {
+            "run_id": run_id,
+            "killed": killed,
+            "status": done,
+            "claims": [
+                {k: c[k] for k in ("worker", "token", "run_id")}
+                for c in pool.claims("verify")
+            ],
+            "executions": dict(pool.executions()),
+        }
+    finally:
+        pool.close()
+        m1b_drop(scratch)
+
+
 JOURNEYS = {
     "loop": loop,
     "human": human,
@@ -1305,6 +1340,7 @@ JOURNEYS = {
     "fence": fence,
     "mcp": mcp,
     "probe": probe,
+    "workers": workers,
     **{
         name: (
             lambda variant, scratch, step="turn-0", name=name: reference(

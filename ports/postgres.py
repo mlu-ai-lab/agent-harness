@@ -28,6 +28,7 @@ from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.inbox import InboxEntry, InboxStore
+from contract.leases import Clock, Lease, LeaseStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.migrations import Migration
 from contract.outbox import OutboxStore
@@ -39,6 +40,7 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
+from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
     answer_rows,
     json_text,
@@ -865,3 +867,43 @@ class PostgresAuditLog(_Store, AuditLog):
 def migrations() -> list[Migration]:
     """Every Postgres store's schema as numbered changes, oldest first (#92)."""
     raise NotImplementedError("#92: the Postgres migrations")
+
+
+class PostgresRetentionStore(RetentionStore):
+    """The retention job's stubs, one per retained run (S9)."""
+
+    def __init__(self, url: str, *, pool: ConnectionPool | None = None):
+        self.url, self.pool = url, pool
+
+    def put(self, stub: RetentionStub) -> None:
+        raise NotImplementedError("#128: PostgresRetentionStore.put (S9)")
+
+    def get(self, thread_id: str, run_id: str) -> RetentionStub | None:
+        raise NotImplementedError("#128: PostgresRetentionStore.get (S9)")
+
+
+class PostgresLeaseStore(LeaseStore):
+    """The lease table (S7, ADR 0086): `FOR UPDATE SKIP LOCKED` claims, and a
+    takeover's token is the thread's next fence token (C6). `clock` gives the
+    time leases expire by."""
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        pool: ConnectionPool | None = None,
+        clock: Clock = time.time,
+    ):
+        self.url, self.pool, self.clock = url, pool, clock
+
+    def enqueue(self, thread_id: str, run_id: str, *, code_version: str) -> None:
+        raise NotImplementedError("#53: PostgresLeaseStore.enqueue (S7)")
+
+    def claim(self, worker: str, *, code_version: str, ttl_s: float) -> Lease | None:
+        raise NotImplementedError("#53: PostgresLeaseStore.claim (S7)")
+
+    def renew(self, lease: Lease, *, ttl_s: float) -> Lease:
+        raise NotImplementedError("#53: PostgresLeaseStore.renew (S7)")
+
+    def release(self, lease: Lease) -> None:
+        raise NotImplementedError("#53: PostgresLeaseStore.release (S7)")

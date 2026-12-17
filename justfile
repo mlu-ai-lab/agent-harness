@@ -74,6 +74,29 @@ resume *args:
     @HARNESS_STRICT_OFF="${HARNESS_STRICT_OFF-anthropic-vertex}" PYTHONPATH="{{justfile_directory()}}${PYTHONPATH:+:$PYTHONPATH}" \
         uv run --quiet --project "{{justfile_directory()}}" python -c 'import sys, agents.cli as cli; sys.exit(cli.resume())' "$@"
 
+# Operations (S8 #51, S9 #128): each reads HARNESS_DATABASE (a postgresql:// URL or a
+# SQLite file), or ./.harness/harness.sqlite, as `just run` writes it (ADR 0099).
+# A thread's timeline: steps, tool calls, costs, approvals, stamps, unknown outcomes
+[no-cd]
+[no-exit-message]
+inspect *args:
+    @PYTHONPATH="{{justfile_directory()}}${PYTHONPATH:+:$PYTHONPATH}" \
+        uv run --quiet --project "{{justfile_directory()}}" python -c 'import sys, agents.cli as cli; sys.exit(cli.inspect())' "$@"
+
+# A new run on a new thread from a run's first k turns, the rest on the current code
+[no-cd]
+[no-exit-message]
+fork *args:
+    @HARNESS_STRICT_OFF="${HARNESS_STRICT_OFF-anthropic-vertex}" PYTHONPATH="{{justfile_directory()}}${PYTHONPATH:+:$PYTHONPATH}" \
+        uv run --quiet --project "{{justfile_directory()}}" python -c 'import sys, agents.cli as cli; sys.exit(cli.fork())' "$@"
+
+# The retention job once, for an outside scheduler (S9); --dry-run deletes nothing
+[no-cd]
+[no-exit-message]
+retention *args:
+    @PYTHONPATH="{{justfile_directory()}}${PYTHONPATH:+:$PYTHONPATH}" \
+        uv run --quiet --project "{{justfile_directory()}}" python -c 'import sys, agents.cli as cli; sys.exit(cli.retention())' "$@"
+
 # Live provider checks: L1, real calls per provider (tests/live/test_providers.py: Claude on
 # Vertex AI with Google ADC, ADR 0041; Claude, GPT and Gemini on API keys, each skipped while
 # its key is unset, ADR 0064), and L2, the pinned model on the Ollama `just ollama` starts

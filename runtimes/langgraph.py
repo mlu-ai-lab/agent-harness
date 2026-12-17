@@ -199,6 +199,10 @@ class LangGraphHost(HostBase, Host):
             self._start(thread_id, agent, task, max_cost_usd, context)
         )
 
+    async def fork(self, thread_id: str, *, from_step: int) -> RunStatus:
+        """A new run on a new thread from the first `from_step` turns (LangGraph time travel: the checkpoint after turn `from_step`, copied into the new thread)."""
+        raise NotImplementedError("#51: Host.fork (S8)")
+
     async def resume(
         self,
         thread_id: str,

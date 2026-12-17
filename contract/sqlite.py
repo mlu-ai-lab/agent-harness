@@ -28,6 +28,7 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
+from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
     answer_rows,
     json_text,
@@ -798,6 +799,19 @@ class SQLiteAuditLog(AuditLog):
 
     def lines(self, *, tenant_id: str | None = None) -> list[AuditLine]:
         raise NotImplementedError("#176: SQLiteAuditLog.lines (S3)")
+
+
+class SQLiteRetentionStore(RetentionStore):
+    """The retention job's stubs, one per retained run (S9)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def put(self, stub: RetentionStub) -> None:
+        raise NotImplementedError("#128: SQLiteRetentionStore.put (S9)")
+
+    def get(self, thread_id: str, run_id: str) -> RetentionStub | None:
+        raise NotImplementedError("#128: SQLiteRetentionStore.get (S9)")
 
 
 def migrations() -> list[Migration]:

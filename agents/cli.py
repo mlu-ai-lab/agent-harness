@@ -23,6 +23,7 @@ import asyncio
 import importlib
 import json
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +37,7 @@ from pydantic import JsonValue
 from agents.agentfile import load_agent_file
 from agents.harness import Harness
 from agents.tools import FunctionTool
+from contract.leases import Clock
 from kernel.agent import COST_SPENT, DelegationError, FailClosed
 from kernel.effects import Usage
 from kernel.ports import ModelPort, Paused, RunStatus
@@ -225,6 +227,30 @@ def resume(argv: Sequence[str] | None = None, *, model: ModelPort | None = None)
     run`'s: 0 done, 1 failed, 2 paused again, 3 stopped.
     """
     raise NotImplementedError("#147: just resume (D3)")
+
+
+# ---- M2b operations (S8 #51, S9 #128): one function per recipe, as `resume` ----
+# Each reads the stores at HARNESS_DATABASE (a postgresql:// URL or a SQLite file),
+# or ./.harness/harness.sqlite when it is unset, as `just run` writes them (ADR 0099).
+
+
+def inspect(argv: Sequence[str] | None = None) -> int:
+    """`just inspect <thread> [--json]`: the thread's timeline; changes nothing."""
+    raise NotImplementedError("#51: just inspect (S8)")
+
+
+def fork(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -> int:
+    """`just fork <thread> --from <k> [--json]`, with `just run`'s --tools, --runtime
+    and --model: a new run on a new thread from the root agent's first k turns,
+    the rest live on the agents in ./agents. The fork is stamped with
+    HARNESS_CODE_VERSION when it is set (#56). Exit codes as `just run`'s."""
+    raise NotImplementedError("#51: just fork (S8)")
+
+
+def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) -> int:
+    """`just retention [--dry-run]`: the retention job once (S9). Windows in days
+    per tenant come from HARNESS_RETENTION_DAYS, a JSON object; 30 otherwise."""
+    raise NotImplementedError("#128: just retention (S9)")
 
 
 if __name__ == "__main__":

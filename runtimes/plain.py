@@ -119,6 +119,10 @@ class PlainHost(HostBase, Host):
         """Run once, in process, like the pin step: nothing is saved (R2)."""
         return await body()
 
+    async def fork(self, thread_id: str, *, from_step: int) -> RunStatus:
+        """A new run on a new thread from the first `from_step` turns (PlainHost saves no steps: E2's replay from step `from_step` of the run's recording)."""
+        raise NotImplementedError("#51: Host.fork (S8)")
+
     async def resume(
         self,
         thread_id: str,

@@ -13,9 +13,9 @@
 
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
 
-"ports/postgres.py" = "a4327570e16d69c994240292c525cf373d735c4282db18c60bb3a134204d439b"
+"ports/postgres.py" = "641f21beb106f13f3b28a3683422fe47ca1d54cb8816d201364497bcc181e448"
 
-"contract/sqlite.py" = "3eebac4454f72365d705b762e34f62721ed7fba07baec21c9099bd6f64cf3cd1"
+"contract/sqlite.py" = "5385913ff9f4ffd9a2204355ddab4460410d513c1aa70188c4730a69449ae225"
 
 "kernel/agent.py" = "fee45005cfb55085e05729c31df11a01406eb1d7a56d5fd5983283b8732d6e9e"
 
@@ -29,15 +29,15 @@
 
 "kernel/ids.py" = "cf2f2c1fcf3b215df902e96945de83150a8d150d86d0c4e331d2428ff895342b"
 
-"runtimes/plain.py" = "65880059ce4152bab0dbf4eaa025b0de209adba843629e8e41757962b89a4f6e"
+"runtimes/plain.py" = "6bcc3b5f51417bcedfaab6827d601d85726c42b43fd8ddc63d33b7d0fcee29c8"
 
-"runtimes/langgraph.py" = "d4e9d883caf01a6ad89b5b22a47baa7547a387b7aadb5f97c29aa72820ba38c9"
+"runtimes/langgraph.py" = "71129c9b21abd299f8315fcc3acdcd34b5e9ff9a8e9789f3e105b435ab6852d5"
 
 "kernel/charges.py" = "694e9fff5504ee79dbf6e66b294875aee17917581c11311b6f555c6e5e52bad1"
 
 "ports/model.py" = "69dd9ef0caa6a82981fc430ba626f3c9ea98ee569d328fb7db4502c6256a3fc1"
 
-"runtimes/wiring.py" = "034a138c6417c5ea391c4ddaac3b31ca4389ab99d8c4dd50d984bc5a66a2b6a5"
+"runtimes/wiring.py" = "6ee5c3ce3e1da7c17eeb77339f31457faacdda47f37e6835433195757c95649d"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]
