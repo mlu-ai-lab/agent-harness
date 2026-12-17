@@ -1,25 +1,37 @@
 """Every pydantic-ai-harness adapter (ADR 0069): the one module that imports
-`pydantic_ai_harness` (invariant 1, G2). Each block adds its section here.
+`pydantic_ai_harness` (invariant 1, G2), and the one that imports `e2b`, which
+the E2B sandbox needs for metadata Harness's backend doesn't set. Each block
+adds its section here.
 
 Harness pieces run inside our saved steps, never inside Pydantic AI's agent loop.
 When a piece needs Pydantic AI messages, `ports/model.py` converts our `Msg`
 (`to_pydantic_ai`, `from_pydantic_ai`); this module never imports `pydantic_ai`.
 """
 
+import asyncio
+import shutil
 from collections.abc import Callable, Mapping, Sequence
 from importlib.metadata import version
 from pathlib import Path
 
+import e2b
 import pydantic_ai_harness  # noqa: F401  # the pinned library each block's adapter borrows from
 from pydantic import JsonValue
+from pydantic_ai_harness.docker_container import (
+    DockerContainer,
+    DockerContainerBackend,
+)
+from pydantic_ai_harness.e2b_sandbox import E2BSandbox as HarnessE2B
+from pydantic_ai_harness.e2b_sandbox import E2BSandboxBackend
 from pydantic_ai_harness.tool_output_limits import Band, Spill
 from pydantic_ai_harness.tool_output_limits._capability import _select_action
 from pydantic_ai_harness.tool_output_limits._payload import measure
 
 from contract.memory import MemoryHit, MemoryProvider
 from contract.messages import Msg
-from contract.sandbox import Sandbox, SandboxBackend
+from contract.sandbox import CommandResult, Sandbox, SandboxBackend, SandboxGone
 from kernel.effects import ToolSpec
+from ports.model import workspace, workspace_gone, workspace_ref
 
 # The release the blocks are written and pinned against (ADR 0069).
 HARNESS_VERSION = "0.82.0"
@@ -38,6 +50,66 @@ def check_version(installed: str) -> None:
 check_version(version("pydantic-ai-harness"))
 
 # ---- Sandbox (F7, #160): Harness DockerContainerBackend and E2BSandboxBackend
+#
+# Both backends name their sandboxes themselves, so each keeps our name another
+# way (ADR 0096). Docker: Harness creates the container as it always does (its
+# keep-alive, process limit and PID tmpfs), with our name as a label, and we
+# rename it to the name; a kill between the two leaves a labelled container that
+# `delete` removes. E2B: the name is metadata, and `attach` looks it up. Neither
+# passes an environment variable or a file in: no secret enters (K6).
+
+SANDBOX_LABEL = (
+    "agent-harness.sandbox"  # the sandbox's name, on every sandbox we create
+)
+DEFAULT_IMAGE = "python:3.14.2-alpine3.23"  # small, pinned, and has Python (ADR 0077)
+TIMED_OUT = 124  # a stopped command's exit code, as coreutils' `timeout` reports it
+
+
+class _Box(Sandbox):
+    """A run sandbox over a Harness workspace backend: a command runs in `sh -c`,
+    and files go through the backend's file API or, without one, through commands."""
+
+    def __init__(self, name: str, backend: object):
+        self.name = name
+        self.workspace = workspace(backend)
+
+    async def run(
+        self, command: str, *, timeout_s: float | None = None
+    ) -> CommandResult:
+        try:
+            done = await self.workspace.run(command, shell=True, timeout=timeout_s)
+        except TimeoutError as error:  # the backend stopped it; its output so far
+            stderr = getattr(error, "stderr", "")
+            return CommandResult(
+                exit_code=TIMED_OUT,
+                stdout=getattr(error, "stdout", ""),
+                stderr=f"{stderr}\n[stopped after {timeout_s:g} seconds]".lstrip("\n"),
+            )
+        except Exception as error:
+            if workspace_gone(error):
+                raise SandboxGone(self.name) from error
+            raise
+        return CommandResult(
+            exit_code=done.exit_code, stdout=done.stdout, stderr=done.stderr
+        )
+
+    async def write(self, path: str, data: bytes) -> None:
+        await self.workspace.write_bytes(path, data)
+
+    async def read(self, path: str) -> bytes:
+        return await self.workspace.read_bytes(path)
+
+
+async def _checked(name: str, backend: object) -> _Box:
+    """The box for `backend`, once it has reached its workspace; SandboxGone if gone."""
+    box = _Box(name, backend)
+    try:
+        await box.workspace.working_dir()  # attaches, and starts a stopped container
+    except Exception as error:
+        if workspace_gone(error):
+            raise SandboxGone(name) from error
+        raise
+    return box
 
 
 class DockerSandbox(SandboxBackend):
@@ -45,32 +117,94 @@ class DockerSandbox(SandboxBackend):
     unless `create(network=True)`. `image` None: the backend's default image."""
 
     def __init__(self, *, image: str | None = None):
-        raise NotImplementedError("#160: DockerSandbox (F7)")
+        self.image = image or DEFAULT_IMAGE
+        self._harness = DockerContainer(image=self.image)  # attaches and removes by ref
+        self._docker = shutil.which("docker") or "docker"
 
     async def attach(self, name: str) -> Sandbox:
-        raise NotImplementedError("#160: DockerSandbox.attach (F7)")
+        return await _checked(
+            name, self._harness.backend(workspace_ref("docker", name))
+        )
 
     async def create(self, name: str, *, network: bool = False) -> Sandbox:
-        raise NotImplementedError("#160: DockerSandbox.create (F7)")
+        backend = DockerContainerBackend(
+            image=self.image,
+            allow_internet_access=network,
+            docker_args=["--label", f"{SANDBOX_LABEL}={name}"],
+        )
+        await backend.working_dir()  # creates the container, named at random
+        assert backend.ref is not None  # set as soon as a create returns
+        created = backend.ref.id
+        code, _, stderr = await self._cli("rename", created, name)
+        if code != 0:
+            await self._harness.destroy(workspace_ref("docker", created))
+            raise FileExistsError(f"can't name the sandbox {name!r}: {stderr.strip()}")
+        return await self.attach(name)
 
     async def delete(self, name: str) -> None:
-        raise NotImplementedError("#160: DockerSandbox.delete (F7)")
+        """The container called `name`, and any a kill left with its label."""
+        _, listed, _ = await self._cli(
+            "ps", "--all", "--quiet", "--filter", f"label={SANDBOX_LABEL}={name}"
+        )
+        for container in {name, *listed.split()}:
+            await self._harness.destroy(workspace_ref("docker", container))
+
+    async def _cli(self, *args: str) -> tuple[int, str, str]:
+        process = await asyncio.create_subprocess_exec(
+            self._docker,
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await process.communicate()
+        assert process.returncode is not None
+        return process.returncode, out.decode(), err.decode()
+
+
+E2B_LIFETIME_S = 3600  # E2B kills a sandbox after it: the most its Hobby plan allows
 
 
 class E2BSandbox(SandboxBackend):
-    """Run sandboxes on E2B; the key is E2B_API_KEY, from Doppler."""
+    """Run sandboxes on E2B; the key is E2B_API_KEY, from Doppler.
+
+    E2B names a sandbox by id, so the name is its metadata. A sandbox lives at
+    most `E2B_LIFETIME_S` and is then killed by E2B itself: a run paused longer
+    gets a rebuilt one (option D). `template` None: E2B's default template.
+    """
 
     def __init__(self, *, template: str | None = None):
-        raise NotImplementedError("#160: E2BSandbox (F7)")
+        self.template = template
+        self._harness = HarnessE2B(template=template)  # attaches and kills by ref
+
+    async def _ids(self, name: str) -> list[str]:
+        query = e2b.SandboxQuery(metadata={SANDBOX_LABEL: name})
+        pages = e2b.AsyncSandbox.list(query=query)
+        ids: list[str] = []
+        while pages.has_next:
+            ids += [info.sandbox_id for info in await pages.next_items()]
+        return ids
 
     async def attach(self, name: str) -> Sandbox:
-        raise NotImplementedError("#160: E2BSandbox.attach (F7)")
+        ids = await self._ids(name)
+        if not ids:
+            raise SandboxGone(name)
+        return await _checked(name, self._harness.backend(workspace_ref("e2b", ids[0])))
 
     async def create(self, name: str, *, network: bool = False) -> Sandbox:
-        raise NotImplementedError("#160: E2BSandbox.create (F7)")
+        if await self._ids(name):
+            raise FileExistsError(f"a sandbox called {name!r} exists")
+        sandbox = await e2b.AsyncSandbox.create(
+            template=self.template,
+            timeout=E2B_LIFETIME_S,
+            metadata={SANDBOX_LABEL: name},
+            allow_internet_access=network,
+        )
+        backend = E2BSandboxBackend(sandbox=sandbox, allow_internet_access=network)
+        return await _checked(name, backend)
 
     async def delete(self, name: str) -> None:
-        raise NotImplementedError("#160: E2BSandbox.delete (F7)")
+        for sandbox_id in await self._ids(name):
+            await self._harness.destroy(workspace_ref("e2b", sandbox_id))
 
 
 # ---- Workspace (F2, #161): Harness FileSystem with its path patterns

@@ -167,9 +167,8 @@ def test_docker_sandbox_fixture_reaches_the_backend_or_skips(request):
         with pytest.raises(pytest.skip.Exception):
             request.getfixturevalue("docker_sandbox")
         return
-    # Docker is here: the fixture builds a DockerSandbox, a stub until #160.
-    with pytest.raises(NotImplementedError, match="#160"):
-        request.getfixturevalue("docker_sandbox")
+    # Docker is here: the fixture builds a DockerSandbox on the pinned image.
+    assert request.getfixturevalue("docker_sandbox").backend.image == SANDBOX_IMAGE
 
 
 # ---- mem0_local

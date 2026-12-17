@@ -13,15 +13,15 @@
 
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
 
-"ports/postgres.py" = "acc7a5e189eeb5ca3843715801c517b1bdd8fa20f6d11515734717032dadbf59"
+"ports/postgres.py" = "a4327570e16d69c994240292c525cf373d735c4282db18c60bb3a134204d439b"
 
-"contract/sqlite.py" = "4bf002e815149289831a2bbd2d255f11f41d90953aef188f8ddac38e2190758e"
+"contract/sqlite.py" = "3eebac4454f72365d705b762e34f62721ed7fba07baec21c9099bd6f64cf3cd1"
 
-"kernel/agent.py" = "8846c27b25173f85293acf3833f56017118f4256e7d341d3402868edb58d496d"
+"kernel/agent.py" = "fee45005cfb55085e05729c31df11a01406eb1d7a56d5fd5983283b8732d6e9e"
 
 "kernel/subagents.py" = "a653073b9d825bae29095f9e9baab3a749ec98c77b736864ff3973ab6b92e311"
 
-"kernel/steps.py" = "21d1fddffb147c748983c029c0c217ec20bc75a9966b69dc1b250f95baff0a65"
+"kernel/steps.py" = "4856d118a46b507454219a3bcbe462598f0f8185533256afedba6e3cddd7ef7a"
 
 "kernel/effects.py" = "cb701b9b208867147a97646abd1f58917caed1b43bc12723d705ccb5d6602fc9"
 
@@ -35,9 +35,9 @@
 
 "kernel/charges.py" = "694e9fff5504ee79dbf6e66b294875aee17917581c11311b6f555c6e5e52bad1"
 
-"ports/model.py" = "bae3801498cb4b77c17b8071d9867e67033e2da4db6a30ca6e1f5243214ac712"
+"ports/model.py" = "69dd9ef0caa6a82981fc430ba626f3c9ea98ee569d328fb7db4502c6256a3fc1"
 
-"runtimes/wiring.py" = "481819081be94d9b1b44e352fdcc086ff97b57d700225e38acb1ac43ac1188fe"
+"runtimes/wiring.py" = "034a138c6417c5ea391c4ddaac3b31ca4389ab99d8c4dd50d984bc5a66a2b6a5"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]

@@ -23,6 +23,10 @@ the port is given a tracer provider (`instrument`); this module still imports no
 OpenTelemetry. Each call's span carries metadata only, unless the call runs
 with its provider in `TRACE_CONTENT`, which the tracing adapter sets for the
 calls an `OpenTelemetryObserver(content=True)` on that provider watches (O2).
+
+`workspace`, `workspace_ref` and `workspace_gone` hand ports/harness.py the
+Pydantic AI workspace pieces Harness's sandbox backends take (F7, ADR 0096), as
+`to_pydantic_ai` hands it messages: that module never imports pydantic_ai.
 """
 
 import inspect
@@ -62,6 +66,12 @@ from pydantic_ai.models.instrumented import InstrumentationSettings
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.google import GoogleProvider
+from pydantic_ai.workspaces import (
+    Workspace,
+    WorkspaceBackend,
+    WorkspaceRef,
+    WorkspaceUnavailableError,
+)
 from pydantic_core import to_jsonable_python
 
 from contract.messages import (
@@ -636,3 +646,22 @@ def _item_back(item: object) -> TextPart | ImagePart | DocumentPart:
                 media_type=item.media_type, url=item.url, title=item._identifier
             )
     raise ValueError(f"Pydantic AI content {type(item).__name__} has no message part")
+
+
+# ---- Workspaces, for ports/harness.py's sandbox backends (F7, ADR 0069, ADR 0096)
+
+
+def workspace(backend: object) -> Workspace:
+    """Pydantic AI's `Workspace` over a Harness workspace backend: its commands,
+    and its files through commands when it has no file API (Docker's)."""
+    return Workspace(cast(WorkspaceBackend, backend))
+
+
+def workspace_ref(provider: str, id: str) -> WorkspaceRef:
+    """The ref a Harness backend attaches to an existing workspace by."""
+    return WorkspaceRef(provider=provider, id=id)
+
+
+def workspace_gone(error: BaseException) -> bool:
+    """Whether a workspace backend raised for a workspace that is gone or unusable."""
+    return isinstance(error, WorkspaceUnavailableError)

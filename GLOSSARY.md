@@ -329,6 +329,16 @@ A run's finished contained commands, in the order they finished. A resume that f
 Creating a fresh run sandbox and replaying the sandbox log into it, with no model call repeated.
 _Avoid_: replay (that is E2's re-run of a recorded run)
 
+**Reattach stage**:
+The sandbox's stage just before the ledger: it attaches to, or rebuilds, the run sandbox for every contained call, so a resume finds the sandbox even when the ledger answers the killed call itself (ADR 0096).
+
+**Sandbox index**:
+The harness's record of the run sandboxes it created: each one's name, the backend that holds it, when it expires and whether it is still being built. No backend lists its sandboxes, so the sweep reads this.
+
+**Sandbox sweep**:
+Deleting the run sandboxes idle past their time-to-live, from the sandbox index. A Harness sweeps when it starts a run; M2's retention job can too.
+_Avoid_: garbage collection, cleanup (a finished run's sandbox is deleted when it finishes, not swept)
+
 **Workspace copy**:
 The copy of an agent's workspace folder inside its run sandbox. The agent's file tools change only the copy.
 

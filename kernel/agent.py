@@ -128,14 +128,18 @@ def required_capabilities(
 ) -> frozenset[str]:
     """What extensions must provide for `tools` and the MCP servers `mcp` (invariant 9).
 
-    A `write` or `irreversible` tool needs `"ledger"`; a `requires_approval` tool
-    needs `"approvals"`. MCP servers need `"ledger"`: their tools are writes
-    unless configured (ADR 0048), and only the pin step lists them.
+    A `write` or `irreversible` tool needs `"ledger"`; a `contained` one, which
+    acts only inside the run's sandbox, `"ledger"` and `"sandbox"` (F7, ADR 0096);
+    a `requires_approval` tool needs `"approvals"`. MCP servers need `"ledger"`:
+    their tools are writes unless configured (ADR 0048), and only the pin step
+    lists them.
     """
     needed: set[str] = {"ledger"} if mcp else set()
     for tool in tools:
         if tool.risk != "read":
             needed.add("ledger")
+        if tool.risk == "contained":
+            needed.add("sandbox")
         if tool.requires_approval:
             needed.add("approvals")
     return frozenset(needed)
@@ -150,7 +154,7 @@ def reserved_names(brain: Brain) -> set[str]:
     return names
 
 
-_NEEDS = {"ledger": "a ledger", "approvals": "approvals"}
+_NEEDS = {"ledger": "a ledger", "sandbox": "a sandbox", "approvals": "approvals"}
 
 
 def cost_cap(max_cost_usd: float | None, name: str = "max_cost_usd") -> Decimal | None:
@@ -187,9 +191,6 @@ def make_agent(
     cap = cost_cap(max_cost_usd)
     if timeout_s is not None:
         raise NotImplementedError("#177: make_agent(timeout_s) (K10)")
-    if any(tool.risk == "contained" for tool in brain.tools):
-        # A contained tool needs "ledger" and "sandbox" (K7, F7, ADR 0070).
-        raise NotImplementedError("#160: make_agent with a contained tool (F7)")
     capabilities = {
         capability for extension in extensions for capability in extension.provides
     }

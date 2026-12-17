@@ -18,6 +18,9 @@ these unless your own extensions for that agent already provide the capability:
 - `SkillsExtension` when the agent has skills (C3). The host then gets a Pinner,
   and `skills=` must name the sources: the layer never invents one.
 - `PermissionsExtension` with the brain's tools, always (C4).
+- `SandboxExtension` and its reattach stage when the agent file says `sandbox:`
+  (F7). The run's sandbox is deleted when the run finishes; one older than its
+  `ttl_s` is deleted when this Harness starts a run.
 
 An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
 (`FailClosed`, `DelegationError`) still fires for it. That, or building a host
@@ -26,7 +29,9 @@ from `harness.registry` yourself, is the escape hatch.
 
 import asyncio
 import contextlib
+import logging
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -39,6 +44,7 @@ from uuid import uuid4
 from pydantic import JsonValue
 
 from agents.agentfile import AgentFile, load_agent_file, resolve
+from agents.agentfile import Sandbox as SandboxConfig
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ApprovalDesk, ApprovalsExtension
@@ -49,6 +55,13 @@ from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
 from contract.sandbox import SandboxBackend
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
+from features.sandbox import (
+    RUN_COMMAND,
+    SandboxExtension,
+    release,
+    run_command_spec,
+    sweep,
+)
 from features.skills import (
     READ_SKILL,
     SkillLibrary,
@@ -112,6 +125,8 @@ from runtimes.wiring import Backend
 
 type AgentSource = Path | str | AgentFile | Brain | Agent
 
+_log = logging.getLogger(__name__)
+
 
 def delegate_tool(agent: str) -> str:
     """The tool a markdown agent calls to run `agent`."""
@@ -158,8 +173,6 @@ class Harness:
         whose file says `backend: e2b` (F7). `memory` is the memory provider:
         None is the built-in one on the Harness's database (F3).
         """
-        if sandbox is not None:
-            raise NotImplementedError("#160: Harness(sandbox) (F7)")
         if memory is not None:
             raise NotImplementedError("#164: Harness(memory) (F3)")
         home = Path(home)
@@ -171,6 +184,9 @@ class Harness:
         # Every store on one backend (ADR 0046).
         self.database: Path | str = database or home / "harness.sqlite"
         stores = self._stores = Backend(self.database)
+        # One SandboxExtension per agent-file `sandbox:` setting (F7).
+        self._sandbox_backend = sandbox
+        self._sandboxes: dict[str, SandboxExtension] = {}
         ledger, approvals, outbox = stores.ledger, stores.approvals, stores.outbox
         self._pins, self._attempts = stores.pins, stores.attempts
         self._recordings = stores.recordings
@@ -190,6 +206,7 @@ class Harness:
         for item in loaded:
             if isinstance(item, AgentFile):
                 _check_blocks(item)
+        _check_one_sandbox(loaded)
         # Agent files as this harness read them, so a replay runs the agents it
         # was built from even when a file changes on disk afterwards (E2).
         self._sources: list[Any] = loaded
@@ -351,13 +368,13 @@ class Harness:
         """
         if timeout_s is not None:
             raise NotImplementedError("#177: Harness.run(timeout_s) (K10)")
-        return await self.host.start(
-            thread or str(uuid4()),
-            agent,
-            task,
-            max_cost_usd=max_cost_usd,
-            context=context,
+        thread = thread or str(uuid4())
+        await self._sweep()
+        status = await self.host.start(
+            thread, agent, task, max_cost_usd=max_cost_usd, context=context
         )
+        await self._release(thread, status)
+        return status
 
     async def resume(
         self,
@@ -373,9 +390,11 @@ class Harness:
         `accept_new_version` (K9).
         """
         thread = run.requests[0].scope.thread_id if isinstance(run, Paused) else run
-        return await self.host.resume(
+        status = await self.host.resume(
             thread, answers, accept_new_version=accept_new_version
         )
+        await self._release(thread, status)
+        return status
 
     async def replay(
         self, run_id: str, *, change: Sequence[AgentSource] = ()
@@ -506,7 +525,59 @@ class Harness:
                     self._stores.run_files, **sizes, cut=harness_limits(**sizes)
                 )
             )
+        if file is not None and file.sandbox is not None and "sandbox" not in have:
+            extension = self._sandbox(file.sandbox)
+            added += [extension, extension.reattach]
         return added
+
+    def _sandbox(self, config: SandboxConfig) -> SandboxExtension:
+        """The SandboxExtension for an agent file's `sandbox:`: one per setting,
+        shared by the agents that name it."""
+        key = config.model_dump_json()
+        extension = self._sandboxes.get(key)
+        if extension is None:
+            extension = self._sandboxes[key] = SandboxExtension(
+                self._sandbox_backend or self._default_sandbox(config),
+                self._stores.sandboxes,
+                image=config.image,
+                network=config.network,
+                ttl_s=config.ttl_s,
+            )
+        return extension
+
+    def _default_sandbox(self, config: SandboxConfig) -> SandboxBackend:
+        """`Harness(sandbox=None)`: Docker, or E2B for `backend: e2b`; agents that
+        name the same backend and image share one."""
+        from ports.harness import DockerSandbox, E2BSandbox
+
+        kind = E2BSandbox if config.backend == "e2b" else DockerSandbox
+        for extension in self._sandboxes.values():
+            if isinstance(extension.backend, kind) and extension.image == config.image:
+                return extension.backend
+        if kind is E2BSandbox:
+            return E2BSandbox(template=config.image)
+        return DockerSandbox(image=config.image)
+
+    def _sandbox_backends(self) -> list[SandboxBackend]:
+        unique = {id(e.backend): e.backend for e in self._sandboxes.values()}
+        return list(unique.values())
+
+    async def _sweep(self) -> None:
+        """Delete sandboxes past their `ttl_s` on this Harness's backends (F7).
+        A failure leaves them tracked for the next sweep; the run goes on."""
+        for backend in self._sandbox_backends():
+            await sweep(backend, self._stores.sandboxes, now=time.time())
+
+    async def _release(self, thread: str, status: RunStatus) -> None:
+        """A finished run's sandbox is deleted (F7). A failure leaves it tracked,
+        for the sweep, and never hides the run's result."""
+        if not isinstance(status, Finished):
+            return
+        for backend in self._sandbox_backends():
+            try:
+                await release(backend, self._stores.sandboxes, thread, status.run_id)
+            except Exception:
+                _log.warning("Sandbox delete failed; the sweep retries", exc_info=True)
 
     def _mcp_policy(self, brain: Brain) -> frozenset[str]:
         """What `brain`'s MCP servers need: a ledger, and approvals when a tool's
@@ -722,7 +793,8 @@ def _markdown_brain(
     pool: Mapping[str, FunctionTool],
     described: Mapping[str, str | None],
 ) -> Brain:
-    """The brain an agent file names, with its tools and delegate tools."""
+    """The brain an agent file names, with its tools, its blocks' tools and its
+    delegate tools."""
     specs: list[ToolSpec] = []
     for ref in file.tools:
         spec = resolve(ref) if ":" in ref else pool.get(ref)
@@ -733,6 +805,8 @@ def _markdown_brain(
         specs.append(spec)
     if file.outputs:
         specs.append(READ_OUTPUT)  # answered by LargeOutputsExtension (F5)
+    if file.sandbox:  # answered by SandboxExtension (F7)
+        specs.append(run_command_spec(network=file.sandbox.network))
     for target in file.delegates:
         if target not in described:
             raise DelegationError(
@@ -790,7 +864,6 @@ def _markdown_brain(
 
 # Each building block's agent-file key, and the ticket that builds it (#155).
 _BLOCKS = {
-    "sandbox": "#160",
     "workspace": "#161",
     "compaction": "#162",
     "memory": "#164",
@@ -806,14 +879,40 @@ def _check_blocks(file: AgentFile) -> None:
             raise NotImplementedError(f"{ticket}: the agent-file key {key!r}")
 
 
+def _one_sandbox(file: AgentFile) -> str | None:
+    """What must match among agents that share a run's sandbox: all but `ttl_s`."""
+    if file.sandbox is None:
+        return None
+    return file.sandbox.model_dump_json(exclude={"ttl_s"})
+
+
+def _check_one_sandbox(loaded: Sequence[Any]) -> None:
+    """A run has one sandbox, so agent files that can run in one run (through
+    delegation) must agree on its backend, image and network (F7)."""
+    files = {f.name: f for f in loaded if isinstance(f, AgentFile)}
+    for root in files.values():
+        reach, todo = {root.name}, list(root.delegates)
+        while todo:
+            name = todo.pop()
+            if name in files and name not in reach:
+                reach.add(name)
+                todo.extend(files[name].delegates)
+        settings = {_one_sandbox(files[n]) for n in reach} - {None}
+        if len(settings) > 1:
+            raise ValueError(
+                f"{root.name!r} and its delegates share one sandbox per run, but"
+                f" their sandbox: settings differ: {sorted(reach)}"
+            )
+
+
 def _check_bindings(
     brain: Brain, port: FunctionTools, provides: frozenset[str] = frozenset()
 ) -> None:
     """Every tool the brain lists runs a function whose spec matches its own.
 
     A plain ToolSpec may stand for a FunctionTool of its name when the two differ
-    at most in description; delegate tools, `read_skill` and `read_output` run
-    no function.
+    at most in description; delegate tools, `read_skill`, `read_output` and
+    `run_command` run no function.
     """
     names = [spec.name for spec in brain.tools]
     twice = {n for n in names if names.count(n) > 1} | (
@@ -825,6 +924,8 @@ def _check_bindings(
         if spec.name in brain.delegates or (brain.skills and spec == READ_SKILL):
             continue
         if spec == READ_OUTPUT and "outputs" in provides:
+            continue
+        if spec.name == RUN_COMMAND and "sandbox" in provides:
             continue
         function = port.tools.get(spec.name)
         if function is None or _binding(function) != _binding(spec):

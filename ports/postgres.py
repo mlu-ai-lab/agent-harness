@@ -53,7 +53,7 @@ from contract.rows import (
     still_open,
 )
 from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
-from contract.sandbox import SandboxLog
+from contract.sandbox import SandboxIndex, SandboxLog
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -716,17 +716,83 @@ class PostgresThreadLock(_Store, ThreadLock):
                 _unlock(db, key)
 
 
-class PostgresSandboxLog(SandboxLog):
-    """A run's finished contained commands, in finish order (F7)."""
+class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):
+    """SQLiteSandboxLog on Postgres (F7, ADR 0096). An identity column numbers the
+    appends; a run's appends come from its one execution (C6), so the order
+    it reads is the order its commands finished."""
 
-    def __init__(self, url: str):
-        self.url = url
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS sandbox_log (seq BIGINT GENERATED ALWAYS AS"
+        " IDENTITY PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
+        " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
+        "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
+        " backend TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL,"
+        " built BOOLEAN NOT NULL DEFAULT FALSE)",
+    )
 
     def append(self, scope: RunScope, command: JsonValue) -> None:
-        raise NotImplementedError("#160: PostgresSandboxLog.append (F7)")
+        with self._fenced() as db:
+            db.execute(
+                "INSERT INTO sandbox_log (thread_id, run_id, path, command)"
+                " VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                (*scope_key(scope), json_text(command)),
+            )
 
     def commands(self, thread_id: str, run_id: str) -> list[JsonValue]:
-        raise NotImplementedError("#160: PostgresSandboxLog.commands (F7)")
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT command FROM sandbox_log WHERE thread_id = %s AND run_id = %s"
+                " ORDER BY seq",
+                (thread_id, run_id),
+            ).fetchall()
+        return [json.loads(command) for (command,) in rows]
+
+    def track(self, name: str, backend: str, expires_at: float) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "INSERT INTO sandboxes (name, backend, expires_at) VALUES (%s, %s, %s)"
+                " ON CONFLICT (name) DO UPDATE SET backend = excluded.backend,"
+                " expires_at = excluded.expires_at, built = FALSE",
+                (name, backend, expires_at),
+            )
+
+    def built(self, name: str) -> None:
+        with self._fenced() as db:
+            db.execute("UPDATE sandboxes SET built = TRUE WHERE name = %s", (name,))
+
+    def building(self, name: str) -> bool:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT built FROM sandboxes WHERE name = %s", (name,)
+            ).fetchone()
+        return row is not None and not row[0]
+
+    def touch(self, name: str, expires_at: float) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "UPDATE sandboxes SET expires_at = %s WHERE name = %s",
+                (expires_at, name),
+            )
+
+    def untrack(self, name: str) -> None:
+        with self._fenced() as db:
+            db.execute("DELETE FROM sandboxes WHERE name = %s", (name,))
+
+    def tracked(self, name: str) -> str | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT backend FROM sandboxes WHERE name = %s", (name,)
+            ).fetchone()
+        return None if row is None else row[0]
+
+    def expired(self, backend: str, now: float) -> list[str]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT name FROM sandboxes WHERE backend = %s AND expires_at <= %s"
+                ' ORDER BY name COLLATE "C"',
+                (backend, now),
+            ).fetchall()
+        return [name for (name,) in rows]
 
 
 class PostgresRunFiles(_Store, RunFiles):

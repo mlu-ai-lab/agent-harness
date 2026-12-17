@@ -450,8 +450,14 @@ async def test_side_effects_of_a_stopped_or_failed_child_include_its_grandchild(
                 path=("agent:0.0", "tool:1.0"), tool="send", status="unknown_outcome"
             ),
         ]
-    done = child.folded[0][0]  # the grandchild finished: ok, nothing listed
-    assert done.status == "ok" and done.value["side_effects"] == []
+    # The grandchild finished: ok, listing its own commit as its record (ADR 0096).
+    done = child.folded[0][0]
+    assert done.status == "ok"
+    assert [SideEffect(**s) for s in done.value["side_effects"]] == [
+        SideEffect(
+            path=("agent:0.0", "agent:0.0", "tool:0.0"), tool="commit", status="done"
+        )
+    ]
 
 
 async def test_a_stopped_child_lists_only_its_own_subtree(tmp_path):
