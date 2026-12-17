@@ -4,8 +4,10 @@ Each class implements the contract/ protocol its SQLite twin does, and every
 one takes the same URL. The URL names the database; its `search_path` option
 names the schema (tests: a fresh schema each). Opening a store migrates the
 schema to every store's latest tables (`migrations`, #92).
-Each operation opens its own short-lived connection in autocommit mode, as the
-SQLite stores do (ADR 0009); rows keep contract/rows.py's encodings. Each write, and
+Each operation takes its own autocommit connection: from the server's one shared
+pool when a store is given it (`pool`, `open_pool`, #110, ADR 0085), otherwise a
+short-lived one from the URL, as the SQLite stores do (ADR 0009); rows keep
+contract/rows.py's encodings. Each write, and
 the ledger read that decides a send, is one transaction that first checks the
 fence in force (C6, `fenced_transaction`).
 """
@@ -13,7 +15,7 @@ fence in force (C6, `fenced_transaction`).
 import json
 import time
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import closing, contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager
 from typing import LiteralString
 
 import psycopg
@@ -60,6 +62,58 @@ from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
+# The shared pool's type, for modules that may not import psycopg_pool (invariant 1).
+Pool = ConnectionPool
+
+
+def open_pool(url: str, *, max_size: int = 16) -> ConnectionPool:
+    """The server's one shared pool (#110, ADR 0085), open and ready.
+
+    Its connections are autocommit with LangGraph's settings for its saver
+    (`prepare_threshold=0`, as `PostgresSaver.from_conn_string` connects), and
+    each is checked as it is taken, so one the server dropped while idle is
+    replaced rather than failing an operation. A held fence keeps one connection
+    out for its execution, so `max_size` bounds the executions one process runs
+    at once, with room for their stores' calls. The caller closes it.
+    """
+    pool = ConnectionPool(
+        url,
+        min_size=1,
+        max_size=max_size,
+        kwargs={"autocommit": True, "prepare_threshold": 0},
+        check=ConnectionPool.check_connection,
+        open=True,
+    )
+    try:
+        pool.wait()
+    except BaseException:
+        pool.close()
+        raise
+    return pool
+
+
+def _shared(db: psycopg.Connection) -> psycopg.Connection:
+    """A pooled connection, refused unless it is what every store assumes."""
+    if not db.autocommit or db.row_factory is not tuple_row:
+        raise ValueError(
+            "The shared pool's connections must be autocommit with tuple rows:"
+            " open it with ports.postgres.open_pool"
+        )
+    return db
+
+
+@contextmanager
+def _connection(url: str, pool: ConnectionPool | None) -> Generator[psycopg.Connection]:
+    """One operation's connection: the pool's, handed back after, or a new one
+    from the URL, closed after."""
+    if pool is None:
+        with psycopg.connect(url, autocommit=True) as db:
+            yield db
+        return
+    with pool.connection() as db:
+        yield _shared(db)
+
+
 # The token of each thread's latest acquire (C6): the one every write checks.
 _FENCES = (
     "CREATE TABLE IF NOT EXISTS thread_fences (thread_id TEXT PRIMARY KEY,"
@@ -80,15 +134,13 @@ class _Store:
     SCHEMA: tuple[LiteralString, ...] = ()
 
     def __init__(self, url: str, *, pool: ConnectionPool | None = None):
-        if pool is not None:
-            raise NotImplementedError("#110: a Postgres store on a shared pool")
-        self.url = url
+        self.url, self.pool = url, pool
         with self._db() as db:
             _schema(db)
             migrate(db, migrations())
 
-    def _db(self) -> psycopg.Connection:
-        return psycopg.connect(self.url, autocommit=True)
+    def _db(self) -> AbstractContextManager[psycopg.Connection]:
+        return _connection(self.url, self.pool)
 
     @contextmanager
     def _fenced(self) -> Generator[psycopg.Connection]:
@@ -599,7 +651,9 @@ def _fetched(cursor: psycopg.Cursor) -> object:
 
 
 @contextmanager
-def one_at_a_time(url: str, name: str) -> Generator[None]:
+def one_at_a_time(
+    url: str, name: str, *, pool: ConnectionPool | None = None
+) -> Generator[None]:
     """Run the block while no other process runs a block of this `name` in the
     URL's schema: a session advisory lock, for one-off setup such as LangGraph's
     checkpoint migrations, which two first opens would race.
@@ -607,9 +661,10 @@ def one_at_a_time(url: str, name: str) -> Generator[None]:
     A waiter polls with `pg_try_advisory_lock` rather than block in
     `pg_advisory_lock`: a blocked statement is an open transaction, which the
     holder's `CREATE INDEX CONCURRENTLY` would wait for, a deadlock through
-    this client that the server can't see.
+    this client that the server can't see. With `pool`, the lock's connection
+    is the pool's, unlocked before it goes back.
     """
-    with psycopg.connect(url, autocommit=True) as db:
+    with _connection(url, pool) as db:
         key = _lock_key(db, "once", name)
         while not _locked(db, key):
             time.sleep(0.02)
@@ -625,12 +680,19 @@ def _locked(db: psycopg.Connection, key: int) -> bool:
 
 
 def _unlock(db: psycopg.Connection, key: int) -> None:
-    """Release `key` before the connection closes: a closed connection's locks
-    drop only once the server notices, and the next holder must not see them.
-    A connection already lost has dropped them."""
-    if not db.closed:
-        with suppress(psycopg.OperationalError):
-            db.execute("SELECT pg_advisory_unlock(%s)", (key,))
+    """Release `key` before the connection closes or goes back to a pool: a
+    closed connection's locks drop only once the server notices, and the next
+    holder must not see them. A connection whose unlock fails is closed, so it
+    never carries the lock back to a pool: one already lost has dropped its
+    locks; any other error is raised."""
+    if db.closed:
+        return
+    try:
+        db.execute("SELECT pg_advisory_unlock(%s)", (key,))
+    except BaseException as error:
+        db.close()
+        if not isinstance(error, psycopg.OperationalError):
+            raise
 
 
 class PostgresThreadLock(_Store, ThreadLock):
@@ -641,6 +703,10 @@ class PostgresThreadLock(_Store, ThreadLock):
     on one server never conflict. The server drops it when its connection
     drops, even while its holder runs on; the next `acquire` then bumps the
     token, and every write under the old fence raises `StaleFence`.
+
+    With a pool, the lock's connection is taken out of it for the execution
+    (`getconn`) and goes back only at `release`, unlocked; one whose unlock
+    failed goes back closed, and the pool replaces it.
     """
 
     def __init__(self, url: str, *, pool: ConnectionPool | None = None):
@@ -649,22 +715,27 @@ class PostgresThreadLock(_Store, ThreadLock):
         self.held: dict[tuple[str, int], tuple[psycopg.Connection, int]] = {}
 
     def acquire(self, thread_id: str) -> Fence:
-        db = psycopg.connect(self.url, autocommit=True)
+        db = self._take()
         try:
             key = _lock_key(db, "thread", thread_id)
             if not _locked(db, key):
                 raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere")
-            try:
-                row = db.execute(
-                    "INSERT INTO thread_fences VALUES (%s, 1) ON CONFLICT (thread_id)"
-                    " DO UPDATE SET token = thread_fences.token + 1 RETURNING token",
-                    (thread_id,),
-                ).fetchone()
-            except BaseException:
-                _unlock(db, key)
-                raise
+        except ThreadBusy:
+            self._give_back(db)
+            raise
         except BaseException:
-            db.close()
+            db.close()  # it may hold the lock: never reused
+            self._give_back(db)
+            raise
+        try:
+            row = db.execute(
+                "INSERT INTO thread_fences VALUES (%s, 1) ON CONFLICT (thread_id)"
+                " DO UPDATE SET token = thread_fences.token + 1 RETURNING token",
+                (thread_id,),
+            ).fetchone()
+        except BaseException:
+            _unlock(db, key)
+            self._give_back(db)
             raise
         assert row is not None  # an upsert always returns its row
         self.held[(thread_id, row[0])] = (db, key)
@@ -675,8 +746,30 @@ class PostgresThreadLock(_Store, ThreadLock):
         held = self.held.pop((fence.thread_id, fence.token), None)
         if held is not None:
             db, key = held
-            with closing(db):
+            try:
                 _unlock(db, key)
+            finally:
+                self._give_back(db)
+
+    def _take(self) -> psycopg.Connection:
+        """The connection a fence holds: out of the pool until its release, or
+        a new one from the URL."""
+        if self.pool is None:
+            return psycopg.connect(self.url, autocommit=True)
+        db = self.pool.getconn()
+        try:
+            return _shared(db)
+        except BaseException:
+            self.pool.putconn(db)
+            raise
+
+    def _give_back(self, db: psycopg.Connection) -> None:
+        """Close the connection, or hand it back to the pool, which replaces one
+        that is closed."""
+        if self.pool is None:
+            db.close()
+        else:
+            self.pool.putconn(db)
 
 
 class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):

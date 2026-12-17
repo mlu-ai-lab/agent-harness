@@ -51,6 +51,7 @@ from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
 from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
 from kernel.version import Started, VersionChanged, VersionStamp, resumed
 from ports.postgres import (
+    Pool,
     PostgresAnswerStore,
     PostgresApprovalStore,
     PostgresAttemptStore,
@@ -73,16 +74,23 @@ from ports.postgres import (
 class Backend:
     """Every store of one database (ADR 0046): a `postgresql://` URL is a
     Postgres database, anything else a SQLite file. Each store is opened when
-    first used, so a host creates only the tables it uses."""
+    first used, so a host creates only the tables it uses. `pool`: the
+    server's one shared Postgres pool, which every Postgres store takes its
+    connections from (#110, ADR 0085)."""
 
-    def __init__(self, database: Path | str):
+    def __init__(self, database: Path | str, *, pool: Pool | None = None):
         url = isinstance(database, str) and database.startswith("postgresql://")
+        if pool is not None and not url:
+            raise ValueError("A shared pool needs a Postgres database URL")
         # One lock folder per SQLite file, however its path was written.
         self.database: Path | str = database if url else Path(database).resolve()
+        self.pool = pool
 
-    def _open[S, P](self, sqlite: Callable[[Path], S], postgres: Callable[[str], P]):
+    def _open[S, P](self, sqlite: Callable[[Path], S], postgres: Callable[..., P]):
         database = self.database
-        return postgres(database) if isinstance(database, str) else sqlite(database)
+        if isinstance(database, str):
+            return postgres(database, pool=self.pool)
+        return sqlite(database)
 
     @cached_property
     def ledger(self):
