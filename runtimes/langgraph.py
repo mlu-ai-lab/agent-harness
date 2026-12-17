@@ -523,7 +523,8 @@ class _Runtime(AgentRuntime):
         observers = self.host.observers
 
         async def stamp() -> JsonValue:
-            return self.desk.stamp(effect, time.time()).model_dump(mode="json")
+            stamped = self.desk.stamp(effect, time.time())
+            return (await self.desk.show(stamped)).model_dump(mode="json")
 
         async def body(attempt: int) -> JsonValue:
             watch = EffectContext.at(scope, attempt)
@@ -537,7 +538,9 @@ class _Runtime(AgentRuntime):
             # The store answers first; an untyped answer leaves the question open.
             arrived = received.get(approval_of(emitted.request).approval_id)
             while (
-                result := self.desk.settle(emitted, answer, arrived or time.time())
+                result := await self.desk.decide(
+                    emitted, answer, arrived or time.time()
+                )
             ) is None:
                 try:
                     answer = interrupt(request, response_schema=Answer)

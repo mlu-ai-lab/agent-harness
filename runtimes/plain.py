@@ -179,7 +179,7 @@ class _PlainRuntime(AgentRuntime):
             watch[effect.effect_id] = EffectContext.at(*self._begin(effect.effect_id))
             self.observers.effect_started(watch[effect.effect_id], effect)
         now = time.time()
-        open_ = [self.desk.stamp(effect, now) for effect in effects]
+        open_ = [await self.desk.show(self.desk.stamp(e, now)) for e in effects]
         results: dict[str, EffectResult] = {}
         answers: Mapping[str, object] = {}
         asked = False
@@ -188,7 +188,7 @@ class _PlainRuntime(AgentRuntime):
             waiting = []
             for effect in open_:
                 answer = answers.get(approval_of(effect.request).approval_id)
-                result = self.desk.settle(effect, answer, now)
+                result = await self.desk.decide(effect, answer, now)
                 if result is None:
                     waiting.append(effect)
                 else:
