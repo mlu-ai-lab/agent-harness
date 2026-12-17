@@ -23,6 +23,9 @@ these unless your own extensions for that agent already provide the capability:
 - `SandboxExtension` and its reattach stage when the agent file says `sandbox:`
   (F7). The run's sandbox is deleted when the run finishes; one older than its
   `ttl_s` is deleted when this Harness starts a run.
+- `WorkspaceExtension` and its copy stage when the agent file says `workspace:`
+  (F2): the folder is copied into the run's sandbox, the file tools work on the
+  copy, and `apply_changes` writes an approved patch to the real files.
 
 An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
 (`FailClosed`, `DelegationError`) still fires for it. That, or building a host
@@ -72,6 +75,12 @@ from features.skills import (
     SkillSource,
     yaml_mapping,
 )
+from features.workspace import (
+    APPLY_CHANGES,
+    FILE_TOOLS,
+    WorkspaceExtension,
+    workspace_specs,
+)
 from kernel.agent import (
     Agent,
     DelegationError,
@@ -106,7 +115,7 @@ from kernel.ports import (
 )
 from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
-from ports.harness import harness_limits
+from ports.harness import HarnessFileSystem, file_tool_specs, harness_limits
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
 from ports.postgres import Pool, open_pool
@@ -128,6 +137,8 @@ from runtimes.plain import PlainHost
 from runtimes.wiring import Backend
 
 type AgentSource = Path | str | AgentFile | Brain | Agent
+
+WORKSPACE_TOOLS = FILE_TOOLS | {APPLY_CHANGES}  # answered by WorkspaceExtension
 
 _log = logging.getLogger(__name__)
 
@@ -549,6 +560,17 @@ class Harness:
         if file is not None and file.sandbox is not None and "sandbox" not in have:
             extension = self._sandbox(file.sandbox)
             added += [extension, extension.reattach]
+        if file is not None and file.workspace and "workspace" not in have:
+            sandboxes = [e for e in [*added, *given] if isinstance(e, SandboxExtension)]
+            if not sandboxes:
+                raise ValueError(f"{file.path}: workspace: needs sandbox:")
+            workspace = WorkspaceExtension(
+                _workspace(file),
+                sandbox=sandboxes[0],
+                files=HarnessFileSystem.in_sandbox,
+                approvals=self._approvals.store,
+            )
+            added += [workspace, workspace.copy_in]
         return added
 
     def _sandbox(self, config: SandboxConfig) -> SandboxExtension:
@@ -833,6 +855,8 @@ def _markdown_brain(
         specs.append(READ_OUTPUT)  # answered by LargeOutputsExtension (F5)
     if file.sandbox:  # answered by SandboxExtension (F7)
         specs.append(run_command_spec(network=file.sandbox.network))
+    if file.workspace:  # answered by WorkspaceExtension (F2)
+        specs += workspace_specs(file_tool_specs())
     for target in file.delegates:
         if target not in described:
             raise DelegationError(
@@ -890,7 +914,6 @@ def _markdown_brain(
 
 # Each building block's agent-file key, and the ticket that builds it (#155).
 _BLOCKS = {
-    "workspace": "#161",
     "compaction": "#162",
     "memory": "#164",
     "guardrails": "#165",
@@ -903,6 +926,12 @@ def _check_blocks(file: AgentFile) -> None:
     for key, ticket in _BLOCKS.items():
         if getattr(file, key):
             raise NotImplementedError(f"{ticket}: the agent-file key {key!r}")
+
+
+def _workspace(file: AgentFile) -> Path:
+    """The agent file's `workspace:` folder, relative to the file's own folder."""
+    assert file.workspace
+    return (file.path.parent / file.workspace).resolve()
 
 
 def _one_sandbox(file: AgentFile) -> str | None:
@@ -929,6 +958,12 @@ def _check_one_sandbox(loaded: Sequence[Any]) -> None:
                 f"{root.name!r} and its delegates share one sandbox per run, but"
                 f" their sandbox: settings differ: {sorted(reach)}"
             )
+        folders = {_workspace(files[n]) for n in reach if files[n].workspace}
+        if len(folders) > 1:  # one copy at /workspace in the run's sandbox (F2)
+            raise ValueError(
+                f"{root.name!r} and its delegates share one sandbox per run, but"
+                f" name different workspace: folders: {sorted(reach)}"
+            )
 
 
 def _check_bindings(
@@ -952,6 +987,8 @@ def _check_bindings(
         if spec == READ_OUTPUT and "outputs" in provides:
             continue
         if spec.name == RUN_COMMAND and "sandbox" in provides:
+            continue
+        if spec.name in WORKSPACE_TOOLS and "workspace" in provides:
             continue
         function = port.tools.get(spec.name)
         if function is None or _binding(function) != _binding(spec):

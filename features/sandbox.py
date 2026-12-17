@@ -24,6 +24,7 @@ import asyncio
 import logging
 import math
 import time
+from base64 import b64decode, b64encode
 from collections.abc import Mapping
 from weakref import WeakValueDictionary
 
@@ -47,6 +48,7 @@ from kernel.ports import ToolContext, ToolPort
 _log = logging.getLogger(__name__)
 
 RUN_COMMAND = "run_command"
+NOTES = frozenset({"applied"})  # log entries a rebuild skips: they change no sandbox
 COMMAND_TIMEOUT_S = 300.0  # a command past it is stopped and exits 124
 
 
@@ -135,6 +137,12 @@ class SandboxExtension:
             )
         return box
 
+    async def attached(self, scope: RunScope) -> Sandbox:
+        """The run's sandbox, attached or rebuilt, for a read that is no call of
+        its own (the workspace's patch in an approval request): a rebuild's
+        notice of changed commands waits for the next call."""
+        return await self._ensure(scope)
+
     async def _ensure(self, scope: RunScope) -> Sandbox:
         """Attach, or create and replay the log in finish order. The index marks
         the sandbox building until the replay ends, so one a kill left half-built
@@ -196,10 +204,38 @@ class SandboxExtension:
         return result.model_dump(mode="json")
 
 
+def write_entry(files: Mapping[str, bytes]) -> JsonValue:
+    """The log entry for files written into the sandbox (the workspace's copy and
+    its file tools' writes, #161): each absolute path and its bytes, base64."""
+    return {
+        "op": "write",
+        "files": {path: b64encode(data).decode() for path, data in files.items()},
+    }
+
+
+def written(entry: JsonValue) -> dict[str, bytes]:
+    """The files a `write_entry` holds; empty for any other entry."""
+    if not (isinstance(entry, Mapping) and entry.get("op") == "write"):
+        return {}
+    files = entry.get("files")
+    if not isinstance(files, Mapping):
+        raise ToolFailure("permanent", f"Can't rebuild the sandbox from {entry!r}")
+    return {path: b64decode(str(data)) for path, data in files.items()}
+
+
 async def _replay(box: Sandbox, entries: list[JsonValue]) -> list[str]:
-    """Run the logged commands into a fresh sandbox; what exited differently."""
+    """Run the logged commands and write the logged files into a fresh sandbox, in
+    log order; what exited differently. Other blocks' notes (`op` neither "run"
+    nor "write", such as the workspace's "applied") change no sandbox."""
     changed = []
     for entry in entries:
+        op = entry.get("op", "run") if isinstance(entry, Mapping) else None
+        if op == "write":
+            for path, data in written(entry).items():
+                await box.write(path, data)
+            continue
+        if op in NOTES:
+            continue
         command = entry.get("command") if isinstance(entry, Mapping) else None
         timeout_s = entry.get("timeout_s") if isinstance(entry, Mapping) else None
         saved = entry.get("exit_code") if isinstance(entry, Mapping) else None

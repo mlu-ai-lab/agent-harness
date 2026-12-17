@@ -1,13 +1,40 @@
 {
+  "sandbox": true,
   "turns": [
     {
       "task": "Recommend 3 items for user user-007.",
       "script": {
-        "llm:0": {"calls": [["c0", "user_history", {"user_id": "user-007"}]]},
+        "llm:0": {
+          "calls": [
+            [
+              "c0",
+              "user_history",
+              {
+                "user_id": "user-007"
+              }
+            ]
+          ]
+        },
         "llm:1": {
           "calls": [
-            ["c1", "unseen_items", {"user_id": "user-007", "category": "Travel", "limit": 2}],
-            ["c2", "unseen_items", {"user_id": "user-007", "category": "Books", "limit": 1}]
+            [
+              "c1",
+              "unseen_items",
+              {
+                "user_id": "user-007",
+                "category": "Travel",
+                "limit": 2
+              }
+            ],
+            [
+              "c2",
+              "unseen_items",
+              {
+                "user_id": "user-007",
+                "category": "Books",
+                "limit": 1
+              }
+            ]
           ]
         },
         "llm:2": {
@@ -24,15 +51,76 @@
       }
     },
     {
-      "task": "Which Kitchen item costs the most? Look through the whole catalogue.",
+      "task": "Write a short report recommending 3 items for user user-007, as report-user-007.md, and apply it.",
       "script": {
-        "llm:0": {"calls": [["c0", "catalogue", {}]]},
+        "llm:0": {
+          "calls": [
+            [
+              "c0",
+              "write_file",
+              {
+                "path": "report-user-007.md",
+                "content": "# Recommendations for user-007\n\n- item-046 Deluxe Organiser (Travel): the most popular travel item you haven't looked at yet.\n- item-047 Classic Daypack (Travel): you browse travel gear more than anything else.\n- item-004 Everyday Memoir (Books): a well-liked book to go with the books you have read.\n"
+              }
+            ]
+          ]
+        },
         "llm:1": {
-          "calls": [["c1", "read_output", {"path": "outputs/tool:0.0", "offset": 1500, "limit": 3208}]]
+          "calls": [
+            [
+              "c1",
+              "apply_changes",
+              {}
+            ]
+          ]
         },
         "llm:2": {
           "calls": [
-            ["c2", "final_answer", {"answer": "item-022 Pro Grinder is the most expensive Kitchen item, at 179.50."}]
+            [
+              "c2",
+              "final_answer",
+              {
+                "answer": "The report is in reports/report-user-007.md."
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "task": "Which Kitchen item costs the most? Look through the whole catalogue.",
+      "script": {
+        "llm:0": {
+          "calls": [
+            [
+              "c0",
+              "catalogue",
+              {}
+            ]
+          ]
+        },
+        "llm:1": {
+          "calls": [
+            [
+              "c1",
+              "read_output",
+              {
+                "path": "outputs/tool:0.0",
+                "offset": 1500,
+                "limit": 3208
+              }
+            ]
+          ]
+        },
+        "llm:2": {
+          "calls": [
+            [
+              "c2",
+              "final_answer",
+              {
+                "answer": "item-022 Pro Grinder is the most expensive Kitchen item, at 179.50."
+              }
+            ]
           ]
         }
       }
@@ -40,13 +128,23 @@
     {
       "task": "Which category grew the most last month (November 2026), by number of interactions compared with October 2026? Name the category.",
       "script": {
-        "llm:0": {"calls": [["c0", "category_trends", {}]]},
+        "llm:0": {
+          "calls": [
+            [
+              "c0",
+              "category_trends",
+              {}
+            ]
+          ]
+        },
         "llm:1": {
           "calls": [
             [
               "c1",
               "final_answer",
-              {"answer": "Outdoor grew the most: 31 interactions in November 2026, up from 7 in October (+24)."}
+              {
+                "answer": "Outdoor grew the most: 31 interactions in November 2026, up from 7 in October (+24)."
+              }
             ]
           ]
         }
@@ -56,5 +154,10 @@
   "crash": "after_llm:/llm:1",
   "crash_turn": 0,
   "answer_contains": "Outdoor",
-  "run_files": {"outputs/tool:0.0": "item-022"}
+  "run_files": {
+    "outputs/tool:0.0": "item-022"
+  },
+  "files": {
+    "reports/report-user-007.md": "item-046 Deluxe Organiser"
+  }
 }

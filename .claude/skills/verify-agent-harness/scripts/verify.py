@@ -1128,6 +1128,10 @@ def reference_journey(name):
                 any(wanted in text for text in saved),
                 [len(text) for text in saved],
             )
+        for path, wanted in spec.get("files", {}).items():  # applied workspaces (F2)
+            target = r.scratch / name / path
+            text = target.read_text() if target.is_file() else None
+            r.check(f"{path} holds {wanted!r}", wanted in (text or ""), text)
         for command in spec.get("commands", []):  # e.g. the toy project's tests
             done = subprocess.run(
                 command["argv"],

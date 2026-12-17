@@ -1,7 +1,7 @@
-from collections.abc import Sequence
-from typing import Protocol
+from collections.abc import Mapping, Sequence
+from typing import Protocol, runtime_checkable
 
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from kernel.agent import FailClosed
 from kernel.approval import approval_of, args_hash, review
@@ -20,6 +20,7 @@ __all__ = [
     "ApprovalDesk",
     "ApprovalStore",
     "ApprovalsExtension",
+    "ShowsArgs",
     "args_hash",
     "review",
 ]
@@ -53,6 +54,22 @@ class ApprovalsExtension:
         return Allow()
 
 
+@runtime_checkable
+class ShowsArgs(Protocol):
+    """An extension whose tools' approvals show an argument the call doesn't carry:
+    what the call will do, read when the question is asked (ADR 0104).
+
+    `shows` maps each such tool to the argument its requests gain; `shown` reads
+    its value for one request (I/O, so the desk calls it inside the host's ask
+    step). The workspace shows `apply_changes`'s patch this way.
+    """
+
+    shows: Mapping[str, str]
+
+    async def shown(self, request: ApprovalRequest) -> JsonValue:
+        raise NotImplementedError
+
+
 class ApprovalDesk:
     """The host's half of C2, run inside the host's ask step, where I/O belongs.
 
@@ -62,19 +79,70 @@ class ApprovalDesk:
     arguments, is stale: the kernel asks again under a new id. An answer that
     isn't a typed `Decision` leaves the question open under the same id. A valid
     answer is recorded before the run goes on.
+
+    For a tool a `ShowsArgs` extension shows, hosts call `show` after `stamp` and
+    `decide` instead of `settle` (ADR 0104): the request shown to the human
+    carries the shown argument, and its hash covers it. An answer is stale when
+    the argument reads differently by the time it arrives; a valid one is
+    recorded as the human gave it, and the kernel gets it bound to the call's
+    own arguments, the request the kernel issued.
     """
 
-    def __init__(self, store: ApprovalStore | None, tools: Sequence[ToolSpec] = ()):
+    def __init__(
+        self,
+        store: ApprovalStore | None,
+        tools: Sequence[ToolSpec] = (),
+        shows: Sequence[ShowsArgs] = (),
+    ):
         self.store = store
         self.ttl = {tool.name: tool.approval_ttl_s for tool in tools}
+        self.shows = {tool: e for e in shows for tool in e.shows}
 
     @classmethod
     def of(
         cls, extensions: Sequence[Extension], tools: Sequence[ToolSpec]
     ) -> ApprovalDesk:
-        """The desk for one agent: its approvals store and its tools' TTLs."""
+        """The desk for one agent: its approvals store, its tools' TTLs and the
+        extensions that show arguments."""
         stores = [e.store for e in extensions if isinstance(e, ApprovalsExtension)]
-        return cls(stores[0] if stores else None, tools)
+        shows = [e for e in extensions if isinstance(e, ShowsArgs)]
+        return cls(stores[0] if stores else None, tools, shows)
+
+    async def show(self, effect: AskHuman) -> AskHuman:
+        """`effect` with its shown argument read and hashed in; unchanged for a
+        tool nothing shows. Hosts call it once, when they first emit the request."""
+        request = approval_of(effect.request)
+        extension = self.shows.get(request.tool)
+        if extension is None:
+            return effect
+        key = extension.shows[request.tool]
+        args = {**request.args, key: await extension.shown(request)}
+        shown = request.model_copy(
+            update={"args": args, "args_hash": args_hash(request.tool, args)}
+        )
+        return effect.model_copy(update={"request": shown})
+
+    async def decide(
+        self, effect: AskHuman, answer: object | None, now: float
+    ) -> EffectResult | None:
+        """`settle` for a request `show` may have changed: an arriving answer is
+        stale when the shown argument changed since, and a decision reaches the
+        kernel bound to the call's own arguments."""
+        request = approval_of(effect.request)
+        extension = self.shows.get(request.tool)
+        if extension is None:
+            return self.settle(effect, answer, now)
+        key = extension.shows[request.tool]
+        settled = answer is None or self._recorded(effect) is not None
+        if not settled and await extension.shown(request) != request.args.get(key):
+            return _stale(effect, f"its {key} changed after it was asked")
+        result = self.settle(effect, answer, now)
+        if result is None or result.error_kind is not None:
+            return result
+        decision = Decision.model_validate(result.value)
+        own = {name: value for name, value in request.args.items() if name != key}
+        bound = decision.model_copy(update={"args_hash": args_hash(request.tool, own)})
+        return _answered(effect, bound)
 
     def stamp(self, effect: AskHuman, now: float) -> AskHuman:
         """Set `expires_at` once, when the request is first emitted."""

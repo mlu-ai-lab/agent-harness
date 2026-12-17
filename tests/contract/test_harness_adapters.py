@@ -207,7 +207,6 @@ REFUSED = [
 ]
 
 
-@stub_xfail("#161")
 async def test_H4_file_tools_and_refused_paths_equal_their_pins(tmp_path):
     from ports.harness import HarnessFileSystem
 
