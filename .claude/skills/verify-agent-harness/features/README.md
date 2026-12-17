@@ -46,5 +46,5 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Tracing: one trace per run](./tracing.md) | `tracing` | — (added after M1b) | — |
 | [Run context and credentials](./credentials.md) | `credentials` | — (added after M1b) | — |
 | [MCP tools](./mcp.md) | `mcp` | — (added after M1b) | — |
-| [Reference agents (J1–J3)](./reference-agents.md) | `coding`, `recommender`, `chat` | — (added in #155; pending until #157, #158 and #159) | #157–#159 |
+| [Reference agents (J1–J3)](./reference-agents.md) | `coding`, `recommender`, `chat` | — (added in #155; `coding` and `recommender` pass since #157 and #158; `chat` pending until #159) | #157–#159 |
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending (LangGraphHost lands in #8; the scenario still needs #9–#11) | #9–#12 |

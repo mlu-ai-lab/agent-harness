@@ -1,0 +1,49 @@
+item_id,title,category,price
+item-001,Pro Novel,Books,61.00
+item-002,Classic Atlas,Books,112.95
+item-003,Smart Cookbook,Books,89.95
+item-004,Everyday Memoir,Books,168.00
+item-005,Classic Poetry,Books,34.00
+item-006,Light Field Guide,Books,77.00
+item-007,Classic Ukulele,Music,25.95
+item-008,Pro Vinyl,Music,141.50
+item-009,Classic Headphones,Music,57.95
+item-010,Smart Capo,Music,19.50
+item-011,Pro Speaker,Music,65.00
+item-012,Everyday Metronome,Music,85.95
+item-013,Smart Tent,Outdoor,34.00
+item-014,Classic Backpack,Outdoor,40.95
+item-015,Smart Lantern,Outdoor,147.00
+item-016,Pro Stove,Outdoor,94.95
+item-017,Deluxe Sleeping Bag,Outdoor,88.50
+item-018,Light Compass,Outdoor,180.50
+item-019,Compact Skillet,Kitchen,70.50
+item-020,Pro Kettle,Kitchen,82.95
+item-021,Pro Knife,Kitchen,177.00
+item-022,Pro Grinder,Kitchen,179.50
+item-023,Everyday Wok,Kitchen,17.50
+item-024,Compact Scale,Kitchen,53.50
+item-025,Light Puzzle,Games,146.00
+item-026,Light Chess Set,Games,25.50
+item-027,Everyday Card Game,Games,20.50
+item-028,Compact Dice,Games,21.00
+item-029,Deluxe Trivia,Games,37.00
+item-030,Deluxe Strategy Game,Games,83.95
+item-031,Light Trowel,Garden,108.50
+item-032,Smart Planter,Garden,148.00
+item-033,Classic Hose,Garden,30.00
+item-034,Smart Seed Kit,Garden,26.50
+item-035,Light Pruner,Garden,7.50
+item-036,Compact Compost Bin,Garden,33.50
+item-037,Compact Yoga Mat,Fitness,124.50
+item-038,Compact Kettlebell,Fitness,161.95
+item-039,Everyday Rope,Fitness,103.50
+item-040,Compact Roller,Fitness,127.95
+item-041,Classic Dumbbell,Fitness,70.50
+item-042,Classic Band,Fitness,54.95
+item-043,Compact Suitcase,Travel,98.95
+item-044,Deluxe Pillow,Travel,93.95
+item-045,Deluxe Adapter,Travel,29.50
+item-046,Deluxe Organiser,Travel,17.50
+item-047,Classic Daypack,Travel,39.95
+item-048,Classic Wallet,Travel,173.50

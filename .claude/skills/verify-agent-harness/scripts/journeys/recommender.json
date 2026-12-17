@@ -1,0 +1,45 @@
+{
+  "turns": [
+    {
+      "task": "Recommend 3 items for user user-007.",
+      "script": {
+        "llm:0": {"calls": [["c0", "user_history", {"user_id": "user-007"}]]},
+        "llm:1": {
+          "calls": [
+            ["c1", "unseen_items", {"user_id": "user-007", "category": "Travel", "limit": 2}],
+            ["c2", "unseen_items", {"user_id": "user-007", "category": "Books", "limit": 1}]
+          ]
+        },
+        "llm:2": {
+          "calls": [
+            [
+              "c3",
+              "final_answer",
+              {
+                "answer": "item-046 Deluxe Organiser (Travel): the most popular travel item you haven't looked at yet.\nitem-047 Classic Daypack (Travel): you browse travel gear more than anything else.\nitem-004 Everyday Memoir (Books): a well-liked book to go with the books you have read."
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "task": "Which category grew the most last month (November 2026), by number of interactions compared with October 2026? Name the category.",
+      "script": {
+        "llm:0": {"calls": [["c0", "category_trends", {}]]},
+        "llm:1": {
+          "calls": [
+            [
+              "c1",
+              "final_answer",
+              {"answer": "Outdoor grew the most: 31 interactions in November 2026, up from 7 in October (+24)."}
+            ]
+          ]
+        }
+      }
+    }
+  ],
+  "crash": "after_llm:/llm:1",
+  "crash_turn": 0,
+  "answer_contains": "Outdoor"
+}
