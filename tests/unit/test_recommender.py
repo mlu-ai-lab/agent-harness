@@ -174,7 +174,7 @@ def test_just_run_recommends_real_new_items_for_the_fixed_user(
 
 def test_the_journey_recommends_real_new_items_and_answers_the_question():
     journey = json.loads(JOURNEY.read_text())
-    recommend, question = journey["turns"]
+    recommend, *_, question = journey["turns"]  # between them, large outputs (F5)
     assert CHECKS["user"] in recommend["task"]
     finals = [
         reply

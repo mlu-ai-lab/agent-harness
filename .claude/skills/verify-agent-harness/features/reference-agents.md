@@ -5,7 +5,7 @@ The three agents in `examples/` that prove the building blocks (ADR 0068): a cod
 ## Sub-features
 
 - `coding` (J1, #157): the coding agent fixes its toy project; the project's tests pass in the journey's copy afterwards.
-- `recommender` (J2, #158): recommends three unseen items for `user-007`, killed after its second model call and resumed, then answers the fixed data question (`Outdoor`) on the same thread. Its data and `data/checks.json` come from `scripts/recommender_data.py`.
+- `recommender` (J2, #158): recommends three unseen items for `user-007`, killed after its second model call and resumed; then reads the whole catalogue, which is over its `outputs:` limit, and reads the shortened middle back with `read_output` (#163); then answers the fixed data question (`Outdoor`) on the same thread. Its data and `data/checks.json` come from `scripts/recommender_data.py`.
 - `chat` (J3, #159): three turns on one thread, with a kill between turns; turn 3 uses a fact from turn 1.
 - Each block ticket extends the journeys of the two agents it switches over.
 
@@ -22,8 +22,9 @@ The three agents in `examples/` that prove the building blocks (ADR 0068): a cod
   - `crash` and `crash_turn`: the `CRASH_AT` label that kills that turn's first process (for example `after_llm:/llm:1` or `sandbox:<command>`); a resume in a new process finishes it.
   - `sandbox`: true when the agent's file turns the sandbox on; the journey then gives the Harness a `FakeSandboxBackend`.
   - `answer` or `answer_contains`: the last turn's answer.
+  - `run_files`: `{"<path>": "<text>"}`: a run file the journey saved at that path (large outputs, F5) holds the text, read from `home/harness.sqlite`.
   - `commands`: `{"cwd": "project", "argv": ["python", "-m", "pytest", "-q"]}` entries run in the journey's copy of the agent's folder, each expected to exit 0.
-- Checks: every turn ends done (approving each pause), the killed turn finishes after its resume, no model call runs twice within a turn except the call an `after_llm:` kill lost, which runs once more, the last answer matches, and each command exits 0.
+- Checks: every turn ends done (approving each pause), the killed turn finishes after its resume, no model call runs twice within a turn except the call an `after_llm:` kill lost, which runs once more, the last answer matches, each run file holds its text, and each command exits 0.
 
 ## Gotchas
 
