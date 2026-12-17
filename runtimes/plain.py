@@ -192,12 +192,12 @@ class _PlainRuntime(AgentRuntime):
             if not waiting:
                 return [results[effect.effect_id] for effect in effects]
             if asked and len(waiting) == len(open_):
-                ids = [effect.request.approval_id for effect in waiting]
+                ids = [approval_of(effect.request).approval_id for effect in waiting]
                 raise FailClosed(f"HumanPort left approvals unanswered: {ids}")
             if self.human is None:
                 raise FailClosed("PlainHost requires a HumanPort for AskHuman")
             for effect in waiting:
-                request = effect.request
+                request = approval_of(effect.request)
                 self.observers.human_requested(watch[effect.effect_id], request)
                 if not asked:  # asked again later rounds: not a new question
                     at = self.desk.asked_at(request)

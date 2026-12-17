@@ -13,25 +13,25 @@
 
 "contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
 
-"ports/postgres.py" = "3c24f925a1ee4191017c134573e5bc712928628ee9d560d3da2a48f1359965a6"
+"ports/postgres.py" = "ef93c1ad8a76882b725fa8998d589a5eecc362edbec4b09152568bc8eafeeb09"
 
-"contract/sqlite.py" = "959357cd26965ce0f9c6bee478cfec6a6c7c9511bab0f4c53c234a9ad083874a"
+"contract/sqlite.py" = "70c95327df08771be3ddd638ed86b782daca477cd04cc156bd230adab8083327"
 
-"kernel/agent.py" = "f4eb625306cc1ddbd93b0db3bff3600e09d51542d658f3c00a2ebd1455695527"
+"kernel/agent.py" = "f2cebb6d8a0b5403ce544853f3de9aa221ed30ee8021ccff72b93d791ac10dfa"
 
 "kernel/subagents.py" = "a653073b9d825bae29095f9e9baab3a749ec98c77b736864ff3973ab6b92e311"
 
-"kernel/steps.py" = "65107e8d8ce9fd4732fbf9c437dc4d392b4fed809ef0e63a7e16756bdd5bafb6"
+"kernel/steps.py" = "82f48dc7be08853b13f7dbdfa1c3a48f99bdd910216f6394f6dd7e2d58481834"
 
-"kernel/effects.py" = "41699e75d594c32df6513fd0f76a7e4c6f5f6c5077af2f1b7dbb4457d668b773"
+"kernel/effects.py" = "cb701b9b208867147a97646abd1f58917caed1b43bc12723d705ccb5d6602fc9"
 
 "kernel/events.py" = "da8a088feffeb88ad7ae15fa35349bd290f32f63fe69f61fa4f354c7b863c477"
 
 "kernel/ids.py" = "cf2f2c1fcf3b215df902e96945de83150a8d150d86d0c4e331d2428ff895342b"
 
-"runtimes/plain.py" = "b3f57e0035ceed988a511a312eaf01fff047fc9f740adb362bc52822e5f02cff"
+"runtimes/plain.py" = "ddafa5d114e27b7070779e3e70a1f057f9f1b5aa5834d4dd252898008ce90ef9"
 
-"runtimes/langgraph.py" = "99256c2c7d8529a493e992b8c5e2ef3f64ff886459035bc4843d64f4ba0f4d52"
+"runtimes/langgraph.py" = "c7d3e16404f71603820fea85bc55555fd91909d817a384413f0abd5f9a024841"
 
 "kernel/charges.py" = "a0613d9380b00d7c870372f5fa5c6a4150287326e7f8a0af92840af63f337264"
 
