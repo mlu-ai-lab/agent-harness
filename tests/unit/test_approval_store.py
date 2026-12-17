@@ -120,4 +120,5 @@ def test_store_shares_the_harness_file_with_the_ledger(tmp_path):
         "approved",
         "approver",
         "message",
+        "tenant_id",  # S3 (#176): the thread owner's tenant
     ]
