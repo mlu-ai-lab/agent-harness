@@ -14,4 +14,4 @@ Status: proposed for Mi's review in the PR closing #118, #119 and #121, 2026-12-
 - Rejected: run each step in a copied context, so whatever an observer attaches dies with it. Reason: it hides the mis-nesting instead of removing it, and starting a task per step changes cancellation for every step.
 - Rejected: call `effect_finished` in reverse observer order. Reason: it nests the pairs but still leaves a context attached when the call raises.
 
-Open edges: prd.md section 7 and P4 still say the approval spans take the callback's clock (#119) and that a raised run's root span is never emitted (#118); a spec PR updates them and lists the three protocols beside `Observer`.
+Open edges: prd.md section 7 and P4 still say the approval spans take the callback's clock and that a raised run's root span is never emitted; a spec PR updates them and lists the three protocols beside `Observer` (#168).
