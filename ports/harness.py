@@ -2,19 +2,37 @@
 `pydantic_ai_harness` (invariant 1, G2). Each block adds its section here.
 
 Harness pieces run inside our saved steps, never inside Pydantic AI's agent loop.
-When a piece needs Pydantic AI messages, `ports/model.py` converts our `Msg`.
-The stubs import nothing from the library yet: #156 pins it.
+When a piece needs Pydantic AI messages, `ports/model.py` converts our `Msg`
+(`to_pydantic_ai`, `from_pydantic_ai`); this module never imports `pydantic_ai`.
 """
 
 from collections.abc import Callable, Mapping, Sequence
+from importlib.metadata import version
 from pathlib import Path
 
+import pydantic_ai_harness  # noqa: F401  # the pinned library each block's adapter borrows from
 from pydantic import JsonValue
 
 from contract.memory import MemoryHit, MemoryProvider
 from contract.messages import Msg
 from contract.sandbox import Sandbox, SandboxBackend
 from kernel.effects import ToolSpec
+
+# The release the blocks are written and pinned against (ADR 0069).
+HARNESS_VERSION = "0.82.0"
+
+
+def check_version(installed: str) -> None:
+    """Refuse a pydantic-ai-harness other than the pinned release: the blocks'
+    pinned results (H1–H4) hold only for it."""
+    if installed != HARNESS_VERSION:
+        raise ImportError(
+            f"ports/harness.py needs pydantic-ai-harness {HARNESS_VERSION}, "
+            f"found {installed}; run `just setup`"
+        )
+
+
+check_version(version("pydantic-ai-harness"))
 
 # ---- Sandbox (F7, #160): Harness DockerContainerBackend and E2BSandboxBackend
 

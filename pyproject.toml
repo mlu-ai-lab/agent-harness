@@ -11,9 +11,11 @@ dependencies = [
     "ag-ui-protocol==1.0.0",
     "pyyaml>=6",
     "jsonschema==4.26.0",
-    "pydantic-ai-slim[openai,google]==2.61.0",  # openai: the Ollama provider (#54); google: Gemini (ADR 0064)
+    "pydantic-ai-slim[openai,google]==2.82.0",  # openai: the Ollama provider (#54); google: Gemini (ADR 0064)
+    # Building blocks (ADR 0069): requires pydantic-ai-slim 2.82.0 exactly; imported only in ports/harness.py.
+    "pydantic-ai-harness[e2b,prompt-injection-defender]==0.82.0",
     "anthropic[vertex]==2.3.0",
-    "genai-prices==0.1.13",
+    "genai-prices==0.3.0",  # pydantic-ai-slim 2.82.0 needs >=0.3.0 (ADR 0091)
     # M1b (ADR 0046–0048): each is imported only in its adapter (G2).
     "psycopg[binary]==3.3.10",
     "psycopg-pool==3.3.4",
