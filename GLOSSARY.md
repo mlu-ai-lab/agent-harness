@@ -17,7 +17,11 @@ The effect ids of the parent sub-agents plus the effect's own id. The same on ev
 _Avoid_: execution id
 
 **Thread**:
-A conversation that holds one or more runs.
+A conversation that holds one or more runs. A run continues the thread's carried state when its root agent is the agent that left it, acting for the same tenant and user (ADR 0095).
+
+**Carried state**:
+The root agent's name, who its run acted for, and its brain's final state, kept for a thread when a run on it ends done. The thread's next run of the same agent for the same actor starts from it, through its brain's `continue_thread`. A run that ends any other way (stopped, failed, raised) leaves none. On LangGraph it is part of the entrypoint's output; PlainHost keeps it in memory.
+_Avoid_: memory (that is the memory building block, F3), history
 
 **Run**:
 One execution of an agent on a thread, from start to finished, stopped or failed. May pause and resume many times.
