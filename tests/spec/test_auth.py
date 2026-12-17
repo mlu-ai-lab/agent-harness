@@ -11,7 +11,7 @@ from agents.tools import tool
 from kernel.ports import ToolContext
 from runtimes.wiring import Backend
 from tests.server import LANGGRAPH_TABLES, leaks, rows, tables
-from tests.support import ScriptedModel, backends, final, response, stub_xfail
+from tests.support import ScriptedModel, backends, final, response
 
 LEAD = """---
 description: Publishes a report
@@ -98,7 +98,6 @@ def require_route(api, method: str, path: str, owner: str) -> None:
 # ---- U62 -------------------------------------------------------------------------
 
 
-@stub_xfail("#176")
 async def test_U62_a_verified_callers_user_and_tenant_fill_the_run_context(api_client):
     observer = Contexts()
     api = await api_client(
@@ -128,7 +127,6 @@ async def test_U62_a_verified_callers_user_and_tenant_fill_the_run_context(api_c
     assert observer.contexts == [("alice", "acme")]
 
 
-@stub_xfail("#176")
 async def test_U62_a_bad_or_missing_token_is_a_401_and_starts_nothing(
     api_client, fake_oidc
 ):
@@ -165,7 +163,6 @@ async def test_U62_a_bad_or_missing_token_is_a_401_and_starts_nothing(
     assert started.status_code == 200, started.text
 
 
-@stub_xfail("#176")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 async def test_U62_an_api_key_acts_as_its_user_until_revoked(api_client):
     api = await api_client(FILES, ScriptedModel(who_script()), tools=[whoami, publish])
@@ -185,7 +182,6 @@ async def test_U62_an_api_key_acts_as_its_user_until_revoked(api_client):
     assert (await client.post("/threads")).status_code == 401
 
 
-@stub_xfail("#176")
 async def test_U62_every_request_writes_one_audit_line(api_client):
     api = await api_client(
         FILES, ScriptedModel(pause_script()), tools=[whoami, publish]
@@ -273,7 +269,6 @@ ROUTES = [
 ]
 
 
-@stub_xfail("#176")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 @pytest.mark.parametrize(("method", "path", "body", "owner"), ROUTES)
 async def test_U63_another_tenants_thread_or_run_is_a_404(
@@ -301,7 +296,6 @@ async def test_U63_another_tenants_thread_or_run_is_a_404(
     assert len(model.requests) == 1
 
 
-@stub_xfail("#176")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 async def test_U63_every_store_row_a_run_writes_carries_its_tenant(api_client):
     api = await api_client(
