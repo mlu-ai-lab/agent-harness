@@ -361,13 +361,20 @@ class HarnessFileSystem(FileTools):
 def _toolset(
     allowed: Sequence[str], denied: Sequence[str], read_only: Sequence[str] | None
 ) -> FileSystemToolset:
-    patterns = {} if read_only is None else {"read_only_patterns": list(read_only)}
-    toolset = FileSystem(
-        allowed_patterns=list(allowed),
-        denied_patterns=list(denied),
-        tools=FILE_TOOLS,
-        **patterns,
-    ).get_toolset()
+    if read_only is None:  # Harness's own read-only patterns
+        files = FileSystem(
+            allowed_patterns=list(allowed),
+            denied_patterns=list(denied),
+            tools=FILE_TOOLS,
+        )
+    else:
+        files = FileSystem(
+            allowed_patterns=list(allowed),
+            denied_patterns=list(denied),
+            read_only_patterns=list(read_only),
+            tools=FILE_TOOLS,
+        )
+    toolset = files.get_toolset()
     assert isinstance(toolset, FileSystemToolset)
     return toolset
 

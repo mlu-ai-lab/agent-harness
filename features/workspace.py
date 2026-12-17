@@ -293,7 +293,7 @@ class WorkspaceExtension:
             )
         for change in changes:
             self._write(change)
-        note = {
+        note: dict[str, JsonValue] = {
             path: None if data is None else b64encode(data).decode()
             for path, data in ((c.path, c.after) for c in changes)
         }

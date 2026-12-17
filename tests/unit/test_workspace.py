@@ -110,7 +110,7 @@ async def test_an_answer_after_the_shown_argument_changed_is_stale():
         approved=True, args_hash=effect.request.args_hash, approver="Mi"
     )
     result = await desk.decide(effect, decision.model_dump(), 0)
-    assert result.error_kind == "retryable" and "changed" in result.error
+    assert result.error_kind == "retryable" and "changed" in str(result.error)
 
 
 # ---- the file tools on a sandbox copy
@@ -125,11 +125,12 @@ async def test_the_sandbox_file_tools_walk_the_named_files(fake_sandbox):
         await files.call("list_directory", {"path": "."}) == "notes.md  (6 bytes)\nsrc/"
     )
     assert await files.call("find_files", {"pattern": "**/*.py"}) == "src/a.py"
-    found = await files.call("search_files", {"pattern": "return"})
+    found = str(await files.call("search_files", {"pattern": "return"}))
     assert "src/a.py:2:    return 1" in found
     await files.call("write_file", {"path": "src/b.py", "content": "B = 2\n"})
     assert fake_sandbox.files("box")["/workspace/src/b.py"] == b"B = 2\n"
-    assert "src/b.py" in await files.call("find_files", {"pattern": "**/*.py"})
+    listed = str(await files.call("find_files", {"pattern": "**/*.py"}))
+    assert "src/b.py" in listed
     with pytest.raises(ToolFailure) as refused:
         await files.call("read_file", {"path": "../etc/passwd"})
     assert refused.value.kind == "invalid_args"

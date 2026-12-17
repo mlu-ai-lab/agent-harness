@@ -224,7 +224,7 @@ async def test_a_requested_report_reaches_the_reports_folder_once_approved(tmp_p
     report = copy / "reports" / "report-user-007.md"
     assert not report.exists()  # written only in the workspace copy so far
     [request] = status.requests
-    assert "+++ b/report-user-007.md" in request.args["patch"]
+    assert "+++ b/report-user-007.md" in str(request.args["patch"])
     done = await harness.resume(
         status, {request.approval_id: Harness.approve(request, "Mi")}
     )

@@ -75,9 +75,8 @@ async def test_the_journey_fixes_the_toy_project_through_its_workspace(copy, tmp
     assert not suite_passes(copy / "project")  # the fix is only in the copy
     [request] = status.requests
     assert request.tool == "apply_changes"
-    assert (
-        "+    return (ordered[middle - 1] + ordered[middle]) / 2"
-        in request.args["patch"]
+    assert "+    return (ordered[middle - 1] + ordered[middle]) / 2" in str(
+        request.args["patch"]
     )
     done = await harness.resume(
         status, {request.approval_id: Harness.approve(request, "Mi")}
