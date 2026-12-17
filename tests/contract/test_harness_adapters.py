@@ -131,7 +131,6 @@ OUTPUTS = {
 }
 
 
-@stub_xfail("#163")
 def test_H2_outputs_over_the_limit_give_pinned_heads_and_tails():
     from ports.harness import harness_limits
 

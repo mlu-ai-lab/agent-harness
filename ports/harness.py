@@ -12,6 +12,9 @@ from pathlib import Path
 
 import pydantic_ai_harness  # noqa: F401  # the pinned library each block's adapter borrows from
 from pydantic import JsonValue
+from pydantic_ai_harness.tool_output_limits import Band, Spill
+from pydantic_ai_harness.tool_output_limits._capability import _select_action
+from pydantic_ai_harness.tool_output_limits._payload import measure
 
 from contract.memory import MemoryHit, MemoryProvider
 from contract.messages import Msg
@@ -109,8 +112,30 @@ def harness_trims(trims: Sequence[str]) -> Callable[[list[Msg]], list[Msg]]:
 def harness_limits(
     *, limit_chars: int, head_chars: int, tail_chars: int
 ) -> Callable[[str], tuple[str, str] | None]:
-    """An output's head and tail when it is over `limit_chars`; None under it."""
-    raise NotImplementedError("#163: harness_limits (F5)")
+    """An output's head and tail when it is over `limit_chars`; None under it.
+
+    Harness measures the output and picks its band: one `Spill` band just over
+    the limit, as `ToolOutputLimits` picks one, with `RunFiles` in place of its
+    `OverflowStore` (ADR 0073). The head and the tail are the agent file's
+    sizes: Harness's `Truncate` counts its own "rerun the tool" marker inside
+    the budget and its spill preview halves it, and neither fits a saved file
+    the model reads back (ADR 0097).
+    """
+    if limit_chars < 1 or head_chars < 0 or tail_chars < 0:
+        raise ValueError("outputs: limit_chars must be >= 1, head and tail >= 0")
+    if head_chars + tail_chars >= limit_chars:
+        raise ValueError("outputs: head_chars + tail_chars must be under limit_chars")
+    bands = [
+        Band(over=limit_chars + 1, action=Spill(preview_chars=head_chars + tail_chars))
+    ]
+
+    def cut(text: str) -> tuple[str, str] | None:
+        size = measure(text, over_tokens=False, tokenizer=None)
+        if not isinstance(_select_action(bands, size), Spill):
+            return None
+        return text[:head_chars], text[len(text) - tail_chars :]
+
+    return cut
 
 
 # ---- Memory (F3, #164): SqliteMemoryStore and PostgresMemoryStore
