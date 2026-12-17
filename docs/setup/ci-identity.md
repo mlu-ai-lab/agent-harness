@@ -1,5 +1,7 @@
 # CI's Google identity for the nightly live checks
 
+This page is a template. `<your-gcp-project>` and `<project-number>` stand for your own Google Cloud project id and number; the real values live in the repository's Actions variables (below), not in this file.
+
 This path is optional: the nightly also runs on provider API keys, which need no Google Cloud admin (docs/setup/live-keys.md, ADR 0064). Its `live (vertex)` job is skipped until the three variables below exist.
 
 `.github/workflows/nightly.yml` runs `just live -k vertex` with a Google identity from Workload Identity Federation (CI1, ADR 0058). GitHub gives the job a short-lived OIDC token, Google swaps it for a token of a service account that may only call Vertex AI, and no key file exists anywhere. This page is the Google Cloud side. Someone with IAM admin on the project runs it once.
@@ -10,18 +12,18 @@ This path is optional: the nightly also runs on provider API keys, which need no
 |---|---|---|
 | Workload identity pool | `agent-harness-gh` | nothing on its own; holds the provider |
 | OIDC provider | `github` in that pool | only tokens GitHub issues to `mlu-ai/agent-harness` (checked by repository id and name) |
-| Service account | `agent-harness-ci@ncau-data-nprod-aitrain.iam.gserviceaccount.com` | `roles/aiplatform.user` on the project, nothing else |
+| Service account | `agent-harness-ci@<your-gcp-project>.iam.gserviceaccount.com` | `roles/aiplatform.user` on the project, nothing else |
 | Binding | `roles/iam.workloadIdentityUser` on that service account | workflows of `mlu-ai/agent-harness` may act as it |
 
-The project already has a pool named `github` that other teams use; this one is separate so its condition and its removal touch nobody else.
+If the project already has a pool named `github` used by others, this one is separate so its condition and its removal touch nobody else.
 
 ## Commands
 
 Run as a project IAM admin (`gcloud auth login` first). Each step fails harmlessly if its resource already exists.
 
 ```sh
-PROJECT_ID=ncau-data-nprod-aitrain
-PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')  # 255909145646
+PROJECT_ID=<your-gcp-project>  # replace with your project id
+PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')  # prints <project-number>
 REPO=mlu-ai/agent-harness
 REPO_ID=1433925628  # gh api repos/mlu-ai/agent-harness --jq .id
 POOL=agent-harness-gh
@@ -77,9 +79,9 @@ gh variable set GCP_PROJECT_ID -R "$REPO" --body "$PROJECT_ID"
 
 | Variable | Value |
 |---|---|
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/255909145646/locations/global/workloadIdentityPools/agent-harness-gh/providers/github` |
-| `GCP_SERVICE_ACCOUNT` | `agent-harness-ci@ncau-data-nprod-aitrain.iam.gserviceaccount.com` |
-| `GCP_PROJECT_ID` | `ncau-data-nprod-aitrain` (becomes `ANTHROPIC_VERTEX_PROJECT_ID`) |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/<project-number>/locations/global/workloadIdentityPools/agent-harness-gh/providers/github` |
+| `GCP_SERVICE_ACCOUNT` | `agent-harness-ci@<your-gcp-project>.iam.gserviceaccount.com` |
+| `GCP_PROJECT_ID` | `<your-gcp-project>` (becomes `ANTHROPIC_VERTEX_PROJECT_ID`) |
 
 ## Check it
 
@@ -95,10 +97,10 @@ The run's summary shows `live cost: $… over N answered model calls` and pytest
 A deleted pool's id stays reserved for 30 days.
 
 ```sh
-gcloud iam workload-identity-pools delete agent-harness-gh --project=ncau-data-nprod-aitrain --location=global
-gcloud projects remove-iam-policy-binding ncau-data-nprod-aitrain \
-  --member="serviceAccount:agent-harness-ci@ncau-data-nprod-aitrain.iam.gserviceaccount.com" --role="roles/aiplatform.user" --condition=None
-gcloud iam service-accounts delete agent-harness-ci@ncau-data-nprod-aitrain.iam.gserviceaccount.com --project=ncau-data-nprod-aitrain
+gcloud iam workload-identity-pools delete agent-harness-gh --project=<your-gcp-project> --location=global
+gcloud projects remove-iam-policy-binding <your-gcp-project> \
+  --member="serviceAccount:agent-harness-ci@<your-gcp-project>.iam.gserviceaccount.com" --role="roles/aiplatform.user" --condition=None
+gcloud iam service-accounts delete agent-harness-ci@<your-gcp-project>.iam.gserviceaccount.com --project=<your-gcp-project>
 gh variable delete GCP_WORKLOAD_IDENTITY_PROVIDER -R mlu-ai/agent-harness
 gh variable delete GCP_SERVICE_ACCOUNT -R mlu-ai/agent-harness
 gh variable delete GCP_PROJECT_ID -R mlu-ai/agent-harness
