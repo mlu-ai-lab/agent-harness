@@ -48,6 +48,7 @@ from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
 from contract.sandbox import SandboxBackend
+from features.outputs import READ_OUTPUT, LargeOutputsExtension
 from features.skills import (
     READ_SKILL,
     SkillLibrary,
@@ -89,6 +90,7 @@ from kernel.ports import (
 )
 from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
+from ports.harness import harness_limits
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
 from ports.replay import (
@@ -168,7 +170,7 @@ class Harness:
             raise ValueError("database: None for <home>/harness.sqlite, or a URL")
         # Every store on one backend (ADR 0046).
         self.database: Path | str = database or home / "harness.sqlite"
-        stores = Backend(self.database)
+        stores = self._stores = Backend(self.database)
         ledger, approvals, outbox = stores.ledger, stores.approvals, stores.outbox
         self._pins, self._attempts = stores.pins, stores.attempts
         self._recordings = stores.recordings
@@ -223,7 +225,8 @@ class Harness:
                 max_cost_usd = item.max_cost_usd
                 item = _markdown_brain(item, pool, described)
             given = list(extensions.get(name, ()))
-            info.added = self._required(item, given)
+            blocks = self._blocks(info.file, given)
+            info.added = [*self._required(item, [*blocks, *given]), *blocks]
             built.append(
                 make_agent(
                     item,
@@ -248,7 +251,8 @@ class Harness:
             self._mcp,
         )
         for agent in self.registry.agents.values():
-            _check_bindings(agent.brain, self.tool_port)
+            provides = frozenset(c for e in agent.extensions for c in e.provides)
+            _check_bindings(agent.brain, self.tool_port, provides)
 
         self._mcp_details = self._inspect_mcp(inspection)
         self._check_mcp_names()
@@ -491,6 +495,19 @@ class Harness:
             added.append(PermissionsExtension(brain.tools, servers=servers(brain)))
         return added
 
+    def _blocks(self, file: AgentFile | None, given: Sequence[Extension]) -> list[Any]:
+        """The building blocks `file` turns on that `given` doesn't provide."""
+        have = {capability for e in given for capability in e.provides}
+        added: list[Any] = []
+        if file is not None and file.outputs and "outputs" not in have:
+            sizes = file.outputs.model_dump()
+            added.append(
+                LargeOutputsExtension(
+                    self._stores.run_files, **sizes, cut=harness_limits(**sizes)
+                )
+            )
+        return added
+
     def _mcp_policy(self, brain: Brain) -> frozenset[str]:
         """What `brain`'s MCP servers need: a ledger, and approvals when a tool's
         config asks for them."""
@@ -653,6 +670,17 @@ class _ReplayHarness(Harness):
     def _inspect_mcp(self, inspection: RunContext | None) -> dict[str, Any]:
         return {}  # replay uses only the recorded catalogues
 
+    def _blocks(self, file: AgentFile | None, given: Sequence[Extension]) -> list[Any]:
+        # The recording holds each tool's result after the blocks' wrappers: a
+        # shortened output, and what each read_output returned (F5). A block
+        # still provides its capability, so its tools pass the build's checks.
+        replayed = []
+        for block in super()._blocks(file, given):
+            hooks = _replayed(block)
+            hooks.provides = block.provides
+            replayed.append(hooks)
+        return replayed
+
 
 class _HarnessTools(FunctionTools):
     def __init__(self, tools: Sequence[FunctionTool], mcp: MCPTools):
@@ -703,6 +731,8 @@ def _markdown_brain(
                 f"{file.path}: tool {ref!r} is not a @tool given to the Harness"
             )
         specs.append(spec)
+    if file.outputs:
+        specs.append(READ_OUTPUT)  # answered by LargeOutputsExtension (F5)
     for target in file.delegates:
         if target not in described:
             raise DelegationError(
@@ -722,6 +752,11 @@ def _markdown_brain(
         if carried:
             raise ValueError(
                 f"{file.path}: {file.brain} is a Brain instance; it has its own {carried}"
+            )
+        if file.outputs and READ_OUTPUT not in named.tools:
+            raise ValueError(
+                f"{file.path}: outputs needs the read_output tool, which"
+                f" {file.brain} doesn't list (features.outputs.READ_OUTPUT)"
             )
         brain = named
     else:  # a class or factory taking ToolLoopBrain's keywords
@@ -758,7 +793,6 @@ _BLOCKS = {
     "sandbox": "#160",
     "workspace": "#161",
     "compaction": "#162",
-    "outputs": "#163",
     "memory": "#164",
     "guardrails": "#165",
     "ask_user": "#132",
@@ -772,11 +806,14 @@ def _check_blocks(file: AgentFile) -> None:
             raise NotImplementedError(f"{ticket}: the agent-file key {key!r}")
 
 
-def _check_bindings(brain: Brain, port: FunctionTools) -> None:
+def _check_bindings(
+    brain: Brain, port: FunctionTools, provides: frozenset[str] = frozenset()
+) -> None:
     """Every tool the brain lists runs a function whose spec matches its own.
 
     A plain ToolSpec may stand for a FunctionTool of its name when the two differ
-    at most in description; delegate tools and `read_skill` run no function.
+    at most in description; delegate tools, `read_skill` and `read_output` run
+    no function.
     """
     names = [spec.name for spec in brain.tools]
     twice = {n for n in names if names.count(n) > 1} | (
@@ -786,6 +823,8 @@ def _check_bindings(brain: Brain, port: FunctionTools) -> None:
         raise ValueError(f"{brain.name!r}: tool names used twice: {sorted(twice)}")
     for spec in brain.tools:
         if spec.name in brain.delegates or (brain.skills and spec == READ_SKILL):
+            continue
+        if spec == READ_OUTPUT and "outputs" in provides:
             continue
         function = port.tools.get(spec.name)
         if function is None or _binding(function) != _binding(spec):
