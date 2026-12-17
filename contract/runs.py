@@ -1,7 +1,8 @@
 """The LangGraph host's own tables as stores (ADR 0046, #80).
 
 Each has a SQLite implementation in contract/sqlite.py and a Postgres one in
-ports/postgres.py, so `runtimes/langgraph.py` keeps no SQL of its own.
+ports/postgres.py, so `runtimes/langgraph.py` keeps no SQL of its own. Queued
+runs' requests are Postgres only, as the lease table is (S7).
 """
 
 from collections.abc import Mapping
@@ -9,6 +10,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
+from kernel.context import RunContext
 from kernel.effects import Decision
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
@@ -92,4 +94,27 @@ class AnswerStore(Protocol):
         saved; the others are sent on as they are, for the question to reject.
         One transaction, so a kill saves all of `given` or none of it.
         """
+        raise NotImplementedError
+
+
+class RunRequest(BaseModel):
+    """A start queued for a worker (S7, ADR 0106): what `Host.start` would be
+    given, the run id it runs under, and the code version that queued it."""
+
+    run_id: str
+    agent: str
+    task: str
+    code_version: str
+    max_cost_usd: float | None = None
+    context: RunContext = RunContext()
+
+
+class RunRequests(Protocol):
+    """The requests `submit` queued, kept after the run starts: `answer` reads
+    a paused run's code version from its request."""
+
+    def put(self, thread_id: str, request: RunRequest) -> None:
+        raise NotImplementedError
+
+    def get(self, thread_id: str, run_id: str) -> RunRequest | None:
         raise NotImplementedError

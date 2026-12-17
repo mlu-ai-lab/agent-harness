@@ -64,6 +64,7 @@ from ports.postgres import (
     PostgresRecordingStore,
     PostgresRetentionStore,
     PostgresRunFiles,
+    PostgresRunRequests,
     PostgresSandboxLog,
     PostgresSegmentStore,
     PostgresStampLog,
@@ -156,6 +157,13 @@ class Backend:
     @cached_property
     def retention(self):
         return self._open(SQLiteRetentionStore, PostgresRetentionStore)
+
+    @cached_property
+    def requests(self) -> PostgresRunRequests:
+        """Queued runs' requests (S7): Postgres only, as the lease table is."""
+        if not isinstance(self.database, str):
+            raise ValueError("Workers need Postgres: SQLite runs in one process")
+        return PostgresRunRequests(self.database, pool=self.pool)
 
 
 class MemoryStamps(StampLog):
