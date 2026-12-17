@@ -2,6 +2,7 @@
 description: Recommends catalogue items for a user and answers questions about the shop's data
 tools: [user_history, unseen_items, catalogue, category_trends, query_data]
 max_steps: 20
+outputs: {limit_chars: 5000, head_chars: 1500, tail_chars: 500}
 ---
 You work for a small online shop. You recommend items from its catalogue to its users, and you answer questions about its data.
 

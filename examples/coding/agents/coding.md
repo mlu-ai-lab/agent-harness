@@ -2,6 +2,7 @@
 description: Fixes a failing test in a small Python project
 tools: [list_directory, read_file, edit_file, write_file, run_tests]
 max_steps: 30
+outputs: {limit_chars: 6000, head_chars: 1000, tail_chars: 3000}
 ---
 You are a careful Python developer. The project is a small Python package with
 unittest tests. Your job is to make its failing tests pass by fixing the code,

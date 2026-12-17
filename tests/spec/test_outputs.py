@@ -14,7 +14,7 @@ from contract.sqlite import SQLiteRunFiles
 from kernel.ids import RunScope
 from kernel.ports import Finished, Paused
 from tests.blocks import blocks_harness, requests_at, seen
-from tests.support import ScriptedModel, final, response, stub_xfail, text
+from tests.support import ScriptedModel, final, response, text
 
 HEAD, MIDDLE, TAIL = "HEAD-MARK " * 10, "MIDDLE-MARK " * 10, " TAIL-MARK" * 10
 BIG = HEAD + ("." * 2000) + MIDDLE + ("." * 2000) + TAIL
@@ -78,7 +78,6 @@ def script(*, pause=False):
     return steps
 
 
-@stub_xfail("#163")
 async def test_U53_a_large_output_reaches_the_model_as_head_tail_and_path(tmp_path):
     model = ScriptedModel(script())
     h = blocks_harness(tmp_path, {"reader": READER}, model, tools=TOOLS)
@@ -99,7 +98,6 @@ async def test_U53_a_large_output_reaches_the_model_as_head_tail_and_path(tmp_pa
     assert report_.first_divergence is None and report_.live_calls == 0
 
 
-@stub_xfail("#163")
 def test_U53_a_run_file_is_stored_once_per_effect_path(tmp_path):
     files = SQLiteRunFiles(tmp_path / "harness.sqlite")
     scope = RunScope(thread_id="t1", run_id="r1", path=("agent:0.1", "tool:2.0"))
@@ -113,7 +111,6 @@ def test_U53_a_run_file_is_stored_once_per_effect_path(tmp_path):
     assert files.read("t1", "r1", first.path, offset=10, limit=5) == BIG.encode()[10:15]
 
 
-@stub_xfail("#163")
 async def test_U53_a_resume_sees_the_same_file(tmp_path):
     def build(model):
         return blocks_harness(tmp_path, {"reader": READER}, model, tools=TOOLS)
@@ -133,7 +130,6 @@ async def test_U53_a_resume_sees_the_same_file(tmp_path):
     assert MIDDLE in shown_after
 
 
-@stub_xfail("#163")
 async def test_U53_read_output_refuses_another_runs_file(tmp_path):
     first = ScriptedModel(script())
     h = blocks_harness(tmp_path, {"reader": READER}, first, tools=TOOLS)

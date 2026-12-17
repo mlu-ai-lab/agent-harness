@@ -34,6 +34,7 @@ from contract.sqlite import (
     SQLiteOutboxStore,
     SQLitePinStore,
     SQLiteRecordingStore,
+    SQLiteRunFiles,
     SQLiteSegmentStore,
     SQLiteStampLog,
     SQLiteThreadLock,
@@ -58,6 +59,7 @@ from ports.postgres import (
     PostgresOutboxStore,
     PostgresPinStore,
     PostgresRecordingStore,
+    PostgresRunFiles,
     PostgresSegmentStore,
     PostgresStampLog,
     PostgresThreadLock,
@@ -101,6 +103,10 @@ class Backend:
     @cached_property
     def recordings(self):
         return self._open(SQLiteRecordingStore, PostgresRecordingStore)
+
+    @cached_property
+    def run_files(self):
+        return self._open(SQLiteRunFiles, PostgresRunFiles)
 
     @cached_property
     def stamps(self):

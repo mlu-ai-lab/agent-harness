@@ -24,6 +24,20 @@
       }
     },
     {
+      "task": "Which Kitchen item costs the most? Look through the whole catalogue.",
+      "script": {
+        "llm:0": {"calls": [["c0", "catalogue", {}]]},
+        "llm:1": {
+          "calls": [["c1", "read_output", {"path": "outputs/tool:0.0", "offset": 1500, "limit": 3208}]]
+        },
+        "llm:2": {
+          "calls": [
+            ["c2", "final_answer", {"answer": "item-022 Pro Grinder is the most expensive Kitchen item, at 179.50."}]
+          ]
+        }
+      }
+    },
+    {
       "task": "Which category grew the most last month (November 2026), by number of interactions compared with October 2026? Name the category.",
       "script": {
         "llm:0": {"calls": [["c0", "category_trends", {}]]},
@@ -41,5 +55,6 @@
   ],
   "crash": "after_llm:/llm:1",
   "crash_turn": 0,
-  "answer_contains": "Outdoor"
+  "answer_contains": "Outdoor",
+  "run_files": {"outputs/tool:0.0": "item-022"}
 }

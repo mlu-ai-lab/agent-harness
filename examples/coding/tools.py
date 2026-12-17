@@ -20,7 +20,6 @@ from agents.tools import tool
 
 PROJECT = Path("project")
 SKIPPED = {"__pycache__", ".pytest_cache"}
-OUTPUT_CHARS = 8000  # a test run's output beyond this keeps only its tail
 TEST_TIMEOUT_S = 120
 
 
@@ -98,4 +97,4 @@ def run_tests() -> str:
     except subprocess.TimeoutExpired:
         return f"error: the tests ran longer than {TEST_TIMEOUT_S} seconds"
     output = done.stdout + done.stderr
-    return f"exit code {done.returncode}\n{output[-OUTPUT_CHARS:]}"
+    return f"exit code {done.returncode}\n{output}"

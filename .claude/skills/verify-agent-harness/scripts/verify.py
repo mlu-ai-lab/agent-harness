@@ -1053,6 +1053,19 @@ def model_calls(scratch):
     return Counter(line for line in lines if line.startswith("llm "))
 
 
+def run_files(scratch, path):
+    """The saved outputs at `path`, one per run that saved one (F5)."""
+    db = scratch / "home" / "harness.sqlite"
+    if not db.exists():
+        return []
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        try:
+            rows = conn.execute("select data from run_files where path = ?", (path,))
+            return [bytes(data).decode() for (data,) in rows]
+        except sqlite3.OperationalError:  # no run file was ever saved
+            return []
+
+
 def reference_journey(name):
     """A reference agent from examples/, scripted, one fresh process per step: each
     turn runs to done, approving what it asks; the journey's `crash` label kills
@@ -1107,6 +1120,13 @@ def reference_journey(name):
                 f"the last answer names {wanted!r}",
                 wanted in json.dumps(answer),
                 answer,
+            )
+        for path, wanted in spec.get("run_files", {}).items():  # large outputs (F5)
+            saved = run_files(r.scratch, path)
+            r.check(
+                f"the output saved at {path} holds {wanted!r} in full",
+                any(wanted in text for text in saved),
+                [len(text) for text in saved],
             )
         for command in spec.get("commands", []):  # e.g. the toy project's tests
             done = subprocess.run(
