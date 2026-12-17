@@ -1,6 +1,6 @@
 # 0068 · Building blocks milestone, proved by three reference agents
 
-Status: proposed for Mi's review in the building-blocks spec PR, 2026-12-17 (building-blocks grilling)
+Status: proposed for Mi's review in #166, 2026-12-17 (building-blocks grilling)
 
 - A milestone called "building blocks" sits between M1b and M2. It takes seven blocks: sandbox (F7), workspace (F2), compaction (F4), large outputs (F5), memory (F3), guardrails and redaction (F6), and ask-the-user (F9, #132). Reason: every later agent needs these blocks, and none of them needs M2's server.
 - K10 (cancel, timeouts, mid-run input) stays in M2. Planning (F16), background tools (F20) and the other F-items stay Later. Reason: K10 needs S1's API to send input, and the rest have no agent asking for them yet.

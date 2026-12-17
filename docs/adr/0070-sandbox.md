@@ -1,6 +1,6 @@
 # 0070 · Sandbox: Docker by default, E2B by config, rebuilt from its log, the contained risk level
 
-Status: proposed for Mi's review in the building-blocks spec PR, 2026-12-17 (building-blocks grilling)
+Status: proposed for Mi's review in #166, 2026-12-17 (building-blocks grilling)
 
 - Each run gets its own sandbox. Docker is the local default, through Harness `DockerContainerBackend`. E2B is chosen by config, through Harness `E2BSandboxBackend`. Both sit behind our `SandboxBackend` protocol (#160). Reason: Docker needs no account, and E2B runs where Docker can't.
 - Crash safety uses option D. The sandbox's name comes from the run (`sandbox_name(thread_id, run_id)`). A resume reattaches to the sandbox of that name. Only when it is gone (a reboot, or another machine) does the run get a fresh sandbox, into which the run's finished sandbox commands are replayed in the order they finished. No model call is repeated. Reason: reattaching is cheap and exact. Replaying commands keeps the run's work without paying for model calls again.

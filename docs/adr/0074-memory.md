@@ -1,6 +1,6 @@
 # 0074 · Memory: a pluggable port, Harness's stores built in, mem0 as the first external provider
 
-Status: proposed for Mi's review in the building-blocks spec PR, 2026-12-17 (building-blocks grilling)
+Status: proposed for Mi's review in #166, 2026-12-17 (building-blocks grilling)
 
 - `MemoryProvider` is a pluggable port. The built-in provider uses Harness's memory stores: SQLite locally, Postgres in production. The first external adapter is mem0 (#164). Reason: open question 3 asked which external provider goes first. mem0 is Apache-2.0 and runs as a library.
 - Built-in reads are pinned per run (invariant 10). An external provider's reads can't be pinned, so each is a saved step, recorded for replay. Invariant 10 now says so. Reason: an external service can't show the state at run start, but a saved read still makes resume and replay exact.

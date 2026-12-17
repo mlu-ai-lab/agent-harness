@@ -1,6 +1,6 @@
 # 0069 · Borrow from pydantic-ai-harness 0.82 behind thin extensions of ours
 
-Status: proposed for Mi's review in the building-blocks spec PR, 2026-12-17 (building-blocks grilling)
+Status: proposed for Mi's review in #166, 2026-12-17 (building-blocks grilling)
 
 - The blocks borrow pydantic-ai-harness's stores, backends, detectors and strategies, pinned at 0.82.0. The PRD pinned 0.61.0, but the library was never a dependency. Reason: these pieces are stable logic someone else maintains, and decision 2 of the grilling says to borrow, not build.
 - pydantic-ai-harness 0.82.0 requires `pydantic-ai-slim==2.82.0`, so Pydantic AI moves from 2.61.0 to 2.82.0 in the same ticket (#156). That bump touches only `ports/model.py`. Reason: the two releases ship in lockstep, and AGENTS.md limits a bump to its adapter.

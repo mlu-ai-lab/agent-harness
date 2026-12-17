@@ -1,6 +1,6 @@
 # 0075 · Guardrails: redaction, prompt-injection defence and a policy hook, all borrowed
 
-Status: proposed for Mi's review in the building-blocks spec PR, 2026-12-17 (building-blocks grilling)
+Status: proposed for Mi's review in #166, 2026-12-17 (building-blocks grilling)
 
 - Harness detectors redact secrets and personal data from tool results, in the redact-result stage, which has been empty since M0 (#165). Reason: F6 planned Harness's detectors, and the stage was waiting for them.
 - The same redaction runs on trace content before export. Content in traces stays opt-in. Reason: ADR 0047 made content opt-in until redaction existed.
