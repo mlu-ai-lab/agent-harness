@@ -372,6 +372,49 @@ _Avoid_: decision (that is an approval's answer)
 **A2UI**:
 An open format for agent-built UI cards. Questions and approvals are also written to the outbox in A2UI form, so any A2UI client can show them.
 
+## Server and operations (M2)
+
+**Steer**:
+New input sent to a running run that joins after its current step: the batch in flight finishes, then the model sees the message on its next call.
+_Avoid_: interrupt (a steer never stops a step half-way)
+
+**Follow-up**:
+New input sent to a running run that waits until its current work finishes: when the root agent would end, it gets the follow-up instead and carries on.
+_Avoid_: queued message, next run (a follow-up belongs to the same run)
+
+**Inbox**:
+The durable table that holds a run's steers and follow-ups until the run reads them at a step boundary. Anyone may write to it; only the execution holding the thread's fence may mark an entry read.
+
+**Lease**:
+A worker's short claim on a run in the lease table, renewed every few seconds. A worker that takes over an expired lease gets a higher fencing number (the thread's fence token), so every write the old holder tries fails.
+_Avoid_: lock (that is the thread lock, C6), job
+
+**Code version**:
+The version string of the code a worker runs, from its deployment's config. A run is stamped with the code version that started it.
+_Avoid_: version stamp (that is what one agent ran on, K9)
+
+**Version-tagged worker**:
+A worker that claims only runs stamped with its own code version. On deploy, old workers drain their runs, then stop; new runs go to new workers.
+
+**Fork**:
+A new run on a new thread that reuses another run's first k steps (the root agent's turns up to k) and runs the rest live, on the current code. The original thread is unchanged.
+_Avoid_: branch (that is F13's user-facing word), replay (a replay calls nothing live)
+
+**Retention window**:
+How long a tenant's run contents are kept after the run ends; 30 days by default.
+
+**Retention stub**:
+What the retention job keeps of a run past its window: its ledger keys, its cost total and its audit lines. The ledger keys keep a retried side effect from running again.
+
+**Audit line**:
+One record per server request: who, tenant, route, thread and run, and the outcome. Approvals, forks and secret lookups each write one.
+
+**API key**:
+A per-user secret for scripts and CI that acts as its user, in that user's tenant. Only its hash is stored.
+
+**Idempotency key (start)**:
+A key a client sends with "start a run"; a repeat with the same key starts nothing and returns the first run. Not the ledger's idempotency key.
+
 ## Process
 
 **Spec PR**:

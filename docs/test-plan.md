@@ -39,7 +39,7 @@ tests/
 
 ## 3. Interface first
 
-Tests import the public interface agreed in each milestone's grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox) "Public interface (M1a)" (message parts, model port, prices, structured answers, version stamps, record and replay, cost cap) "Public interface (M1b)" (Postgres stores, fencing, run context and credentials, OpenTelemetry observer, MCP, Ollama) and "Public interface (building blocks)" (the `contained` risk level, questions, sandbox, run files, memory, guardrails, the block extensions and their agent-file keys). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
+Tests import the public interface agreed in each milestone's grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox) "Public interface (M1a)" (message parts, model port, prices, structured answers, version stamps, record and replay, cost cap) "Public interface (M1b)" (Postgres stores, fencing, run context and credentials, OpenTelemetry observer, MCP, Ollama) and "Public interface (building blocks)" (the `contained` risk level, questions, sandbox, run files, memory, guardrails, the block extensions and their agent-file keys) and "Public interface (M2)" (the server's routes, `Host.send_input`, `Host.cancel`, `Host.fork`, the inbox, leases, migrations, retention and the new `just` commands). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
 
 ## 4. Shared fixtures (adapt from `reference/prototype/step8`)
 
@@ -61,6 +61,12 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | `mem0_local` | (Building blocks) mem0 as a library with an in-memory vector store and fact extraction off, so M1 runs without a network | — |
 | `secret_sentinels` | (Building blocks) A sentinel secret and a sentinel piece of personal data, plus a helper that looks for them in every store row, span, event, recording and model view | — |
 | `long_runs` | (Building blocks) Recordings of long runs of the coding and chat reference agents, for compaction's bake-off and U52 | — |
+| `fake_oidc` | (M2a) An in-process OIDC issuer with a JWKS endpoint that signs tokens for a given user, tenant, audience and expiry, and can rotate its key | — |
+| `api_client` | (M2a) An HTTPX client on the FastAPI app (in process, and against a server subprocess for kills), on both backends, with helpers to read an SSE stream and drop it | — |
+| `fake_secret_manager` | (M2a) A `CredentialResolver` backend that serves secrets by path, logs each lookup, and can be told a secret is missing | — |
+| `previous_schema` | (M2a) Every store's tables as the last tagged release created them, with sample rows, on SQLite and on a fresh Postgres schema | — |
+| `worker_pool` | (M2b) N worker processes on one Postgres database, each with a code version; any can be killed (`os._exit(9)`) at a `CRASH_AT` label; counts claims per run | `crash_runner` |
+| `fake_clock` | (M2b) A clock the lease table, the worker and the retention job read, so lease expiry and retention windows are tested without waiting | — |
 
 ## 5. Catalogue
 
@@ -126,7 +132,21 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | U56 | (Building blocks) Injection defence and policy: a tool result with a known injection string reaches the model with a warning (`warn`) or replaced (`replace`); a policy returning `Block` stops a call before any approval is asked; `NeedsApproval` pauses it; with two policies the most restrictive wins in either order | F6, K7, inv 12 | new |
 | U57 | (Building blocks) Questions: a decision question and an approval in one batch, and a question from a parallel sub-agent, come out as one pause; `Host.resume` answers them by id in one call; a `Choice` reaches the model as the `ask_user` result; a free-text question takes a `Choice` with text; a malformed question (one option, two recommended, a score for an unnamed quality) gets `invalid_args` naming the rule; an answer after `expires_at` is stale and asked again; answers are saved in the approval store and a replay serves them with no pause | F9, C2, K3, E2 | new |
 | U58 | (Building blocks) A2UI: each question and approval in a pause is also written to the outbox as an A2UI message, once per key, across a resume; the message names the question's options, the recommended one and the scores; the text renderer prints options, gains, costs, the recommended and current marks, and the score table in quality order | F9, C5 | new |
+| U59 | (M2a) Run API and SSE (#175): with `api_client`, create a thread and start a run; its stream is AG-UI over SSE read from the outbox, each event's `id` its outbox sequence number; a client that drops the stream and reconnects with `Last-Event-ID` gets every later event exactly once, across a pause and the resumed segment; a pause comes out as `Interrupt`s and a `ResumeEntry` answer resumes it; an invalid answer is a 422 and the question stays open | S1, S2, C5 | new |
+| U60 | (M2a) Steer and follow-up (#177), on LangGraph with a scripted model: a steer sent during a two-tool batch reaches the model on its next call, after both tools finished, and never earlier; a follow-up sent mid-run reaches the model only when the root agent would have finished, and the run then finishes after it; each message is read once, at a step boundary, also across a pause and a resume; sub-agents never see input; a replay serves the input from the recording with no inbox read; an inbox `take` under a stale fence raises `StaleFence` and marks nothing; input to a thread with no unfinished run raises `NoActiveRun` | K10, C6, E2 | new |
+| U61 | (M2a) Cancel and timeouts (#177), with a capped run: a cancel during a model call drops it and charges it as a lost call (the step's basis, ADR 0062), and the run ends `stopped`, error `cancelled`; a cancel during a tool batch lets the tools finish, each ledgered once, and no model call follows; a cancel during an irreversible call leaves its outcome known (the call finished), not `unknown_outcome`; `timeout_s` and a model-call timeout end the run the same way with error `timeout`; no tool call is left open in the transcript; cancelling a paused run ends it and denies its questions as cancelled; `just run --json` reports `reason` `cancelled` or `timeout` | K10, K11, C1, C2 | new |
+| U62 | (M2a) Auth (#176), with `fake_oidc`: a valid token's user and tenant reach `ToolContext.run_context` and `RunInfo.context`; an expired token, a wrong issuer or audience, a bad signature and a missing token are each a 401 and start nothing; after the issuer rotates its key, new tokens verify; a per-user API key acts as its user and tenant, is stored only as a hash, and is a 401 once revoked; a request body that names a user or tenant changes nothing; every request writes one audit line (who, tenant, route, thread, run, outcome), approvals included | S3, K6 | new |
+| U63 | (M2a) Tenancy (#176), on both backends: with two tenants, every route on the other tenant's thread or run (list, stream, resume, input, cancel, feedback, inspect, fork) is a 404 and changes nothing; every store row a run writes carries its tenant | S3 | new |
+| U64 | (M2a) Credentials broker (#103), with `fake_secret_manager`: a tool's `ctx.secret(name)` resolves the run's handle through the configured path template inside its durable step, again after a resume; a missing secret raises `CredentialMissing`; an MCP server's OAuth tokens are stored encrypted per user and tenant (the row holds no plaintext; another tenant's key can't open it) and refreshed through the `mcp` SDK; with `secret_sentinels`, no sentinel appears in checkpoints, recordings, spans, events, audit lines or the model view; each lookup writes an audit line without the value | S4, K6, P3 | new |
+| U65 | (M2a) `just resume` (#147), on LangGraph with a scripted model: `--approve <id>` finishes a paused run (exit 0); `--deny <id> --reason` reaches the model as a denial with the reason; `--answer <id> <choice>` answers a question; `--answers` JSON does the same; an id not open in the pause, `--deny` without `--reason`, a choice not offered and `--runtime plain` each exit 64 with nothing applied; a run that pauses again exits 2; the decision is recorded with `decided_by` `shell:<user>` | D3, C2, F9 | new |
+| U66 | (M2a) Feedback (#178): a POST of a rating and labels on a run is stored per tenant and listed by GET; another tenant's POST or GET is a 404; with tracing on it reaches a fake Langfuse as a score on the run's trace id; a failing Langfuse leaves the request successful and the feedback stored; feedback changes nothing in the run | E4, S3 | new |
+| U67 | (M2b) Version-tagged workers (#56), with `worker_pool` and `fake_clock`: a v2 worker never claims a run stamped v1; v1 workers in drain mode finish their queued and running runs, claim nothing else, then stop; new runs are stamped v2; an answer to a paused v1 run with no v1 worker left is refused with an error naming the fork; `just fork --from <last step>` moves it to v2, where it finishes with a v2 stamp and no repeated model or tool call | S7, S8, K9 | new |
+| U68 | (M2b) Triggers (#181): two POSTs with one `Idempotency-Key` (sequential and concurrent) start one run and both return its id; the same key with another body is a 422; keys are scoped by tenant; a webhook with a valid Standard Webhooks signature starts the configured run, a bad signature or stale timestamp is a 401 and starts nothing, and a redelivered `webhook-id` starts nothing new | S5, S3 | new |
+| U69 | (M2b) Inspector (#51): `just inspect <thread> --json` and its route give a timeline of each run's steps (effect paths, status, attempts), tool calls (name, arguments hash, ledger status), costs (usage and lost-call charges), approvals and questions (who, when), version stamps and the trace id; every `unknown_outcome` side effect is listed; inspecting changes no row in any store | S8, K11 | new |
+| U70 | (M2b) Fork from step k (#51), on PlainHost and LangGraphHost: `just fork <thread> --from k` starts a new thread and run id with the same run context; the root agent's turns up to k (their sub-agents included) are served from the saved steps or recording with no model call and no tool call (`fake_service` counts unchanged); later turns run live, on the current code, with a new version stamp and new ledger keys; the original thread's rows are unchanged; the fork's source is in the audit trail. This is E2's replay from step k: only steps after k re-run | S8, E2 | new |
+| U71 | (M2b) Retention (#128), with `fake_clock`: `just retention` deletes, from every store (checkpoints, ledger results, approvals and answers, outbox, pins, attempts, `model_call_marks`, recordings, inbox, feedback comments), the contents of runs that ended more than their tenant's window ago (default 30 days, one tenant overridden), and leaves a retention stub with the ledger keys, cost total and audit lines; a tool call retried with a stubbed key still doesn't run; runs inside their window, paused runs and other tenants' runs are untouched; running it twice changes nothing | S9, C1 | new |
 | A1 | Full investigation scenario on the plain runtime: correct answer, one side effect, valid AG-UI stream | K2, K4, A1, C5 | prototype |
+| A2 | (M2a) The M2a journey over HTTP only (#179), with `fake_oidc` and a scripted model: start a run, stream it, answer its approval, send a steer that reaches the next model call, resume a paused run, cancel a second run mid-tool-batch; the stream holds every event once, also after a dropped connection | S1–S3, K10 | new |
 
 ### Crash scenarios: `tests/crash/` (M0 on SQLite; from M1b on SQLite and Postgres)
 
@@ -143,7 +163,9 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | X6 | After a step's events were written, before its result was saved | Step re-runs; UI sees its events once | C5 |
 | X9 | Right after run start, before any effect | Resume reads back the persisted run id; it is never regenerated; ledger and approval scopes are unchanged | inv 6, C1, C2 |
 | X11 (Developer tools, #146) | U47's run that pauses twice, with a cost cap: after the first approval, killed right after the model serves the paused child's next call, then resumed until it pauses again (the finished child is done before the first pause, so no other call is in flight) | `Paused.usage` includes the lost call's charge (ADR 0062) and equals the spend of the uninterrupted run plus that charge; after approving, the finished run's `AgentResult.usage` equals `Paused.usage` plus the calls after the pause | D2, K11 |
-| X7 (M2) | Kill a worker mid-run while a second worker is idle | The second worker takes the run after the lease expires and finishes it; same result as X0; nothing finished re-runs; no thread is ever held by two workers; spans from both workers share one trace id | S7, R1 |
+| X18 (M2a) | Right after a steer was saved in the inbox, before the step boundary read it; again right after the read step's result was saved; and right after a cancel was saved, during a tool call | The steer reaches the model exactly once in each case; after the cancel the resumed run settles the killed tool call as C1 does (the same key again if the tool is idempotent, otherwise `unknown_outcome`), calls no model, and stops at that boundary with error `cancelled`; no model call ran twice | K10, C1, C6 |
+| X19 (M2b) | A v1 worker draining its runs is killed mid-run while a v1 and a v2 worker are idle | Only the v1 worker takes the run, after the lease expires; the v2 worker never claims it, before or after; the run finishes with the uninterrupted answer | S7 |
+| X7 (M2b) | With `worker_pool` on Postgres: kill the worker holding a run mid-run (during a tool batch and, in a second case, during a contained sandbox command) while a second worker is idle | The second worker claims the run once the lease expires, with a higher fencing number, and finishes it; same result as X0; nothing finished re-runs; every write the first worker's fence attempts after the takeover raises `StaleFence`; no thread is ever held by two workers; the sandbox is reattached by name, or rebuilt from its saved commands when gone (option D); spans from both workers share one trace id | S7, C6, F7, R1 |
 | X8 (M1b) | Run X1 and X3 with the OpenTelemetry adapter and an in-memory exporter, on both backends | Replayed completed steps emit no spans; the in-flight step emits a second span with `harness.attempt` = 2; every span of the run, before and after the kill, shares one trace id and has the right parent; a pause for approval leaves no open span | P4 |
 | X12 (Building blocks) | A run with sandbox commands, killed during its third contained command; the sandbox is left running | Resume reattaches to the same sandbox by name; the first two commands don't run again; the killed command returns `unknown_outcome`; no model call ran twice | F7, C1 |
 | X13 (Building blocks) | As X12, but the sandbox is deleted while the process is down | Resume creates a fresh sandbox, replays the two finished commands into it in finish order, and the run finishes with X12's answer; no model call ran twice | F7 |
@@ -185,6 +207,11 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | H4 | Harness file system: the file tools' results on a fixed folder, and the paths refused by the path patterns, equal pinned JSON files | `ports/harness.py` file system | Building blocks |
 | O3 | Trace redaction: with `content=True` and a redactor, no exported span attribute or event carries a sentinel from `secret_sentinels`; with no redactor they appear | OpenTelemetry adapter | Building blocks |
 | UI1 | A2UI: the messages `to_a2ui` builds for fixed questions and approvals validate against `a2ui-agent-sdk`'s schema and equal pinned JSON files | `ports/a2ui.py` | Building blocks |
+| DB9 | Migrations: on a fresh database every store migrates to the latest version; on `previous_schema` it migrates to the same tables with every row kept; running again changes nothing; two processes starting at once apply each change once; `harness_migrations` records each version | SQLite and Postgres, every store | M2a |
+| DB10 | Pooled stores: with one shared `psycopg_pool` pool, DB1–DB8 pass; a store given a pool opens no connection of its own; no connection goes back to the pool holding a session lock or an open transaction; closing the pool closes every connection | Postgres stores, `PostgresThreadLock`, the LangGraph host's checkpointer | M2a |
+| SM1 | Secret managers: each resolver returns fixed secrets by handle and name through its path template and raises `CredentialMissing` for an absent one; each backend is skipped while its credentials are unset | Google Secret Manager, AWS Secrets Manager and Doppler resolvers | M2a |
+| DB11 | Leases: N workers claiming at once never take the same run; a renewed lease isn't taken; an expired lease is taken with a higher fencing number, after which the old holder's `renew` and every write under its fence raise `StaleFence`; a paused run holds no lease and an answer queues it again; a worker claims only runs of its code version | `PostgresLeaseStore`, `Worker` | M2b |
+| WH1 | Webhooks: `verify_webhook` accepts the Standard Webhooks library's valid test vectors and refuses its invalid ones (bad signature, stale timestamp, missing header) | `ports/webhooks.py` | M2b |
 
 ### Architecture: `tests/arch/`
 
@@ -207,7 +234,7 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | L4 | (Building blocks) The recommender reference agent on a real model recommends only real items new to a fixed user, and answers one fixed question about the synthetic data correctly; skipped while no provider key is set |
 | L5 | (Building blocks) The chat reference agent on a real model uses a fact from turn 1 correctly in turn 3 of one thread; skipped while no provider key is set |
 
-### Verify journeys (building blocks)
+### Verify journeys (building blocks, M2)
 
 Each reference agent gets a journey in the verify-agent-harness skill, driven with a scripted model in fresh processes, with a kill and resume. Each block ticket extends the journeys of the agents it switches over.
 
@@ -216,6 +243,8 @@ Each reference agent gets a journey in the verify-agent-harness skill, driven wi
 | J1 | `coding`: the coding reference agent fixes its toy project |
 | J2 | `recommender`: the recommender reference agent recommends for a fixed user and answers a data question |
 | J3 | `chat`: three turns on one thread, with a kill between turns |
+| J4 | (M2a, #179) `server`: a real server process, driven over HTTP: start, stream, approve, steer, cancel and resume, with the server killed and restarted between steps |
+| J5 | (M2b, #53) `workers`: two worker processes on Postgres; one is killed mid-run and the other finishes the run |
 
 ### CI checks (M1b)
 
@@ -280,6 +309,34 @@ Each building-blocks test ID belongs to exactly one ticket; T0 (#155) comes firs
 | #165 Guardrails (F6) | U55, U56, O3, H3 |
 | #132 Ask the user (F9, arena) | U57, U58, X17, UI1 |
 
+### M2a owning areas
+
+Each M2a test ID belongs to exactly one ticket; T0 (#174) comes first and blocks them all (ADR 0081).
+
+| Ticket | Test IDs |
+|---|---|
+| #110 One shared Postgres pool | DB10 |
+| #92 Migrations | DB9 |
+| #175 Run API and SSE (S1, S2) | U59 |
+| #176 Auth and tenancy (S3) | U62, U63 |
+| #177 Mid-run input, cancel, timeouts (K10, arena) | U60, U61, X18 |
+| #103 Credentials broker (S4) | U64, SM1 |
+| #147 `just resume` (D3) | U65 |
+| #178 Feedback (E4) | U66 |
+| #179 The M2a journey | A2, J4 |
+
+### M2b owning areas
+
+Each M2b test ID belongs to exactly one ticket; T0 (#180) comes first and blocks them all.
+
+| Ticket | Test IDs |
+|---|---|
+| #53 Workers and recovery: leases with fencing takeover (S7, arena) | DB11, X7, J5 |
+| #56 Version-tagged workers (arena) | U67, X19 |
+| #181 Triggers (S5) | U68, WH1 |
+| #51 Inspector and fork from step k (S8, E2, arena) | U69, U70 |
+| #128 Retention (S9) | U71 |
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
@@ -296,10 +353,14 @@ For every guarantee, ask how each of these could break it, and add an outer test
 | Something changing mid-run | What if a skill, prompt, model, tool, MCP tool list or config changes while a run is paused? | X5, U12, U36, U44 |
 | Runaway spend | Can a loop, a tree of sub-agents or a run killed mid-call spend past the cap? | U40, U41, X10 |
 | Watchers that act | Can tracing or eval code change what the agent does, or break a run when it fails? | O1, X8 |
-| A dead worker | What if the process running a run dies and nobody restarts it by hand? | X7 |
+| A dead worker | What if the process running a run dies and nobody restarts it by hand? | X7, DB11 |
 | A stale executor | What if a process that lost its thread's lock keeps running and writing? | DB8 |
-| A leaked secret | Can a credential reach run state, a store, a recording, a trace, an event or the model? | U42, O2, U49, U55, O3 |
+| A leaked secret | Can a credential reach run state, a store, a recording, a trace, an event or the model? | U42, O2, U49, U55, O3, U64 |
 | An escape from the sandbox | Can a sandbox command reach the network, a real file or a secret without the ledger and an approval? | U48, U49, U50 |
+| Another tenant | Can one tenant's token or key read, stream, steer, cancel, rate or fork another tenant's run? | U63, U62 |
+| Input or a cancel mid-run | Can a steer, follow-up or cancel arrive mid-step and break a batch, skip the ledger, lose input or apply it twice? | U60, U61, X18 |
+| A trigger fired twice | Can a schedule or webhook delivered twice start two runs? | U68 |
+| Old and new code | Can a deploy make a run in flight resume on code it didn't start with? | U67, X19 |
 
 ## 6. Tickets
 
@@ -311,19 +372,19 @@ For every guarantee, ask how each of these could break it, and add an outer test
 ## 7. Tests scheduled after M0
 
 - **Mutation testing** on `kernel/` and `contract/` after M0 (e.g. `mutmut`), to check the tests actually catch broken logic.
-- **New crash scenarios** for each new guarantee (cancellation in M2; the building blocks' are X12–X17).
+- **New crash scenarios** for each new guarantee (the building blocks' are X12–X17; M2's are X7, X18 and X19).
 - **Standing check on the 'own the loop' decision:** re-run `reference/spikes/pydantic_ai_trunk` on major Pydantic AI releases (Temporal and DBOS). It is reference code, not part of CI.
 - **M1a:** in the catalogue above (U22, U35–U40, P1, P2, P5, P6, L1).
 - **M1b:** in the catalogue above (U41–U44, DB1–DB8, X8, X10, P3, P4, O1's M1b part, O2, L2, CI1), plus R2 and the crash catalogue on Postgres.
-- **Developer tools** (after M1b): in the catalogue above (G5, U45–U47, X11). `just resume` (D3, #147) gets its tests in its grilling.
+- **Developer tools** (after M1b): in the catalogue above (G5, U45–U47, X11). `just resume` (D3, #147) was grilled with M2: U65.
 - **Building blocks:** in the catalogue above (U48–U58, X12–X17, SB1, M1, H1–H4, O3, UI1, G6, L3–L5, J1–J3).
-- **M2 server:** a client reconnecting with `Last-Event-ID` receives every later event exactly once (S1); a cancel or timeout during tool calls leaves no open call in the transcript (K10); start, approve, cancel, send new input and resume a run over HTTP (S1, S2, K10); cancelling during an irreversible call gives `unknown_outcome`; one tenant never sees another's runs (S3); per-user tokens never appear in the model context (S4); a schedule starts a run (S5); feedback attaches to a run id (E4).
+- **M2a** (a run as a service): in the catalogue above (U59–U66, A2, X18, DB9, DB10, SM1, J4). Migrations are tested on a fresh database and on the previous release's schema, on both backends (DB9).
 - **M3 features** (F8's per-period budgets, F10, A4, P7): their tests are added to this catalogue in the M3 grilling session, before its T0. The same applies to any Later component when it is scheduled.
 - **Eval building blocks** get tests in their milestone:
-  - E2 (M1a): U37 and U38. E2 (M3): replay from step k re-runs only steps after k; a production run promoted to an eval case replays in E3.
+  - E2 (M1a): U37 and U38. E2 (M2b): replay from step k re-runs only steps after k (U70, as S8's fork). E2 (M3): a production run promoted to an eval case replays in E3.
   - E3 (M3): an eval trial never reaches a real side-effect tool; two trials of one case share no state; pass@k and pass^k computed correctly on a fixed set of outcomes.
   - E5 (M3): code graders on known run records; every score carries the grader and judge versions; a rubric judge's calls appear as effects in the trace.
   - Later: E6 adapters pass the same `Scorer` conformance test; E7 simulated approvers go through C2 like real ones.
-- **Operations (M2):** S8 inspector shows the effect tree and unresolved side effects; a fork from step k leaves the original thread unchanged; an edited run's edit appears in the audit trail. S9 deletion of a tenant leaves none of its rows in any store, including memory.
+- **M2b** (operations): in the catalogue above (U67–U71, X7, X19, DB11, WH1, J5). Editing a paused run's state in place and deleting a tenant or thread on request get tests when they are decided (prd.md open questions 6 and 7).
 - **A2A (later):** S6 maps `input-required` to our interrupts and a replay sends no duplicate task updates; A6 resumes the same remote task after a crash (crash scenario with a fake A2A server).
 - **New runtimes** (DBOS, Temporal, LangSmith Deployment) must pass R1, R2 and the full crash suite before use.
