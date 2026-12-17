@@ -121,7 +121,9 @@ async def test_the_sandbox_file_tools_walk_the_named_files(fake_sandbox):
     await box.write("/workspace/src/a.py", b"def a():\n    return 1\n")
     await box.write("/workspace/notes.md", b"notes\n")
     files = HarnessFileSystem.in_sandbox(box, ["src/a.py", "notes.md"])
-    assert await files.call("list_directory", {"path": "."}) == "notes.md  (6 bytes)\nsrc/"
+    assert (
+        await files.call("list_directory", {"path": "."}) == "notes.md  (6 bytes)\nsrc/"
+    )
     assert await files.call("find_files", {"pattern": "**/*.py"}) == "src/a.py"
     found = await files.call("search_files", {"pattern": "return"})
     assert "src/a.py:2:    return 1" in found
