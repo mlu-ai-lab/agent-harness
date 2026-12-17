@@ -16,7 +16,7 @@ from mcp import ClientSession, StdioServerParameters, stdio_client, types
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from agents.messages import DocumentPart, ImagePart, TextPart
+from contract.messages import DocumentPart, ImagePart, TextPart
 from kernel.context import (
     CredentialMissing,
     CredentialResolver,
