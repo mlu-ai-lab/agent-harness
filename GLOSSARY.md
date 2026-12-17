@@ -347,6 +347,10 @@ _Avoid_: compaction (the whole feature: trims and summaries)
 A tool's full output, saved with its run when it is over the agent's limit, keyed by thread, run and effect path. The model sees its head, tail and path.
 _Avoid_: artifact (a later shared folder, F2)
 
+**Shortened output**:
+What the model sees of a tool output over the limit: its head, a note naming its run file and where the part not shown starts, and its tail. The model reads the rest with `read_output`.
+_Avoid_: truncated output (nothing is lost)
+
 **Memory provider**:
 What stores and finds an agent's memories behind the `MemoryProvider` port. The built-in one uses Harness's stores, and its reads are pinned per run. An external one (mem0) has its reads recorded instead.
 
