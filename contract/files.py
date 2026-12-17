@@ -7,6 +7,8 @@ from pydantic import BaseModel
 
 from kernel.ids import RunScope
 
+FOLDER = "outputs"
+
 
 class RunFile(BaseModel):
     path: str
@@ -27,4 +29,20 @@ class RunFiles(Protocol):
         offset: int = 0,
         limit: int | None = None,
     ) -> bytes:
+        """`limit` bytes from byte `offset` (None: to the end). Raises
+        FileNotFoundError when the run has no file at `path`."""
         raise NotImplementedError
+
+
+def file_path(scope: RunScope) -> str:
+    """The file's path in its run: the effect path, as `outputs/tool:2.0`.
+
+    No run id: the stores key it by thread and run, so a replay and a resume
+    name the same file, and no other run can reach it.
+    """
+    return "/".join((FOLDER, *scope.path))
+
+
+def check_window(offset: int, limit: int | None) -> None:
+    if offset < 0 or (limit is not None and limit < 0):
+        raise ValueError(f"offset and limit must be >= 0, not {offset}, {limit}")

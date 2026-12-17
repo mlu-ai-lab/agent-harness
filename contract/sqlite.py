@@ -15,7 +15,7 @@ from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
 from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
-from contract.files import RunFile, RunFiles
+from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.inbox import InboxEntry, InboxStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.migrations import Migration
@@ -654,14 +654,29 @@ class SQLiteSandboxLog(SandboxLog):
         raise NotImplementedError("#160: SQLiteSandboxLog.commands (F7)")
 
 
-class SQLiteRunFiles(RunFiles):
-    """Tools' full outputs over the agent's limit, with their run (F5)."""
+class SQLiteRunFiles(_Store, RunFiles):
+    """Tools' full outputs over the agent's limit, with their run (F5).
 
-    def __init__(self, path: Path):
-        self.path = path
+    One row per (thread, run, effect path). A step that runs again writes its
+    file again: the result it returns is the one the model sees, so the file
+    must be that result's.
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS run_files (thread_id TEXT NOT NULL,"
+        " run_id TEXT NOT NULL, path TEXT NOT NULL, data BLOB NOT NULL,"
+        " PRIMARY KEY (thread_id, run_id, path))",
+    )
 
     def put(self, scope: RunScope, data: bytes) -> RunFile:
-        raise NotImplementedError("#163: SQLiteRunFiles.put (F5)")
+        saved = RunFile(path=file_path(scope), size=len(data))
+        with self._fenced() as db:
+            db.execute(
+                "INSERT INTO run_files VALUES (?, ?, ?, ?) ON CONFLICT"
+                " (thread_id, run_id, path) DO UPDATE SET data = excluded.data",
+                (scope.thread_id, scope.run_id, saved.path, data),
+            )
+        return saved
 
     def read(
         self,
@@ -672,7 +687,16 @@ class SQLiteRunFiles(RunFiles):
         offset: int = 0,
         limit: int | None = None,
     ) -> bytes:
-        raise NotImplementedError("#163: SQLiteRunFiles.read (F5)")
+        check_window(offset, limit)
+        with self._db() as db:
+            row = db.execute(
+                "SELECT substr(data, ?, coalesce(?, length(data))) FROM run_files"
+                " WHERE thread_id = ? AND run_id = ? AND path = ?",
+                (offset + 1, limit, thread_id, run_id, path),
+            ).fetchone()
+        if row is None:
+            raise FileNotFoundError(f"{path!r} is not a file of this run")
+        return bytes(row[0] or b"")
 
 
 class SQLiteInboxStore(InboxStore):
