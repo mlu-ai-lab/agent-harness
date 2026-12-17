@@ -7,8 +7,10 @@
 with `make_agent` and `build_registry`, and builds one host with its stores on one
 backend: SQLite under `home`, or the Postgres database `database` names. The
 only choices it makes are which extensions each agent gets and which stores and
-host to build. Everything it builds is public (`registry`,
-`tool_port`, `host`, `outbox`, `database`), and `explain()` prints it.
+host to build. On Postgres it opens one shared connection pool for every store,
+the thread lock and the checkpointer (#110, ADR 0085); `close()` closes it.
+Everything it builds is public (`registry`, `tool_port`, `host`, `outbox`,
+`database`, `pool`), and `explain()` prints it.
 
 For an agent it builds (a markdown file or a bare Brain), the layer adds each of
 these unless your own extensions for that agent already provide the capability:
@@ -32,6 +34,7 @@ import contextlib
 import logging
 import tempfile
 import time
+import weakref
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -106,6 +109,7 @@ from ports.credentials import EnvCredentials
 from ports.harness import harness_limits
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
+from ports.postgres import Pool, open_pool
 from ports.replay import (
     Diverged,
     MeteredHuman,
@@ -165,7 +169,8 @@ class Harness:
         children. `tools`: the @tool functions agent files name. `extensions`:
         your own extensions per agent the layer builds, by name. `database`:
         None for <home>/harness.sqlite, or a "postgresql://" URL for every store
-        and the checkpointer. `credentials` resolves a run's secrets (K6); `mcp`
+        and the checkpointer, on one connection pool the harness opens
+        (`pool`) and `close()` closes. `credentials` resolves a run's secrets (K6); `mcp`
         lists the MCP servers agents name (P3). `inspection`: a run context whose
         credentials the build may use to list the servers that need them, for
         explain() and the name checks; it is not kept (ADR 0080). `sandbox` runs
@@ -183,7 +188,11 @@ class Harness:
             raise ValueError("database: None for <home>/harness.sqlite, or a URL")
         # Every store on one backend (ADR 0046).
         self.database: Path | str = database or home / "harness.sqlite"
-        stores = self._stores = Backend(self.database)
+        # One pool for the harness's life (#110, ADR 0085); closed by close(),
+        # or when the harness is collected, so a failed build leaks none.
+        self.pool: Pool | None = None if database is None else open_pool(database)
+        self._closer = weakref.finalize(self, _close_pool, self.pool)
+        stores = self._stores = Backend(self.database, pool=self.pool)
         # One SandboxExtension per agent-file `sandbox:` setting (F7).
         self._sandbox_backend = sandbox
         self._sandboxes: dict[str, SandboxExtension] = {}
@@ -285,6 +294,11 @@ class Harness:
             observers=[*observers, self._recorder],
         )
 
+    def close(self) -> None:
+        """Close the harness's Postgres pool, if it has one; once is enough,
+        and a second call does nothing. A run in progress loses its database."""
+        self._closer()
+
     def _host(
         self,
         runtime: str | Callable[..., Host],
@@ -311,6 +325,12 @@ class Harness:
         library = self._library
         if pinner is None:
             pinner = Pinner(library, self._pins, mcp=self._mcp)
+        # PlainHost saves nothing, so only the LangGraph host takes the pool.
+        shared = (
+            {"pool": self.pool}
+            if runtime == "langgraph" and self.pool is not None
+            else {}
+        )
         return host_class(
             self.registry,
             model=model,
@@ -323,6 +343,7 @@ class Harness:
             observers=observers,
             database=self.database,
             credentials=self.credentials,
+            **shared,
         )
 
     @classmethod
@@ -735,6 +756,11 @@ class _ReplayHost(PlainHost):
 
     def _desk(self, agent: Agent) -> ApprovalDesk:
         return self.desk
+
+
+def _close_pool(pool: Pool | None) -> None:
+    if pool is not None:
+        pool.close()
 
 
 class _ReplayHarness(Harness):
