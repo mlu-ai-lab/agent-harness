@@ -1,6 +1,6 @@
 # PRD: Agent Harness
 
-**Status:** ready to build · **Date:** 26 Oct 2026, M1a and M1b updates 10 Dec 2026 · **Owner:** Mi
+**Status:** ready to build · **Date:** 26 Oct 2026, M1a and M1b updates 10 Dec 2026, developer tools 16–17 Dec 2026 · **Owner:** Mi
 
 ## 0. How to use this document
 
@@ -88,7 +88,7 @@ Full definitions live in `GLOSSARY.md`. We write extensions for our kernel and a
 agents/        brains: prompt files, tools, skills, chosen extensions     (agent layer)
 features/      ring 2 · per agent: skills, workspace, memory, compaction,
                guardrails, sandbox, budgets, ask-user, reminders
-contract/      ring 1 · ledger, approvals, pinning, permissions, outbox    (~250 lines)
+contract/      ring 1 · ledger, approvals, pinning, permissions, outbox    (~250 lines); messages (Msg, ADR 0066)
 kernel/        ring 0 · effects, loop, batch runner, ports, pipeline        (~260 lines in prototype)
 ports/         adapters over borrowed libraries: models, tools, mcp, observers, events, postgres, eval export
 runtimes/      langgraph (active), plain (tests); other engines only via adapters that pass the crash suite
@@ -99,9 +99,17 @@ tests/         unit, conformance, crash acceptance, separation
 scripts/       helper scripts
 vendor.toml    every vendored or adapted file: source repo, upstream path, commit, version, mode
 reference/     read-only prototype and spikes; never imported
-docs/          test-plan.md, prompts/ (per role), workflow.html (Orca guide), background/, adr/, agents/
+docs/          test-plan.md, prompts/ (per role), workflow.html (Orca guide), architecture.html (D4), background/, adr/, agents/
 GLOSSARY.md    terms (seeded from section 3)
 ```
+
+**Layer rule (D1, #145).** A package imports only packages to its left:
+
+```
+kernel  <-  contract  <-  {features, ports}  <-  runtimes  <-  agents
+```
+
+`features` and `ports` are siblings and never import each other. The rule covers `kernel/`, `contract/`, `features/`, `ports/`, `runtimes/` and `agents/`; `tests/`, `examples/`, `scripts/` and `reference/` are outside it. `lint-imports` (import-linter, its contract in `pyproject.toml`) checks it in `just check` (the `just layers` recipe), so CI fails on any import against the order. It adds to invariant 1, which says which *libraries* a package may import; the layer rule says which of *our* packages. The one edge that broke it, `ports/model.py` and `ports/mcp.py` importing the message types from `agents/messages.py`, went in the same PR that added the check (#145): the types now live in `contract/messages.py`, and `agents/messages.py` re-exports them (ADR 0065, ADR 0066).
 
 **Ways we get code**
 - **Write:** our own design and code.
@@ -127,7 +135,7 @@ GLOSSARY.md    terms (seeded from section 3)
 | K8 | Agent state (versioned, separate from transcript) | Kernel | Write | — | M0 |
 | K9 | Version stamp per run | Kernel | Write | LangGraph assistants, Temporal versioning (design) | M1a |
 | K10 | Cancellation, timeouts, mid-run input | Kernel | Write | LangGraph Agent Server (design) | M2 |
-| K11 | Cost cap per run, shared across sub-agents | Kernel | Write | step budget (K4); prices from P5 | M1a, M1b (no re-billing after a kill, #83) |
+| K11 | Cost cap per run, shared across sub-agents | Kernel | Write | step budget (K4); prices from P5 | M1a, M1b (no re-billing after a kill, #83), developer tools (spend on a paused run, #146) |
 | C1 | Idempotency ledger | Contract | Write | Stripe-style keys; Harness `StepPersistence` tool-effect ledger (design) | M0 |
 | C2 | Approvals and approval store | Contract | Write | Pydantic AI deferred tools (shape) | M0 |
 | C3 | Version pinning | Contract | Write | — | M0 |
@@ -188,6 +196,10 @@ GLOSSARY.md    terms (seeded from section 3)
 | T3 | Conformance tests | Tests | Write | — | M1a (model port, tool schemas, messages), M1b (stores on both backends, MCP client, OpenTelemetry exporter) |
 | T4 | Separation tests | Tests | Write | prototype | M0 |
 | T5 | Upstream tracking | Tests | Write + depend | Renovate | After M2 (ADR 0051) |
+| D1 | Layer rule: the import order between our packages, checked in CI | Developer tools | Depend | `import-linter`; Pi's separate packages (design) | Developer tools (#145) |
+| D2 | Run an agent from the shell (`just run`, JSON output) | Developer tools | Write | Pi's print and JSON modes (design) | Developer tools (#146) |
+| D3 | Resume a paused run from the shell (`just resume`) | Developer tools | Write | — | Later, grilled first (#147) |
+| D4 | Architecture page: layer diagram and reading order | Developer tools | Write | Pi's architecture and learning-path page (design); archify skill | Developer tools (#148) |
 | E1 | Run record, exported through an observer | Evals | Write + adapter | Braintrust (export target) | M3 |
 | E2 | Record and replay | Evals | Write (extends T1) | prototype `ScriptedModel` | M1a (record, replay, one change), M3 (from step k, promote to eval) |
 | E3 | Trial runner and case format | Evals | Write | Anthropic eval guidance (design) | M3 |
@@ -279,6 +291,7 @@ class Host(Protocol):
     async def start(self, thread_id: str, agent: str, task: str) -> RunStatus: ...                # raises if the thread has a paused run
     async def resume(self, thread_id: str, answers: Mapping[str, Decision]) -> RunStatus: ...      # keyed by approval id
 RunStatus = Finished(run_id, result: AgentResult) | Paused(run_id, segment, requests: list[ApprovalRequest])
+# Developer tools (#146, ADR 0065): Paused gains usage: Usage, what the run spent up to the pause (D2)
 
 # kernel/observer.py   all return None; errors swallowed by the kernel
 class Observer(Protocol):
@@ -298,8 +311,9 @@ class Observer(Protocol):
 Fixed in the M1a grilling (10 Dec 2026); T0 stubs exactly this, on top of the M0 interface. Changing a module path or signature is a spec change. Everything not listed keeps its M0 signature.
 
 ```
-agents/messages.py    Msg · Part · TextPart · Citation · ToolCallPart · ToolResultPart · ThinkingPart · ImagePart · DocumentPart
-                      (Msg moves here from agents/toolloop.py, which imports it)
+contract/messages.py  Msg · Part · TextPart · Citation · ToolCallPart · ToolResultPart · ThinkingPart · ImagePart · DocumentPart
+                      (their home since #145, ADR 0066: below ports/, so the adapters can import them; code in our packages imports this)
+agents/messages.py    the public import path: re-exports exactly those names (__all__); tests, examples and users import from here
 ports/model.py        PydanticAIModel(ModelPort) · tool_schema · tool_args        (the one pydantic_ai module and the one anthropic module)
 ports/prices.py       price                                                       (the one genai_prices module)
 agents/tools.py       @tool, unchanged; its schema comes from ports.model.tool_schema and its argument check from ports.model.tool_args
@@ -317,7 +331,7 @@ tests/live/           L1, marker live
 ```
 
 ```python
-# 1. agents/messages.py: our transcript (P6). Every part has a `type` literal; Part is the union discriminated on it.
+# 1. contract/messages.py, re-exported by agents/messages.py: our transcript (P6). Every part has a `type` literal; Part is the union discriminated on it.
 class Citation(BaseModel):     source_id: str; quote: str | None = None; start: int | None = None; end: int | None = None
 class TextPart(BaseModel):     type: Literal["text"]; text: str; citations: list[Citation] = []
 class ToolCallPart(BaseModel): type: Literal["tool_call"]; id: str; name: str; args: dict[str, JsonValue]
@@ -666,7 +680,7 @@ def model_failure(kind, message: str, saved: JsonValue) -> ModelFailure   # a sa
   - **Langfuse** needs no mapping: it shows spans with GenAI model attributes as generations. Any later mapping lives in the adapter, never in the kernel. Engine callback handlers (e.g. Langfuse's LangGraph handler) only for local debugging.
   - **Implementations:** a recording test observer (M0); the E2 `Recorder` (M1a); the OpenTelemetry adapter (M1b). From M1a, `effect_finished` receives `usage` as a `Usage` (K11).
 - **P5 Prices.** `ports/prices.py`: `price(model, usage) -> Decimal | None` over `genai-prices`, the one module that imports it. The model adapter sets `Usage.cost_usd` with it for every call; an unknown model gives `None`.
-- **P6 Messages.** Our own `Msg` (`agents/messages.py`) is the stored transcript; Pydantic AI messages exist only inside the P1 adapter (ADR 0021). `Msg.parts` holds typed parts: text with citations, tool call, tool result, thinking with signature, image and document. Each part type round-trips losslessly through JSON storage and through the provider format and back (test P6), which is the first M1a ticket. `ToolLoopState` v1 runs are upgraded to v2 (K8).
+- **P6 Messages.** Our own `Msg` is the stored transcript. Its types live in `contract/messages.py`, and `agents/messages.py` re-exports them as the public import path (ADR 0066); Pydantic AI messages exist only inside the P1 adapter (ADR 0021). `Msg.parts` holds typed parts: text with citations, tool call, tool result, thinking with signature, image and document. Each part type round-trips losslessly through JSON storage and through the provider format and back (test P6), which is the first M1a ticket. `ToolLoopState` v1 runs are upgraded to v2 (K8).
 - **P7 Embeddings.** Pydantic AI embeddings for memory search (F3), behind a port.
 - **P8 Prompt caching (M3).** On by default for providers that support it; the cached prefix (system prompt, tool list, skills catalogue) stays stable, and an alert fires when it breaks (Harness `warn_on_cache_busts`).
 
@@ -712,6 +726,31 @@ def model_failure(kind, message: str, saved: JsonValue) -> ModelFailure   # a sa
 ### Upstream tracking
 - **T5 (after M2, ADR 0051).** Until then the T3 conformance tests gate every manual bump, and GitHub's security alerts report vulnerable dependencies. Renovate opens dependency PRs, batched weekly; each must pass the T3 conformance tests, the crash suite and the nightly live checks. A weekly job reads `vendor.toml`, checks each upstream path since its recorded commit, and opens an issue with the diff; an agent applies it and opens a PR gated by the same tests. An upgrade touches only the adapter module that imports the library.
 
+### Developer tools (ADR 0065)
+Three ideas from the Pi agent's architecture (pi v1.8.0), decided with Mi on 16 Dec 2026. They change no guarantee; none needs an arena.
+- **D1 Layer rule (#145).** The order in section 5, checked by `lint-imports` in `just check` and failing on any violation. `import-linter` is a dev dependency, so invariant 1's one-module rule doesn't apply to it. The ticket moved the message types (P6) to `contract/messages.py`, the lowest layer that may hold them, since invariant 15 keeps message formats out of `kernel/`; `agents/messages.py` re-exports them, so existing imports keep working (ADR 0066). It added the `layers` contract in `pyproject.toml` and the `just layers` recipe, which `just check` runs, in the same PR. Done when `just check` passes and fails on a new upward import (G5).
+- **D2 Run from the shell (#146).** `just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>]` runs one agent once, for smoke tests, nightly checks and, later, evals, without writing Python.
+  - **Agents and tools.** The agent comes from the agent files in `./agents/` of the folder the command runs in (`Harness.from_dir`), and the stores are in `./.harness/`. `--tools pkg.module`, given once per module, imports the module and collects every `@tool` function in it. An agent that names a tool no `--tools` module provides fails closed: exit 1 with the tool's name, before any model call.
+  - **Defaults.** The plain runtime (R2); the model the agent file names (the root agent's file must name one without `--model`); `--model` replaces every agent file's model; secrets as for `just live`: API keys through Doppler (`doppler run -- just run ...`), Claude on Vertex through Google ADC, and the same `HARNESS_STRICT_OFF` default. On the plain runtime a run never pauses (R2), so a paused run needs `--runtime langgraph`.
+  - **Output.** Without `--json`, stdout holds the answer only (nothing when there is none); anything else goes to stderr, including why a run isn't done. With `--json`, stdout holds one object, whose extra fields `type` and `is_error` and plain-number `cost` follow Claude Code's `-p --output-format json` result (ADR 0067):
+    - `type`: always `result`.
+    - `answer`: the answer or partial answer; `null` when there is none, as for a paused run.
+    - `status`: `done`, `paused`, `failed` or `stopped`.
+    - `is_error`: `true` for `failed` and `stopped`, `false` for `done` and `paused`.
+    - `reason`: why a `stopped` run stopped, `cost` (the cost cap, K11: `AgentResult.error` is `cost budget spent`) or `steps` (`max_steps reached` or `run step budget spent`, K2); `null` for every other status.
+    - `cost`: what the run has spent on model calls, in US dollars, sub-agents and lost-call charges included: `AgentResult.usage.cost_usd` for a finished run, `Paused.usage.cost_usd` for a paused one; `0` when the run called no model. `null` only when a model the run called has no price.
+    - `run_id`, `thread_id`.
+    - `requests`, when paused: each pending approval request with its approval id, tool name, arguments and arguments hash.
+  - **Exit codes.** 0 `done`, 1 `failed`, 2 `paused`, 3 `stopped`, whichever budget ran out (`reason` says which). A setup failure (a missing tool, agent or model, or a `--tools` module that won't import) exits 1 with one line on stderr and nothing on stdout. A usage error exits 64 (`EX_USAGE`), so a typo never reads as `paused` (ADR 0067).
+  - **Spend on a paused run (a kernel change inside #146).** `Paused` gains `usage: Usage`: everything the run has spent up to the pause, so a paused run reports its cost now rather than after it finishes.
+    - **Where it comes from.** Each agent's gate already records the cost of every result it receives (`_Gate.usages`): a model step's `step_cost` (its `usage` plus its `lost` charge, ADR 0062), a charged failure's `lost`, and a finished sub-agent's `AgentResult.usage`. Each agent also adds each of those, as it is recorded, to one spend tally for the run's execution (`Tally` in `kernel/subagents.py`), which the host hands to the root agent and the kernel passes down to every sub-agent. The tally keys each cost by its effect path: a finished sub-agent's `AgentResult.usage` replaces what its own gate added below its path, so the child counts once and re-adding a result changes nothing (ADR 0067). A sub-agent that pauses adds nothing as a child result: its own gate has already added its calls. When `LangGraphHost` builds `Paused` (from `start` or `resume`), `usage` is that tally.
+    - **Matches the finished run.** The tally sums exactly what `AgentResult.usage` sums, from the same saved results, and no call is in flight at a pause (invariant 4: siblings finish first). So for the same calls, `Paused.usage` equals the finished run's usage minus the calls made after the pause. `cost_usd` follows `Usage`'s own rule: `None` once a call with tokens has no price.
+    - **On resume.** The tally is per execution and never stored. A resume replays the run from its start, so the tally re-counts every saved result once from zero (a finished sub-agent's task returns its saved `AgentResult`, a paused one re-runs and its gate counts its saved steps). `Paused.usage` at a later pause is the whole run so far, never added to an earlier pause's figure. The finished run's `AgentResult.usage` counts each call once, as it does today.
+    - **Bounds.** It changes no cap, charge or check: the tally only reads the results K11 already counts, it does no I/O, and it isn't saved in state or checkpoints. It is a kernel change, so it needs an ADR (0065) and a passing crash suite (invariant 17), and #146 runs `just formal`'s `cost-cap` check. Tests: U47, X11.
+  - **Where it lives.** `agents/cli.py`, `main(argv, *, model=None) -> int`, at the top of the layer rule (it imports `agents/` and `runtimes/`). The recipe calls it with no model, so it builds `PydanticAIModel`; a test hands it a scripted `ModelPort`, as it would hand one to `Harness` (ADR 0067). Cyclopts parses the options and is imported only there (invariant 1). The recipe is in the `justfile`. The README documents it. Tests: U45, U46 (U47 and X11 for the paused spend).
+- **D3 Resume from the shell (#147, later).** `just resume <run> --approve <id>` is deferred and is grilled with Mi before it is built: `just run` only reads results, while this would be a new way to approve writes. Open questions: who the approver is from a shell and how that is recorded; rejecting with a reason; what stops a typo approving the wrong request; the LangGraph host only (the plain host can't resume); how the database path and run ids are passed on the command line.
+- **D4 Architecture page (#148, blocked by #145).** A Mermaid layer diagram in `README.md` with a reading order: the model port (`ports/model.py`), then `kernel/`, then `agents/`, then `contract/` and `runtimes/`, showing where `features/` and the other `ports/` fit. A fuller standalone HTML page, `docs/architecture.html`, made with the archify skill from `docs/architecture.archify.json` and linked from the README's doc table; it shows both entry points (`Harness` from Python, `just run` from the shell) and the reading order as guided views. Blocked by #145 so both show the message types in `contract/`. The ticket also runs archify's Code Analysis once as a cross-check of the layer rule (not in CI) and files what it finds as issues, or reports none (#154 found no layer violations and filed none).
+
 ### Eval building blocks
 We build what needs knowledge of the run; Braintrust runs the evals (`pydantic-evals` is the open-source fallback); metrics are borrowed. Cases and scorers live in `evals/<agent>/`, never only in a platform UI. All blocks sit outside the pipeline (invariant 18).
 - **E1 Run record.** Input, final answer, citations, every effect (arguments, result, attempts, cost), the outcome (side effects the ledger committed) and the version stamp. A public contract with a conformance test. Redacted (F6) before export; Braintrust adapter first.
@@ -746,13 +785,14 @@ We build what needs knowledge of the run; Braintrust runs the evals (`pydantic-e
 | **M0** | T0, then: K1–K5, K7, K8, C1–C5, `ToolSpec`, P4 (protocol and test observer), R1 (SQLite), R2, A1, A2 (format), F1, T1, T2, T4 | M0 tests in the test plan pass against the new code |
 | **M1a** real models | T0, then: P6 (message parts), P1 (Claude via Vertex), P5, P2, A3, K9, E2 (record, replay, one change), K11 (cost cap); T3 for P1, P2 and P6; L1 | An agent answers through a real Claude model (L1), and that run replays from its recording with zero live calls |
 | **M1b** storage and visibility | T0, then: Postgres for every store and R1's checkpointer, with the Postgres stamp log (#80); C6 (fencing); K6 (run context, credential resolver); P4 (OpenTelemetry observer; Langfuse in Docker for development); P3 (MCP); T3 for the stores, P3 and P4; F8 as the run context's budget; K11 with no re-billing after a kill (#83); P1 on Ollama (#54); nightly `just live` in CI on provider API keys, with Workload Identity Federation for Vertex as an optional path (#55) | The crash suite passes on Postgres; traces stay correct across replays, retries and kills (X8, in-memory exporter) |
+| **Developer tools** (after M1b; no T0) | D1 (#145) and D2 (#146) in parallel, then D4 (#148, blocked by #145); D3 (#147) is Later | `just check` fails on an upward import (G5); `just run` runs `examples/counter` to done, paused and the missing-tool failure, and a paused run reports what it has spent (U45–U47, X11); the README shows the layer diagram |
 | **M2** | T0, then: S1–S5, S7–S9, K10, E4 | A run is started, approved, cancelled, given new input and resumed over HTTP, and started on a schedule; a killed worker's run is finished by another worker (X7); an operator can inspect, fork and fix a run; retention jobs run |
 | **M3** | T0, then: data agent v1 with F2–F10, A4, P7, P8, the built-in memory provider; E1, E3, E5 | Investigates a metric drop end to end on real data, with cited numbers and redacted results; ships with at least 20 eval cases in `evals/data_agent/` (frozen environments, a held-out split) running in CI on Braintrust |
-| Later | P9, R3, A5–A6, F11–F21, S6, E6–E10, async sub-agents, external memory adapters, memory consolidation, video agent, software factory | — |
+| Later | P9, R3, A5–A6, F11–F21, S6, E6–E10, D3, async sub-agents, external memory adapters, memory consolidation, video agent, software factory | — |
 
 ## 10. Stack (pin; verify on install)
 
-Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + `langgraph-checkpoint-sqlite` 3.1.2 + `langgraph-checkpoint-postgres` 3.2.1 · `psycopg` 3.3 (binary, with `psycopg-pool`) · `jsonschema` 4.26.0 · `pydantic-ai-slim` 2.61.0 (with its `openai` and `google` extras: the Ollama and OpenAI providers; Gemini through `google-genai`) · `pydantic-ai-harness` 0.61.0 · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` 1.46.1 + `opentelemetry-exporter-otlp-proto-http` 1.46.1 (self-hosted Langfuse in Docker for development; production backend with M2) · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres (one pinned Docker image for tests and CI's service container) + pgvector (M3) · Claude on Vertex AI (first provider; `anthropic[vertex]`, Google Application Default Credentials) · Ollama (second provider, M1b, through Pydantic AI's Ollama provider) · Gemini, Claude and GPT on personal API keys (nightly live checks, ADR 0064) · Doppler (secrets for providers with API keys) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
+Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + `langgraph-checkpoint-sqlite` 3.1.2 + `langgraph-checkpoint-postgres` 3.2.1 · `psycopg` 3.3 (binary, with `psycopg-pool`) · `jsonschema` 4.26.0 · `pydantic-ai-slim` 2.61.0 (with its `openai` and `google` extras: the Ollama and OpenAI providers; Gemini through `google-genai`) · `pydantic-ai-harness` 0.61.0 · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` 1.46.1 + `opentelemetry-exporter-otlp-proto-http` 1.46.1 (self-hosted Langfuse in Docker for development; production backend with M2) · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres (one pinned Docker image for tests and CI's service container) + pgvector (M3) · Claude on Vertex AI (first provider; `anthropic[vertex]`, Google Application Default Credentials) · Ollama (second provider, M1b, through Pydantic AI's Ollama provider) · Gemini, Claude and GPT on personal API keys (nightly live checks, ADR 0064) · Doppler (secrets for providers with API keys) · `import-linter` 2.17 (dev only, the layer rule D1) · `cyclopts` 5.7.6 (`just run`'s options, D2, ADR 0067) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
 
 ## 11. Decisions already made
 
@@ -785,6 +825,8 @@ Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + `langgraph-checkpoint-sql
 | Run context saved at run start; secrets looked up at use through a resolver, never stored | A resumed run acts for the same user, and a secret never held can't leak into state, recordings or traces (ADR 0049) |
 | One execution per thread on Postgres: an advisory lock plus a fencing token checked on every write | Postgres drops an advisory lock with its connection while the holder may still run (ADR 0050) |
 | Upstream tracking (T5) after M2; GitHub security alerts meanwhile | The conformance tests already gate manual bumps (ADR 0051) |
+| The import order between our packages is a rule checked in CI (`import-linter`), not a convention | Pi keeps its layers apart as separate packages; we keep one package tree, so a check is what stops an adapter importing the agent layer, as `ports/` did before the message types moved to `contract/` (ADR 0065, ADR 0066) |
+| `just run` runs any agent from the shell, with JSON output (a stop's `reason`, and the cost so far, a paused run's included) and an exit code per status; resuming from the shell waits for its own grilling | Smoke tests and nightly checks shouldn't need Python; approving writes from a shell touches a fail-closed guarantee, so it is decided separately (ADR 0065, ADR 0067) |
 | Deep Agents not used as a sub-agent by default | A wrapped agent brings its own checkpoints, approval pauses and stream outside our crash suite. Exception: an existing, working Deep Agents agent when cheaper than rebuilding; it then uses only our wrapped tools, never approval-gated ones, and passes the sub-agent contract test |
 
 ## 12. Open questions
