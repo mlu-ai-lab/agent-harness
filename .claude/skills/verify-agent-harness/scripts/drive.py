@@ -1316,6 +1316,96 @@ JOURNEYS = {
 }
 
 
+# ---- J4: the run API in a server process (M2a, #179) ------------------------------
+
+
+def server_step(variant, scratch, op, url, *args):
+    """One HTTP step against tests/server_app.py's `journey` server at `url`.
+
+    The server runs in its own process, which verify.py starts, kills and
+    restarts between steps; this step only talks HTTP. A 500 whose cause the
+    server logged as a stub's NotImplementedError reports that stub.
+    """
+    import httpx
+
+    from tests.server import parse_sse, trusted_headers
+    from tests.server_app import STEER
+
+    folder = Path(scratch) / "server"
+    client = httpx.Client(
+        base_url=url, headers=trusted_headers("alice", "acme"), timeout=30
+    )
+
+    def checked(response):
+        if response.status_code == 500:
+            import time
+
+            log = folder / "server.log"
+            for _ in range(50):  # the server logs the error after it answers
+                text = log.read_text(errors="replace") if log.exists() else ""
+                stub = [x for x in text.splitlines() if "NotImplementedError" in x]
+                if stub:
+                    raise NotImplementedError(stub[-1].strip())
+                time.sleep(0.1)
+        return response
+
+    def events(thread, run, last=None):
+        headers = {} if last is None else {"Last-Event-ID": str(last)}
+        response = checked(
+            client.get(f"/threads/{thread}/runs/{run}/stream", headers=headers)
+        )
+        return response.status_code, [
+            {"id": e.id, "event": e.event, "data": e.data}
+            for e in parse_sse(response.text)
+        ]
+
+    if op == "start":
+        made = checked(client.post("/threads"))
+        thread = made.json()["thread_id"]
+        started = checked(
+            client.post(
+                f"/threads/{thread}/runs", json={"agent": "lead", "task": args[0]}
+            )
+        )
+        return {"code": started.status_code, "thread": thread, **started.json()}
+    thread, run = args[0], args[1]
+    if op == "steer":
+        sent = checked(
+            client.post(
+                f"/threads/{thread}/runs/{run}/input",
+                json={"message": STEER, "kind": "steer"},
+            )
+        )
+        return {"code": sent.status_code}
+    if op == "cancel":
+        return {
+            "code": checked(
+                client.post(f"/threads/{thread}/runs/{run}/cancel")
+            ).status_code
+        }
+    if op == "runs":
+        listed = checked(client.get(f"/threads/{thread}/runs"))
+        return {"code": listed.status_code, "runs": listed.json()}
+    if op == "stream":
+        code, found = events(thread, run, int(args[2]) if len(args) > 2 else None)
+        return {"code": code, "events": found}
+    if op == "approve":
+        _, found = events(thread, run)
+        [interrupt] = found[-1]["data"]["outcome"]["interrupts"]
+        answer = {"approved": True, "args_hash": interrupt["metadata"]["args_hash"]}
+        resumed = checked(
+            client.post(
+                f"/threads/{thread}/runs/{run}/resume",
+                json={"answers": {interrupt["id"]: answer}},
+            )
+        )
+        return {"code": resumed.status_code, "interrupt": interrupt["id"]}
+    raise ValueError(f"unknown server step {op!r}")
+
+
+JOURNEYS["server"] = server_step
+
+
 def main(journey, variant, scratch, *step):
     scratch = Path(scratch)
     scratch.mkdir(parents=True, exist_ok=True)

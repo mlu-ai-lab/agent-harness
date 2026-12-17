@@ -1126,6 +1126,206 @@ def reference_journey(name):
     return run
 
 
+# ---- J4: the run API in a real server process (M2a, #179) ------------------------
+
+
+def server_journey(run_id, variant, opts):
+    """tests/server_app.py's journey server under uvicorn, driven over HTTP only, one
+    fresh process per step, killed (SIGKILL) and restarted between steps: start a
+    run, steer it while its tool holds, approve its pause, stream it across both
+    segments and a dropped connection, then cancel a second run mid-tool."""
+    import socket
+
+    import httpx
+
+    r = Run(run_id, f"server.{variant}")
+    folder = r.scratch / "server"
+    folder.mkdir(parents=True, exist_ok=True)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    headers = {"X-Test-User": "alice", "X-Test-Tenant": "acme"}
+    server = {"proc": None}
+
+    def up():
+        log = (folder / "server.log").open("ab")
+        env = {k: v for k, v in os.environ.items() if k != "CRASH_AT"}
+        env["PYTHONPATH"] = str(ROOT)
+        server["proc"] = subprocess.Popen(
+            py("-m", "tests.server_app", str(folder), "journey", str(port)),
+            cwd=ROOT,
+            env=env,
+            stdout=log,
+            stderr=log,
+            start_new_session=True,
+        )
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.1).close()
+                return True
+            except OSError:
+                if server["proc"].poll() is not None:
+                    break
+                time.sleep(0.05)
+        return r.check(
+            "the server starts", False, (folder / "server.log").read_text()[-2000:]
+        )
+
+    def down():
+        proc = server["proc"]
+        if proc is not None and proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        server["proc"] = None
+
+    def restart(label):
+        down()
+        r.check(f"{label}: the server restarts", up())
+
+    def step(label, op, *args):
+        _, res = r.step(
+            label, py(str(DRIVE), "server", variant, str(r.scratch), op, url, *args)
+        )
+        return res or {}
+
+    def log_count(line):
+        path = folder / "executions.log"
+        return path.read_text().splitlines().count(line) if path.exists() else 0
+
+    def until(label, ok, seconds=30):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if ok():
+                return r.check(label, True)
+            time.sleep(0.1)
+        return r.check(label, False)
+
+    def status_of(thread, run):
+        listed = httpx.get(f"{url}/threads/{thread}/runs", headers=headers, timeout=10)
+        found = (
+            [x for x in listed.json() if x["run_id"] == run]
+            if listed.is_success
+            else []
+        )
+        return found[0]["status"] if found else None
+
+    def seen():
+        path = folder / "model.jsonl"
+        return (
+            [json.loads(x) for x in path.read_text().splitlines()]
+            if path.exists()
+            else []
+        )
+
+    try:
+        if not up():
+            return r.finish()
+        started = step("start", "start", "Publish the signups report")
+        if r.stub:
+            return r.finish()
+        thread, run = started.get("thread"), started.get("run_id")
+        if not r.check("a run starts", started.get("code") == 200 and run, started):
+            return r.finish()
+        until("the run reaches its tool", lambda: log_count("tool hold:draft") == 1)
+        steered = step("steer", "steer", thread, run)
+        r.check("the steer is accepted", steered.get("code") == 200, steered)
+        if r.stub:
+            return r.finish()
+        (folder / "open").touch()
+        until("the run goes on", lambda: log_count("llm /llm:2") == 1)
+        (folder / "open").unlink()
+        until("the run pauses", lambda: status_of(thread, run) == "paused")
+
+        restart("paused")
+        first = step("stream-paused", "stream", thread, run).get("events", [])
+        ids = [e["id"] for e in first]
+        r.check(
+            "the stream's ids grow, once each", ids == sorted(set(ids)) and ids, ids
+        )
+        last = first[-1]["data"] if first else {}
+        r.check(
+            "the pause comes out as interrupts",
+            last.get("outcome", {}).get("type") == "interrupt",
+            last,
+        )
+        kept = first[: len(first) // 2]
+        rest = step(
+            "stream-reconnect",
+            "stream",
+            thread,
+            run,
+            str(kept[-1]["id"]) if kept else "0",
+        )
+        r.check(
+            "a reconnect gets the rest once", kept + rest.get("events", []) == first
+        )
+        approved = step("approve", "approve", thread, run)
+        r.check("the approval is accepted", approved.get("code") == 200, approved)
+        until("the run finishes", lambda: status_of(thread, run) == "done")
+
+        restart("done")
+        whole = step("stream-done", "stream", thread, run).get("events", [])
+        r.check(
+            "the whole stream starts with the first segment",
+            whole[: len(first)] == first,
+        )
+        r.check(
+            "every event once", len({e["id"] for e in whole}) == len(whole), len(whole)
+        )
+        views = {tuple(x["path"]): x["text"] for x in seen()}
+        from tests.server_app import STEER
+
+        r.check(
+            "the steer reached the next model call, once",
+            STEER not in views.get(("llm:1",), "")
+            and views.get(("llm:2",), "").count(STEER) == 1,
+        )
+
+        other = step("start-second", "start", "Publish again")
+        second_thread, second = other.get("thread"), other.get("run_id")
+        until(
+            "the second run reaches its tool", lambda: log_count("tool hold:draft") == 2
+        )
+        cancelled = step("cancel", "cancel", second_thread, second)
+        r.check("the cancel is accepted", cancelled.get("code") == 200, cancelled)
+        (folder / "open").touch()
+        until(
+            "the second run stops",
+            lambda: status_of(second_thread, second) == "stopped",
+        )
+
+        restart("stopped")
+        listed = step("runs-second", "runs", second_thread, second).get("runs", [])
+        r.check(
+            "the second run is listed stopped",
+            [x.get("status") for x in listed] == ["stopped"],
+            listed,
+        )
+        events = step("stream-second", "stream", second_thread, second).get(
+            "events", []
+        )
+        starts = {
+            e["data"]["toolCallId"] for e in events if e["event"] == "TOOL_CALL_START"
+        }
+        results = {
+            e["data"]["toolCallId"] for e in events if e["event"] == "TOOL_CALL_RESULT"
+        }
+        r.check("the held tool finished", starts == results and bool(starts))
+        counts = {
+            p: log_count(f"llm /{p}") for p in ("llm:0", "llm:1", "llm:2", "llm:3")
+        }
+        r.check(
+            "no model call ran twice",
+            counts == {"llm:0": 2, "llm:1": 2, "llm:2": 1, "llm:3": 1},
+            counts,
+        )
+    finally:
+        down()
+    return r.finish()
+
+
 JOURNEYS = {
     "loop": (["done", "budget", "model-failure"], simple("loop", check_loop)),
     "human": (["approve", "deny"], simple("human", check_human)),
@@ -1149,6 +1349,7 @@ JOURNEYS = {
     "coding": (["langgraph"], reference_journey("coding")),
     "recommender": (["langgraph"], reference_journey("recommender")),
     "chat": (["langgraph"], reference_journey("chat")),
+    "server": (["sqlite"], server_journey),
 }
 
 
