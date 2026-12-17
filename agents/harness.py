@@ -365,6 +365,10 @@ class Harness:
         )
         if isinstance(self.host, PlainHost):
             self._recorder.plain_stamps = stores.stamps
+        # From here the pool lives as long as the host, which the harness holds:
+        # a caller may keep only `harness.host`, as a worker does (S7, DB11).
+        self._closer.detach()
+        self._closer = weakref.finalize(self.host, _close_pool, self.pool)
 
     def configure_spend(self, limits: Sequence[SpendLimit]) -> None:
         """Apply server policy before serving runs."""
