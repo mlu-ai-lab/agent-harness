@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, LiteralString, cast
 
 import httpx
 import jwt
@@ -81,7 +81,7 @@ class FakeOIDC:
                 self.end_headers()
                 self.wfile.write(data)
 
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -415,7 +415,7 @@ def rows(database, table: str, columns: list[str] | None = None) -> list[tuple]:
         import psycopg
 
         with psycopg.connect(database) as db:
-            found = db.execute(query).fetchall()  # type: ignore[arg-type]
+            found = db.execute(cast(LiteralString, query)).fetchall()
     else:
         with sqlite3.connect(database) as db:
             found = db.execute(query).fetchall()
@@ -484,7 +484,7 @@ def load_previous(backend: str, database) -> PreviousSchema:
         import psycopg
 
         with psycopg.connect(database, autocommit=True) as db:
-            db.execute(script)  # type: ignore[arg-type]
+            db.execute(cast(LiteralString, script))
     else:
         with sqlite3.connect(database) as db:
             db.executescript(script)

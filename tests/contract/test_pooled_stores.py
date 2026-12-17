@@ -58,9 +58,12 @@ def forbid_own_connections(monkeypatch):
     monkeypatch.setattr(psycopg.Connection, "connect", classmethod(refuse))
 
 
+APP = "harness-pool-" + uuid4().hex[:8]  # names this module's pooled connections
+
+
 @pytest.fixture
 def pool(tmp_stores):
-    app = "harness-pool-" + uuid4().hex[:8]
+    app = APP
     shared = ConnectionPool(
         tmp_stores.database,
         min_size=2,
@@ -71,7 +74,6 @@ def pool(tmp_stores):
         open=True,
     )
     shared.wait()
-    shared.app = app  # type: ignore[attr-defined]
     yield shared
     shared.close()
 
@@ -209,7 +211,7 @@ async def test_DB10_closing_the_pool_closes_every_connection(tmp_stores, pool):
         for _ in range(50):
             left = watcher.execute(
                 "SELECT count(*) FROM pg_stat_activity WHERE application_name = %s",
-                (pool.app,),
+                (APP,),
             ).fetchone()
             if left == (0,):
                 break
