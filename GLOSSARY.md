@@ -333,10 +333,10 @@ _Avoid_: replay (that is E2's re-run of a recorded run)
 The sandbox's stage just before the ledger: it attaches to, or rebuilds, the run sandbox for every contained call, so a resume finds the sandbox even when the ledger answers the killed call itself (ADR 0096).
 
 **Sandbox index**:
-The harness's record of the run sandboxes it created: each one's name, the backend that holds it and when it expires. No backend lists its sandboxes, so the sweep reads this.
+The harness's record of the run sandboxes it created: each one's name, the backend that holds it, when it expires and whether it is still being built. No backend lists its sandboxes, so the sweep reads this.
 
 **Sandbox sweep**:
-Deleting the run sandboxes past their time-to-live, from the sandbox index. A Harness sweeps when it starts a run; M2's retention job can too.
+Deleting the run sandboxes idle past their time-to-live, from the sandbox index. A Harness sweeps when it starts a run; M2's retention job can too.
 _Avoid_: garbage collection, cleanup (a finished run's sandbox is deleted when it finishes, not swept)
 
 **Workspace copy**:

@@ -767,6 +767,13 @@ class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):
             ).fetchone()
         return row is not None and not row[0]
 
+    def touch(self, name: str, expires_at: float) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "UPDATE sandboxes SET expires_at = %s WHERE name = %s",
+                (expires_at, name),
+            )
+
     def untrack(self, name: str) -> None:
         with self._fenced() as db:
             db.execute("DELETE FROM sandboxes WHERE name = %s", (name,))

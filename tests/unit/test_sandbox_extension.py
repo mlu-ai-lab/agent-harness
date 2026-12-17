@@ -2,6 +2,7 @@
 D's reattach and rebuild, the rebuild's exit-code check, and clean-up."""
 
 import asyncio
+import time
 
 import pytest
 
@@ -279,3 +280,66 @@ async def test_a_stale_execution_stops_at_the_reattach_stage(backend, log):
     with fenced(Fence(thread_id="t", token=3)), pytest.raises(StaleFence):
         await port.run(call, context(extension, ("tool:0.0",)))
     assert backend.names() == []  # tracked first, so nothing was created
+
+
+async def test_a_rebuild_mismatch_at_the_reattach_stage_waits_for_the_next_call(
+    backend, log
+):
+    # The killed call's ledger answer passes through; the next call that would
+    # run reports the changed command instead of running (judge's finding).
+    extension = SandboxExtension(backend, log)
+    await command(extension, ("tool:0.0",), "echo a > /f")
+    log.append(
+        RunScope(thread_id="t", run_id="r", path=("tool:1.0",)),
+        {"op": "run", "command": "cat /g", "timeout_s": 300, "exit_code": 0},
+    )
+    backend.lose(sandbox_name("t", "r"))
+    inner = Inner()  # the ledger, answering the killed call unknown_outcome
+    port = extension.reattach.wrap_tools(inner)
+    call = ToolCall(id="c", name="run_command", args={"command": "echo killed"})
+    assert await port.run(call, context(extension, ("tool:2.0",))) == "inner"
+    with pytest.raises(ToolFailure) as failure:
+        await command(extension, ("tool:3.0",), "echo next")
+    assert failure.value.kind == "permanent"
+    assert "`cat /g` exited 1, not 0" in str(failure.value)
+    assert (await command(extension, ("tool:4.0",), "cat /f"))["stdout"] == "a\n"
+
+
+async def test_a_networked_command_is_never_logged_for_a_rebuild(backend, log):
+    extension = SandboxExtension(backend, log, network=True)
+    await command(extension, ("tool:0.0",), "curl https://example.com")
+    assert log.commands("t", "r") == []  # a write: a rebuild never sends it again
+    backend.lose(sandbox_name("t", "r"))
+    await command(extension, ("tool:1.0",), "echo after")
+    assert [c for _, c in backend.history()] == [
+        "curl https://example.com",
+        "echo after",
+    ]
+
+
+class Undeletable(FakeSandboxBackend):
+    async def delete(self, name):
+        if name.endswith("stuck"):
+            raise ConnectionError("daemon down")
+        await super().delete(name)
+
+
+async def test_one_failed_delete_never_stops_the_sweep(tmp_path, log):
+    backend = Undeletable(tmp_path / "sandboxes")
+    for name in ("a-stuck", "b-fine"):
+        log.track(name, backend_kind(backend), 10.0)
+        await backend.create(name)
+    assert await sweep(backend, log, now=100.0) == ["b-fine"]
+    assert log.tracked("a-stuck") == "Undeletable"  # left for the next sweep
+    assert log.tracked("b-fine") is None
+
+
+async def test_each_use_moves_the_expiry_so_only_an_idle_sandbox_is_swept(backend, log):
+    extension = SandboxExtension(backend, log, ttl_s=100)
+    kind = backend_kind(backend)
+    await command(extension, ("tool:0.0",), "echo hi")
+    first = time.time()
+    await asyncio.sleep(0.05)
+    await command(extension, ("tool:1.0",), "echo again")  # attached: touched
+    assert log.expired(kind, first + 100.01) == []  # its expiry moved past this
+    assert log.expired(kind, time.time() + 100) == [sandbox_name("t", "r")]

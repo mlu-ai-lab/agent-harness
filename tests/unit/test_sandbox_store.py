@@ -81,3 +81,13 @@ def test_a_tracked_sandbox_is_building_until_built(log):
     assert log.building("box-a") is False
     log.track("box-a", "Docker", 400.0)  # a rebuild starts over
     assert log.building("box-a") is True
+
+
+def test_touch_moves_only_the_expiry(log):
+    log.track("box-a", "Docker", 100.0)
+    log.built("box-a")
+    log.touch("box-a", 500.0)
+    assert log.expired("Docker", 200.0) == []
+    assert log.building("box-a") is False  # touching never marks it building
+    log.touch("nope", 1.0)  # not tracked: no error, nothing tracked
+    assert log.tracked("nope") is None

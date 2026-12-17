@@ -21,6 +21,7 @@ clean-up the Harness runs, and M2's retention job can call `sweep` too.
 """
 
 import asyncio
+import logging
 import math
 import time
 from collections.abc import Mapping
@@ -42,6 +43,8 @@ from kernel.effects import ToolCall, ToolFailure, ToolSpec
 from kernel.ids import RunScope
 from kernel.pipeline import Stage
 from kernel.ports import ToolContext, ToolPort
+
+_log = logging.getLogger(__name__)
 
 RUN_COMMAND = "run_command"
 COMMAND_TIMEOUT_S = 300.0  # a command past it is stopped and exits 124
@@ -107,19 +110,36 @@ class SandboxExtension:
         # One lock per sandbox name while anyone holds it: a batch's first
         # commands create one sandbox, not one each.
         self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+        # What a rebuild found changed, by sandbox name, until a call reports it.
+        self._changed: dict[str, str] = {}
 
     def wrap_tools(self, tools: ToolPort) -> ToolPort:
         return _SandboxTools(self, tools)
 
     async def sandbox(self, scope: RunScope) -> Sandbox:
-        """The run's sandbox: attached by name, or created and rebuilt from the log.
+        """The run's sandbox, attached by name or created and rebuilt from the log,
+        for a call about to act in it (`run_command`, and #161's file tools).
 
-        A rebuild replays the run's finished commands in the order they
-        finished; the index marks the sandbox building until the replay ends, so
-        one a kill left half-built is deleted and rebuilt. If any exits other
-        than it did, the rebuilt sandbox stays and
-        this raises `permanent`, once, naming them (ADR 0096).
+        If a rebuild replayed a command that exited other than it did, the
+        rebuilt sandbox stays and the first call after it raises `permanent`,
+        naming the commands, without running (ADR 0096).
         """
+        box = await self._ensure(scope)
+        changed = self._changed.pop(sandbox_name(scope.thread_id, scope.run_id), None)
+        if changed:
+            raise ToolFailure(
+                "permanent",
+                "Your sandbox was lost and rebuilt by running your earlier commands"
+                f" again, but {changed}. Its files may differ from what you saw."
+                " This command did not run: run it again if you still need it.",
+            )
+        return box
+
+    async def _ensure(self, scope: RunScope) -> Sandbox:
+        """Attach, or create and replay the log in finish order. The index marks
+        the sandbox building until the replay ends, so one a kill left half-built
+        is deleted and rebuilt; each use moves its expiry, so the sweep takes
+        only a sandbox idle for `ttl_s`."""
         name = sandbox_name(scope.thread_id, scope.run_id)
         lock = self._locks.get(name)
         if lock is None:
@@ -132,6 +152,8 @@ class SandboxExtension:
                 pass
             else:
                 if index is None or not index.building(name):
+                    if index is not None:
+                        index.touch(name, time.time() + self.ttl_s)
                     return box
                 # A kill cut its create or replay short: never use it half-built.
                 await self.backend.delete(name)
@@ -144,14 +166,8 @@ class SandboxExtension:
             )
             if index is not None:
                 index.built(name)
-        if changed:
-            raise ToolFailure(
-                "permanent",
-                "Your sandbox was lost and rebuilt by running your earlier commands"
-                f" again, but {'; '.join(changed)}. Its files may differ from what"
-                " you saw. This command did not run: run it again if you still"
-                " need it.",
-            )
+            if changed:
+                self._changed[name] = "; ".join(changed)
         return box
 
     async def command(self, scope: RunScope, command: str) -> JsonValue:
@@ -174,8 +190,9 @@ class SandboxExtension:
                 "unknown_outcome",
                 f"{RUN_COMMAND} raised {type(error).__name__}: {error}",
             ) from error
-        entry = {"op": "run", "command": command, "timeout_s": COMMAND_TIMEOUT_S}
-        self.log.append(scope, {**entry, "exit_code": result.exit_code})
+        if not self.network:  # a networked command is a write: never replayed
+            entry = {"op": "run", "command": command, "timeout_s": COMMAND_TIMEOUT_S}
+            self.log.append(scope, {**entry, "exit_code": result.exit_code})
         return result.model_dump(mode="json")
 
 
@@ -227,12 +244,13 @@ class _ReattachedTools(ToolPort):
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         if ctx.spec.risk == "contained" or call.name == RUN_COMMAND:
             try:
-                await self.extension.sandbox(ctx.scope)
-            except ToolFailure, StaleFence:
+                await self.extension._ensure(ctx.scope)
+            except StaleFence:
                 raise
             except Exception:
-                # Best effort: the ledger below still answers a call it holds,
-                # and a call that runs gets the sandbox again and reports why not.
+                # Best effort, and it never answers the call: the ledger below
+                # answers a call it holds, and a call that runs gets the sandbox
+                # again and reports why not, or what its rebuild changed.
                 pass
         return await self.inner.run(call, ctx)
 
@@ -250,10 +268,15 @@ async def release(
 async def sweep(
     backend: SandboxBackend, index: SandboxIndex, *, now: float
 ) -> list[str]:
-    """Delete the expired sandboxes `backend` holds; returns their names. The
+    """Delete the expired sandboxes `backend` holds; returns those it deleted. The
     Harness runs it when it starts a run; M2's retention job can run it too."""
-    names = index.expired(backend_kind(backend), now)
-    for name in names:
-        await backend.delete(name)
+    deleted = []
+    for name in index.expired(backend_kind(backend), now):
+        try:
+            await backend.delete(name)
+        except Exception:  # stays tracked: the next sweep tries again
+            _log.warning("Can't delete sandbox %s; the next sweep retries", name)
+            continue
         index.untrack(name)
-    return names
+        deleted.append(name)
+    return deleted

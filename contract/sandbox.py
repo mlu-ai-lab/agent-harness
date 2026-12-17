@@ -88,6 +88,10 @@ class SandboxIndex(Protocol):
         its replay short, so it can't stand for the run's sandbox."""
         raise NotImplementedError
 
+    def touch(self, name: str, expires_at: float) -> None:
+        """The run used `name`: move its expiry; no error when it isn't tracked."""
+        raise NotImplementedError
+
     def untrack(self, name: str) -> None:
         """Forget `name`, once it is deleted; no error when it isn't tracked."""
         raise NotImplementedError
