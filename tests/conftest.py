@@ -1,7 +1,20 @@
+import os
+import tempfile
 from pathlib import Path
 
 import pytest
 
+from tests.blocks import (
+    SANDBOX_IMAGE,
+    DockerFixture,
+    FakeSandboxBackend,
+    LongRuns,
+    SecretSentinels,
+    docker_missing,
+    mem0_config,
+    mem0_offline,
+    require_docker,
+)
 from tests.support import (
     CrashSink,
     ExecutionLog,
@@ -17,6 +30,11 @@ from tests.support import (
     stores,
     write_skill,
 )
+
+# mem0 reads these once, when it is first imported (mem0_local): no telemetry,
+# and its own files in a temp folder rather than ~/.mem0.
+os.environ.setdefault("MEM0_TELEMETRY", "False")
+os.environ.setdefault("MEM0_DIR", str(Path(tempfile.gettempdir()) / "harness-mem0"))
 
 
 def pytest_collection_modifyitems(items):
@@ -109,3 +127,49 @@ def function_model():
     from pydantic_ai.models.function import FunctionModel
 
     return lambda fn, name="claude-sonnet-4-5": FunctionModel(fn, model_name=name)
+
+
+@pytest.fixture
+def docker_sandbox():
+    """(Building blocks) A `DockerSandbox` on `SANDBOX_IMAGE`; each name from
+    `.name()` is deleted after the test. Skips locally without Docker; fails in
+    CI, which always has it."""
+    require_docker(docker_missing(), ci=bool(os.environ.get("CI")))
+    from ports.harness import DockerSandbox
+
+    fixture = DockerFixture(DockerSandbox(image=SANDBOX_IMAGE))
+    yield fixture
+    fixture.cleanup()
+
+
+@pytest.fixture
+def fake_sandbox(tmp_path):
+    """(Building blocks) A `SandboxBackend` in a folder: files and a command log
+    per name, `lose(name)` for a rebuild, command counts."""
+    return FakeSandboxBackend(tmp_path / "sandboxes")
+
+
+@pytest.fixture
+def mem0_local(tmp_path, monkeypatch):
+    """(Building blocks) A mem0 config with no network: local Qdrant under
+    tmp_path, a hash embedder, fact extraction off."""
+    from mem0.utils.factory import EmbedderFactory
+
+    # Restores mem0's own embedder factory after the test.
+    monkeypatch.setattr(EmbedderFactory, "create", EmbedderFactory.__dict__["create"])
+    mem0_offline()
+    return mem0_config(tmp_path / "mem0")
+
+
+@pytest.fixture
+def secret_sentinels():
+    """(Building blocks) A sentinel secret and piece of personal data, and
+    `leaks(**places)` to find them in rows, spans, events and views."""
+    return SecretSentinels()
+
+
+@pytest.fixture
+def long_runs(tmp_path):
+    """(Building blocks) Long scripted runs of a coding and a chat agent, and
+    `record(name)` to record one."""
+    return LongRuns(tmp_path / "long-runs")
