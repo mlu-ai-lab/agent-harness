@@ -1,6 +1,6 @@
 # PRD: Agent Harness
 
-**Status:** ready to build · **Date:** 26 Oct 2026, M1a and M1b updates 10 Dec 2026, developer tools 16–17 Dec 2026 · **Owner:** Mi
+**Status:** ready to build · **Date:** 26 Oct 2026, M1a and M1b updates 10 Dec 2026, developer tools 16–17 Dec 2026, building blocks update 17 Dec 2026 · **Owner:** Mi
 
 ## 0. How to use this document
 
@@ -38,7 +38,7 @@ A small, framework-independent Python harness for running AI agents in productio
 | **Run id** | Created once at run start, persisted with the first checkpoint before any effect, read back on resume, never regenerated |
 | **Run scope** | Thread id + run id + effect path: the identity of one effect in one run. Idempotency keys and approvals are bound to it |
 | **Segment** | One stretch of a run between pauses, counted from 0; one AG-UI run |
-| **Pin** | The skill versions and MCP tool lists (M1b; later also the memory index) a run fixed at its start; a new run pins again |
+| **Pin** | The skill versions, MCP tool lists (M1b) and built-in memory index (building blocks) a run fixed at its start; a new run pins again |
 | **Brain** | One agent's pure decision logic: `start`, `decide`, `fold`, plus its prompts, tools and skills |
 | **Kernel** | Ring 0. Effects, the loop, the batch runner, ports, the extension pipeline. Used by every agent |
 | **Contract extension** | Ring 1. A guarantee (ledger, approvals, pinning, permissions, outbox). Required when an agent's tools need it |
@@ -58,6 +58,9 @@ A small, framework-independent Python harness for running AI agents in productio
 | **Run context** | Who a run acts for and with what: user, tenant, budget, credentials handle (later permissions and memory scope). Saved at run start, never changed by a resume (K6) |
 | **Credentials handle** | A reference to a user's or tenant's credentials, saved in the run context. Never the secret itself; a credential resolver looks the secret up at use (K6) |
 | **Fence** | The thread id and fencing token an execution got when it took the thread's lock. Every write checks the token; a stale one raises `StaleFence` (C6) |
+| **Contained** | A tool risk level: the tool acts only inside the run's sandbox. Needs no approval, goes through the ledger like a write, and can be replayed into a fresh sandbox (F7) |
+| **Question** | What a run pauses for: a typed question to a human. An approval is the yes/no question about one exact tool call; `ask_user` asks the others (F9) |
+| **Reference agent** | One of the three agents in `examples/` (coding, recommender, chat) that prove the building blocks: markdown agent files and `@tool` functions only (B1–B3) |
 
 Full definitions live in `GLOSSARY.md`. We write extensions for our kernel and adapters to other tools. We never write plugins into someone else's framework.
 
@@ -72,7 +75,7 @@ Full definitions live in `GLOSSARY.md`. We write extensions for our kernel and a
 7. An approval authorises one exact call. It is bound to the arguments' hash, scoped to thread + run id + effect path, and recorded before resuming. A mismatched hash is stale, so ask again.
 8. The extension pipeline order is fixed by the kernel: allowlist → validate arguments → guardrails → approval → ledger → tool → redact result → events. A human is never asked to approve a call whose arguments are invalid. Port wrappers and `model_view` hooks also run in a fixed, documented stage order, whatever order extensions are registered in.
 9. Required guarantees fail closed: an agent with a write or irreversible tool won't start without the ledger; one with an approval-gated tool won't start without approvals.
-10. Skill and memory reads are pinned to what the run started with.
+10. Skill reads and built-in memory reads are pinned to what the run started with. An external memory provider's reads can't be pinned; each is a saved step, recorded for replay (ADR 0074).
 11. A tool name the agent wasn't given never reaches the tool layer; it returns `invalid_args`.
 12. Tool results, memory, skills from untrusted sources, and MCP annotations are untrusted input. Nothing they say can grant a tool.
 13. Retries happen in exactly one layer.
@@ -119,33 +122,33 @@ kernel  <-  contract  <-  {features, ports}  <-  runtimes  <-  agents
 
 **Staying current:** depend for anything that talks to an external service, API or format (model providers, MCP, AG-UI, A2A, Braintrust, metric libraries, OpenTelemetry exporters), so upstream fixes arrive with a version bump. Vendor or adapt only stable logic (validation rules, redaction patterns, metric formulas, compaction strategies), and list every copied file in `vendor.toml`. T5 keeps both current (after M2, ADR 0051); until then the T3 conformance tests gate every bump and GitHub's security alerts report vulnerable dependencies.
 
-**Sources.** Code comes mainly from Pydantic AI and the Pydantic AI Harness. Designs (not code) come from Deep Agents, LangGraph, Anthropic, OpenAI and Pi.
+**Sources.** Code comes mainly from Pydantic AI and the Pydantic AI Harness. The building blocks borrow Harness pieces only inside thin extensions of ours, never inside Pydantic AI's agent loop (ADR 0069). Designs (not code) come from Deep Agents, LangGraph, Anthropic, OpenAI and Pi.
 
 ## 6. Component register
 
 | ID | Component | Layer | How | Source | Milestone |
 |---|---|---|---|---|---|
-| K1 | Effects with ids and paths | Kernel | Write | — | M0 |
+| K1 | Effects with ids and paths | Kernel | Write | — | M0, building blocks (`Question` beside `ApprovalRequest`, #132) |
 | K2 | Brain protocol and loop | Kernel | Write | 12-Factor Agents | M0 |
 | K3 | Batch runner (fan-out, ordered join) | Kernel | Write | — | M0 |
 | K4 | Sub-agents (`RunAgent`) | Kernel | Write | Deep Agents, ADK (design) | M0 |
 | K5 | Error kinds and retry layering | Kernel | Write | 12-Factor Agents | M0 |
 | K6 | Run context and credential resolver | Kernel | Adapt | Pydantic AI `RunContext` | M1b |
-| K7 | Extension pipeline and fail-closed checks | Kernel | Write | Pi, Pydantic AI capabilities (design) | M0 |
+| K7 | Extension pipeline and fail-closed checks | Kernel | Write | Pi, Pydantic AI capabilities (design) | M0, building blocks (the `contained` risk level, #160) |
 | K8 | Agent state (versioned, separate from transcript) | Kernel | Write | — | M0 |
 | K9 | Version stamp per run | Kernel | Write | LangGraph assistants, Temporal versioning (design) | M1a |
 | K10 | Cancellation, timeouts, mid-run input | Kernel | Write | LangGraph Agent Server (design) | M2 |
 | K11 | Cost cap per run, shared across sub-agents | Kernel | Write | step budget (K4); prices from P5 | M1a, M1b (no re-billing after a kill, #83), developer tools (spend on a paused run, #146) |
 | C1 | Idempotency ledger | Contract | Write | Stripe-style keys; Harness `StepPersistence` tool-effect ledger (design) | M0 |
-| C2 | Approvals and approval store | Contract | Write | Pydantic AI deferred tools (shape) | M0 |
+| C2 | Approvals and approval store | Contract | Write | Pydantic AI deferred tools (shape) | M0, building blocks (questions in the same pause and store, #132) |
 | C3 | Version pinning | Contract | Write | — | M0 |
-| C4 | Tool permissions | Contract | Write | Deep Agents permissions (design) | M0 |
+| C4 | Tool permissions | Contract | Write | Deep Agents permissions (design) | M0, building blocks (`contained`, #160) |
 | C5 | Event outbox (AG-UI 1.0) | Contract | Write + depend `ag-ui-protocol` | AG-UI; Pydantic AI AG-UI interrupt mapping (adapt) | M0 |
 | C6 | Thread lock and fencing token | Contract | Write | ADR 0012 `flock`; fencing tokens (design) | M0 (`flock`), M1b (Postgres advisory lock and token) |
 | P1 | Model port (fallback, concurrency limits) | Port | Depend | `pydantic_ai.direct`, `FallbackModel`, `ConcurrencyLimitedModel` | M1a (Claude via Vertex), M1b (Ollama; Gemini, Claude and GPT on API keys) |
 | P2 | Tool schemas from Python functions | Port | Depend | `pydantic_ai.Tool` | M1a |
 | P3 | MCP client | Port | Depend | `mcp` SDK | M1b |
-| P4 | Observers and tracing | Port | Write protocol + depend OpenTelemetry | OpenTelemetry GenAI spans over OTLP/HTTP (self-hosted Langfuse in development; production backend with M2); model spans from Pydantic AI instrumentation | M0 (protocol, test observer), M1b (OpenTelemetry) |
+| P4 | Observers and tracing | Port | Write protocol + depend OpenTelemetry | OpenTelemetry GenAI spans over OTLP/HTTP (self-hosted Langfuse in development; production backend with M2); model spans from Pydantic AI instrumentation | M0 (protocol, test observer), M1b (OpenTelemetry), building blocks (content redacted, #165) |
 | P5 | Prices | Port | Depend | `genai-prices` | M1a |
 | P6 | Message types (typed parts) | Agent layer | Write; Pydantic AI messages only inside P1's adapter | Pydantic AI message parts (shape) | M1a |
 | P7 | Embeddings | Port | Depend | Pydantic AI embeddings | M3 |
@@ -160,15 +163,18 @@ kernel  <-  contract  <-  {features, ports}  <-  runtimes  <-  agents
 | A4 | Retrieval tools (catalogue, metric definitions) | Agent layer | Write | — | M3 |
 | A5 | Connectors (PostHog, Slack, Notion, GitHub, web search) | Agent layer | Depend, per agent | MCP servers or Harness connectors | Later |
 | A6 | Remote sub-agents over A2A (client) | Agent layer | Write adapter + depend `a2a-sdk` | A2A protocol | Later |
+| B1 | Coding reference agent (`examples/coding/`) | Agent layer | Write | — | Building blocks (#157) |
+| B2 | Recommender and data reference agent on synthetic data (`examples/recommender/`) | Agent layer | Write | — | Building blocks (#158) |
+| B3 | Chat assistant reference agent (`examples/chat/`) | Agent layer | Write | — | Building blocks (#159) |
 | F1 | Skills | Feature | Adapt + vendor validation rules | Agent Skills format; Deep Agents loader | M0 |
-| F2 | Workspace mounts | Feature | Adapt | OpenAI Manifest, Deep Agents routing, Harness FileSystem guards | M3 |
-| F3 | Memory | Feature | Write port + depend stores | Harness `MemoryStore`; Anthropic memory-tool commands | M3 |
-| F4 | Compaction and model view | Feature | Depend | Harness `compact_now` | M3 |
-| F5 | Large tool outputs to files | Feature | Depend | Harness overflow store | M3 |
-| F6 | Guardrails and redaction | Feature | Depend detectors, adapt policy | Harness guardrails | M3 |
-| F7 | Code sandbox | Feature | Depend | Harness Docker / E2B backends | M3 |
+| F2 | Workspace (a copy in the sandbox, applied as an approved patch) | Feature | Depend | Harness `FileSystem` and its path patterns | Building blocks (#161) |
+| F3 | Memory | Feature | Write port + depend stores and mem0 | Harness `SqliteMemoryStore`, `PostgresMemoryStore`; `mem0ai` | Building blocks (#164) |
+| F4 | Compaction and model view | Feature | Depend trims, vendor summary prompt | Harness `ClearToolResults`, `DeduplicateFileReads`, `ClampOversizedMessages`, `CompactOnRequest`; Pi (MIT) and Codex (Apache-2.0) summary prompts | Building blocks (#162) |
+| F5 | Large tool outputs to files | Feature | Depend | Harness `ToolOutputLimits` | Building blocks (#163) |
+| F6 | Guardrails and redaction | Feature | Depend detectors, adapt policy | Harness `guardrails.detectors`, `PromptInjectionDefender` | Building blocks (#165) |
+| F7 | Code sandbox | Feature | Depend | Harness `DockerContainerBackend`, `E2BSandboxBackend` | Building blocks (#160) |
 | F8 | Spend limits | Feature | Depend stores, write policy | Harness spend, `genai-prices` | M1b (the run context's budget, enforced by K11), M3 (per day and month) |
-| F9 | Ask the user | Feature | Adapt | Harness AskUser types | M3 |
+| F9 | Ask the user | Feature | Adapt + depend `a2ui-agent-sdk` | Harness `ask_user` types; A2UI | Building blocks (#132) |
 | F10 | Citations and provenance | Feature | Adapt | Pydantic AI citations | M3 |
 | F11 | System reminders | Feature | Adapt | Harness SystemReminders | Later |
 | F12 | Trajectory judge and advisor (in-run) | Feature | Adapt | Harness | Later |
@@ -210,7 +216,7 @@ kernel  <-  contract  <-  {features, ports}  <-  runtimes  <-  agents
 | E8 | Online sampling of production runs | Evals | Write (observer) | — | Later |
 | E9 | Version routing for A/B in production | Server | Write | — | Later |
 | E10 | Text optimization (prompts, tool descriptions, skills, rubrics) | Evals | Depend (optional extra) | standalone `gepa` | Later |
-| — | Realtime voice, ADK/MAF adapters, DBOS/Temporal/Restate/AWS Lambda durable-functions adapters, external memory adapters, code mode, dynamic workflow, conversation search, browser chat UI / Vercel AI adapter, ACP | — | Park | — | — |
+| — | Realtime voice, ADK/MAF adapters, DBOS/Temporal/Restate/AWS Lambda durable-functions adapters, external memory adapters other than mem0, code mode, dynamic workflow, conversation search, browser chat UI / Vercel AI adapter, ACP | — | Park | — | — |
 
 ## 7. Requirements
 
@@ -615,15 +621,127 @@ def model_failure(kind, message: str, saved: JsonValue) -> ModelFailure   # a sa
 - **Why `AgentSpans` is a separate protocol.** `RunInfo` and `EffectContext` keep the fields fixed above, as `RunInputs` did in M1a, so the kernel change is additive and an observer that doesn't trace ignores it (ADR 0061).
 - **Interim names gone.** `PostgresThreadHold` and `SQLiteThreadHold` (ADR 0057) held the thread until fencing landed; `PostgresThreadLock` and `SQLiteThreadLock` replaced both (ADR 0060).
 
+### Public interface (building blocks)
+Fixed in the building-blocks grilling (17 Dec 2026, ADRs 0068–0076); T0 (#155) stubs exactly this, on top of the M0, M1a and M1b interfaces and the developer tools changes. Changing a module path or signature is a spec change. Everything not listed keeps its earlier signature. Each block's protocol lives in `contract/`, so `features/` and `ports/` can both import it (layer rule, ADR 0069).
+
+```
+kernel/effects.py     ToolSpec.risk gains "contained" · Option · Question · Choice · AskHuman.request: ApprovalRequest | Question
+kernel/version.py     ToolPolicy.risk gains "contained"
+kernel/ports.py       HumanPort.ask, Host.resume and Paused.requests take Question and Choice beside ApprovalRequest and Decision
+kernel/context.py     RunContext.memory_scope: Literal["user", "tenant", "agent"] | None
+kernel/agent.py       make_agent fails closed on a contained tool without "ledger" and "sandbox"
+contract/sandbox.py   CommandResult · Sandbox · SandboxBackend · SandboxGone · SandboxLog · sandbox_name
+contract/files.py     RunFile · RunFiles
+contract/memory.py    MemoryHit · MemoryProvider · scope_key
+contract/guardrails.py Redactor · InjectionCheck
+contract/sqlite.py    gains SQLiteSandboxLog, SQLiteRunFiles
+ports/postgres.py     gains PostgresSandboxLog, PostgresRunFiles
+features/sandbox.py   SandboxExtension                    (provides "sandbox"; the contained tool run_command)
+features/workspace.py WorkspaceExtension                  (contained file tools on the copy; apply_changes, irreversible, needs approval)
+features/compaction.py CompactionExtension · SUMMARY_PROMPT (vendored: Pi, MIT; Codex, Apache-2.0)
+features/outputs.py   LargeOutputsExtension               (the read tool read_output)
+features/memory.py    MemoryExtension                     (the tools remember and recall)
+features/guardrails.py GuardrailsExtension · Policy
+features/ask.py       ask_user_spec · validate_question · render_text
+ports/harness.py      DockerSandbox · E2BSandbox · harness_trims · harness_limits · HarnessMemory · HarnessRedactor · HarnessInjectionCheck
+                                                          (the one pydantic_ai_harness module)
+ports/mem0.py         Mem0Memory(MemoryProvider)          (the one mem0 module)
+ports/a2ui.py         to_a2ui                             (the one a2ui module)
+ports/model.py        to_pydantic_ai · from_pydantic_ai   (Msg conversion for ports/harness.py, which never imports pydantic_ai)
+ports/otel.py         OpenTelemetryObserver(redactor)
+ports/agui.py         to_interrupt takes a Question too
+agents/toolloop.py    ToolLoopBrain gains compaction and ask_user; ToolLoopState v3 (the summary)
+agents/agentfile.py   Frontmatter gains sandbox, workspace, compaction, outputs, memory, guardrails, ask_user
+agents/harness.py     Harness(sandbox, memory)
+examples/             coding/ (B1) · recommender/ (B2) · chat/ (B3)
+tests/live/           L3–L5
+```
+
+```python
+# 1. kernel/effects.py: the contained risk level (F7, ADR 0070) and questions (F9, ADR 0076)
+class ToolSpec(BaseModel): ...; risk: Literal["read", "contained", "write", "irreversible"] = "read"
+# contained: acts only inside the run's sandbox. Never needs approval. Goes through the ledger like a write (invariant 6),
+# so a command killed mid-run is unknown_outcome. Replayed into a fresh sandbox when the run's sandbox is gone.
+class Option(BaseModel):    id: str; label: str; gets: str; gives_up: str; current: bool = False
+class Question(BaseModel):
+    question_id: str; scope: RunScope; text: str
+    options: list[Option] = []; recommended: str | None = None     # no options: a free-text question
+    qualities: list[str] = []                                      # at most 5, most decisive first
+    scores: dict[str, dict[str, Literal["high", "medium", "low"]]] = {}   # option id -> quality -> level
+    expires_at: float | None = None                                # stamped by the host; default 7 days
+class Choice(BaseModel):    option_id: str | None = None; text: str | None = None; note: str | None = None; answerer: str
+class AskHuman(BaseModel):  kind: Literal["human"] = "human"; effect_id: str; request: ApprovalRequest | Question
+# An approval is the yes/no question about one exact call: ApprovalRequest and Decision keep their M0 fields and stored form.
+# kernel/ports.py
+class HumanPort(Protocol):
+    async def ask(self, requests: list[ApprovalRequest | Question]) -> dict[str, Decision | Choice]: ...
+Host.resume(thread_id, answers: Mapping[str, Decision | Choice], *, accept_new_version=False)   # keyed by approval id or question id
+Paused(run_id, segment, requests: list[ApprovalRequest | Question], usage: Usage)   # usage as in developer tools (#146)
+
+# 2. contract/sandbox.py (F7)
+class CommandResult(BaseModel): exit_code: int; stdout: str; stderr: str
+class Sandbox(Protocol):
+    name: str
+    async def run(self, command: str, *, timeout_s: float | None = None) -> CommandResult: ...
+    async def write(self, path: str, data: bytes) -> None: ...
+    async def read(self, path: str) -> bytes: ...
+class SandboxBackend(Protocol):
+    async def attach(self, name: str) -> Sandbox: ...              # raises SandboxGone when no sandbox has this name
+    async def create(self, name: str, *, network: bool = False) -> Sandbox: ...
+    async def delete(self, name: str) -> None: ...                 # no error when it is already gone
+class SandboxLog(Protocol):                                        # a run's finished contained commands, in finish order
+    def append(self, scope: RunScope, command: JsonValue) -> None: ...   # idempotent per scope
+    def commands(self, thread_id: str, run_id: str) -> list[JsonValue]: ...
+def sandbox_name(thread_id: str, run_id: str) -> str               # stable for the run, valid as a Docker name
+
+# 3. contract/files.py (F5)
+class RunFile(BaseModel): path: str; size: int
+class RunFiles(Protocol):
+    def put(self, scope: RunScope, data: bytes) -> RunFile: ...    # idempotent per scope; the path names the effect path
+    def read(self, thread_id: str, run_id: str, path: str, *, offset: int = 0, limit: int | None = None) -> bytes: ...
+
+# 4. contract/memory.py (F3)
+class MemoryHit(BaseModel): key: str; text: str; score: float | None = None
+class MemoryProvider(Protocol):
+    pinned: bool                                                   # True: reads pinned per run (built-in); False: reads recorded (external)
+    async def recall(self, scope: str, query: str, *, limit: int = 5) -> list[MemoryHit]: ...
+    async def remember(self, scope: str, text: str, *, idempotency_key: str) -> str: ...      # returns the key
+    async def forget(self, scope: str, key: str, *, idempotency_key: str) -> None: ...
+def scope_key(context: RunContext, agent: str) -> str              # raises FailClosed when the scope's ids are missing
+
+# 5. contract/guardrails.py (F6)
+class Redactor(Protocol):       def redact(self, text: str) -> str: ...         # pure: secrets and personal data replaced
+class InjectionCheck(Protocol): def check(self, text: str) -> str | None: ...   # pure: a reason when it looks like an injection
+# features/guardrails.py
+Policy = Callable[[CallTool, CheckContext], Allow | Block | NeedsApproval]
+GuardrailsExtension(*, redactor: Redactor | None = None, injection: InjectionCheck | None = None,
+                    on_injection: Literal["warn", "replace"] = "warn", policies: Sequence[Policy] = ())
+
+# 6. agents/agentfile.py: every block is turned on per agent in its file, off by default
+# sandbox:    {backend: docker | e2b, image: str, network: false, ttl_s: 3600}   (network: true makes run_command a write tool that needs approval)
+# workspace:  <folder>                       (needs sandbox)
+# compaction: {trims: [clear_tool_results, deduplicate_file_reads, clamp_oversized_messages], threshold_tokens: int, compact_tool: false, keep_tokens: 20000}
+# outputs:    {limit_chars: int, head_chars: int, tail_chars: int}
+# memory:     {scope: user | tenant | agent}  (the provider is the Harness's)
+# guardrails: {redact: true, injection: warn | replace | off}
+# ask_user:   true | {ttl_s: 604800}
+# agents/harness.py
+Harness(..., sandbox: SandboxBackend | None = None, memory: MemoryProvider | None = None)
+# None: DockerSandbox(), or E2BSandbox() for an agent whose file says backend: e2b; built-in memory on the Harness's database.
+```
+
+- **Why the protocols sit in `contract/`.** The layer rule keeps `features/` and `ports/` independent, and both need the protocol. M1b set the precedent with `MCPToolCatalogue` in `contract/pinning.py` (ADR 0069).
+- **Why one `ports/harness.py`.** G2 counts one module per library, so every Harness adapter is in one file. Each block adds its own section to it (ADR 0069).
+
 ### Kernel (ring 0)
 - **K1 Effects.** Five effect types, each with a stable, positional `effect_id` and an effect path (section 3). The model's tool call id is kept only as data (transcript, AG-UI mapping), because providers may repeat ids such as `call_0` across turns. `Done.answer` is JSON. Effect results are JSON-serialisable. Effect paths are compatibility data for runs in flight: a change to the paths a brain produces needs a K9 migration: a higher state version with an `upgrades` step from the old one, so a run in flight is migrated explicitly (K8, K9) and never silently matches old checkpoints to new paths (pinned by golden test U22).
 - **K2 Loop.** `make_agent(brain, max_steps)`: `start` → repeat (`decide` → batch → `fold`) until a lone `Done`, or until max steps. Returns an `AgentResult`: `done`, `stopped` (step or cost budget spent) or `failed` (a model failure, or a `Done` with `error` set, which a brain emits when it gives up, A3). Brain bugs (unknown effect, duplicate ids, `Done` in a batch, state that isn't JSON-serialisable) are not failures: they raise and fail the whole run, because replaying won't fix them.
 - **K3 Batch runner.** Implements invariant 4. `AskHuman` effects run after their siblings finish.
 - **K4 Sub-agents.** A `RunAgent` effect carries an agent name and a small task, not the parent's transcript. The child gets its own context, step budget and durable namespace. Delegate tools let a model request a sub-agent; the harness runs it. The parent's `RunAgent` result is the child's `AgentResult`: `done` reaches the parent as `ok`; `stopped` and `failed` reach it as `permanent`, with the partial answer and the side effects that ran or are `unknown_outcome` (from the ledger, under the child's path), so the parent's model doesn't blindly re-delegate an irreversible action. The registry is checked at build time: every delegate target exists and the delegation graph has no cycles, otherwise it fails closed. A run-wide step budget across all agents caps an acyclic tree too. (Later: an optional forked mode where the child gets a filtered copy of the parent's model view.)
 - **K5 Errors.** Four tool failure kinds: `invalid_args` (the model sees it and may correct the call; the kernel counts strikes per tool per agent, and the third strike returns `permanent`), `retryable` (only when the tool's port guarantees nothing happened, e.g. connection refused or a 429 before sending; retried inside the tool's durable step with the same idempotency key up to `ToolSpec.max_attempts`, then the model sees it), `permanent` (the model sees the failure and adapts; never retried), and `unknown_outcome` (never retried blindly; reconcile instead). A timeout after sending is `unknown_outcome` for `write` and `irreversible` tools and `retryable` for `read` tools. `max_attempts` defaults to 1; raise it only for tools whose own client doesn't retry, so harness and SDK retries never stack (invariant 13). A tool result that isn't JSON becomes `permanent` ("non-JSON result"). Model calls raise `ModelFailure(retryable | permanent)` after the provider SDK's own retries; the kernel never retries it, and the agent ends `failed`. Provider SDK retries are the only API-level retries.
-- **K6 Run context.** `RunContext`: user id, tenant id, budget, credentials handle, and `permissions` and `memory_scope` as empty typed fields that M2 (S3) and M3 (F3) fill. Given to `Host.start` or `Harness.run` (default `RunContext()`: no user, tenant, budget or credentials), saved with the run id before any effect, read back on every resume and never re-supplied, and inherited unchanged by every sub-agent. Tools see it as `ToolContext.run_context`, observers as `RunInfo.context`; its budget is one more cost cap (K11, F8) (ADR 0049). The context travels as a value with the run's steps: the host hands it to each agent's runtime, which puts it in every `ToolContext` and passes it to sub-agents; `LangGraphHost` saves it in the entrypoint's input, and a run saved before K6 acts for `RunContext()`. A `budget_usd` that isn't a finite number above 0 is a `ValueError` raised before anything is saved (ADR 0055).
+- **K6 Run context.** `RunContext`: user id, tenant id, budget, credentials handle, and `permissions` and `memory_scope` as typed fields: `permissions` stays empty until M2 (S3); `memory_scope` (`user`, `tenant` or `agent`) picks the memory scope from the building blocks (F3). Given to `Host.start` or `Harness.run` (default `RunContext()`: no user, tenant, budget or credentials), saved with the run id before any effect, read back on every resume and never re-supplied, and inherited unchanged by every sub-agent. Tools see it as `ToolContext.run_context`, observers as `RunInfo.context`; its budget is one more cost cap (K11, F8) (ADR 0049). The context travels as a value with the run's steps: the host hands it to each agent's runtime, which puts it in every `ToolContext` and passes it to sub-agents; `LangGraphHost` saves it in the entrypoint's input, and a run saved before K6 acts for `RunContext()`. A `budget_usd` that isn't a finite number above 0 is a `ValueError` raised before anything is saved (ADR 0055).
   - **Credentials:** a `CredentialResolver` looks a secret up by handle and name at the moment of use, inside the durable step that needs it (`ToolContext.secret(name)`, the MCP adapter's connection). `EnvCredentials` reads environment variables, filled by `doppler run --`, and treats an empty one as missing; the M2 broker (S4) implements the same protocol. A host takes the resolver as `credentials` (`Harness` passes `EnvCredentials()` by default); a host built without one raises `CredentialMissing` from every `secret` call. `ToolContext` keeps the resolver in a private attribute, never dumped or saved. Only the handle is saved: a secret never enters run state, checkpoints, stores, recordings, traces, events or the model view. A missing secret raises `CredentialMissing`, which the tool step returns as `permanent` whatever the tool's risk, naming the handle and the name but never a value; the resolver's own message and cause are dropped (ADR 0055).
-- **K7 Pipeline.** The extension interface: port wrappers (`wrap_tools`, `wrap_model`); pure hooks (`model_view`, `check(call, CheckContext) → Allow | Block | NeedsApproval`); `provides` (capabilities the extension supplies). `CheckContext` holds the tool spec, agent name, effect path and per-tool call counts for this run, never brain state. When several extensions check one call, the most restrictive result wins (`Block` > `NeedsApproval` > `Allow`). Port wrappers and `model_view` run in a fixed stage order. Arguments are validated through the pure `ArgsValidator` port, using the schema's `$schema` if present, else JSON Schema Draft 2020-12. The redact stage exists in M0 but stays empty until F6. Implements invariants 8–9; fail-closed is checked by `make_agent`: a `write` or `irreversible` tool needs an extension that provides `"ledger"`, a `requires_approval` tool one that provides `"approvals"`. The kernel runs the whole pipeline for every `CallTool`, whatever brain emitted it: the pure checks (allowlist, validate, guardrails, `check`) in the loop; on `NeedsApproval` the kernel itself issues the `AskHuman` (id `<tool effect id>/ask:<n>`); the I/O part (ledger → tool → redact → events) runs inside the tool's durable step. Brains never emit `AskHuman` for tool approval.
+- **K7 Pipeline.** The extension interface: port wrappers (`wrap_tools`, `wrap_model`); pure hooks (`model_view`, `check(call, CheckContext) → Allow | Block | NeedsApproval`); `provides` (capabilities the extension supplies). `CheckContext` holds the tool spec, agent name, effect path and per-tool call counts for this run, never brain state. When several extensions check one call, the most restrictive result wins (`Block` > `NeedsApproval` > `Allow`). Port wrappers and `model_view` run in a fixed stage order. Arguments are validated through the pure `ArgsValidator` port, using the schema's `$schema` if present, else JSON Schema Draft 2020-12. The redact stage exists in M0 and stays empty until F6 fills it in the building blocks (#165). Implements invariants 8–9; fail-closed is checked by `make_agent`: a `write` or `irreversible` tool needs an extension that provides `"ledger"`, a `contained` tool extensions that provide `"ledger"` and `"sandbox"` (F7), a `requires_approval` tool one that provides `"approvals"`. The kernel runs the whole pipeline for every `CallTool`, whatever brain emitted it: the pure checks (allowlist, validate, guardrails, `check`) in the loop; on `NeedsApproval` the kernel itself issues the `AskHuman` (id `<tool effect id>/ask:<n>`); the I/O part (ledger → tool → redact → events) runs inside the tool's durable step. Brains never emit `AskHuman` for tool approval.
 - **K8 State.** Each brain declares `State`, a pydantic model with a `v` field, and upgrade functions that run step by step (v1→v2→v3). The transcript is a field of the state that the kernel never reads. JSON-serialisable. Large data is held by reference, never inline in checkpoints.
 - **K9 Version stamp.** At run start each agent records a `VersionStamp` (agent, prompt hash, model, tool schema hashes, tool policies, answer schema hash, skill versions, state version) in a durable step at `<agent path>/version`, right after its pin step (C3). A tool policy is the tool's `risk` and `requires_approval`. A paused or crashed run never silently switches version (ADR 0025). A stamp saved before tool policies and the answer schema existed loads with both `None`, so its resume raises `VersionChanged` unless accepted. A run with no stamp record at all (started before the version step) is refused on resume, even with `accept_new_version`; finish it on the code that started it (ADR 0043).
   - **Prompt:** the brain keeps the prompt text in its state at start (`ToolLoopState.prompt`), so a prompt-only change lets the run finish on the old prompt. The stamp keeps the old hash.
@@ -647,8 +765,8 @@ def model_failure(kind, message: str, saved: JsonValue) -> ModelFailure   # a sa
   - **One pause:** every `AskHuman` pending in a batch, including those of parallel sub-agents, comes out as one pause with all its interrupts. Answers apply by approval id; unanswered ones are asked again in the next pause.
   - **Store:** the host records every decision before resuming, scoped to thread + run id + effect path; when an identical request reappears after a crash, the store answers it.
   - **AG-UI:** a request maps to an `Interrupt`; a `ResumeEntry` maps to our `Decision`.
-- **C3 Pinning.** At run start, before `brain.start`, the runtime runs one durable pin step per agent (path `<agent path>/pin`): it snapshots the agent's allowed skills by content hash, its MCP servers' tool lists (M1b, P3) and later the memory index, and stores the pin under the run scope; `start(task, pins)` receives the catalogue. Reads use the pin even if files change. A new run, on the same or another thread, pins again. The pin step is not a tool, so no model can call it.
-- **C4 Permissions.** Each agent has an allowlist of tools and skills. Risk levels: read, write, irreversible. Optional per-tool call limits per run. Provider-native tools (run by the provider, e.g. built-in web search) bypass the pipeline, so they are off by default; read-only ones only by explicit allowlist, never anything with side effects. Implements invariant 11.
+- **C3 Pinning.** At run start, before `brain.start`, the runtime runs one durable pin step per agent (path `<agent path>/pin`): it snapshots the agent's allowed skills by content hash, its MCP servers' tool lists (M1b, P3) and the built-in memory index (building blocks, F3), and stores the pin under the run scope; `start(task, pins)` receives the catalogue. Reads use the pin even if files change. A new run, on the same or another thread, pins again. The pin step is not a tool, so no model can call it.
+- **C4 Permissions.** Each agent has an allowlist of tools and skills. Risk levels: read, contained (acts only inside the run's sandbox, F7; never needs approval), write, irreversible. Optional per-tool call limits per run. Provider-native tools (run by the provider, e.g. built-in web search) bypass the pipeline, so they are off by default; read-only ones only by explicit allowlist, never anything with side effects. Implements invariant 11.
 - **C5 Outbox.** AG-UI 1.0 events with unique keys, written inside durable steps. `contract/outbox.py` owns keys, sequence numbers and exactly-once storage of serialised events; `ports/agui.py` is the only module that imports `ag_ui` and does the mapping.
   - **Segments:** the AG-UI `runId` is `<run_id>.<segment>`. `RUN_STARTED`, `RUN_FINISHED` and `SUBAGENT_STARTED` / `SUBAGENT_FINISHED` (suspended) are emitted once per segment; text, tool-call, `TOOL_CALL_RESULT` and `SUBAGENT_FINISHED` (success) once per run. Every key includes the thread and run id.
   - **Mapping:** model text → `TEXT_MESSAGE_*`; tool calls → `TOOL_CALL_*`; sub-agents → `SUBAGENT_STARTED` / `SUBAGENT_FINISHED` (success or suspended); approvals → `RUN_FINISHED` with an interrupt outcome; state shown live (a plan, progress) → `STATE_SNAPSHOT` / `STATE_DELTA`; skill pin → `CUSTOM`.
@@ -675,7 +793,7 @@ def model_failure(kind, message: str, saved: JsonValue) -> ModelFailure   # a sa
   - **Trace continuity across pauses and workers:** at run start (`Host.start`) the host generates a random 128-bit trace id and saves it with the run: in LangGraph's entrypoint input, next to the run context; PlainHost keeps it in memory. Each agent's span id (64-bit) and start time are allocated in the body of its version step and saved in that step's result, so no new task shifts a paused run's task positions. Hosts hand each agent's `AgentSpan` and stamp to observers through the optional `AgentSpans.agent_span`, right after the version step, every time the agent runs in a process. The span id is the parent of every child span in whichever process runs it; the agent span itself is emitted once, when the agent finishes, with that id and start time. A run saved before this change gets a trace id derived from its run id, and its agents span ids derived from the trace id and their paths. No span stays open across a suspension. Telemetry ids live in runtime metadata, never in brain state (ADR 0061).
   - **Spans:** `invoke_agent` per agent and sub-agent, `execute_tool` per physical tool attempt (current while the tool runs; a killed attempt is never exported), and two point spans per human wait (`approval.requested`, `approval.resolved`, sharing the approval id; for now they take the callback's clock, not the durable timestamps, #119). A failed tool span gets `error.type` and an error status; the message only with `content=True`. Model `chat` spans come only from Pydantic AI's instrumentation in P1 (`PydanticAIModel(instrument=tracer_provider)`); while a model step runs the observer makes its agent's span current, and `HarnessSpanProcessor` copies our attributes onto spans started under it in `on_start`. The root span of a run that raised is never emitted (#118).
   - **Attributes:** standard GenAI names where they exist (`gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, model and token usage); ours under `harness.*`: `effect_path`, `attempt`, `thread_id`, version stamp, prompt hash.
-  - **Content:** metadata by default (names, ids, effect paths, attempts, models, token usage, cost, status). Prompts, responses, tool arguments and tool results only by explicit opt-in (`OpenTelemetryObserver(content=True)`), after redaction once F6 lands (M3); until then opt in only in development. With it, the observer adds each agent's task and answer (`gen_ai.input.messages`, `gen_ai.output.messages`), each tool call's arguments and result (`gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) and an approval's arguments; model spans carry content only while `TRACE_CONTENT` names their provider, which that observer sets for the steps it watches.
+  - **Content:** metadata by default (names, ids, effect paths, attempts, models, token usage, cost, status). Prompts, responses, tool arguments and tool results only by explicit opt-in (`OpenTelemetryObserver(content=True)`), after redaction once F6 lands (building blocks, #165): the observer runs its `redactor` over each piece of content before export. Until then opt in only in development. With it, the observer adds each agent's task and answer (`gen_ai.input.messages`, `gen_ai.output.messages`), each tool call's arguments and result (`gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) and an approval's arguments; model spans carry content only while `TRACE_CONTENT` names their provider, which that observer sets for the steps it watches.
   - **Export:** `otlp_tracer_provider()` exports over OTLP/HTTP in batches to the endpoint `OTEL_EXPORTER_OTLP_*` names, samples as `OTEL_TRACES_SAMPLER` says (every trace by default) and adds `HarnessSpanProcessor`.
   - **Langfuse** needs no mapping: it shows spans with GenAI model attributes as generations. Any later mapping lives in the adapter, never in the kernel. Engine callback handlers (e.g. Langfuse's LangGraph handler) only for local debugging.
   - **Implementations:** a recording test observer (M0); the E2 `Recorder` (M1a); the OpenTelemetry adapter (M1b). From M1a, `effect_finished` receives `usage` as a `Usage` (K11).
@@ -700,17 +818,33 @@ def model_failure(kind, message: str, saved: JsonValue) -> ModelFailure   # a sa
   - **Validation:** name 1–64 characters, lowercase and single hyphens, matching its folder; description 1–1,024 characters; frontmatter errors are reported as invalid skills.
   - **Disclosure:** level 1, names and descriptions in the model view; level 2, `read_skill` (reads the run's pin); level 3, files on demand.
   - **Precedence:** a later source wins, but an untrusted source can never shadow a trusted skill. `allowed-tools` is recorded, never obeyed.
-- **F2 Workspace.** Mounts declared per agent, each with its own permissions: `/skills` (read-only, pinned), `/memories/<scope>` (through F3), `/artifacts` (large results by reference, shared across sub-agents), `/scratch` (thread state). Commands follow Anthropic's memory tool (`view`, `create`, `str_replace`, `insert`, `delete`, `rename`) plus `glob` and `grep`, with path-traversal checks.
-- **F3 Memory.** Pluggable `MemoryProvider` port: `context()` (bounded text for the model view), `search()`, `record()`, `forget()`, optional tools.
-  - **Built-in provider (always on):** facts and preferences as files on the Harness `MemoryStore` interface (version-checked writes) in Postgres; one summary per finished run, searchable by keyword and pgvector; organisation knowledge through A4 (read-only).
-  - **External providers** (Mem0, Honcho, others) are adapters; at most one active alongside the built-in one.
-  - **Rules:** reads are durable steps and the index is pinned (C3); writes go through the ledger; scope comes from run context (user by default, agent, org read-only) and tenants never mix; redaction runs before any write or sync; procedural knowledge changes only through skill proposals a human approves.
-- **F4 Compaction.** `compact_now` strategies build the model view; the transcript is never rewritten. Clear-tool-results is a pure hook. Summarising calls a model, so it runs as an effect. One compaction layer only (never stacked with provider-native compaction); triggers are a fraction of the model's context window; if summarising fails, fall back to clearing old tool results and keep running. Injected context (reminders, plans, state) goes at the end of the model view, never into the system prompt, so the cached prefix stays stable.
-- **F5 Large outputs.** Results over a threshold go to `/artifacts`; the model receives a preview and a reference.
-- **F6 Guardrails.** Harness detectors (`redact_secrets`, `redact_personal_data`) plus Australian patterns (mobiles, TFN-like numbers); our policy at pipeline positions: allow, block, replace, retry or approve. Redaction applies before results reach the model, traces, events, memory or run-record export. Redaction is not prompt-injection defence: injection is contained structurally (untrusted input can't grant tools, invariant 12; irreversible actions need approval), with a model-based tool-call judge as a later option.
-- **F7 Sandbox.** Harness Docker or E2B backend behind the tool port, for pandas and SQL. Outputs go to `/artifacts`. No secrets enter the sandbox (no environment variables or files with credentials); tools that need credentials run outside it through S4. Each sandbox has a time-to-live.
+- **F2 Workspace (building blocks, #161, ADR 0071).** The agent file's `workspace:` folder is copied into the run's sandbox at run start. The agent's file tools (read, write, edit, list, grep, glob) are `contained` tools on that copy, borrowed from Harness `FileSystem` with its `allowed_patterns`, `denied_patterns` and `read_only_patterns`; a path outside the copy is refused. Changes reach the real files only through `apply_changes`, an `irreversible` tool that needs approval: it shows the patch between the copy and the real folder in the approval request and applies it once, through the ledger. A patch that changed after approval is a new approval (invariant 7). A real file that changed since the copy fails the apply as `permanent`, naming the file. Later: shared `/artifacts` across sub-agents, `/skills` and `/memories` mounts.
+- **F3 Memory (building blocks, #164, ADR 0074).** A pluggable `MemoryProvider` port (`recall`, `remember`, `forget`); the model uses the `remember` and `recall` tools the memory extension adds.
+  - **Built-in provider:** Harness `SqliteMemoryStore` locally and `PostgresMemoryStore` in production, on the stores' database. Its reads are pinned per run (invariant 10): a run reads what its memory held at its start, through the pin step (C3).
+  - **External providers:** mem0 first (`ports/mem0.py`, Apache-2.0). At most one is active beside the built-in one. An external provider's reads are saved steps, recorded, so a resume reuses them and a replay serves them with no live call. Honcho's server is AGPL-3.0: only ever a separate service, never vendored.
+  - **Rules:** every write goes through the ledger with its idempotency key (invariant 6); `RunContext.memory_scope` (`user`, `tenant` or `agent`) picks the scope through `scope_key`, tenants never mix, and a scope whose ids the run context lacks fails closed; memory text is untrusted (invariant 12); redaction runs before any write or sync; procedural knowledge changes only through skill proposals a human approves. Conformance test M1 runs on the built-in provider and on mem0.
+- **F4 Compaction (building blocks, #162, ADR 0072).** The transcript is never rewritten; only the model view changes.
+  - **Trims:** Harness `ClearToolResults`, `DeduplicateFileReads` and `ClampOversizedMessages` run as a pure `model_view` step, so a replay builds the same view. `ports/harness.py` runs them on Pydantic AI messages converted by `ports/model.py`, never inside Pydantic AI's agent loop.
+  - **Summaries:** a summary is a saved model step. The tool-loop brain emits it as a `CallLLM`, keeps it in its state (`ToolLoopState` v3, with an upgrade from v2), and builds the model view from the summary plus the recent turns. A replay serves the summary from the recording; a resume reuses the saved one. If summarising fails, the brain falls back to clearing old tool results and keeps running.
+  - **Triggers:** a token threshold, and a model-callable `compact` tool (Harness `CompactOnRequest`). Both are off by default and set per agent. One compaction layer only, never stacked with provider-native compaction.
+  - **Strategy:** from Pi (MIT), a structured summary, the last ~20k tokens kept verbatim, each summary built on the previous one, and cumulative file tracking; from Codex (Apache-2.0), the user's own instructions kept verbatim. The prompt is vendored with attribution (`vendor.toml`, `THIRD_PARTY_NOTICES`). The ticket's first step is a replay bake-off of the Pi-based and Codex prompts on recorded long runs (E2, one change).
+  - Injected context (reminders, plans, state) goes at the end of the model view, never into the system prompt, so the cached prefix stays stable.
+- **F5 Large outputs (building blocks, #163, ADR 0073).** A tool output over the agent's limit is saved in full in the `RunFiles` store, inside the tool's durable step, keyed by thread, run and effect path. The model receives the head, the tail and the file's path, and reads more with the `read` tool `read_output`, which reads only its own run's files. A replay and a resume see the same file. Harness `ToolOutputLimits` gives the truncation; `RunFiles` takes the place of its `OverflowStore`, so the file lives with the run's stores on either backend.
+- **F6 Guardrails (building blocks, #165, ADR 0075).** Three borrowed pieces.
+  - **Redaction:** Harness `guardrails.detectors` (`secret_data`, `personal_data`) plus Australian patterns (mobiles, TFN-like numbers), behind `Redactor`, fill the redact-result stage: a tool result is redacted before it reaches the model, events or recordings. The same redactor runs on trace content before export (P4); content stays opt-in.
+  - **Prompt-injection defence:** Harness `PromptInjectionDefender` checks tool results in the redact-result stage; the agent file says whether a detection warns the model or replaces the result. Structural containment stays the guarantee: untrusted input can't grant tools (invariant 12), and irreversible actions need approval.
+  - **Policy hook:** `GuardrailsExtension(policies=...)` runs each `Policy` in the guardrails stage, before approval: `Allow`, `Block` or `NeedsApproval`, the most restrictive winning (K7).
+- **F7 Sandbox (building blocks, #160, ADR 0070).** One sandbox per run, behind `SandboxBackend`: Docker by default (Harness `DockerContainerBackend`), E2B by config (Harness `E2BSandboxBackend`, `E2B_API_KEY` from Doppler).
+  - **Contained risk:** sandbox commands are `contained` tools: no approval, through the ledger like a write, replayable. A kernel change (invariant 17); the ticket writes its ADR.
+  - **Crash safety (option D):** the sandbox's name comes from the run (`sandbox_name`). A resume reattaches to it. Only when it is gone (a reboot, another machine) does the run get a fresh sandbox, into which the run's finished contained commands are replayed from the `SandboxLog` in the order they finished; no model call is repeated.
+  - **Boundaries:** no network by default. Anything that leaves the sandbox (network access, copying a file out) is a `write` or `irreversible` tool, through the ledger and approvals; with `network: true`, `run_command` is a `write` tool that needs approval. No secrets enter the sandbox (no environment variables or files with credentials); tools that need credentials run outside it (K6, S4).
+  - **Clean up:** the sandbox is deleted when the run finishes, or after its `ttl_s` for a run that never finishes.
 - **F8 Spend.** M1b: the run context's `budget_usd`, set by the caller for the run's user and tenant, enforced as a cost cap (K11). M3: Harness spend stores (per run, user, day, month) plus our policy: stop, or ask for approval.
-- **F9 Ask user.** Clarifying questions use the same pause as approvals, with free-text answers.
+- **F9 Ask user (building blocks, #132, ADR 0076).** One pause mechanism with approvals: a question and an approval are both questions in the same pause, saved in the approval store and answered the same way through `Host.resume`, keyed by id. An approval is the yes/no question about one exact call.
+  - **Asking:** the model calls `ask_user`, which the tool-loop brain handles itself, like `final_answer`. A question with no options is a free-text clarifying question. A question with options is a decision question: at least two options, each with what it gets and gives up, exactly one recommended, and optional high, medium or low scores on up to 5 named qualities, most decisive first. A malformed question goes back to the model as `invalid_args`, naming the field and rule.
+  - **Answers:** a `Choice`: an option id with an optional note, or free text. It reaches the model as the `ask_user` result: advice, never control. A question expires after 7 days by default; a late answer is stale and asked again.
+  - **Sub-agents:** a sub-agent's question joins the run's one pause, with its path, as its approvals do.
+  - **Events:** a question leaves through the outbox as an AG-UI interrupt and as an A2UI message (`ports/a2ui.py`, over `a2ui-agent-sdk`), so any A2UI client renders it as a card. Approvals are emitted in A2UI form too. The repo ships one plain text renderer (`render_text`).
 - **F10 Citations.** Every number the data agent reports carries its source: query id, table and timestamp.
 
 ### Server
@@ -786,13 +920,14 @@ We build what needs knowledge of the run; Braintrust runs the evals (`pydantic-e
 | **M1a** real models | T0, then: P6 (message parts), P1 (Claude via Vertex), P5, P2, A3, K9, E2 (record, replay, one change), K11 (cost cap); T3 for P1, P2 and P6; L1 | An agent answers through a real Claude model (L1), and that run replays from its recording with zero live calls |
 | **M1b** storage and visibility | T0, then: Postgres for every store and R1's checkpointer, with the Postgres stamp log (#80); C6 (fencing); K6 (run context, credential resolver); P4 (OpenTelemetry observer; Langfuse in Docker for development); P3 (MCP); T3 for the stores, P3 and P4; F8 as the run context's budget; K11 with no re-billing after a kill (#83); P1 on Ollama (#54); nightly `just live` in CI on provider API keys, with Workload Identity Federation for Vertex as an optional path (#55) | The crash suite passes on Postgres; traces stay correct across replays, retries and kills (X8, in-memory exporter) |
 | **Developer tools** (after M1b; no T0) | D1 (#145) and D2 (#146) in parallel, then D4 (#148, blocked by #145); D3 (#147) is Later | `just check` fails on an upward import (G5); `just run` runs `examples/counter` to done, paused and the missing-tool failure, and a paused run reports what it has spent (U45–U47, X11); the README shows the layer diagram |
+| **Building blocks** | T0 (#155), then: the Pydantic AI and Harness bump (#156); reference agents B1–B3 (#157–#159); F7 sandbox with the `contained` risk level (#160), F2 workspace (#161), F4 compaction (#162), F5 large outputs (#163), F3 memory with mem0 (#164), F6 guardrails (#165), F9 ask the user (#132). K10 stays in M2 | Each block is used unchanged by at least two reference agents, through their agent files alone; every building-blocks test passes; L3–L5 pass on a real model and J1–J3 in `just verify` (ADR 0068) |
 | **M2** | T0, then: S1–S5, S7–S9, K10, E4 | A run is started, approved, cancelled, given new input and resumed over HTTP, and started on a schedule; a killed worker's run is finished by another worker (X7); an operator can inspect, fork and fix a run; retention jobs run |
-| **M3** | T0, then: data agent v1 with F2–F10, A4, P7, P8, the built-in memory provider; E1, E3, E5 | Investigates a metric drop end to end on real data, with cited numbers and redacted results; ships with at least 20 eval cases in `evals/data_agent/` (frozen environments, a held-out split) running in CI on Braintrust |
-| Later | P9, R3, A5–A6, F11–F21, S6, E6–E10, D3, async sub-agents, external memory adapters, memory consolidation, video agent, software factory | — |
+| **M3** | T0, then: data agent v1 on the building blocks, with F8 (per day and month), F10, A4, P7, P8; E1, E3, E5 | Investigates a metric drop end to end on real data, with cited numbers and redacted results; ships with at least 20 eval cases in `evals/data_agent/` (frozen environments, a held-out split) running in CI on Braintrust |
+| Later | P9, R3, A5–A6, F11–F21, S6, E6–E10, D3, async sub-agents, external memory adapters other than mem0, memory consolidation, video agent, software factory | — |
 
 ## 10. Stack (pin; verify on install)
 
-Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + `langgraph-checkpoint-sqlite` 3.1.2 + `langgraph-checkpoint-postgres` 3.2.1 · `psycopg` 3.3 (binary, with `psycopg-pool`) · `jsonschema` 4.26.0 · `pydantic-ai-slim` 2.61.0 (with its `openai` and `google` extras: the Ollama and OpenAI providers; Gemini through `google-genai`) · `pydantic-ai-harness` 0.61.0 · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` 1.46.1 + `opentelemetry-exporter-otlp-proto-http` 1.46.1 (self-hosted Langfuse in Docker for development; production backend with M2) · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres (one pinned Docker image for tests and CI's service container) + pgvector (M3) · Claude on Vertex AI (first provider; `anthropic[vertex]`, Google Application Default Credentials) · Ollama (second provider, M1b, through Pydantic AI's Ollama provider) · Gemini, Claude and GPT on personal API keys (nightly live checks, ADR 0064) · Doppler (secrets for providers with API keys) · `import-linter` 2.17 (dev only, the layer rule D1) · `cyclopts` 5.7.6 (`just run`'s options, D2, ADR 0067) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
+Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + `langgraph-checkpoint-sqlite` 3.1.2 + `langgraph-checkpoint-postgres` 3.2.1 · `psycopg` 3.3 (binary, with `psycopg-pool`) · `jsonschema` 4.26.0 · `pydantic-ai-slim` 2.82.0 (with its `openai` and `google` extras: the Ollama and OpenAI providers; Gemini through `google-genai`) · `pydantic-ai-harness` 0.82.0 (requires `pydantic-ai-slim` 2.82.0 exactly; extras `e2b` and `prompt-injection-defender`, #156, ADR 0069) · `mem0ai` and `a2ui-agent-sdk` (building blocks, pinned in their tickets) · Docker (the default sandbox) · `anthropic` 2.3.0 · `mcp` 2.3.0 · `ag-ui-protocol` 1.0.0 · `opentelemetry-sdk` 1.46.1 + `opentelemetry-exporter-otlp-proto-http` 1.46.1 (self-hosted Langfuse in Docker for development; production backend with M2) · `genai-prices` 0.1.13 · `pyyaml` · FastAPI · Postgres (one pinned Docker image for tests and CI's service container) + pgvector (M3) · Claude on Vertex AI (first provider; `anthropic[vertex]`, Google Application Default Credentials) · Ollama (second provider, M1b, through Pydantic AI's Ollama provider) · Gemini, Claude and GPT on personal API keys (nightly live checks, ADR 0064) · Doppler (secrets for providers with API keys) · `import-linter` 2.17 (dev only, the layer rule D1) · `cyclopts` 5.7.6 (`just run`'s options, D2, ADR 0067) · later: `braintrust`, `autoevals`, `a2a-sdk` 1.x, `gepa`
 
 ## 11. Decisions already made
 
@@ -827,13 +962,18 @@ Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + `langgraph-checkpoint-sql
 | Upstream tracking (T5) after M2; GitHub security alerts meanwhile | The conformance tests already gate manual bumps (ADR 0051) |
 | The import order between our packages is a rule checked in CI (`import-linter`), not a convention | Pi keeps its layers apart as separate packages; we keep one package tree, so a check is what stops an adapter importing the agent layer, as `ports/` did before the message types moved to `contract/` (ADR 0065, ADR 0066) |
 | `just run` runs any agent from the shell, with JSON output (a stop's `reason`, and the cost so far, a paused run's included) and an exit code per status; resuming from the shell waits for its own grilling | Smoke tests and nightly checks shouldn't need Python; approving writes from a shell touches a fail-closed guarantee, so it is decided separately (ADR 0065, ADR 0067) |
+| A building blocks milestone between M1b and M2, proved by three reference agents; a block is done when two of them use it unchanged | Every later agent needs the blocks, and one user can't show a block is general (ADR 0068) |
+| Borrow pydantic-ai-harness 0.82 pieces inside thin extensions of ours, never inside Pydantic AI's loop; one `ports/harness.py` | The loop and the guarantees stay ours; G2 allows one module per library (ADR 0069) |
+| Sandbox per run with a stable name, rebuilt from its command log when gone; sandbox commands are `contained` | Reattach is exact, a rebuild repeats no model call, and a command that can't leave the sandbox needs no approval (ADR 0070) |
+| Workspace changes reach real files only through one approved patch | A crash or a bad edit never touches the user's files (ADR 0071) |
+| Questions and approvals share one pause and one store; questions are A2UI cards too | One resume path and one crash story; any A2UI client can render them (ADR 0076) |
 | Deep Agents not used as a sub-agent by default | A wrapped agent brings its own checkpoints, approval pauses and stream outside our crash suite. Exception: an existing, working Deep Agents agent when cheaper than rebuilding; it then uses only our wrapped tools, never approval-gated ones, and passes the sub-agent contract test |
 
 ## 12. Open questions
 
 1. Auth provider for the server.
 2. When async sub-agents land: before or with the video agent.
-3. Which external memory provider first, if any. Check licences (e.g. Honcho's server is AGPL-3.0).
+3. Resolved (ADR 0074): the first external memory provider is mem0. Honcho's server is AGPL-3.0, so it only ever runs as a separate service.
 4. If we deploy on LangSmith (R3): re-answer approvals from the store inside the graph, or keep our server in front?
 5. The production tracing backend (decided with M2, ADR 0047).
 
