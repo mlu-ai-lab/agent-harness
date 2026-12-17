@@ -5,6 +5,15 @@ with no LLM, then agents/counter.md, an LLM agent, each on both runtimes. The
 model is scripted. `--explain` prints everything the layer generated.
 
     PYTHONPATH=. uv run python examples/counter/demo.py [--explain]
+
+The same agents run from the shell on a real model (`just run`, ADR 0067).
+gated/agents/announcer.md asks for approval before it announces, so on
+LangGraph it pauses:
+
+    cd examples/counter
+    just run lead "How many words in 'the quick brown fox'?" --tools examples.counter.demo --model <id>
+    cd gated && just run announcer "Count the words in 'the quick brown fox' and announce the count." \
+        --tools examples.counter.demo --runtime langgraph --json --model <id>
 """
 
 import asyncio
@@ -32,6 +41,12 @@ TEXT = "the quick brown fox"
 def count_words(text: str) -> int:
     """Count words in a text"""
     return len(text.split())
+
+
+@tool(approval=True)
+def announce(text: str) -> str:
+    """Announce a text; a human approves each announcement"""
+    return f"announced: {text}"
 
 
 class CounterState(BaseModel):
