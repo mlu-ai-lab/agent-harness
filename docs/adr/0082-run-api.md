@@ -1,6 +1,6 @@
 # 0082 · The run API: FastAPI, Agent Server names, SSE from the outbox; just resume and feedback
 
-Status: proposed for Mi's review in the M2 spec PR, 2026-12-17 (M2 grilling)
+Status: proposed for Mi's review in #183, 2026-12-17 (M2 grilling)
 
 - The server is FastAPI in `server/`. Its resource names and paths are copied from LangGraph Agent Server (threads, runs, stream, resume, cancel), and it is not a full clone (#175). Reason: familiar names cost nothing, and a full clone would tie us to a platform's roadmap.
 - A run's stream is AG-UI events over Server-Sent Events, read straight from the outbox (C5). Each event's SSE id is its outbox sequence number, so `Last-Event-ID` resumes a dropped stream. Reason: the outbox already gives each event once, across kills and segments; the running process never has to be the one streaming.

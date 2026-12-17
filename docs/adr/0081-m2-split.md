@@ -1,6 +1,6 @@
 # 0081 · M2 split into M2a (a run as a service) and M2b (operations)
 
-Status: proposed for Mi's review in the M2 spec PR, 2026-12-17 (M2 grilling)
+Status: proposed for Mi's review in #183, 2026-12-17 (M2 grilling)
 
 - M2 is split in two. M2a, "a run as a service", is done when a run is started, approved, cancelled, given new input and resumed over HTTP. M2b, "operations", is done when a killed worker's run is finished by another (X7), a run is started on a schedule, an operator can inspect, fork and fix a run, and retention jobs run. Reason: each half has one demonstrable "done", as M1a and M1b had (ADR 0020).
 - M2a takes S1, S2, S3, S4, K10, E4, D3 (`just resume`, #147), the shared Postgres pool (#110) and migrations (#92). M2b takes S5, S7 with version-tagged workers (#56), S8 with E2's replay from step k (#51) and S9. Reason: M2b's workers, triggers and inspector all sit on M2a's API, auth and migrations.

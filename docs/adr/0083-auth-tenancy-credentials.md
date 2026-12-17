@@ -1,6 +1,6 @@
 # 0083 · Auth, tenancy and credentials: company OIDC, per-user API keys, an existing secret manager
 
-Status: proposed for Mi's review in the M2 spec PR, 2026-12-17 (M2 grilling)
+Status: proposed for Mi's review in #183, 2026-12-17 (M2 grilling)
 
 - The server verifies company OIDC tokens, the provider configurable (issuer, audience, JWKS URL), with a maintained library (Authlib or PyJWT), plus per-user API keys for scripts and CI, stored hashed (#176). This resolves prd.md open question 1. Reason: sign-in stays with the company's identity provider, and JOSE code is never ours.
 - The user and tenant come from the token or key and fill `RunContext` (K6); a request never names them. Every store row carries its tenant and every query filters by it; another tenant's run is a 404. Each request writes an audit line. Reason: a run acts only for its verified caller, and a 403 would confirm the run exists.
