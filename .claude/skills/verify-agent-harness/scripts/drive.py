@@ -1242,6 +1242,7 @@ async def reference(name, variant, scratch, step):
     from kernel.context import RunContext
     from kernel.ports import Paused
     from tests.blocks import FakeSandboxBackend, reference_agent, reference_tools
+    from tests.blocks_scenario import CrashObserver
 
     spec = reference_script(name)
     scratch = scratch.resolve()
@@ -1269,6 +1270,9 @@ async def reference(name, variant, scratch, step):
         tools=reference_tools(name),
         runtime="langgraph",
         home=scratch / "home",
+        # `before_tool:<name>`, `after_tool:<name>` and `after_saved:<path>` kill
+        # between saved steps, so a resume repeats no model call
+        observers=[CrashObserver()],
         **options,
     )
     thread = f"{THREAD}-{name}"

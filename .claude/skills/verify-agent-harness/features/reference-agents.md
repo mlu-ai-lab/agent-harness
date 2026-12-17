@@ -6,7 +6,7 @@ The three agents in `examples/` that prove the building blocks (ADR 0068): a cod
 
 - `coding` (J1, #157): the coding agent fixes its toy project; the project's tests pass in the journey's copy afterwards.
 - `recommender` (J2, #158): recommends three unseen items for `user-007`, killed after its second model call and resumed; then reads the whole catalogue, which is over its `outputs:` limit, and reads the shortened middle back with `read_output` (#163); then answers the fixed data question (`Outdoor`) on the same thread. Its data and `data/checks.json` come from `scripts/recommender_data.py`.
-- `chat` (J3, #159): three turns on one thread, with a kill between turns; turn 3 uses a fact from turn 1.
+- `chat` (J3, #159): three turns on one thread; turn 2 is killed before its `calculate` call and resumed in a new process; turn 3 uses a fact from turn 1.
 - Each block ticket extends the journeys of the two agents it switches over.
 
 ## How to get to it (user POV)
@@ -19,7 +19,7 @@ The three agents in `examples/` that prove the building blocks (ADR 0068): a cod
 - `$V drive coding`, `$V drive recommender`, `$V drive chat` (variant `langgraph`).
 - Each journey reads `scripts/journeys/<agent>.json`, which the agent's ticket writes:
   - `turns`: a list of `{"task": "...", "script": {"llm:0": {"text": "...", "calls": [["call_0", "tool", {...}]]}, "agent:0.1/llm:0": {...}}}`, one per run on the thread.
-  - `crash` and `crash_turn`: the `CRASH_AT` label that kills that turn's first process (for example `after_llm:/llm:1` or `sandbox:<command>`); a resume in a new process finishes it.
+  - `crash` and `crash_turn`: the `CRASH_AT` label that kills that turn's first process; a resume in a new process finishes it. Labels: `before_tool:<name>`, `after_tool:<name>` and `after_saved:<effect path>` (the scenario's `CrashObserver`, between saved steps), `sandbox:<command>`, or `after_llm:/<effect path>`.
   - `sandbox`: true when the agent's file turns the sandbox on; the journey then gives the Harness a `FakeSandboxBackend`.
   - `answer` or `answer_contains`: the last turn's answer.
   - `run_files`: `{"<path>": "<text>"}`: a run file the journey saved at that path (large outputs, F5) holds the text, read from `home/harness.sqlite`.
