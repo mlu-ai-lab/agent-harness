@@ -354,9 +354,11 @@ class AgentStep:
         `tally` is the run's spend this execution, which a pausing host reports
         (ADR 0065); the same for every agent in the run.
         `context` is the run's context, the same for every agent in the run
-        (K6). A run that isn't done lists the side effects that ran or are
-        unknown under `scope.path`, the root's too: the caller must see which
-        irreversible actions already ran (K4, ADR 0027, ADR 0040).
+        (K6). The result lists the side effects that ran or are unknown under
+        `scope.path`, the root's too: a run that isn't done so the caller sees
+        which irreversible actions already ran (K4, ADR 0027, ADR 0040), and a
+        done one, contained calls included, as its record of them, when its
+        ledger can list (ADR 0096).
         """
         context = context or RunContext()
         pins = await self.pin(child_scope(scope, PIN), agent, context)
@@ -376,9 +378,12 @@ class AgentStep:
             basis=basis,
             tally=tally,
         )
-        if result.status == "done":
-            return result
-        listed = self.listings.side_effects(scope)
+        try:
+            listed = self.listings.side_effects(scope)
+        except FailClosed:
+            if result.status != "done":
+                raise
+            return result  # a ledger that can't list leaves a done run unlisted
         return result.model_copy(update={"side_effects": listed})
 
     async def run(
