@@ -83,7 +83,7 @@ def folder(tmp_path, monkeypatch):
 def paused(capsys, model, agent="lead"):
     """`just run --runtime langgraph --json` to a pause: (thread, run, requests).
 
-    A question appears in `requests` with its `question_id` (ADR 0091)."""
+    A question appears in `requests` with its `question_id` (ADR 0098)."""
     # `just run` reports a setup error as a failed run: load the agents first.
     Harness.from_dir(Path("agents"), model=model, tools=[publish], home=Path("check"))
     code = main(

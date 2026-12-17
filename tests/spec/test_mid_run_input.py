@@ -490,7 +490,7 @@ async def test_U61_the_agent_files_timeout_applies_when_tighter(tmp_path):
 
 @stub_xfail("#177")
 async def test_U61_a_model_call_timeout_stops_the_run(tmp_path):
-    # The per-call timeout is `CallLLM.settings["timeout_s"]` (ADR 0091).
+    # The per-call timeout is `CallLLM.settings["timeout_s"]` (ADR 0098).
     brain = ScriptBrain(
         [[CallLLM(effect_id="llm:0", messages=[], settings={"timeout_s": 0.3})]]
     )

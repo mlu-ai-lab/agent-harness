@@ -1,4 +1,4 @@
-# 0091 · Concrete M2a test boundaries
+# 0098 · Concrete M2a test boundaries
 
 Status: proposed for Mi's review in the M2a T0 PR (#174), 2026-12-17
 
