@@ -23,7 +23,7 @@ from kernel.ids import RunScope, idempotency_key
 from kernel.pipeline import Stage
 from kernel.ports import Finished, Paused, ToolContext
 from tests.blocks import blocks_harness, requests_at, seen
-from tests.support import ScriptedModel, final, response, spec, stub_xfail, text
+from tests.support import ScriptedModel, final, response, spec, text
 
 RUNNER = """---
 description: Runs commands in its sandbox
@@ -51,7 +51,6 @@ class Provides:
         self.provides = frozenset(capabilities)
 
 
-@stub_xfail("#160")
 def test_U48_contained_tools_fail_closed_without_ledger_and_sandbox(tmp_path):
     brain = ToolLoopBrain("box", "Run.", [spec("run_command", risk="contained")])
     ledger = LedgerExtension(SQLiteLedgerStore(tmp_path / "harness.sqlite"))
@@ -62,7 +61,6 @@ def test_U48_contained_tools_fail_closed_without_ledger_and_sandbox(tmp_path):
     assert agent.brain is brain
 
 
-@stub_xfail("#160")
 async def test_U48_a_contained_tool_runs_with_no_approval_through_the_ledger(
     tmp_path, fake_sandbox
 ):
@@ -104,7 +102,6 @@ async def test_U48_a_contained_tool_runs_with_no_approval_through_the_ledger(
     assert root_stamp.tool_policies["run_command"].requires_approval is False
 
 
-@stub_xfail("#160")
 async def test_U48_copying_a_file_out_is_irreversible_and_a_denial_leaves_nothing(
     tmp_path, fake_sandbox
 ):
@@ -146,7 +143,6 @@ async def test_U48_copying_a_file_out_is_irreversible_and_a_denial_leaves_nothin
     assert list(outside.iterdir()) == []
 
 
-@stub_xfail("#160")
 async def test_U48_network_true_makes_run_command_a_write_that_needs_approval(
     tmp_path, fake_sandbox
 ):
@@ -197,7 +193,6 @@ def pausing_script():
     }
 
 
-@stub_xfail("#160")
 async def test_U49_one_sandbox_per_run_kept_across_a_pause_and_deleted_at_the_end(
     tmp_path, fake_sandbox
 ):
@@ -227,7 +222,6 @@ async def test_U49_one_sandbox_per_run_kept_across_a_pause_and_deleted_at_the_en
     assert other != name and sandbox_name("t1", "another-run") != name
 
 
-@stub_xfail("#160")
 async def test_U49_a_sandbox_older_than_its_ttl_is_deleted(tmp_path, fake_sandbox):
     files = {"runner": PAUSING.format(ttl=1)}
     first = blocks_harness(
@@ -254,7 +248,6 @@ async def test_U49_a_sandbox_older_than_its_ttl_is_deleted(tmp_path, fake_sandbo
     assert {"op": "delete", "name": stale} in fake_sandbox.events()
 
 
-@stub_xfail("#160")
 async def test_U49_no_secret_enters_the_sandbox(
     tmp_path, fake_sandbox, fake_credentials
 ):

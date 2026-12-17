@@ -31,7 +31,6 @@ def done_with(result, answer):
     assert (status["result"]["status"], status["result"]["answer"]) == ("done", answer)
 
 
-@stub_xfail("#160")
 def test_X12_a_kill_mid_command_reattaches_and_never_repeats_a_command(tmp_path):
     code, _ = run_blocks(tmp_path, "sandbox", "start", crash="sandbox:echo three")
     assert code == 9
@@ -48,7 +47,6 @@ def test_X12_a_kill_mid_command_reattaches_and_never_repeats_a_command(tmp_path)
     assert set(model_calls(tmp_path).values()) == {1}
 
 
-@stub_xfail("#160")
 def test_X13_a_lost_sandbox_is_rebuilt_from_its_log_with_no_model_call(tmp_path):
     code, _ = run_blocks(tmp_path, "sandbox", "start", crash="sandbox:echo three")
     assert code == 9
