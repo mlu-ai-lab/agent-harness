@@ -11,6 +11,33 @@ A small, framework-independent Python harness for running AI agents in productio
 | `docs/workflow.html` | Mi's step-by-step Orca guide |
 | `docs/background/` | Decision brief, evidence, Pydantic AI gap map (the PRD wins on conflicts) |
 | `reference/` | Read-only prototype and spikes; never imported |
+| `docs/architecture.html` | The architecture page: the main modules, a run's path through them, the reading order as guided views (open it in a browser; its source is `docs/architecture.archify.json`, rendered with the archify skill) |
+
+## Architecture
+
+Six packages in layers. An arrow points to the layer a package builds on: each package may import any layer below it and none above, and `features/` and `ports/` never import each other. `just check` enforces this with import-linter (`pyproject.toml`, ADR 0065). `tests/`, `examples/`, `scripts/` and `reference/` sit outside the rule.
+
+```mermaid
+flowchart TB
+    agents["<b>agents/</b> (3)<br/>agent files, @tool, ToolLoopBrain,<br/>Harness, just run"]
+    runtimes["<b>runtimes/</b> (4)<br/>PlainHost, LangGraphHost"]
+    features["<b>features/</b> (5)<br/>skills"]
+    ports["<b>ports/</b> (1, then 5)<br/>model.py first; then mcp, agui, otel,<br/>postgres, replay, prices, credentials"]
+    contract["<b>contract/</b> (4)<br/>ledger, approvals, permissions, pins,<br/>outbox, fence, messages, SQLite stores"]
+    kernel["<b>kernel/</b> (2)<br/>run_agent loop, effects, extension pipeline,<br/>durable steps, port protocols"]
+    agents --> runtimes
+    runtimes --> features & ports
+    features & ports --> contract
+    contract --> kernel
+```
+
+Reading order, the numbers in the diagram:
+
+1. `ports/model.py`. `PydanticAIModel` turns our transcript (`Msg`, in `contract/messages.py`) into a Pydantic AI call and back. It implements the kernel's `ModelPort` (`kernel/ports.py`): the one thing every agent needs.
+2. `kernel/`. A brain (`brain.py`) returns effects (`effects.py`): call a model, call a tool, run a sub-agent, ask a human. `run_agent` (`agent.py`) checks each batch against the extension pipeline (`pipeline.py`) and runs it through the durable step bodies (`steps.py`). Messages stay opaque JSON here (invariant 15).
+3. `agents/`. What you write and the layer that serves it: markdown agent files (`agentfile.py`), `@tool` functions (`tools.py`), the reusable `ToolLoopBrain` (`toolloop.py`), the `Harness` that wires them to a host (`harness.py`), and `just run`, which drives the `Harness` from the shell (`cli.py`).
+4. `contract/` and `runtimes/`. The guarantees and the hosts. `contract/` holds the ledger, approvals and permissions extensions that make tool calls fail closed, the pin step, the UI outbox, the thread fence and the SQLite stores. `runtimes/` runs the loop in process (`PlainHost`) or durably on LangGraph (`LangGraphHost`).
+5. The rest. `features/skills.py` adds skills beside the ports. The other modules in `ports/` are adapters to the outside world: MCP, AG-UI, OpenTelemetry, Postgres, prices and JSON Schema (each the one module that imports its library), plus record and replay, and credentials from the environment.
 
 ## Simple path
 
