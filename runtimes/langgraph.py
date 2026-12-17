@@ -82,6 +82,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from contract.attempts import AttemptStore
 from contract.fence import ThreadBusy, fenced
+from contract.migrations import SCHEMA_SETUP
 from contract.pinning import Pinner
 from contract.runs import Answer, StampLog
 from contract.sqlite import connect
@@ -675,7 +676,7 @@ def _checkpoints(database: Path | str) -> None:
     one process at a time: two first opens of a schema would race to create them."""
     if isinstance(database, str):
         with (
-            one_at_a_time(database, "langgraph checkpoints"),
+            one_at_a_time(database, SCHEMA_SETUP),
             _postgres_saver(database) as saver,
         ):
             saver.setup()

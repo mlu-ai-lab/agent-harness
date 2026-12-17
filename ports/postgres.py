@@ -2,14 +2,14 @@
 
 Each class implements the contract/ protocol its SQLite twin does, and every
 one takes the same URL. The URL names the database; its `search_path` option
-names the schema (tests: a fresh schema each). Tables are created if missing.
+names the schema (tests: a fresh schema each). Opening a store migrates the
+schema to every store's latest tables (`migrations`, #92).
 Each operation opens its own short-lived connection in autocommit mode, as the
 SQLite stores do (ADR 0009); rows keep contract/rows.py's encodings. Each write, and
 the ledger read that decides a send, is one transaction that first checks the
 fence in force (C6, `fenced_transaction`).
 """
 
-import hashlib
 import json
 import time
 from collections.abc import Generator, Mapping, Sequence
@@ -17,7 +17,6 @@ from contextlib import closing, contextmanager, suppress
 from typing import LiteralString
 
 import psycopg
-from psycopg import errors
 from psycopg.rows import tuple_row
 from psycopg_pool import ConnectionPool
 from pydantic import JsonValue
@@ -30,7 +29,7 @@ from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.inbox import InboxEntry, InboxStore
 from contract.leases import Clock, Lease, LeaseStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
-from contract.migrations import Migration
+from contract.migrations import Migration, advisory_key, migrate
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
 from contract.recording import (
@@ -61,14 +60,6 @@ from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
-_CREATED_BY_ANOTHER = (
-    errors.UniqueViolation,
-    errors.DuplicateTable,
-    errors.DuplicateObject,
-    errors.DuplicateColumn,
-)
-
-
 # The token of each thread's latest acquire (C6): the one every write checks.
 _FENCES = (
     "CREATE TABLE IF NOT EXISTS thread_fences (thread_id TEXT PRIMARY KEY,"
@@ -77,17 +68,16 @@ _FENCES = (
 
 
 class _Store:
-    """`SCHEMA` is created when a store opens, as the SQLite stores' is, with
-    the thread tokens every write checks. A URL whose `search_path` names no
-    existing schema is refused.
+    """Opening a store migrates its schema, as the SQLite stores' file is
+    migrated. A URL whose `search_path` names no existing schema is refused.
 
     `pool` (#110, ADR 0085): the server's one shared pool; a store given it opens
     no connection of its own. None: a connection per operation, from the URL.
     """
 
+    # The store's tables as they stood when migrations began: part of the first
+    # changes, never edited. A later table or column is a new change (`_LATER`).
     SCHEMA: tuple[LiteralString, ...] = ()
-    # Columns added to a `SCHEMA` table after it first shipped: (table, column).
-    ADDED: tuple[tuple[LiteralString, LiteralString], ...] = ()
 
     def __init__(self, url: str, *, pool: ConnectionPool | None = None):
         if pool is not None:
@@ -95,14 +85,7 @@ class _Store:
         self.url = url
         with self._db() as db:
             _schema(db)
-            for statement in (_FENCES, *self.SCHEMA):
-                _create(db, statement)
-            for table, column in self.ADDED:
-                # Read first: an ALTER takes the table's lock even to add nothing.
-                if not _has_column(db, table, column.split()[0]):
-                    _create(
-                        db, f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"
-                    )
+            migrate(db, migrations())
 
     def _db(self) -> psycopg.Connection:
         return psycopg.connect(self.url, autocommit=True)
@@ -111,25 +94,6 @@ class _Store:
     def _fenced(self) -> Generator[psycopg.Connection]:
         with self._db() as db, fenced_transaction(db):
             yield db
-
-
-def _create(db: psycopg.Connection, statement: LiteralString) -> None:
-    try:
-        db.execute(statement)
-    except _CREATED_BY_ANOTHER:
-        # Two first opens race in the catalogue; the loser's IF NOT EXISTS sees
-        # the winner's table or column once it has committed.
-        db.execute(statement)
-
-
-def _has_column(db: psycopg.Connection, table: str, column: str) -> bool:
-    """Whether `table` in the URL's schema has `column`."""
-    row = db.execute(
-        "SELECT 1 FROM information_schema.columns WHERE table_schema ="
-        " current_schema() AND table_name = %s AND column_name = %s",
-        (table, column),
-    ).fetchone()
-    return row is not None
 
 
 @contextmanager
@@ -392,7 +356,6 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         " PRIMARY KEY (thread_id, run_id, path, approval_id))",
         "CREATE INDEX IF NOT EXISTS recorded_asks_run ON recorded_asks (run_id, seq)",
     )
-    ADDED = (("recorded_runs", "context TEXT"), ("recorded_asks", "stale TEXT"))
 
     def put(self, recording: Recording) -> None:
         scope = RunScope(
@@ -625,9 +588,7 @@ def _schema(db: psycopg.Connection) -> object:
 
 def _lock_key(db: psycopg.Connection, kind: str, name: str) -> int:
     """A signed 64-bit advisory lock key for `name` in the connection's schema."""
-    schema = _schema(db)
-    digest = hashlib.sha256(json.dumps([kind, schema, name]).encode()).digest()
-    return int.from_bytes(digest[:8], "big", signed=True)
+    return advisory_key(_schema(db), kind, name)
 
 
 def _fetched(cursor: psycopg.Cursor) -> object:
@@ -723,15 +684,6 @@ class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):
     appends; a run's appends come from its one execution (C6), so the order
     it reads is the order its commands finished."""
 
-    SCHEMA = (
-        "CREATE TABLE IF NOT EXISTS sandbox_log (seq BIGINT GENERATED ALWAYS AS"
-        " IDENTITY PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
-        " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
-        "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
-        " backend TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL,"
-        " built BOOLEAN NOT NULL DEFAULT FALSE)",
-    )
-
     def append(self, scope: RunScope, command: JsonValue) -> None:
         with self._fenced() as db:
             db.execute(
@@ -801,12 +753,6 @@ class PostgresRunFiles(_Store, RunFiles):
     """Tools' full outputs over the agent's limit, with their run (F5), as
     SQLiteRunFiles keeps them: a step that runs again writes its file again."""
 
-    SCHEMA = (
-        "CREATE TABLE IF NOT EXISTS run_files (thread_id TEXT NOT NULL,"
-        " run_id TEXT NOT NULL, path TEXT NOT NULL, data BYTEA NOT NULL,"
-        " PRIMARY KEY (thread_id, run_id, path))",
-    )
-
     def put(self, scope: RunScope, data: bytes) -> RunFile:
         saved = RunFile(path=file_path(scope), size=len(data))
         with self._fenced() as db:
@@ -864,9 +810,51 @@ class PostgresAuditLog(_Store, AuditLog):
         raise NotImplementedError("#176: PostgresAuditLog.lines (S3)")
 
 
+# Changes made after the first ones, oldest first: append, never edit or reorder.
+_LATER: tuple[LiteralString, ...] = (
+    # ADR 0080: a run's context and an ask gone stale.
+    "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS context TEXT",
+    "ALTER TABLE recorded_asks ADD COLUMN IF NOT EXISTS stale TEXT",
+    # F5 (#163): tools' full outputs over the agent's limit (`PostgresRunFiles`).
+    "CREATE TABLE IF NOT EXISTS run_files (thread_id TEXT NOT NULL,"
+    " run_id TEXT NOT NULL, path TEXT NOT NULL, data BYTEA NOT NULL,"
+    " PRIMARY KEY (thread_id, run_id, path))",
+    # F7 (#160): contained commands and the sandboxes the harness made.
+    "CREATE TABLE IF NOT EXISTS sandbox_log (seq BIGINT GENERATED ALWAYS AS"
+    " IDENTITY PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
+    " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
+    "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
+    " backend TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL,"
+    " built BOOLEAN NOT NULL DEFAULT FALSE)",
+)
+
+# In contract/sqlite.py's order; the versions differ where the schemas do.
+_CHANGES = [
+    Migration(v=v, sql=sql)
+    for v, sql in enumerate(
+        (
+            # The first changes: every table as it stood when migrations began.
+            _FENCES,
+            *PostgresApprovalStore.SCHEMA,
+            *PostgresPinStore.SCHEMA,
+            *PostgresOutboxStore.SCHEMA,
+            *PostgresLedgerStore.SCHEMA,
+            *PostgresRecordingStore.SCHEMA,
+            *PostgresAttemptStore.SCHEMA,
+            *PostgresCallMarks.SCHEMA,
+            *PostgresStampLog.SCHEMA,
+            *PostgresSegmentStore.SCHEMA,
+            *PostgresAnswerStore.SCHEMA,
+            *_LATER,
+        ),
+        start=1,
+    )
+]
+
+
 def migrations() -> list[Migration]:
     """Every Postgres store's schema as numbered changes, oldest first (#92)."""
-    raise NotImplementedError("#92: the Postgres migrations")
+    return list(_CHANGES)
 
 
 class PostgresRetentionStore(RetentionStore):

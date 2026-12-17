@@ -18,7 +18,7 @@ from contract.migrations import migrate
 from runtimes.wiring import Backend
 from tests.migrate_race import migrate_all
 from tests.server import load_previous, rows, tables
-from tests.support import ROOT, backends, stub_xfail
+from tests.support import ROOT, backends
 
 STORES = (
     "LedgerStore",
@@ -71,7 +71,6 @@ def run_migrate(backend, where) -> int:
     return migrate_all(str(where), extra=False)
 
 
-@stub_xfail("#92")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB9_a_fresh_database_migrates_to_the_latest_version(tmp_path, tmp_stores):
     backend = tmp_stores.backend
@@ -92,7 +91,6 @@ def test_DB9_a_fresh_database_migrates_to_the_latest_version(tmp_path, tmp_store
     assert by_table(other) == made
 
 
-@stub_xfail("#92")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB9_the_previous_schema_migrates_keeping_every_row(
     tmp_path, tmp_stores, previous_schema
@@ -131,7 +129,6 @@ def test_DB9_the_previous_schema_migrates_keeping_every_row(
     assert entry is not None and entry.status == "done"
 
 
-@stub_xfail("#92")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB9_migrating_again_changes_nothing(tmp_path, tmp_stores):
     backend = tmp_stores.backend
@@ -145,7 +142,6 @@ def test_DB9_migrating_again_changes_nothing(tmp_path, tmp_stores):
     assert rows(where, "harness_migrations") == recorded
 
 
-@stub_xfail("#92")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_DB9_two_processes_starting_at_once_apply_each_change_once(
     tmp_path, tmp_stores
@@ -175,7 +171,6 @@ def test_DB9_two_processes_starting_at_once_apply_each_change_once(
     assert rows(where, "migration_probe") == [("1",)], "each change applied once"
 
 
-@stub_xfail("#92")
 def test_DB9_migrate_takes_any_list_of_numbered_changes(tmp_path):
     from contract.migrations import Migration
     from contract.sqlite import connect
