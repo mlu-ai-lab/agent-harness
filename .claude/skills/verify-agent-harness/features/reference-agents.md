@@ -5,7 +5,7 @@ The three agents in `examples/` that prove the building blocks (ADR 0068): a cod
 ## Sub-features
 
 - `coding` (J1, #157): the coding agent fixes its toy project; the project's tests pass in the journey's copy afterwards.
-- `recommender` (J2, #158): recommends for a fixed user and answers a data question.
+- `recommender` (J2, #158): recommends three unseen items for `user-007`, killed after its second model call and resumed, then answers the fixed data question (`Outdoor`) on the same thread. Its data and `data/checks.json` come from `scripts/recommender_data.py`.
 - `chat` (J3, #159): three turns on one thread, with a kill between turns; turn 3 uses a fact from turn 1.
 - Each block ticket extends the journeys of the two agents it switches over.
 
