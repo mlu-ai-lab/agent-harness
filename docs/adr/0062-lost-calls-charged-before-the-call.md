@@ -34,3 +34,5 @@ Open edges:
 3. A run recorded without an `AttemptStore` records every attempt as attempt 1, and the Recorder keeps the first: a step re-run after its first recording replays without its charge. `Harness` always passes one. (#127)
 4. Call marks are never deleted: one row per capped model step. They need the same retention as checkpoints (S8, M2). (#128)
 5. A step re-run after `_kept` saved its answer, whose lost-call charge then spends what it may draw on, stops without folding that paid answer, though the stream may already show it. The run stops either way; reading the kept answer before the charge would let the brain fold it. (#129)
+
+Edges 1, 2, 3 and 5 are closed by ADR 0078: a lost call is charged at its request's ceiling when the model port gives one, a step about to stop folds the answer it kept, and a capped call's marks count its attempts.

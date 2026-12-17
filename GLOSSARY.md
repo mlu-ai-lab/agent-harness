@@ -289,10 +289,14 @@ _Avoid_: retry (the kernel never retries a model call; the step re-runs)
 A durable count per capped model step, bumped just before each of its calls starts. On a re-run, every mark before this one is a lost call.
 
 **Lost-call charge**:
-What a step's lost calls are charged before it calls again: each at the basis, or everything left when there is no basis. Saved with the step's result.
+What a step's lost calls are charged before it calls again: each at its request's ceiling, else at the basis, or everything left when there is neither. Saved with the step's result.
+
+**Ceiling**:
+The most one model request can cost, whatever the model answers: its size and `max_tokens` (or the context window) at the model's prices. A lost call is the same request again, so its ceiling bounds it. The model port gives it when it can.
+_Avoid_: estimate (the basis is the estimate; a ceiling is a bound)
 
 **Basis**:
-The most one saved model call of an agent has cost, its parent's included when it was delegated: the estimate for one lost call.
+The most one saved model call of an agent has cost, its parent's included when it was delegated: the estimate for one lost call when the model port gives no ceiling.
 
 **Budget**:
 The run context's cap for one run, in US dollars (`budget_usd`), set by the caller for the run's user and tenant. The kernel applies it as one more cost cap; the tightest cap wins.
