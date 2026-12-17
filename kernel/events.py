@@ -77,28 +77,41 @@ def event_key(path: Sequence[str], kind: str, *qualifiers: JsonValue) -> str:
     )
 
 
-type Keep = Callable[[RunScope, JsonValue], Awaitable[JsonValue]]
+type Keep = Callable[
+    [RunScope, Callable[[], Awaitable[JsonValue]]], Awaitable[JsonValue]
+]
 
 
 class Events:
     """Writes the kernel's UI facts to an optional sink; with none, does nothing.
 
     `keep` is a durable host's way to save a model step's outcome before any event
-    about it is written, returning the outcome saved first. A model step killed
-    after writing events runs again and a live model may answer differently;
-    keeping the first means the stream and the brain both see the one the stream
-    already shows. Tool steps don't use it: the ledger decides a replay's outcome.
+    about it is written: `keep(scope, first)` runs `first` and saves what it
+    returns, and a step that runs again gets that saved value back without
+    running `first`. A model step killed after writing events runs again and a
+    live model may answer differently; keeping the first means the stream and
+    the brain both see the one the stream already shows. Tool steps don't use
+    it: the ledger decides a replay's outcome.
     """
 
     def __init__(self, sink: EventSink | None, keep: Keep | None = None):
         self.sink, self.keep = sink, keep
 
-    async def kept[M: BaseModel](self, scope: RunScope, outcome: M) -> M:
-        """The step's outcome as first saved, before events about it are written."""
+    async def kept[M: BaseModel](
+        self,
+        scope: RunScope,
+        first: Callable[[], Awaitable[M]],
+        parse: Callable[[JsonValue], M],
+    ) -> M:
+        """The step's outcome as first saved, before events about it are written:
+        `first()` the first time, the value it saved (through `parse`) after."""
         if self.sink is None or self.keep is None:
-            return outcome
-        saved = await self.keep(scope, outcome.model_dump(mode="json"))
-        return type(outcome).model_validate(saved)
+            return await first()
+
+        async def saved() -> JsonValue:
+            return (await first()).model_dump(mode="json")
+
+        return parse(await self.keep(scope, saved))
 
     def _emit(
         self,
