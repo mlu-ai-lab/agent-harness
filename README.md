@@ -47,6 +47,15 @@ The layer adds the ledger, approvals, skills and permissions extensions an agent
 
 The explicit API is the escape hatch: `make_agent`, `build_registry`, and `PlainHost` / `LangGraphHost`. Pass a `make_agent` Agent to `Harness` and it is used as it is, or build a host from `harness.registry`. To change one decision of the tool loop, subclass `ToolLoopBrain` and override `model_view`, `plan_call`, `render_result`, `on_text_reply` or `stop` (ADR 0017), then name the class in `brain:`.
 
+Run an agent from the shell, without Python: `just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>]` reads the agent files in `./agents` of the folder you run it from, collects every `@tool` function in each `--tools` module, and runs the agent once (D2, ADRs 0065 and 0067). Stdout holds only the answer; with `--json`, one object `{"type": "result", "status", "is_error", "reason", "answer", "cost", "run_id", "thread_id"}`, plus the pending approval `requests` when paused. `status` is `done`, `paused`, `failed` or `stopped`, and is also the exit code: 0, 2, 1 and 3; a usage error exits 64. `reason` says which budget stopped a run (`cost` or `steps`), and `cost` is the spend so far in US dollars, a paused run's included. Defaults: the plain runtime, which never pauses, so pass `--runtime langgraph` for approvals; the model the agent file names; secrets as for `just live` (`doppler run -- just run ...`). An agent naming a tool no `--tools` module provides exits 1 before any model call. Resuming a paused run from the shell is not built yet (#147).
+
+```bash
+cd examples/counter
+just run lead "How many words in 'the quick brown fox'?" --tools examples.counter.demo --model anthropic-vertex:claude-sonnet-4-6
+cd gated && just run announcer "Count the words in 'the quick brown fox' and announce the count." \
+    --tools examples.counter.demo --runtime langgraph --json --model anthropic-vertex:claude-sonnet-4-6   # exits 2, paused
+```
+
 Secrets: Doppler (`doppler.yaml`; run commands with `doppler run --`). Models: local Ollama first.
 
 Dev setup: Python 3.14, [uv](https://docs.astral.sh/uv/) and [just](https://just.systems). `just setup` installs the locked environment; `just check` runs what CI runs (lint, format check, type check, fast and crash suites); `just` lists every recipe.

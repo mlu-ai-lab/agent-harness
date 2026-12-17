@@ -76,6 +76,9 @@ class Paused(BaseModel):
     run_id: str
     segment: int
     requests: list[ApprovalRequest]
+    # What the run has spent up to the pause, counted again from its saved
+    # results on every execution and never saved (K11, ADR 0065).
+    usage: Usage = Field(default_factory=Usage)
 
 
 type RunStatus = Finished | Paused

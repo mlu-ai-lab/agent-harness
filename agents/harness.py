@@ -97,7 +97,7 @@ from ports.replay import (
 )
 from runtimes.wiring import Backend
 
-type AgentSource = Path | str | Brain | Agent
+type AgentSource = Path | str | AgentFile | Brain | Agent
 
 
 def delegate_tool(agent: str) -> str:
