@@ -441,8 +441,10 @@ class Harness:
         harness's sources, with stores in a temporary directory: it writes nothing
         to `home`, is not recorded, and your observers don't see it. It acts for
         the run's recorded context, and each of its questions settles as the
-        run's did (ADR 0080). Of the extensions you passed by agent name, only
-        the pure hooks run (ADR 0044).
+        run's did (ADR 0080). A run that continued its thread starts from the
+        state it recorded continuing, through the current brain's
+        `continue_thread` (ADR 0095). Of the extensions you passed by agent
+        name, only the pure hooks run (ADR 0044).
         """
         started = self._recordings.started(run_id)
         if started is None:
@@ -484,7 +486,7 @@ class Harness:
                     run_id=run_id,
                 )
             host = replica._host(
-                partial(_ReplayHost, desk=desk),
+                partial(_ReplayHost, desk=desk, previous=started.previous),
                 model=model,
                 tools=tools,
                 human=None,  # the desk settles every ask
@@ -770,14 +772,27 @@ def _mcp_yaml(path: Path) -> list[MCPServer]:
 
 
 class _ReplayHost(PlainHost):
-    """A replay's host: every ask settles from the recording (ADR 0080)."""
+    """A replay's host: every ask settles from the recording (ADR 0080), and
+    the run continues the state it recorded continuing, if any (ADR 0095)."""
 
-    def __init__(self, registry: Registry, *, desk: ApprovalDesk, **options: Any):
-        self.desk = desk
+    def __init__(
+        self,
+        registry: Registry,
+        *,
+        desk: ApprovalDesk,
+        previous: dict[str, JsonValue] | None,
+        **options: Any,
+    ):
+        self.desk, self.previous = desk, previous
         super().__init__(registry, **options)
 
     def _desk(self, agent: Agent) -> ApprovalDesk:
         return self.desk
+
+    def _previous(
+        self, thread_id: str, agent: str, context: RunContext
+    ) -> dict[str, JsonValue] | None:
+        return self.previous
 
 
 def _close_pool(pool: Pool | None) -> None:
