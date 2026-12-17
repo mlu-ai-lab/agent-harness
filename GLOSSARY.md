@@ -462,6 +462,71 @@ The secret, resolved for the handle `tenant:<id>`, that encrypts that tenant's M
 **Idempotency key (start)**:
 A key a client sends with "start a run"; a repeat with the same key starts nothing and returns the first run. Not the ledger's idempotency key.
 
+## Data agent and evals (M3)
+
+**Spend limit**:
+The most a user or a tenant may spend on model calls in one UTC day or month, across all their runs (F8, ADR 0113). Reaching it pauses the run at its next model call with a question; it never fails the run by itself.
+_Avoid_: cost cap (that is per run), budget (that is the run context's per-run cap)
+
+**Spend window**:
+One counter a spend limit reads: a scope (user or tenant), its id and a period (this UTC day or month). Each model call's cost is added to every window it falls in, once.
+
+**Allowance**:
+Extra spend a person allowed in a window by answering a spend question "allow". Recorded once per question; the next pause comes when it is spent.
+
+**Hard ceiling**:
+The spend a window never passes, whatever was allowed: by default twice its limit. Reaching it stops the run with no question.
+_Avoid_: ceiling (that is the most one model request can cost)
+
+**Synthetic news site**:
+The fictional news site whose daily traffic, clicks, sections, devices, regions and marketing sources `scripts/news_data.py` generates from a seed, for evals and examples (ADR 0111). No company data.
+
+**Planted cause**:
+The one known reason for a drop a synthetic dataset was generated with: its kind, the slice it hit, its start date and size. An eval case's right answer.
+
+**GA4 sample slice**:
+A small, frozen slice of Google's public GA4 sample (the obfuscated merchandise-store dataset): the data agent's real-data demo.
+
+**Data block**:
+The feature that gives an agent the read tools `sql` and `search_metrics` over a folder of data files and metric definitions (agent-file key `data:`, A4).
+
+**Query id**:
+A short hash of a `sql` query's normalised text and its data files' content. The same query on the same data has the same id, so a replay cites the same thing.
+
+**Metric definition**:
+One metric in the dbt Semantic Layer (MetricFlow) YAML format: its measures, the table they read and how they combine. `search_metrics` returns it with an id (`metric:<name>`) the agent can cite.
+
+**Citation**:
+Where a number in an answer came from: `[q:<query_id>]` after the number, for the query's id, the tables it read and when it ran; or `[metric:<name>]` for a definition (F10, ADR 0115).
+_Avoid_: source (too loose), provider citation (a model's own citation part, P6)
+
+**Citation check**:
+The pure check run on a data agent's final answer: every number must be cited and held by its query's result at the precision shown. Problems go back to the agent; two failed tries fail the run.
+
+**Run record**:
+One run's input, answer, citations, every effect with its result, the side effects the ledger committed, the version stamps and usage, redacted (E1). A public contract with a pinned JSON Schema; what scorers and record sinks read.
+
+**Record sink**:
+Something that receives each finished run's record and only watches, such as the Braintrust exporter. A failing sink changes nothing.
+
+**Eval case**:
+A task, its expected outcome and labels, its tags and its frozen environment, kept as YAML in `evals/<agent>/cases/`.
+
+**Frozen environment**:
+What an eval case runs against, the same in every trial: a generator seed and planted cause (checked against a checksum), or a recorded run's tool results, plus pinned skills and memory.
+
+**Held-out case**:
+An eval case never used while tuning; about a quarter of an agent's cases, run nightly only.
+
+**Trial**:
+One isolated run of one eval case: a fresh thread, stores and data, side-effect tools swapped for fakes. pass@k and pass^k count trials.
+
+**Scorer**:
+A grader that reads a run record and the case's expected outcome and returns a score (0–1, pass, reason, grader and judge versions). Code graders, the citation grader and the rubric judge are scorers; Pydantic Evals runs them as its evaluators.
+
+**Cache bust**:
+A collapse in a call's prompt-cache reads that its provider's retention window or compaction doesn't explain: the cached prefix changed. Logged and reported to observers; it never changes a run (P8).
+
 ## Process
 
 **Spec PR**:
