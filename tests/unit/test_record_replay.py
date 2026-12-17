@@ -13,7 +13,7 @@ from contract.recording import (
     tool_request_hash,
 )
 from contract.sqlite import SQLiteRecordingStore
-from kernel.approval import review
+from kernel.context import CredentialsHandle, RunContext
 from kernel.effects import (
     ApprovalRequest,
     AskHuman,
@@ -33,7 +33,7 @@ from kernel.ports import ModelRequest, ToolContext
 from ports.replay import (
     Diverged,
     MeteredModel,
-    RecordedHuman,
+    RecordedDesk,
     Recorder,
     ReplayModel,
     ReplayTools,
@@ -223,14 +223,17 @@ def test_the_recorder_skips_sub_agents_and_keeps_how_each_ask_settled(tmp_path):
     )
     settle(recorder, again, answered)
     assert store.run("r") == []
-    assert [(d.path, d.approval_id, d.decision) for d in store.decisions("r")] == [
-        (("tool:1.0",), "tool:1.0/ask:0", None),
-        (("tool:1.0",), "tool:1.0/ask:1", decision),
+    assert [
+        (d.path, d.approval_id, d.decision, d.stale) for d in store.decisions("r")
+    ] == [
+        (("tool:1.0",), "tool:1.0/ask:0", None, "Stale: expired"),
+        (("tool:1.0",), "tool:1.0/ask:1", decision, None),
     ]
 
 
-async def test_recorded_human_settles_each_ask_as_the_recorded_run_did(tmp_path):
-    """A stale ask goes stale again, so the kernel asks again under the next id."""
+def test_the_recorded_desk_settles_each_ask_as_the_recorded_run_did(tmp_path):
+    """A stale ask goes stale again with the same error, so the kernel asks a
+    gated call again under the next id and a brain sees what it saw (#105)."""
     store = SQLiteRecordingStore(tmp_path / "h.sqlite")
     recorder = Recorder(store)
     stale, again = question(0), question(1)
@@ -243,13 +246,12 @@ async def test_recorded_human_settles_each_ask_as_the_recorded_run_did(tmp_path)
         effect_id=again.effect_id, value=decision.model_dump(mode="json")
     )
     settle(recorder, again, answered)
-    human = RecordedHuman(store.decisions("r"))
-    first = await human.ask([stale.request])
-    assert review(stale.request, first[stale.request.approval_id]) == "stale"
-    assert await human.ask([again.request]) == {again.request.approval_id: decision}
-    for unknown in (question(2).request, question(1, args_hash="b").request):
+    desk = RecordedDesk(store.decisions("r"))
+    assert desk.settle(stale, None, now=0) == expired
+    assert desk.settle(again, None, now=0) == answered
+    for unknown in (question(2), question(1, args_hash="b")):
         with pytest.raises(Diverged) as diverged:
-            await human.ask([unknown])
+            desk.settle(unknown, None, now=0)
         assert diverged.value.path == ("tool:1.0",)
 
 
@@ -264,6 +266,29 @@ def test_the_recorder_keeps_each_runs_input_from_its_host(tmp_path):
     assert store.started("r1") == RecordedRun(
         thread_id="t", run_id="r1", agent="lead", task="Why?", max_cost_usd=0.5
     )
+
+
+def test_the_recorder_keeps_who_a_run_acted_for_and_its_own_cap(tmp_path):
+    """The whole run context, handle and budget included (#109); the replay
+    applies the tighter of the cap and the budget again, as the run did."""
+    store = SQLiteRecordingStore(tmp_path / "h.sqlite")
+    context = RunContext(
+        user_id="u42",
+        tenant_id="acme",
+        budget_usd=0.2,
+        credentials=CredentialsHandle(ref="user:42"),
+    )
+    run = RunInfo(thread_id="t", run_id="r1", agent="lead", context=context)
+    Recorder(store).run_input(run, "Why?", 0.5)
+    assert store.started("r1") == RecordedRun(
+        thread_id="t",
+        run_id="r1",
+        agent="lead",
+        task="Why?",
+        max_cost_usd=0.5,
+        context=context,
+    )
+    assert store.started("r1").context == context
 
 
 # The replay ports -------------------------------------------------------------

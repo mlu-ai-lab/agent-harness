@@ -1,6 +1,7 @@
 """Ticket #48 (E2): Harness records every run and replays it without calling out."""
 
 import asyncio
+import json
 import sqlite3
 
 import pytest
@@ -11,12 +12,23 @@ from contract.ledger import LedgerExtension
 from contract.sqlite import SQLiteLedgerStore, SQLiteRecordingStore
 from features.skills import SkillSource
 from kernel.agent import make_agent
-from kernel.effects import CallLLM, CallTool, ModelFailure, RunAgent, ToolCall
+from kernel.approval import args_hash
+from kernel.effects import (
+    ApprovalRequest,
+    AskHuman,
+    CallLLM,
+    CallTool,
+    ModelFailure,
+    RunAgent,
+    ToolCall,
+)
+from kernel.ids import RunScope
 from kernel.pipeline import Allow, Block, Stage
 from kernel.ports import Finished, Paused
 from ports.jsonschema import JsonSchemaValidator
 from ports.recording_observer import RecordingObserver
 from ports.replay import Recorder, ReplayReport
+from runtimes import plain
 from runtimes.plain import PlainHost
 from tests.support import (
     AutoHuman,
@@ -438,6 +450,72 @@ async def test_a_question_asked_again_after_a_stale_answer_replays_per_ask(tmp_p
     report = await replayer(tmp_path, agents).replay(done.run_id)
     assert report == ReplayReport(
         result=done.result, first_divergence=None, live_calls=0
+    )
+
+
+# Questions a brain asks itself (#105) ---------------------------------------------
+
+
+class Clock:
+    """Stands in for `runtimes.plain`'s time module, so a test moves the clock."""
+
+    def __init__(self):
+        self.now = 1_000_000.0
+
+    def time(self):
+        return self.now
+
+
+class LateHuman(AutoHuman):
+    """Answers each question a day after it was asked, when it has expired."""
+
+    def __init__(self, clock):
+        super().__init__()
+        self.clock = clock
+
+    async def ask(self, requests):
+        self.clock.now += 86_400
+        return await super().ask(requests)
+
+
+def questioner():
+    """Asks the human which region to report, then tells the model how it went."""
+    args = {"question": "Which region?"}
+    request = ApprovalRequest(
+        approval_id="ask:0.0",
+        scope=RunScope(thread_id="", run_id="", path=()),  # the kernel's to set
+        target_call_id="q0",
+        tool="region",
+        args=args,
+        args_hash=args_hash("region", args),
+    )
+
+    def tell(state):
+        return [CallLLM(effect_id="llm:1", messages=[json.dumps(state.results[-1])])]
+
+    return ScriptBrain(
+        [[AskHuman(effect_id="ask:0.0", request=request)], tell], name="lead"
+    )
+
+
+async def test_a_question_a_brain_asked_that_expired_replays_as_expired(
+    tmp_path, monkeypatch
+):
+    """The brain saw "the approval request expired", and so does its replay."""
+    clock = Clock()
+    monkeypatch.setattr(plain, "time", clock)
+    options = {"home": tmp_path / ".harness"}
+    model = ScriptedModel({("llm:1",): response("Asked too late.")})
+    recorded = await Harness(
+        [questioner()], model=model, human=LateHuman(clock), **options
+    ).run("lead", TASK)
+    assert isinstance(recorded, Finished)
+    assert "the approval request expired" in str(model.requests[-1].messages)
+    report = await Harness([questioner()], model=RaisingModel(), **options).replay(
+        recorded.run_id
+    )
+    assert report == ReplayReport(
+        result=recorded.result, first_divergence=None, live_calls=0
     )
 
 

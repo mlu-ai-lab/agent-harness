@@ -165,8 +165,6 @@ class _PlainRuntime(AgentRuntime):
         isn't a typed Decision) is asked again in the next round, as a pausing
         host would ask it in its next pause.
         """
-        if self.human is None:
-            raise FailClosed("PlainHost requires a HumanPort for AskHuman")
         watch = {}
         for effect in effects:
             watch[effect.effect_id] = EffectContext.at(*self._begin(effect.effect_id))
@@ -194,6 +192,8 @@ class _PlainRuntime(AgentRuntime):
             if asked and len(waiting) == len(open_):
                 ids = [effect.request.approval_id for effect in waiting]
                 raise FailClosed(f"HumanPort left approvals unanswered: {ids}")
+            if self.human is None:
+                raise FailClosed("PlainHost requires a HumanPort for AskHuman")
             for effect in waiting:
                 request = effect.request
                 self.observers.human_requested(watch[effect.effect_id], request)

@@ -5,17 +5,19 @@ the pinned server, and what the kernel and the Harness do with pinned MCP specs.
 """
 
 import base64
+import json
 
 import pytest
 
 from agents.harness import Harness
 from agents.toolloop import ToolLoopBrain
+from agents.tools import tool
 from contract.ledger import LedgerExtension
 from contract.permissions import PermissionsExtension
 from contract.sqlite import SQLiteLedgerStore
 from kernel.agent import FailClosed, build_registry, make_agent
 from kernel.brain import Pins
-from kernel.context import CredentialsHandle, RunContext
+from kernel.context import CredentialMissing, CredentialsHandle, RunContext
 from kernel.effects import CallTool, ToolCall, ToolSpec
 from kernel.ids import RunScope
 from kernel.pipeline import Allow, Block, CheckContext
@@ -183,6 +185,53 @@ def test_from_dir_reads_mcp_yaml_and_a_given_server_replaces_its_entry(
         folder, model=ScriptedModel({}), home=tmp_path / "home2", mcp=[given]
     )
     assert h.explain()["mcp"]["fake"]["tools"]["pay"]["risk"] == "write"
+
+
+def test_an_inspection_context_lists_credentialed_servers_at_build(
+    tmp_path, fake_mcp_server
+):
+    """An author's inspection context lists a credentialed server at build (#116):
+    its annotations reach explain() and a name clash fails the build, through the
+    same resolver as runs, and no secret is kept."""
+    hint = {"readOnlyHint": True}
+    fake_mcp_server.set_tools([mcp_tool("lookup", annotations=hint), mcp_tool("pay")])
+    credentials = FakeCredentials()
+    server = fake_mcp_server.stdio(
+        credentials={"X-Token": "token"},
+        tools={"pay": MCPToolConfig(risk="irreversible")},
+    )
+    brain = ToolLoopBrain("lead", "p", [], mcp=["fake"])
+    options = {"model": ScriptedModel({}), "mcp": [server], "credentials": credentials}
+    plain = Harness([brain], home=tmp_path / "plain", **options)
+    assert plain.explain()["mcp"]["fake"]["tools"].keys() == {"pay"}  # config only
+    assert credentials.lookups == []
+    author = RunContext(credentials=CredentialsHandle(ref="author"))
+    h = Harness([brain], home=tmp_path / "home", inspection=author, **options)
+    shown = h.explain()["mcp"]["fake"]["tools"]
+    assert shown["lookup"]["annotations"] == hint
+    assert shown["pay"]["risk"] == "irreversible"
+    assert credentials.lookups == [("author", "token")]
+    secret = credentials.sentinel("token", "author")
+    assert secret not in json.dumps(h.explain())
+    files = [p for p in (tmp_path / "home").rglob("*") if p.is_file()]
+    assert not [p for p in files if secret.encode() in p.read_bytes()]
+
+    @tool
+    def lookup(value: str) -> str:
+        """Look a value up."""
+        return value
+
+    with pytest.raises(FailClosed, match="'lookup'"):
+        Harness(
+            [brain],
+            tools=[lookup],
+            home=tmp_path / "clash",
+            inspection=author,
+            **options,
+        )
+    missing = {**options, "credentials": FakeCredentials(missing={"token"})}
+    with pytest.raises(CredentialMissing, match=r"'token'.*'author'"):
+        Harness([brain], home=tmp_path / "missing", inspection=author, **missing)
 
 
 def test_mcp_yaml_must_map_names_to_servers(tmp_path):

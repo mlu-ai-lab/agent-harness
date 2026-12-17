@@ -57,6 +57,7 @@ _CREATED_BY_ANOTHER = (
     errors.UniqueViolation,
     errors.DuplicateTable,
     errors.DuplicateObject,
+    errors.DuplicateColumn,
 )
 
 
@@ -73,18 +74,21 @@ class _Store:
     existing schema is refused."""
 
     SCHEMA: tuple[LiteralString, ...] = ()
+    # Columns added to a `SCHEMA` table after it first shipped: (table, column).
+    ADDED: tuple[tuple[LiteralString, LiteralString], ...] = ()
 
     def __init__(self, url: str):
         self.url = url
         with self._db() as db:
             _schema(db)
             for statement in (_FENCES, *self.SCHEMA):
-                try:
-                    db.execute(statement)
-                except _CREATED_BY_ANOTHER:
-                    # Two first opens race in the catalogue; the loser's IF NOT
-                    # EXISTS sees the winner's table once it has committed.
-                    db.execute(statement)
+                _create(db, statement)
+            for table, column in self.ADDED:
+                # Read first: an ALTER takes the table's lock even to add nothing.
+                if not _has_column(db, table, column.split()[0]):
+                    _create(
+                        db, f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"
+                    )
 
     def _db(self) -> psycopg.Connection:
         return psycopg.connect(self.url, autocommit=True)
@@ -93,6 +97,25 @@ class _Store:
     def _fenced(self) -> Generator[psycopg.Connection]:
         with self._db() as db, fenced_transaction(db):
             yield db
+
+
+def _create(db: psycopg.Connection, statement: LiteralString) -> None:
+    try:
+        db.execute(statement)
+    except _CREATED_BY_ANOTHER:
+        # Two first opens race in the catalogue; the loser's IF NOT EXISTS sees
+        # the winner's table or column once it has committed.
+        db.execute(statement)
+
+
+def _has_column(db: psycopg.Connection, table: str, column: str) -> bool:
+    """Whether `table` in the URL's schema has `column`."""
+    row = db.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema ="
+        " current_schema() AND table_name = %s AND column_name = %s",
+        (table, column),
+    ).fetchone()
+    return row is not None
 
 
 @contextmanager
@@ -355,6 +378,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         " PRIMARY KEY (thread_id, run_id, path, approval_id))",
         "CREATE INDEX IF NOT EXISTS recorded_asks_run ON recorded_asks (run_id, seq)",
     )
+    ADDED = (("recorded_runs", "context TEXT"), ("recorded_asks", "stale TEXT"))
 
     def put(self, recording: Recording) -> None:
         scope = RunScope(
@@ -387,16 +411,24 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
     def begin(self, run: RecordedRun) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO recorded_runs VALUES (%s, %s, %s, %s, %s)"
-                " ON CONFLICT DO NOTHING",
-                (run.run_id, run.thread_id, run.agent, run.task, run.max_cost_usd),
+                "INSERT INTO recorded_runs"
+                " (run_id, thread_id, agent, task, max_cost_usd, context)"
+                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                (
+                    run.run_id,
+                    run.thread_id,
+                    run.agent,
+                    run.task,
+                    run.max_cost_usd,
+                    run.context.model_dump_json(),
+                ),
             )
 
     def started(self, run_id: str) -> RecordedRun | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT thread_id, agent, task, max_cost_usd FROM recorded_runs"
-                " WHERE run_id=%s",
+                "SELECT thread_id, agent, task, max_cost_usd, context"
+                " FROM recorded_runs WHERE run_id=%s",
                 (run_id,),
             ).fetchone()
         return None if row is None else recorded_run(run_id, row)
@@ -409,13 +441,14 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT INTO recorded_asks"
-                " (thread_id, run_id, path, approval_id, args_hash, decision)"
-                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                " (thread_id, run_id, path, approval_id, args_hash, decision, stale)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
                 (
                     *scope_key(scope),
                     decided.approval_id,
                     decided.args_hash,
                     None if decision is None else decision.model_dump_json(),
+                    decided.stale,
                 ),
             )
 
@@ -423,7 +456,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         """In the order they were recorded."""
         with self._db() as db:
             rows = db.execute(
-                "SELECT thread_id, path, approval_id, args_hash, decision"
+                "SELECT thread_id, path, approval_id, args_hash, decision, stale"
                 " FROM recorded_asks WHERE run_id=%s ORDER BY seq",
                 (run_id,),
             ).fetchall()

@@ -9,6 +9,7 @@ from contract.rows import (
     scope_key,
     stamp_path,
 )
+from kernel.context import RunContext
 from kernel.ids import RunScope
 
 SCOPE = RunScope(thread_id="t", run_id="r", path=("agent:0.1", "llm:é"))
@@ -37,7 +38,11 @@ def test_rows_decode_to_their_records():
         "request_hash": "h",
         "result": {"x": 1},
     }
-    assert recorded_run("r", ("t", "lead", "task", None)).max_cost_usd is None
-    assert (
-        recorded_decision("r", ("t", '["tool:0.0"]', "a1", "h", None)).decision is None
+    run = recorded_run("r", ("t", "lead", "task", None, None))  # no context kept
+    assert (run.max_cost_usd, run.context) == (None, RunContext())
+    context = '{"user_id": "u42"}'
+    assert recorded_run("r", ("t", "lead", "task", 1.0, context)).context == (
+        RunContext(user_id="u42")
     )
+    stale = recorded_decision("r", ("t", '["tool:0.0"]', "a1", "h", None, "Stale: x"))
+    assert (stale.decision, stale.stale) == (None, "Stale: x")

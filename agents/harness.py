@@ -27,9 +27,10 @@ from `harness.registry` yourself, is the escape hatch.
 import asyncio
 import contextlib
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
@@ -40,7 +41,7 @@ from pydantic import JsonValue
 from agents.agentfile import AgentFile, load_agent_file, resolve
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
-from contract.approvals import ApprovalsExtension
+from contract.approvals import ApprovalDesk, ApprovalsExtension
 from contract.ledger import LedgerExtension
 from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
@@ -86,7 +87,7 @@ from ports.replay import (
     MeteredHuman,
     MeteredModel,
     MeteredTools,
-    RecordedHuman,
+    RecordedDesk,
     RecordedPins,
     Recorder,
     ReplayModel,
@@ -95,6 +96,7 @@ from ports.replay import (
     divergences,
     live_calls,
 )
+from runtimes.plain import PlainHost
 from runtimes.wiring import Backend
 
 type AgentSource = Path | str | AgentFile | Brain | Agent
@@ -129,13 +131,16 @@ class Harness:
         database: str | None = None,
         credentials: CredentialResolver = EnvCredentials(),  # noqa: B008
         mcp: Sequence[MCPServer] = (),
+        inspection: RunContext | None = None,
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
         your own extensions per agent the layer builds, by name. `database`:
         None for <home>/harness.sqlite, or a "postgresql://" URL for every store
         and the checkpointer. `credentials` resolves a run's secrets (K6); `mcp`
-        lists the MCP servers agents name (P3).
+        lists the MCP servers agents name (P3). `inspection`: a run context whose
+        credentials the build may use to list the servers that need them, for
+        explain() and the name checks; it is not kept (ADR 0080).
         """
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
@@ -224,7 +229,7 @@ class Harness:
         for agent in self.registry.agents.values():
             _check_bindings(agent.brain, self.tool_port)
 
-        self._mcp_details = self._inspect_mcp()
+        self._mcp_details = self._inspect_mcp(inspection)
         self._check_mcp_names()
         self.outbox = Outbox(outbox)
         # Every run is recorded (E2). The live ports are metered so a replay can
@@ -240,7 +245,7 @@ class Harness:
 
     def _host(
         self,
-        runtime: str,
+        runtime: str | Callable[..., Host],
         *,
         model: ModelPort,
         tools: ToolPort,
@@ -248,11 +253,17 @@ class Harness:
         observers: Sequence[Observer],
         pinner: Pinner | None = None,
     ) -> Host:
-        """The host for `runtime` over this harness's registry and stores."""
-        if runtime == "plain":
-            from runtimes.plain import PlainHost as host_class
+        """The host for `runtime`, a name or a host class, over this harness's
+        registry and stores."""
+        host_class: Callable[..., Host]
+        if not isinstance(runtime, str):
+            host_class = runtime
+        elif runtime == "plain":
+            host_class = PlainHost
         elif runtime == "langgraph":
-            from runtimes.langgraph import LangGraphHost as host_class
+            from runtimes.langgraph import LangGraphHost
+
+            host_class = LangGraphHost
         else:
             raise ValueError(f"Unknown runtime {runtime!r}: plain or langgraph")
         library = self._library
@@ -348,9 +359,10 @@ class Harness:
 
         The replay runs on a PlainHost of its own, over agents rebuilt from this
         harness's sources, with stores in a temporary directory: it writes nothing
-        to `home`, is not recorded, and your observers don't see it. Recorded
-        decisions answer its questions (ADR 0039). Of the extensions you passed
-        by agent name, only the pure hooks run (ADR 0044).
+        to `home`, is not recorded, and your observers don't see it. It acts for
+        the run's recorded context, and each of its questions settles as the
+        run's did (ADR 0080). Of the extensions you passed by agent name, only
+        the pure hooks run (ADR 0044).
         """
         started = self._recordings.started(run_id)
         if started is None:
@@ -366,7 +378,7 @@ class Harness:
         }
         model = ReplayModel(self._recordings, run_id)
         tools = ReplayTools(self._recordings, run_id)
-        human = RecordedHuman(self._recordings.decisions(run_id))
+        desk = RecordedDesk(self._recordings.decisions(run_id))
         with (
             tempfile.TemporaryDirectory(prefix="harness-replay-") as scratch,
             live_calls() as counted,
@@ -392,10 +404,10 @@ class Harness:
                     run_id=run_id,
                 )
             host = replica._host(
-                "plain",
+                partial(_ReplayHost, desk=desk),
                 model=model,
                 tools=tools,
-                human=human,
+                human=None,  # the desk settles every ask
                 observers=(),
                 pinner=pinner,
             )
@@ -406,6 +418,7 @@ class Harness:
                     started.agent,
                     started.task,
                     max_cost_usd=started.max_cost_usd,
+                    context=started.context,
                 )
             diverged = first_divergence()
             if diverged is not None:
@@ -467,8 +480,9 @@ class Harness:
         )
         return required_capabilities((), names) | ({"approvals"} if approval else set())
 
-    def _inspect_mcp(self) -> dict[str, Any]:
-        """Read public catalogues for build-time checks and explain()."""
+    def _inspect_mcp(self, inspection: RunContext | None) -> dict[str, Any]:
+        """Read the catalogues for build-time checks and explain(): the public
+        ones, and with an inspection context those that need credentials too."""
         names = dict.fromkeys(
             name
             for agent in self.registry.agents.values()
@@ -481,11 +495,13 @@ class Harness:
             async def describe(name: str) -> tuple[str, dict]:
                 server = self._mcp.servers[name]
                 tools = {}
-                # Build has no run context. A private catalogue is fetched only
-                # by the pin step, with the credentials of the run it belongs to.
-                if not server.credentials:
+                # Without an inspection context a private catalogue is fetched
+                # only by the pin step, with the credentials of its run.
+                if inspection is not None or not server.credentials:
                     try:
-                        listing = await self._mcp.describe(name, RunContext())
+                        listing = await self._mcp.describe(
+                            name, inspection or RunContext()
+                        )
                     except ToolFailure as failure:
                         if failure.kind != "retryable":
                             raise
@@ -597,8 +613,19 @@ def _mcp_yaml(path: Path) -> list[MCPServer]:
     return servers
 
 
+class _ReplayHost(PlainHost):
+    """A replay's host: every ask settles from the recording (ADR 0080)."""
+
+    def __init__(self, registry: Registry, *, desk: ApprovalDesk, **options: Any):
+        self.desk = desk
+        super().__init__(registry, **options)
+
+    def _desk(self, agent: Agent) -> ApprovalDesk:
+        return self.desk
+
+
 class _ReplayHarness(Harness):
-    def _inspect_mcp(self) -> dict[str, Any]:
+    def _inspect_mcp(self, inspection: RunContext | None) -> dict[str, Any]:
         return {}  # replay uses only the recorded catalogues
 
 

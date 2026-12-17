@@ -66,12 +66,20 @@ class _Store:
     """
 
     SCHEMA: tuple[str, ...] = ()
+    # Columns added to a `SCHEMA` table after it first shipped: (table, column).
+    ADDED: tuple[tuple[str, str], ...] = ()
 
     def __init__(self, path: Path):
         self.path = path
         with self._db() as db:
             for statement in (FENCES, *self.SCHEMA):
                 db.execute(statement)
+            for table, column in self.ADDED:
+                try:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+                except sqlite3.OperationalError as error:
+                    if "duplicate column" not in str(error):
+                        raise
 
     @contextmanager
     def _db(self) -> Generator[sqlite3.Connection]:
@@ -323,6 +331,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         " args_hash TEXT NOT NULL, decision TEXT,"
         " PRIMARY KEY (thread_id, run_id, path, approval_id))",
     )
+    ADDED = (("recorded_runs", "context TEXT"), ("recorded_asks", "stale TEXT"))
 
     def put(self, recording: Recording) -> None:
         scope = RunScope(
@@ -354,15 +363,23 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
     def begin(self, run: RecordedRun) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT OR IGNORE INTO recorded_runs VALUES (?, ?, ?, ?, ?)",
-                (run.run_id, run.thread_id, run.agent, run.task, run.max_cost_usd),
+                "INSERT OR IGNORE INTO recorded_runs (run_id, thread_id, agent, task,"
+                " max_cost_usd, context) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    run.run_id,
+                    run.thread_id,
+                    run.agent,
+                    run.task,
+                    run.max_cost_usd,
+                    run.context.model_dump_json(),
+                ),
             )
 
     def started(self, run_id: str) -> RecordedRun | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT thread_id, agent, task, max_cost_usd FROM recorded_runs"
-                " WHERE run_id=?",
+                "SELECT thread_id, agent, task, max_cost_usd, context"
+                " FROM recorded_runs WHERE run_id=?",
                 (run_id,),
             ).fetchone()
         return None if row is None else recorded_run(run_id, row)
@@ -374,12 +391,15 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         decision = decided.decision
         with self._fenced() as db:
             db.execute(
-                "INSERT OR IGNORE INTO recorded_asks VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO recorded_asks (thread_id, run_id, path,"
+                " approval_id, args_hash, decision, stale)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     *scope_key(scope),
                     decided.approval_id,
                     decided.args_hash,
                     None if decision is None else decision.model_dump_json(),
+                    decided.stale,
                 ),
             )
 
@@ -387,7 +407,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         """In the order they were recorded."""
         with self._db() as db:
             rows = db.execute(
-                "SELECT thread_id, path, approval_id, args_hash, decision"
+                "SELECT thread_id, path, approval_id, args_hash, decision, stale"
                 " FROM recorded_asks WHERE run_id=? ORDER BY rowid",
                 (run_id,),
             ).fetchall()

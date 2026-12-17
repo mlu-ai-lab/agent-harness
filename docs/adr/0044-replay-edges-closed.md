@@ -1,6 +1,6 @@
 # 0044 · Replay: each ask as it settled, any host's runs, no port wrappers of yours
 
-Status: proposed for Mi's review in the PR closing #70, #71 and #72, 2026-12-10. Replaces three bullets of ADR 0039 (its `recorded_decisions`, `Recorder.starting` and kept-extensions bullets) and closes its known limits.
+Status: proposed for Mi's review in the PR closing #70, #71 and #72, 2026-12-10. Replaces three bullets of ADR 0039 (its `recorded_decisions`, `Recorder.starting` and kept-extensions bullets) and closes its known limits. Amended by ADR 0080: the replay serves each ask's recorded result, which closes its known limit (#105).
 
 - The `Recorder` records how each ask settled, by run scope and approval id, from the ask's `effect_finished`: a decision, or none when the ask went stale (expired, or answered for other arguments). They go in `recorded_asks`, first per key kept. Reason: a stale ask is asked again under the next approval id, so one decision per gated call replayed the answer at the first ask and changed the approval ids (#70).
 - `RecordedHuman` answers a recorded stale ask with a decision for other arguments, so the ask goes stale again and the kernel asks again under the next id. Reason: a `HumanPort` can't make a request expire, and the kernel re-asks after either kind of stale answer the same way; a gated call's stale result reaches no model.

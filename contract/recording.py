@@ -15,6 +15,7 @@ from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, JsonValue
 
+from kernel.context import RunContext
 from kernel.effects import Decision, ToolSpec
 
 
@@ -38,20 +39,27 @@ class RecordingStore(Protocol):
 
 
 class RecordedRun(BaseModel):
-    """What a run was started with: its root agent, task and cost cap."""
+    """What a run was started with: its root agent, task, cost cap and run context.
+
+    The context holds the credentials handle, never a secret (K6). A run recorded
+    before it was kept acts for `RunContext()`, with the tighter of its cap and
+    budget as `max_cost_usd` (ADR 0055), so its replay stops where it stopped.
+    """
 
     thread_id: str
     run_id: str
     agent: str
     task: str
-    max_cost_usd: float | None = None
+    max_cost_usd: float | None = None  # the run's own; the context's budget is apart
+    context: RunContext = RunContext()
 
 
 class RecordedDecision(BaseModel):
     """How one ask settled: a decision, or stale (ADR 0044).
 
     A stale ask (expired, or answered for other arguments) is asked again under
-    the next approval id, so each ask of a gated call is kept apart.
+    the next approval id, so each ask of a gated call is kept apart. A stale ask
+    recorded before its error was kept has `stale` None.
     """
 
     thread_id: str
@@ -60,6 +68,7 @@ class RecordedDecision(BaseModel):
     approval_id: str
     args_hash: str  # the request's: the arguments it asked about
     decision: Decision | None  # None: the ask went stale
+    stale: str | None = None  # a stale ask's error, as its brain saw it (ADR 0080)
 
 
 @runtime_checkable
