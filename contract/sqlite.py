@@ -48,7 +48,7 @@ from contract.runs import (
     Stamped,
     StampLog,
 )
-from contract.sandbox import SandboxLog
+from contract.sandbox import SandboxIndex, SandboxLog
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -641,17 +641,66 @@ class SQLiteAnswerStore(_Store, AnswerStore):
         return still_open(saved, open_ids)
 
 
-class SQLiteSandboxLog(SandboxLog):
-    """A run's finished contained commands, in finish order (F7)."""
+class SQLiteSandboxLog(_Store, SandboxLog, SandboxIndex):
+    """A run's finished contained commands, in finish order, and the index of
+    the sandboxes the harness created (F7, ADR 0096).
 
-    def __init__(self, path: Path):
-        self.path = path
+    `seq` numbers appends in commit order, so the order a run reads is the
+    order its commands finished; a second append for a scope changes nothing.
+    """
+
+    SCHEMA = (
+        "CREATE TABLE IF NOT EXISTS sandbox_log (seq INTEGER PRIMARY KEY"
+        " AUTOINCREMENT, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
+        " path TEXT NOT NULL, command TEXT NOT NULL, UNIQUE (thread_id, run_id, path))",
+        "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
+        " backend TEXT NOT NULL, expires_at REAL NOT NULL)",
+    )
 
     def append(self, scope: RunScope, command: JsonValue) -> None:
-        raise NotImplementedError("#160: SQLiteSandboxLog.append (F7)")
+        with self._fenced() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO sandbox_log (thread_id, run_id, path, command)"
+                " VALUES (?, ?, ?, ?)",
+                (*scope_key(scope), json_text(command)),
+            )
 
     def commands(self, thread_id: str, run_id: str) -> list[JsonValue]:
-        raise NotImplementedError("#160: SQLiteSandboxLog.commands (F7)")
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT command FROM sandbox_log WHERE thread_id = ? AND run_id = ?"
+                " ORDER BY seq",
+                (thread_id, run_id),
+            ).fetchall()
+        return [json.loads(command) for (command,) in rows]
+
+    def track(self, name: str, backend: str, expires_at: float) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "INSERT INTO sandboxes VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE"
+                " SET backend = excluded.backend, expires_at = excluded.expires_at",
+                (name, backend, expires_at),
+            )
+
+    def untrack(self, name: str) -> None:
+        with self._fenced() as db:
+            db.execute("DELETE FROM sandboxes WHERE name = ?", (name,))
+
+    def tracked(self, name: str) -> str | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT backend FROM sandboxes WHERE name = ?", (name,)
+            ).fetchone()
+        return None if row is None else row[0]
+
+    def expired(self, backend: str, now: float) -> list[str]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT name FROM sandboxes WHERE backend = ? AND expires_at <= ?"
+                " ORDER BY name",
+                (backend, now),
+            ).fetchall()
+        return [name for (name,) in rows]
 
 
 class SQLiteRunFiles(_Store, RunFiles):
