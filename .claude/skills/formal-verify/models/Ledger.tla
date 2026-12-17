@@ -12,6 +12,8 @@
 (*   runtimes/langgraph.py LangGraphHost._execution, the savers' writes    *)
 (*   contract/sqlite.py   SQLiteThreadLock, fenced_transaction             *)
 (*   ports/postgres.py    PostgresThreadLock, fenced_transaction           *)
+(*   ports/postgres.py    PostgresLeaseStore.claim/renew (S7)              *)
+(*   server/worker.py     Worker (its lease, renewed or let expire)        *)
 (*   prd.md               "Durable step" (section 3), C1, K5               *)
 (*                                                                         *)
 (* One action = one atomic thing in the code: one SQLite autocommit        *)
@@ -27,7 +29,8 @@ CONSTANTS
     Overlap,      \* TRUE: a replay is tried while an earlier execution still runs
     Fence,        \* TRUE: a step starts only under the thread's lock (LangGraphHost)
     Tokens,       \* TRUE: every write checks the writer's token in its transaction (C6)
-    LockLoss      \* TRUE: the lock can drop while its holder runs (a Postgres session)
+    LockLoss,     \* TRUE: the lock can drop while its holder runs (a Postgres session)
+    Leases        \* TRUE: the lock is a worker's lease, which expires unless renewed (S7)
 
 VARIABLES
     idempotent,   \* ToolSpec.idempotent
@@ -236,6 +239,28 @@ Release(e) ==
     /\ holder' = 0
     /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries, pending, saved, token, held>>
 
+\* A worker's lease ends while it still runs: it was killed before its
+\* release, froze, or could not renew in time (S7). The lease row keeps its
+\* token; the next claim (StepStarts: PostgresLeaseStore.claim, which takes an
+\* expired lease and bumps the thread's token in the same transaction) takes
+\* the run over with a higher one.
+Expire(e) ==
+    /\ Leases
+    /\ holder = e
+    /\ holder' = 0
+    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries, pending, saved, token, held>>
+
+\* PostgresLeaseStore.renew: UPDATE ... WHERE the row's token is the lease's
+\* and the thread's. A lease that expired with nobody taking it renews; a
+\* stale one raises StaleFence and changes nothing.
+Renew(e) ==
+    /\ Leases
+    /\ holder = 0
+    /\ pc[e] \notin {"idle"} \cup Over
+    /\ held[e] = token  \* no claim since its own
+    /\ holder' = e
+    /\ UNCHANGED <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries, pending, saved, token, held>>
+
 \* Nothing left to run.
 Settled ==
     /\ \A e \in Exec : pc[e] \in {"idle"} \cup Over
@@ -245,6 +270,7 @@ Next ==
     \/ \E e \in Exec :
          StepStarts(e) \/ Get(e) \/ Start(e) \/ Send(e) \/ Finish(e)
            \/ Clear(e) \/ Save(e) \/ Refuse(e) \/ Crash(e) \/ Release(e)
+           \/ Expire(e) \/ Renew(e)
     \/ Settled
 
 Spec == Init /\ [][Next]_vars
@@ -276,6 +302,10 @@ SingleLiveExecution == \A d, e \in Exec : d # e => ~(Live(d) /\ Live(e))
 StaleFenceNeverWrites ==
     [][\A e \in Exec :
          (Stale(e) /\ pc[e] \in Writes /\ pc'[e] # pc[e]) => UNCHANGED <<ledger, saved>>]_vars
+
+\* The lease table names only the thread's current token (S7, ADR 0106): once
+\* taken over, a holder never holds the run again, so one worker holds it.
+LeaseIsCurrent == holder # 0 => held[holder] = token
 
 \* A done entry is never overwritten or cleared.
 DoneIsFinal == [][ledger.status = "done" => ledger' = ledger]_vars

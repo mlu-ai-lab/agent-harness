@@ -16,28 +16,35 @@ Outbox = ["FirstWins"]
 name = "ledger"
 spec = "Ledger"
 about = "crash and replay under LangGraphHost's thread lock, every write checking its token"
-constants = { MaxAttempts = 3, Executions = 3, Overlap = false, Fence = true, Tokens = true, LockLoss = false }
+constants = { MaxAttempts = 3, Executions = 3, Overlap = false, Fence = true, Tokens = true, LockLoss = false, Leases = false }
 holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "SingleLiveExecution", "StaleFenceNeverWrites"]
 
 [[check]]
 name = "ledger-overlap"
 spec = "Ledger"
 about = "a replay is tried while an earlier execution still runs (a worker presumed dead); a lock never lost refuses it with no token (SQLite's flock)"
-constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true, Tokens = false, LockLoss = false }
+constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true, Tokens = false, LockLoss = false, Leases = false }
 holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "SingleLiveExecution", "StaleFenceNeverWrites"]
 
 [[check]]
 name = "ledger-lock-lost"
 spec = "Ledger"
 about = "the same, with a lock that drops while its holder runs (a Postgres session) and a replay that takes it; the token keeps the stale holder from writing, though both run"
-constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true, Tokens = true, LockLoss = true }
+constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true, Tokens = true, LockLoss = true, Leases = false }
 holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "StaleFenceNeverWrites"]
+
+[[check]]
+name = "ledger-lease"
+spec = "Ledger"
+about = "S7's leases: a worker's lease expires while it runs (killed, frozen, cut off), another worker's claim takes the run over with the next token, and a lease nobody took renews; the token keeps the old holder from writing, though both run"
+constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true, Tokens = true, LockLoss = false, Leases = true }
+holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "StaleFenceNeverWrites", "LeaseIsCurrent"]
 
 [[check]]
 name = "ledger-unfenced"
 spec = "Ledger"
 about = "the same, with no thread lock: why LangGraphHost needs one"
-constants = { MaxAttempts = 2, Executions = 2, Overlap = true, Fence = false, Tokens = false, LockLoss = false }
+constants = { MaxAttempts = 2, Executions = 2, Overlap = true, Fence = false, Tokens = false, LockLoss = false, Leases = false }
 holds = ["TypeOK", "AtMostOnce", "DoneIsFinal"]
 breaks = ["RetryableMeansNothingSent", "BrainSeesLedger", "SingleLiveExecution"]
 finding = "Without a thread lock, two live executions of one step can tell the brain `retryable` after a send, or a result the ledger doesn't keep. LangGraphHost's thread lock (ThreadLock, with its token) closes this; see SKILL.md, Findings."
@@ -148,6 +155,27 @@ breaks = "RetryableMeansNothingSent"
 edits = [['''    /\ holder = e
     /\ LockLoss \/ pc[e] \in Over''', '''    /\ holder = e
     /\ pc[e] # "idle"''']]
+
+[[mutant]]
+name = "lease-takeover-without-token"
+code = "ports/postgres.py PostgresLeaseStore or runtimes/langgraph.py LangGraphHost._execution: a lease taken over with no fencing number checked by the writes (leases alone, ADR 0086's rejected shape)"
+check = "ledger-lease"
+breaks = "RetryableMeansNothingSent"
+edits = [['Current(e) == Tokens => ~Stale(e)', 'Current(e) == TRUE']]
+
+[[mutant]]
+name = "lease-token-not-fence-token"
+code = "ports/postgres.py PostgresLeaseStore.claim: number leases with a counter of their own instead of bumping thread_fences in the claim's transaction, so the old holder's fence still matches"
+check = "ledger-lease"
+breaks = "RetryableMeansNothingSent"
+edits = [["token' = IF Fence THEN token + 1 ELSE token", "token' = token"]]
+
+[[mutant]]
+name = "renew-ignores-token"
+code = "ports/postgres.py PostgresLeaseStore.renew: renew by thread (or worker) without matching the token, so a holder taken over holds the run again"
+check = "ledger-lease"
+breaks = "LeaseIsCurrent"
+edits = [['    /\ held[e] = token  \* no claim since its own', '    /\ TRUE']]
 
 [[mutant]]
 name = "write-skips-token"
