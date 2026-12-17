@@ -51,7 +51,15 @@ async def test_fake_sandbox_creates_attaches_and_deletes_by_name(fake_sandbox):
         await fake_sandbox.attach("run-1")
     with pytest.raises(SandboxGone):
         await again.run("echo hi")
-    assert [e["op"] for e in fake_sandbox.events()] == ["create", "delete", "delete"]
+    assert [e["op"] for e in fake_sandbox.events()] == [
+        "create",
+        "write",
+        "delete",
+        "delete",
+    ]
+    assert fake_sandbox.written() == [
+        {"op": "write", "name": "run-1", "path": "/workspace/a.txt", "data": "hello"}
+    ]
 
 
 async def test_fake_sandbox_runs_a_tiny_shell_and_logs_each_command(fake_sandbox):
@@ -77,6 +85,9 @@ async def test_fake_sandbox_runs_a_tiny_shell_and_logs_each_command(fake_sandbox
     ]
     with pytest.raises(ValueError, match="outside the sandbox"):
         await box.write("../../escape", b"x")
+    await fake_sandbox.delete("run-1")
+    assert fake_sandbox.history()[0] == ("run-1", "echo one two")
+    assert len(fake_sandbox.history()) == 8  # kept after the delete
 
 
 async def test_fake_sandbox_has_no_network_unless_created_with_it(fake_sandbox):
@@ -97,13 +108,6 @@ async def test_fake_sandbox_can_lose_a_sandbox_and_count_creates(fake_sandbox):
     assert [e["op"] for e in fake_sandbox.events()] == ["create", "create"]
     with pytest.raises(FileExistsError):
         await fake_sandbox.create("run-1")
-
-
-async def test_fake_sandbox_ages_a_sandbox(fake_sandbox):
-    await fake_sandbox.create("run-1")
-    before = fake_sandbox.settings("run-1")["created_at"]
-    fake_sandbox.age("run-1", 7200)
-    assert fake_sandbox.settings("run-1")["created_at"] == before - 7200
 
 
 KILLED = """

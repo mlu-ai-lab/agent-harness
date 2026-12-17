@@ -35,7 +35,7 @@ import importlib
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agents.prompts import Prompts, prompts_of
 from features.skills import split_frontmatter
@@ -86,6 +86,11 @@ class Guardrails(_Block):
 
     redact: bool = True
     injection: Literal["warn", "replace", "off"] = "warn"
+
+    @field_validator("injection", mode="before")
+    @classmethod
+    def _off(cls, value: object) -> object:
+        return "off" if value is False else value  # YAML reads a bare `off` as false
 
 
 class AskUser(_Block):

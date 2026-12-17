@@ -92,8 +92,10 @@ class FakeSandboxBackend:
     the way a running container does (X12).
 
     Each sandbox is `<root>/<name>/`: its files, its settings and a log of every
-    command it ran, appended as the command starts. `lose(name)` makes a sandbox
-    vanish as a reboot would (X13). Commands are a tiny shell, enough for the
+    command it ran, appended as the command starts. `<root>/events.jsonl` keeps
+    every create, delete, run and write (with the bytes written), so a test can
+    look after a sandbox is gone. `lose(name)` makes a sandbox vanish as a reboot
+    would (X13). Commands are a tiny shell, enough for the
     blocks' tests: `echo` (with `>` and `>>`), `cat`, `ls`, `env`, `true`,
     `false`, `exit N`, `sleep S`, and `curl`/`wget`, which fail without network.
     Each command calls `crash_at("sandbox:<command>")` once it is logged.
@@ -113,9 +115,11 @@ class FakeSandboxBackend:
             raise ValueError(f"bad sandbox name {name!r}")
         return self.root / name
 
-    def _event(self, op: str, name: str) -> None:
+    def _event(self, op: str, name: str, **details: str) -> None:
         with (self.root / "events.jsonl").open("a") as stream:
-            stream.write(json.dumps({"op": op, "name": name}) + "\n")
+            stream.write(json.dumps({"op": op, "name": name, **details}) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
 
     async def create(self, name: str, *, network: bool = False) -> FakeSandbox:
         folder = self._folder(name)
@@ -150,6 +154,14 @@ class FakeSandboxBackend:
         lines = path.read_text().splitlines() if path.exists() else []
         return [json.loads(line) for line in lines]
 
+    def history(self) -> list[tuple[str, str]]:
+        """Every command any sandbox ran, as (name, command), deleted ones too."""
+        return [(e["name"], e["command"]) for e in self.events() if e["op"] == "run"]
+
+    def written(self) -> list[dict]:
+        """Every file write, deleted sandboxes' too: name, path and data."""
+        return [e for e in self.events() if e["op"] == "write"]
+
     def created(self, name: str | None = None) -> int:
         return sum(
             1
@@ -162,9 +174,6 @@ class FakeSandboxBackend:
         path = self._folder(name) / "commands.log"
         return path.read_text().splitlines() if path.exists() else []
 
-    def all_commands(self) -> list[str]:
-        return [c for name in self.names() for c in self.commands(name)]
-
     def files(self, name: str) -> dict[str, bytes]:
         base = self._folder(name) / "files"
         return {
@@ -175,12 +184,6 @@ class FakeSandboxBackend:
 
     def settings(self, name: str) -> dict:
         return json.loads((self._folder(name) / "settings.json").read_text())
-
-    def age(self, name: str, seconds: float) -> None:
-        """Make `name` `seconds` older (for ttl_s)."""
-        settings = self.settings(name)
-        settings["created_at"] -= seconds
-        (self._folder(name) / "settings.json").write_text(json.dumps(settings))
 
 
 class FakeSandbox:
@@ -204,6 +207,9 @@ class FakeSandbox:
         target = self._path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
+        self.backend._event(
+            "write", self.name, path=path, data=data.decode(errors="replace")
+        )
 
     async def read(self, path: str) -> bytes:
         self._alive()
@@ -220,6 +226,7 @@ class FakeSandbox:
             stream.write(command.replace("\n", " ") + "\n")
             stream.flush()
             os.fsync(stream.fileno())
+        self.backend._event("run", self.name, command=command)
         crash_at("sandbox:" + command)
         return self._shell(command)
 
@@ -559,3 +566,36 @@ def reference_tools(name: str) -> list:
 
     module = importlib.import_module(f"examples.{name}.tools")
     return [v for v in vars(module).values() if isinstance(v, FunctionTool)]
+
+
+# ---- building a Harness from agent files ---------------------------------------
+
+
+def agent_files(root: Path, files: dict[str, str]) -> Path:
+    """`root/agents` holding `files` (agent name -> file text)."""
+    folder = Path(root) / "agents"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (folder / f"{name}.md").write_text(text)
+    return folder
+
+
+def blocks_harness(root: Path, files: dict[str, str], model, **options):
+    """A Harness on LangGraph over `files`, with its home under `root`."""
+    from agents.harness import Harness
+
+    options.setdefault("runtime", "langgraph")
+    return Harness.from_dir(
+        agent_files(root, files), model=model, home=Path(root) / "home", **options
+    )
+
+
+def seen(request) -> str:
+    """Everything a model request showed the model, as one text."""
+    from tests.support import text
+
+    return "\n".join(text(message) for message in request.messages)
+
+
+def requests_at(model, path: tuple[str, ...]) -> list:
+    return [r for r in model.requests if tuple(r.path) == path]
