@@ -17,5 +17,5 @@ Status: proposed in the PR for #125, #126, #127 and #129, 2026-12-17. Closes ADR
 
 Open edges:
 
-1. A step that kept its answer could fold it without calling the model again, even with budget left. That saves a paid call per kill, but X6 pins the re-call. (#171)
+1. A step that kept its answer could fold it without calling the model again, even with budget left. That saves a paid call per kill, but X6 pins the re-call. (#171; closed by ADR 0103)
 2. A tighter ceiling: an output bound when `max_tokens` is unset, a thinking budget billed beyond `max_tokens`, or the provider's own token count. (#172)

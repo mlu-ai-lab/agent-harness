@@ -294,7 +294,7 @@ A model call a kill cut off before its step's result was saved. The provider may
 _Avoid_: retry (the kernel never retries a model call; the step re-runs)
 
 **Call mark**:
-A durable count per capped model step, bumped just before each of its calls starts. On a re-run, every mark before this one is a lost call.
+A durable count per capped model step, bumped just before each of its calls starts. On a re-run, every mark before this one is a lost call, unless the step kept an answer before the kill: it folds that answer, with the charge kept beside it, and calls no more (ADR 0103).
 
 **Lost-call charge**:
 What a step's lost calls are charged before it calls again: each at its request's ceiling, else at the basis, or everything left when there is neither. Saved with the step's result.

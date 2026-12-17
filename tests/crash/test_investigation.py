@@ -145,7 +145,7 @@ def test_X6_events_written_before_checkpoint_are_seen_once(
     crash_runner("resume")
     _, done = crash_runner("approve")
     assert_answer(done)
-    assert exec_log.counts()["llm /agent:0.0/llm:1"] == 2
+    assert exec_log.counts()["llm /agent:0.0/llm:1"] == 1  # kept, folded uncalled
     stream_checker(done["events"], finished=2, dangling=1)
 
 

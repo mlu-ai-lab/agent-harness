@@ -252,7 +252,7 @@ def test_events_written_before_a_kill_are_seen_once_after_the_replay(tmp_path):
     done = drive(tmp_path, "langgraph", "approve")
     assert done["status"]["result"]["status"] == "done"
     counts = ExecutionLog(tmp_path / "executions.log").counts()
-    assert counts["llm /agent:1.0/llm:0"] == 2  # the step re-ran
+    assert counts["llm /agent:1.0/llm:0"] == 1  # re-ran, folded its kept answer
     events = done["events"]
     assert events[: len(before)] == before
     by = check_stream(events, finished=2, dangling=1)  # segment 0 never finished
@@ -263,9 +263,9 @@ def test_events_written_before_a_kill_are_seen_once_after_the_replay(tmp_path):
 @pytest.mark.crash
 def test_a_re_run_step_folds_and_shows_its_first_answer(tmp_path):
     # Killed after the child's model step wrote its text and its call's start;
-    # run again, the model answers with other text and another call id. The
-    # stream and the brain both keep the first answer, so the call's events
-    # all carry one id.
+    # run again, it folds the answer it kept without calling the model (whose
+    # next answer has other text and another call id). The stream and the
+    # brain both keep the first answer, so the call's events all carry one id.
     crash = "after_TOOL_CALL_START:/agent:1.0/llm:0"
     assert drive(tmp_path, "langgraph", "start", crash=crash) is None
     paused = drive(tmp_path, "langgraph", "resume")
@@ -273,7 +273,7 @@ def test_a_re_run_step_folds_and_shows_its_first_answer(tmp_path):
     assert (request["target_call_id"], request["args"]) == ("call_0", {"value": "x"})
     done = drive(tmp_path, "langgraph", "approve")
     counts = ExecutionLog(tmp_path / "executions.log").counts()
-    assert counts["llm /agent:1.0/llm:0"] == 2  # the step re-ran
+    assert counts["llm /agent:1.0/llm:0"] == 1  # re-ran, folded its kept answer
     by = check_stream(done["events"], finished=2, dangling=1)
     assert "pausing" in ids(by, "TEXT_MESSAGE_CONTENT", "delta")
     assert not [i for i in ids(by, "TOOL_CALL_START") if i.endswith("call_7")]

@@ -17,10 +17,10 @@
 (* without one, at its agent's basis, the most a saved call it knows of    *)
 (* cost; with neither, everything left (ADR 0062).                         *)
 (*                                                                         *)
-(* With a sink, a model step keeps its first answer durably before it      *)
-(* writes events about it. A step killed after keeping its answer, whose   *)
-(* lost calls then spend what it may draw on, folds that answer instead of *)
-(* stopping; with budget left it calls again and the kept answer wins.     *)
+(* With a sink, a model step charges, calls and keeps its first answer     *)
+(* durably, with that charge, before it writes events about it. A step     *)
+(* killed after keeping its answer folds that answer when it runs again:   *)
+(* it neither stops nor calls the model again (#129, #171).                *)
 (*                                                                         *)
 (* Code this model follows (see SKILL.md for the coverage record):         *)
 (*   kernel/agent.py     run_agent (the check before a batch that calls a  *)
@@ -35,12 +35,12 @@
 (*   ports/model.py      PydanticAIModel.ceiling (CallCeiling)             *)
 (*   contract/sqlite.py, ports/postgres.py  the call marks (one upsert)    *)
 (*   prd.md              K11, K4; ADR 0027, ADR 0040, ADR 0045, ADR 0062,  *)
-(*                       ADR 0078                                          *)
+(*                       ADR 0078, ADR 0103                                *)
 (*                                                                         *)
 (* One action = one atomic thing in the code: the loop's check and the     *)
 (* start of a batch (Python between awaits), a call's mark (one upsert),   *)
 (* a model call answering into the step's kept outcome (a nested task's    *)
-(* save), or a model step returning, which LangGraphHost saves before its  *)
+(* save, with the charge for the calls lost before it), or a model step returning, which LangGraphHost saves before its  *)
 (* caller sees it (ADR 0012).                                              *)
 (* Dollars are whole units here; cost_shares rounds down the same way.     *)
 (***************************************************************************)
@@ -69,8 +69,10 @@ VARIABLES
     inh,       \* the basis each child was delegated with: the root's `big` then
     stop,      \* an agent whose lost calls spent its budget: it calls no more
     kept,      \* the answer each agent's current model step kept (its cost; 0: none): durable
+    klost,     \* the charge for lost calls saved with that kept answer: durable
     ans,       \* an agent whose call answered in this process since its step began
     needless,  \* an agent stopped though its lost calls' ceiling left it budget
+    recall,    \* a step called the model again after it kept an answer
     paid,      \* what each agent's saved model results cost: the durable spend
     calls,     \* saved model calls per agent
     share,     \* each child's share, fixed when the batch starts
@@ -80,8 +82,8 @@ VARIABLES
     breach,    \* a model call started while its agent's saved spend was at its budget
     crashes
 
-vars == <<phase, inflight, sent, marks, big, inh, stop, kept, ans, needless,
-          paid, calls, share, rem, mem, billed, breach, crashes>>
+vars == <<phase, inflight, sent, marks, big, inh, stop, kept, klost, ans, needless,
+          recall, paid, calls, share, rem, mem, billed, breach, crashes>>
 
 RECURSIVE SumOver(_, _)
 SumOver(f, S) == IF S = {} THEN 0
@@ -143,8 +145,10 @@ Init ==
     /\ inh = [k \in KidIds |-> 0]
     /\ stop = [a \in Agents |-> FALSE]
     /\ kept = [a \in Agents |-> 0]
+    /\ klost = [a \in Agents |-> 0]
     /\ ans = [a \in Agents |-> FALSE]
     /\ needless = FALSE
+    /\ recall = FALSE
     /\ paid = [a \in Agents |-> 0]
     /\ calls = [a \in Agents |-> 0]
     /\ share = [k \in KidIds |-> 0]
@@ -177,8 +181,8 @@ Call(a, n) ==
     /\ Counted(a) < Budget(a)
     /\ inflight' = [inflight EXCEPT ![a] = n]
     /\ breach' = (breach \/ Spent(a) >= Budget(a))
-    /\ UNCHANGED <<phase, sent, marks, big, inh, stop, kept, ans, needless, paid, calls,
-                   share, rem, mem, billed, crashes>>
+    /\ UNCHANGED <<phase, sent, marks, big, inh, stop, kept, klost, ans, needless,
+                   recall, paid, calls, share, rem, mem, billed, crashes>>
 
 \* A call's cost: known only when it returns, and within its request's ceiling.
 Costs(a) == {c \in 1..MaxCost : Ceil = 0 \/ c <= Ceil}
@@ -194,6 +198,7 @@ Saved(a, c, lost) ==
     /\ big' = [big EXCEPT ![a] = Max(@, c)]
     /\ calls' = [calls EXCEPT ![a] = @ + 1]
     /\ kept' = [kept EXCEPT ![a] = 0]
+    /\ klost' = [klost EXCEPT ![a] = 0]
     /\ ans' = [ans EXCEPT ![a] = FALSE]
 
 \* ModelStep.run: a capped call's mark is saved (SQLiteCallMarks.mark or
@@ -203,27 +208,28 @@ Saved(a, c, lost) ==
 \* and run_agent stops the agent. Otherwise the request goes out. The upsert,
 \* the check and the send are folded into one action: a kill between them bills
 \* here a call the provider never got, which only makes `billed` larger, and a
-\* kill before the stop's save runs the step again with one more mark. A
-\* step that kept an answer before a kill folds it instead of stopping, its
-\* call no lost one (#129); with budget left it sends again (Answer).
+\* kill before the stop's save runs the step again with one more mark. The
+\* charge, the stop and the send run inside the step's kept outcome
+\* (Events.kept), so a step that kept an answer before a kill does none of
+\* them: it folds that answer (Refold, #129, #171).
 Mark(a) ==
     /\ sent[a] < inflight[a]
     /\ ~ans[a]   \* a step calls once per run; it calls again only after a kill
+    /\ kept[a] = 0
     /\ LET k == marks[a] IN
-       IF k > 0 /\ Spends(a, k) /\ kept[a] = 0
+       IF k > 0 /\ Spends(a, k)
          THEN /\ paid' = [paid EXCEPT ![a] = @ + Charge(a, k)]
               /\ mem' = [mem EXCEPT ![a] = @ + Charge(a, k)]
               /\ inflight' = [inflight EXCEPT ![a] = @ - 1]
               /\ marks' = [marks EXCEPT ![a] = 0]
               /\ stop' = [stop EXCEPT ![a] = TRUE]
               /\ needless' = (needless \/ (Ceil > 0 /\ k * Ceil < Left(a)))
-              /\ UNCHANGED <<sent, kept, ans, big, calls>>
-       ELSE IF k > 0 /\ Spends(a, k)
-         THEN /\ Saved(a, kept[a], IF k = 1 THEN 0 ELSE Charge(a, k - 1))
-              /\ UNCHANGED <<sent, stop, needless>>
+              /\ UNCHANGED <<sent, kept, klost, ans, big, calls, recall>>
          ELSE /\ marks' = [marks EXCEPT ![a] = @ + 1]
               /\ sent' = [sent EXCEPT ![a] = @ + 1]
-              /\ UNCHANGED <<paid, mem, inflight, stop, needless, kept, ans, big, calls>>
+              /\ recall' = (recall \/ kept[a] > 0)
+              /\ UNCHANGED <<paid, mem, inflight, stop, needless, kept, klost, ans,
+                             big, calls>>
     /\ UNCHANGED <<phase, inh, share, rem, billed, breach, crashes>>
 
 \* With no sink, nothing is kept: a call returns and the runtime saves the
@@ -235,32 +241,34 @@ Return(a, c) ==
     /\ Saved(a, c, (marks[a] - 1) * Each(a))
     /\ sent' = [sent EXCEPT ![a] = @ - 1]
     /\ billed' = billed + c
-    /\ UNCHANGED <<phase, inh, stop, needless, share, rem, breach, crashes>>
+    /\ UNCHANGED <<phase, inh, stop, needless, recall, share, rem, breach, crashes>>
 
 \* With a sink, the call's answer is kept (Events.kept, a nested task
-\* LangGraphHost saves) unless the step kept one on an earlier run, which
+\* LangGraphHost saves) with the charge for the calls the step lost before it
+\* (ChargedResult.lost), unless the step kept one on an earlier run, which
 \* wins; events about it follow, then the step's own save (Refold). A kill
-\* between them keeps the answer.
+\* between them keeps the answer and its charge.
 Answer(a, c) ==
     /\ sent[a] > 0
     /\ c \in Costs(a)
     /\ kept' = [kept EXCEPT ![a] = IF @ = 0 THEN c ELSE @]
+    /\ klost' = [klost EXCEPT ![a] = IF kept[a] = 0 THEN (marks[a] - 1) * Each(a) ELSE @]
     /\ ans' = [ans EXCEPT ![a] = TRUE]
     /\ sent' = [sent EXCEPT ![a] = @ - 1]
     /\ billed' = billed + c
-    /\ UNCHANGED <<phase, inflight, marks, big, inh, stop, needless, paid, calls,
-                   share, rem, mem, breach, crashes>>
+    /\ UNCHANGED <<phase, inflight, marks, big, inh, stop, needless, recall, paid,
+                   calls, share, rem, mem, breach, crashes>>
 
-\* The step saves the answer it kept, with this run's lost calls charged
-\* (ChargedResult.lost, after `kept`): an earlier run's kept call counts as
-\* lost when this run called again.
+\* The step saves the answer it kept with the charge kept beside it, whether
+\* it answered in this process or before a kill (the kept outcome returns
+\* without running again): a step that kept its answer calls no more.
 Refold(a) ==
-    /\ ans[a]
     /\ kept[a] > 0
     /\ inflight[a] > 0
     /\ sent[a] = 0
-    /\ Saved(a, kept[a], (marks[a] - 1) * Each(a))
-    /\ UNCHANGED <<phase, sent, inh, stop, needless, share, rem, billed, breach, crashes>>
+    /\ Saved(a, kept[a], klost[a])
+    /\ UNCHANGED <<phase, sent, inh, stop, needless, recall, share, rem, billed,
+                   breach, crashes>>
 
 \* The root's batch of delegations, maybe with `n` model calls of its own:
 \* _Gate.plan gives each child its share of `left(cap, spent)`; the check
@@ -278,8 +286,8 @@ Delegate(n) ==
     /\ phase' = [a \in Agents |-> IF a = Root THEN "batch" ELSE "running"]
     /\ inflight' = [inflight EXCEPT ![Root] = n]
     /\ breach' = (breach \/ (n > 0 /\ Spent(Root) >= Cap))
-    /\ UNCHANGED <<sent, marks, big, stop, kept, ans, needless, paid, calls, mem,
-                   billed, crashes>>
+    /\ UNCHANGED <<sent, marks, big, stop, kept, klost, ans, needless, recall, paid,
+                   calls, mem, billed, crashes>>
 
 \* An agent's loop ends: done, or stopped by its cap or its steps. A resumed
 \* run decides from saved results, so an agent whose model step a kill cut
@@ -290,8 +298,8 @@ End(a) ==
     /\ (marks[a] = 0 /\ kept[a] = 0) \/ stop[a] \/ Counted(a) >= Budget(a)
     /\ IF a = Root THEN phase[Root] \in {"before", "after"} ELSE phase[a] = "running"
     /\ phase' = [phase EXCEPT ![a] = "ended"]
-    /\ UNCHANGED <<inflight, sent, marks, big, inh, stop, kept, ans, needless,
-                   paid, calls, share, rem, mem, billed, breach, crashes>>
+    /\ UNCHANGED <<inflight, sent, marks, big, inh, stop, kept, klost, ans, needless,
+                   recall, paid, calls, share, rem, mem, billed, breach, crashes>>
 
 \* The batch joins once every child has ended and the root's call returned
 \* (siblings finish before the brain folds, invariant 4), run again if a kill
@@ -302,8 +310,8 @@ Join ==
     /\ (marks[Root] = 0 /\ kept[Root] = 0) \/ stop[Root]
     /\ \A k \in KidIds : phase[k] = "ended"
     /\ phase' = [phase EXCEPT ![Root] = "after"]
-    /\ UNCHANGED <<inflight, sent, marks, big, inh, stop, kept, ans, needless,
-                   paid, calls, share, rem, mem, billed, breach, crashes>>
+    /\ UNCHANGED <<inflight, sent, marks, big, inh, stop, kept, klost, ans, needless,
+                   recall, paid, calls, share, rem, mem, billed, breach, crashes>>
 
 \* A kill: calls sent are lost (the provider may have charged them, each at
 \* most LostCost), and so is everything this process held in memory. The
@@ -321,8 +329,8 @@ Crash ==
     /\ mem' = [a \in Agents |-> 0]
     /\ ans' = [a \in Agents |-> FALSE]
     /\ crashes' = crashes + 1
-    /\ UNCHANGED <<phase, marks, big, inh, stop, kept, needless, paid, calls,
-                   share, rem, breach>>
+    /\ UNCHANGED <<phase, marks, big, inh, stop, kept, klost, needless, recall,
+                   paid, calls, share, rem, breach>>
 
 Settled ==
     /\ phase[Root] = "ended"
@@ -371,6 +379,10 @@ KeptAnswerFolded == \A a \in Agents : stop[a] => kept[a] = 0
 \* basis yet, doesn't stop a run that has budget for it (#126).
 StopsOnlyWhenBoundSpent == ~needless
 
+\* A step that kept an answer folds it without calling the model again: a
+\* kill after the answer was kept costs no second call (#171).
+KeptAnswerCalledOnce == ~recall
+
 TypeOK ==
     /\ phase[Root] \in {"before", "batch", "after", "ended"}
     /\ \A k \in KidIds : phase[k] \in {"idle", "running", "ended"}
@@ -382,8 +394,10 @@ TypeOK ==
     /\ inh \in [KidIds -> 0..MaxCost]
     /\ stop \in [Agents -> BOOLEAN]
     /\ kept \in [Agents -> 0..MaxCost]
+    /\ klost \in [Agents -> Nat]
     /\ ans \in [Agents -> BOOLEAN]
     /\ needless \in BOOLEAN
+    /\ recall \in BOOLEAN
     /\ paid \in [Agents -> Nat]
     /\ calls \in [Agents -> 0..MaxCalls]
     /\ share \in [KidIds -> 0..Cap]

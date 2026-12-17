@@ -21,7 +21,7 @@
 
 "kernel/subagents.py" = "a653073b9d825bae29095f9e9baab3a749ec98c77b736864ff3973ab6b92e311"
 
-"kernel/steps.py" = "4856d118a46b507454219a3bcbe462598f0f8185533256afedba6e3cddd7ef7a"
+"kernel/steps.py" = "7c8011c96d85cdc21b6b3588b969d8b877961f0f10518253d4cd8f55fa7386d3"
 
 "kernel/effects.py" = "cb701b9b208867147a97646abd1f58917caed1b43bc12723d705ccb5d6602fc9"
 
@@ -86,14 +86,14 @@ name = "cost-cap"
 spec = "CostCap"
 about = "a root and two concurrent children sharing a cap, calls of unknown cost, batches of up to two model calls, kills at any point, lost calls charged from durable marks at the basis, answers kept before their events"
 constants = { Cap = 5, MaxCost = 2, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3, Ceil = 0 }
-holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound", "KeptAnswerFolded", "StopsOnlyWhenBoundSpent"]
+holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound", "KeptAnswerFolded", "StopsOnlyWhenBoundSpent", "KeptAnswerCalledOnce"]
 
 [[check]]
 name = "cost-cap-ceiling"
 spec = "CostCap"
 about = "the cost cap with a model port that bounds every request (ADR 0078): lost calls charged at the ceiling, which bounds what the provider billed for them"
 constants = { Cap = 5, MaxCost = 3, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3, Ceil = 3 }
-holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound", "KeptAnswerFolded", "StopsOnlyWhenBoundSpent"]
+holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound", "KeptAnswerFolded", "StopsOnlyWhenBoundSpent", "KeptAnswerCalledOnce"]
 
 # Broken variants of the real code. Each one rewrites the model the way the code
 # change would, and must make `breaks` fail on its check. `edits` are exact
@@ -332,7 +332,7 @@ name = "lost-calls-charged-after-the-call"
 code = "kernel/steps.py ModelStep.run: charge the lost calls with the answer but call the model first, so each kill still adds one call per running agent"
 check = "cost-cap"
 breaks = "BilledWithinBound"
-edits = [['IF k > 0 /\ Spends(a, k) /\ kept[a] = 0', 'IF FALSE'], ['ELSE IF k > 0 /\ Spends(a, k)', 'ELSE IF FALSE']]
+edits = [['IF k > 0 /\ Spends(a, k)', 'IF FALSE']]
 
 [[mutant]]
 name = "no-basis-charges-nothing"
@@ -364,7 +364,18 @@ edits = [['Each(a) == IF Ceil > 0 THEN Ceil ELSE Basis(a)', 'Each(a) == IF Ceil 
 
 [[mutant]]
 name = "kept-answer-charged-as-lost"
-code = "kernel/steps.py ModelStep.run: stop on a lost-call charge that spends what the step may draw on without reading the answer it kept, so a step killed after keeping its answer stops without folding the answer the stream shows (#129, the code before ADR 0078)"
+code = "kernel/steps.py ModelStep._answer: charge the lost calls, and stop on a charge that spends what the step may draw on, before reading the answer it kept, so a step killed after keeping its answer stops without folding the answer the stream shows (#129, the code before ADR 0078)"
 check = "cost-cap"
 breaks = "KeptAnswerFolded"
-edits = [['IF k > 0 /\ Spends(a, k) /\ kept[a] = 0', 'IF k > 0 /\ Spends(a, k)']]
+edits = [["""    /\\ kept[a] = 0
+    /\\ LET k""", """    /\\ (kept[a] = 0 \\/ (marks[a] > 0 /\\ Spends(a, marks[a])))
+    /\\ LET k"""]]
+
+[[mutant]]
+name = "kept-answer-called-again"
+code = "kernel/steps.py ModelStep._answer: call the model outside the kept outcome, so a step killed after keeping its answer calls again when it has budget left and throws that answer away for the kept one (#171, the code before ADR 0103)"
+check = "cost-cap"
+breaks = "KeptAnswerCalledOnce"
+edits = [["""    /\\ kept[a] = 0
+    /\\ LET k""", """    /\\ (kept[a] = 0 \\/ ~(marks[a] > 0 /\\ Spends(a, marks[a])))
+    /\\ LET k"""]]
