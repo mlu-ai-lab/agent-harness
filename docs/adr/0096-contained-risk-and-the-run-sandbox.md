@@ -42,6 +42,6 @@ Rejected: a cached handle per run (stale after a sweep), executing `run_command`
 
 Open edges:
 
-1. A TOOL-stage extension that answers a tool itself (`run_command`, as `read_skill` already does) sits above the REDACT stage's wrappers, so F5's large outputs and F6's redaction don't see its results until #163 or #165 places them.
-2. The reference agents can switch to the sandbox only with #161: the coding project and the recommender's data reach the sandbox through the workspace, and pandas needs an image that has it, since the sandbox can't install it.
-3. The default `ttl_s`: prd.md's 3,600 s or the issue comment's 24 h.
+1. A TOOL-stage extension that answers a tool itself (`run_command`, as `read_skill` already does) sits above the REDACT stage's wrappers, so F5's large outputs and F6's redaction don't see its results until #163 or #165 places them (#205).
+2. The reference agents can switch to the sandbox only with #161: the coding project and the recommender's data reach the sandbox through the workspace, and pandas needs an image that has it, since the sandbox can't install it (noted on #161).
+3. The default `ttl_s`: prd.md's 3,600 s or the issue comment's 24 h (#206).
