@@ -17,7 +17,6 @@ from tests.support import (
     check_stream,
     final,
     response,
-    stub_xfail,
 )
 
 LEAD = """---
@@ -67,7 +66,6 @@ def interrupt_of(events):
     return interrupt
 
 
-@stub_xfail("#175")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 async def test_U59_a_run_streams_its_outbox_as_sse_across_a_pause(api_client):
     api = await api_client(
@@ -132,7 +130,6 @@ async def test_U59_a_run_streams_its_outbox_as_sse_across_a_pause(api_client):
     assert decided.decision.approver == "alice"  # the caller, never the body
 
 
-@stub_xfail("#175")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 async def test_U59_an_invalid_answer_is_a_422_and_the_question_stays_open(api_client):
     model = ScriptedModel(script())
@@ -172,7 +169,6 @@ async def test_U59_an_invalid_answer_is_a_422_and_the_question_stays_open(api_cl
     ] == "done"
 
 
-@stub_xfail("#175")
 async def test_U59_threads_and_runs_are_created_and_listed(api_client):
     model = ScriptedModel({("llm:0",): final("hello")})
     api = await api_client(

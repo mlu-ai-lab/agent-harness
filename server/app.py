@@ -25,16 +25,28 @@ never fails the request.
 
 `server/` sits outside the layer rule: it imports `agents/` and `runtimes/`,
 and nothing imports it.
+
+Routes copied from LangGraph Agent Server (names, paths, the `thread_id` and
+`run_id` fields, the stream's `Last-Event-ID`): `POST /threads`, `POST` and `GET
+/threads/{thread_id}/runs`, `GET .../runs/{run_id}/stream`, `POST .../cancel`.
+`POST .../resume` is ours: Agent Server resumes with a `command` on a new run,
+and we answer the paused run itself (ADR 0100). `runs.Runs` runs and reads them.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, Request
+from fastapi.responses import JSONResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, JsonValue
 
 from agents.harness import Harness
+from kernel.context import RunContext
 from server.auth import Auth, Caller
+from server.runs import RunError, Runs
 
 
 class StartRun(BaseModel):
@@ -85,6 +97,18 @@ def caller(request: Request) -> Caller:
 type Who = Annotated[Caller, Depends(caller)]
 
 
+def runs_of(request: Request) -> Runs:
+    return request.app.state.runs
+
+
+type Served = Annotated[Runs, Depends(runs_of)]
+
+
+async def known_run(thread_id: str, run_id: str, runs: Served) -> None:
+    """A 404 before a stream starts, while the status code can still change."""
+    await runs.status(thread_id, run_id)
+
+
 def create_app(
     harness: Harness,
     *,
@@ -93,13 +117,25 @@ def create_app(
     webhooks: Mapping[str, WebhookSource] | None = None,
 ) -> FastAPI:
     """`webhooks`: the senders `POST /webhooks/{source}` accepts, by source (S5)."""
-    app = FastAPI(title="agent-harness")
+    runs = Runs(harness)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        yield
+        await runs.close()
+
+    app = FastAPI(title="agent-harness", lifespan=lifespan)
     app.state.harness, app.state.auth, app.state.scores = harness, auth, scores
     app.state.webhooks = dict(webhooks or {})
+    app.state.runs = runs
+
+    @app.exception_handler(RunError)
+    async def run_error(request: Request, error: RunError) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=error.status_code)
 
     @app.post("/threads")
     async def create_thread(who: Who) -> dict[str, str]:
-        raise NotImplementedError("#175: POST /threads (S1)")
+        return {"thread_id": str(uuid4())}
 
     @app.post("/threads/{thread_id}/runs")
     async def start_run(
@@ -113,23 +149,52 @@ def create_app(
         An `Idempotency-Key` makes a trigger fired twice start one run (S5, #181):
         a repeat, sequential or concurrent, returns the first run's id; the same
         key with another body is a 422. Keys are scoped by tenant."""
-        raise NotImplementedError("#175: POST /threads/{thread_id}/runs (S1)")
+        if idempotency_key is not None:
+            raise NotImplementedError(
+                "#181: POST /threads/{thread_id}/runs with an Idempotency-Key (S5)"
+            )
+        return await runs.start(
+            thread_id,
+            body.agent,
+            body.task,
+            context=RunContext(user_id=who.user_id, tenant_id=who.tenant_id),
+            max_cost_usd=body.max_cost_usd,
+            timeout_s=body.timeout_s,
+        )
 
     @app.get("/threads/{thread_id}/runs")
     async def list_runs(thread_id: str, who: Who) -> list[dict[str, JsonValue]]:
         """The thread's runs, oldest first: each {run_id, agent, status, ...}."""
-        raise NotImplementedError("#175: GET /threads/{thread_id}/runs (S1)")
+        return await runs.runs(thread_id)
 
-    @app.get("/threads/{thread_id}/runs/{run_id}/stream")
-    async def stream(thread_id: str, run_id: str, request: Request, who: Who) -> None:
-        raise NotImplementedError("#175: GET .../stream (S1)")
+    @app.get(
+        "/threads/{thread_id}/runs/{run_id}/stream",
+        response_class=EventSourceResponse,
+        dependencies=[Depends(known_run)],
+    )
+    async def stream(
+        thread_id: str,
+        run_id: str,
+        who: Who,
+        last_event_id: Annotated[int, Header(ge=0)] = 0,
+    ) -> AsyncIterator[ServerSentEvent]:
+        async for stored in runs.follow(thread_id, run_id, last_event_id):
+            yield ServerSentEvent(
+                id=str(stored.seq), event=str(stored.event["type"]), data=stored.event
+            )
 
     @app.post("/threads/{thread_id}/runs/{run_id}/resume")
     async def resume(
         thread_id: str, run_id: str, body: Resume, who: Who
     ) -> dict[str, JsonValue]:
         """-> {run_id, status}, as starting a run returns."""
-        raise NotImplementedError("#175: POST .../resume (S2)")
+        return await runs.resume(
+            thread_id,
+            run_id,
+            body.answers or {},
+            body.resume or [],
+            caller=who.user_id,
+        )
 
     @app.post("/threads/{thread_id}/runs/{run_id}/input")
     async def send_input(

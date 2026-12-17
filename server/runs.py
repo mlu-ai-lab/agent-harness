@@ -1,0 +1,318 @@
+"""The run API's runs (S1, S2, ADR 0100): started in this process, read from the outbox.
+
+In M2a the server runs each run in an asyncio task of its own process (ADR 0082);
+`Runs._launch` is the one place a run starts or resumes, so M2b's workers (#53)
+take over there. Everything a client reads comes from the database, never from
+the task: a thread's runs, each run's status and its events are the outbox's
+(C5), read through `Outbox.thread`, and an agent's name is its run's recording.
+The task only tells which run is still running here, and which one raised.
+
+A run's status: `running` while its task runs here (or no segment has finished),
+`paused` when its last segment ended in interrupts, else its result's status
+(`done`, `stopped` or `failed`); `failed` too once its task raised.
+
+Resume answers are checked against the open `Interrupt`s of the run's pause
+before anything is applied (D3, invariant 7): an id that isn't open, or an
+answer that isn't a strict `Decision` (or `Choice`), is `Invalid`. The approver
+or answerer is the caller, whatever the body says.
+"""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+
+from pydantic import JsonValue, ValidationError
+
+from agents.harness import Harness
+from contract.fence import ThreadBusy
+from contract.outbox import StoredEvent
+from kernel.context import RunContext
+from kernel.effects import Choice, Decision
+from kernel.ports import RunStatus
+from kernel.version import VersionChanged
+from ports.agui import REASON, decision_from_resume
+from runtimes.wiring import Backend
+
+logger = logging.getLogger(__name__)
+
+POLL_S = 0.02  # how often a stream or a start looks at the outbox again
+
+
+class RunError(Exception):
+    status_code = 500
+
+
+class NotFound(RunError):
+    status_code = 404
+
+
+class Conflict(RunError):
+    """The thread's run is in no state for this: running here, or not paused."""
+
+    status_code = 409
+
+
+class Invalid(RunError):
+    status_code = 422
+
+
+@dataclass
+class _Live:
+    """The task running a thread's segment here; `run_id` once its run started."""
+
+    task: asyncio.Task[RunStatus]
+    run_id: str | None = None
+
+
+class Runs:
+    def __init__(self, harness: Harness):
+        self.harness = harness
+        # On the harness's pool, like every other store it reads (#110).
+        self.records = Backend(harness.database, pool=harness.pool).recordings
+        self.live: dict[str, _Live] = {}  # by thread: one execution at a time
+        self.failed: set[str] = set()  # run ids whose task raised once started
+
+    # ---- reads ---------------------------------------------------------------------
+
+    async def events(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
+        return await asyncio.to_thread(self.harness.outbox.thread, thread_id, after)
+
+    async def runs(self, thread_id: str) -> list[dict[str, JsonValue]]:
+        """The thread's runs, oldest first (by their first event)."""
+        last: dict[str, dict[str, JsonValue]] = {}
+        for stored in await self.events(thread_id):
+            last[stored.run_id] = stored.event
+        listed: list[dict[str, JsonValue]] = []
+        for run_id, event in last.items():
+            started = await asyncio.to_thread(self.records.started, run_id)
+            listed.append(
+                {
+                    "run_id": run_id,
+                    "thread_id": thread_id,
+                    "agent": None if started is None else started.agent,
+                    "status": self._status(thread_id, run_id, event),
+                }
+            )
+        return listed
+
+    async def status(self, thread_id: str, run_id: str) -> str:
+        mine = [e for e in await self.events(thread_id) if e.run_id == run_id]
+        if not mine:
+            raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
+        return self._status(thread_id, run_id, mine[-1].event)
+
+    async def follow(
+        self, thread_id: str, run_id: str, after: int = 0
+    ) -> AsyncIterator[StoredEvent]:
+        """The run's events after `after`, until it is paused or over here.
+
+        Whether the run still runs is read before each read of the outbox, so the
+        read that follows its end holds every event it wrote."""
+        cursor = after
+        while True:
+            running = self._running(thread_id) == run_id
+            batch = await self.events(thread_id, cursor)
+            for stored in batch:
+                if stored.run_id == run_id:
+                    yield stored
+            if batch:
+                cursor = batch[-1].seq
+            if not running:
+                return
+            await asyncio.sleep(POLL_S)
+
+    def _running(self, thread_id: str) -> str | None:
+        live = self.live.get(thread_id)
+        return None if live is None or live.task.done() else live.run_id
+
+    def _status(
+        self, thread_id: str, run_id: str, last: Mapping[str, JsonValue]
+    ) -> str:
+        if self._running(thread_id) == run_id:
+            return "running"
+        if run_id in self.failed:
+            return "failed"
+        if last.get("type") != "RUN_FINISHED":
+            return "running"  # killed mid-segment: resumable, never replaced
+        outcome = last.get("outcome")
+        if isinstance(outcome, dict) and outcome.get("type") == "interrupt":
+            return "paused"
+        result = last.get("result")
+        status = result.get("status") if isinstance(result, dict) else None
+        return status if isinstance(status, str) else "done"
+
+    # ---- writes ----------------------------------------------------------------------
+
+    async def start(
+        self,
+        thread_id: str,
+        agent: str,
+        task: str,
+        *,
+        context: RunContext,
+        max_cost_usd: float | None = None,
+        timeout_s: float | None = None,
+    ) -> dict[str, JsonValue]:
+        if agent not in self.harness.registry.agents:
+            raise Invalid(f"no agent {agent!r}")
+        before = await self.events(thread_id)
+        run_id = await self._launch(
+            thread_id,
+            lambda: self.harness.run(
+                agent,
+                task,
+                thread=thread_id,
+                max_cost_usd=max_cost_usd,
+                context=context,
+                timeout_s=timeout_s,
+            ),
+            after=before[-1].seq if before else 0,
+        )
+        return {"run_id": run_id, "status": await self.status(thread_id, run_id)}
+
+    async def resume(
+        self,
+        thread_id: str,
+        run_id: str,
+        answers: Mapping[str, Mapping[str, JsonValue]],
+        entries: Sequence[Mapping[str, JsonValue]],
+        *,
+        caller: str,
+    ) -> dict[str, JsonValue]:
+        """Answer the run's pause by approval or question id, or with AG-UI
+        `ResumeEntry`s, then continue it through `Harness.resume` (`Host.resume`)."""
+        events = await self.events(thread_id)
+        mine = [e for e in events if e.run_id == run_id]
+        if not mine:
+            raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
+        status = self._status(thread_id, run_id, mine[-1].event)
+        if status != "paused":
+            raise Conflict(f"run {run_id!r} is {status}, not paused")
+        outcome = mine[-1].event["outcome"]
+        assert isinstance(outcome, dict) and isinstance(outcome["interrupts"], list)
+        open_ = {str(i["id"]): i for i in outcome["interrupts"] if isinstance(i, dict)}
+        given = _answers(open_, answers, entries, caller)
+        await self._launch(
+            thread_id,
+            lambda: self.harness.resume(thread_id, given),
+            after=events[-1].seq,
+        )
+        return {"run_id": run_id, "status": await self.status(thread_id, run_id)}
+
+    async def _launch(
+        self,
+        thread_id: str,
+        segment: Callable[[], Awaitable[RunStatus]],
+        *,
+        after: int,
+    ) -> str:
+        """Run one segment in a task here; its run id once it started.
+
+        The run started when its RUN_STARTED is in the outbox after `after`. What
+        the host raised before that (nothing was saved) is the caller's error;
+        a run that raises later is failed."""
+        busy = self.live.get(thread_id)
+        if busy is not None and not busy.task.done():
+            raise Conflict(f"thread {thread_id!r} has a run running")
+
+        async def run() -> RunStatus:
+            return await segment()
+
+        live = _Live(asyncio.create_task(run()))
+        self.live[thread_id] = live
+        try:
+            live.run_id = await self._started(thread_id, live.task, after)
+        except BaseException:
+            if self.live.get(thread_id) is live:
+                del self.live[thread_id]
+            raise
+        live.task.add_done_callback(lambda task: self._ended(live, task))
+        return live.run_id
+
+    async def _started(
+        self, thread_id: str, task: asyncio.Task[RunStatus], after: int
+    ) -> str:
+        while True:
+            done = task.done()  # before the read: a run that started shows in it
+            for stored in await self.events(thread_id, after):
+                if stored.event.get("type") == "RUN_STARTED":
+                    return stored.run_id
+            if done:
+                try:
+                    return task.result().run_id
+                except NotImplementedError:
+                    raise
+                except (RuntimeError, VersionChanged, ThreadBusy) as error:
+                    raise Conflict(str(error)) from error
+                except (ValueError, KeyError) as error:
+                    raise Invalid(str(error)) from error
+            await asyncio.sleep(POLL_S)
+
+    def _ended(self, live: _Live, task: asyncio.Task[RunStatus]) -> None:
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None and live.run_id is not None:
+            self.failed.add(live.run_id)
+            logger.error("run %s raised", live.run_id, exc_info=error)
+
+    async def close(self, timeout_s: float = 5) -> None:
+        """Stop waiting for this process's runs (a shutdown)."""
+        tasks = [live.task for live in self.live.values() if not live.task.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.wait(tasks, timeout=timeout_s)
+
+
+def _answers(
+    open_: Mapping[str, Mapping[str, JsonValue]],
+    answers: Mapping[str, Mapping[str, JsonValue]],
+    entries: Sequence[Mapping[str, JsonValue]],
+    caller: str,
+) -> dict[str, Decision | Choice]:
+    """Every answer, checked against the open interrupts, as the caller's."""
+    given: dict[str, Decision | Choice] = {}
+
+    def add(key: object, read: Callable[[Mapping[str, JsonValue]], Decision | Choice]):
+        if not isinstance(key, str) or key not in open_:
+            raise Invalid(f"{key!r} is not open in the pause")
+        if key in given:
+            raise Invalid(f"{key!r} is answered twice")
+        try:
+            given[key] = read(open_[key])
+        except ValidationError as error:
+            raise Invalid(f"{key!r}: {error}") from error
+
+    for key, fields in answers.items():
+        add(key, lambda interrupt, f=fields: _from_fields(interrupt, f, caller))
+    for entry in entries:
+        add(
+            entry.get("interruptId"),
+            lambda interrupt, e=entry: _from_entry(interrupt, e, caller),
+        )
+    if not given:
+        raise Invalid("no answers")
+    return given
+
+
+def _from_fields(
+    interrupt: Mapping[str, JsonValue], fields: Mapping[str, JsonValue], caller: str
+) -> Decision | Choice:
+    if interrupt.get("reason") == REASON:
+        return Decision.model_validate({**fields, "approver": caller}, strict=True)
+    return Choice.model_validate({**fields, "answerer": caller}, strict=True)
+
+
+def _from_entry(
+    interrupt: Mapping[str, JsonValue], entry: Mapping[str, JsonValue], caller: str
+) -> Decision | Choice:
+    payload = entry.get("payload")
+    if interrupt.get("reason") != REASON:
+        fields = payload if isinstance(payload, dict) else {}
+        return Choice.model_validate({**fields, "answerer": caller}, strict=True)
+    if isinstance(payload, dict):
+        entry = {**entry, "payload": {**payload, "approver": caller}}
+    decision = decision_from_resume(dict(entry))
+    return decision.model_copy(update={"approver": caller})
