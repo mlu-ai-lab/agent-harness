@@ -180,7 +180,9 @@ class OpenAI(Provider):
 
 class Gemini(Provider):
     def path(self):
-        return f"/v1/models/{self.model.partition(':')[2]}:generateContent"
+        # Pydantic AI 2.82 keeps Gemini on `v1beta`, the version that serves context
+        # caching, though google-genai 3 defaults to `v1` (#156).
+        return f"/v1beta/models/{self.model.partition(':')[2]}:generateContent"
 
     def key_sent(self, headers):
         return headers.get("x-goog-api-key")
