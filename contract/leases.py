@@ -9,9 +9,16 @@ worker claims only runs of its own version (#56). Paused runs hold no lease; an
 answer, new input or a start queues the run again.
 
 SQLite runs in one process, so only Postgres has a lease store.
+
+A worker runs its leased run inside `leased(lease)`, as the host runs an
+execution inside `fenced(fence)`: the host then runs it under the run id the run
+was queued with, and with the lease's token as its fence instead of taking the
+thread's lock (ADR 0106).
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Protocol
 
 from pydantic import BaseModel
@@ -44,3 +51,22 @@ class LeaseStore(Protocol):
 
     def release(self, lease: Lease) -> None:
         raise NotImplementedError
+
+
+# The lease the current task's execution runs under, as `fenced` keeps a fence.
+_lease: ContextVar[Lease | None] = ContextVar("lease", default=None)
+
+
+@contextmanager
+def leased(lease: Lease) -> Generator[None]:
+    """The host runs the block's execution of `lease.thread_id` as a worker's:
+    under the lease's run id, fenced by its token, taking no thread lock."""
+    token = _lease.set(lease)
+    try:
+        yield
+    finally:
+        _lease.reset(token)
+
+
+def held() -> Lease | None:
+    return _lease.get()
