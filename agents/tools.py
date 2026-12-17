@@ -29,7 +29,7 @@ from kernel.effects import ToolCall, ToolFailure, ToolSpec
 from kernel.ports import ToolContext, ToolPort
 from ports.model import tool_args, tool_schema
 
-type Risk = Literal["read", "write", "irreversible"]
+type Risk = Literal["read", "contained", "write", "irreversible"]
 RESERVED = frozenset({FINAL_ANSWER, READ_SKILL.name})  # brains answer these themselves
 
 

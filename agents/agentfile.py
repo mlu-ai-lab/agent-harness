@@ -14,6 +14,14 @@
     text_nudges: 1               # default 1
     max_cost_usd: 0.50           # default no cap
     mcp: [github]                # MCP servers from <folder>/mcp.yaml
+    # The building blocks (ADRs 0068-0076), each off unless its key is set:
+    sandbox: {backend: docker, image: python:3.14-slim, network: false, ttl_s: 3600}
+    workspace: project           # a folder, copied into the sandbox; needs sandbox
+    compaction: {trims: [clear_tool_results], threshold_tokens: 100000}
+    outputs: {limit_chars: 20000, head_chars: 2000, tail_chars: 2000}
+    memory: {scope: user}
+    guardrails: {redact: true, injection: warn}
+    ask_user: true               # or {ttl_s: 604800}
     ---
     You count words.
 
@@ -25,12 +33,70 @@ that imports yaml (invariant 1).
 
 import importlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agents.prompts import Prompts, prompts_of
 from features.skills import split_frontmatter
+
+
+class _Block(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Sandbox(_Block):
+    """F7: network true makes run_command a write tool that needs approval."""
+
+    backend: Literal["docker", "e2b"] = "docker"
+    image: str | None = None  # None: the backend's default image
+    network: bool = False
+    ttl_s: float = Field(3600, gt=0)
+
+
+class Compaction(_Block):
+    """F4: both triggers off by default."""
+
+    trims: list[
+        Literal[
+            "clear_tool_results", "deduplicate_file_reads", "clamp_oversized_messages"
+        ]
+    ] = Field(default_factory=list)
+    threshold_tokens: int | None = Field(None, gt=0)
+    compact_tool: bool = False
+    keep_tokens: int = Field(20000, gt=0)
+
+
+class Outputs(_Block):
+    """F5: an output over limit_chars reaches the model as its head and tail."""
+
+    limit_chars: int = Field(gt=0)
+    head_chars: int = Field(ge=0)
+    tail_chars: int = Field(ge=0)
+
+
+class Memory(_Block):
+    """F3: the scope when the run context names none; the provider is the Harness's."""
+
+    scope: Literal["user", "tenant", "agent"] = "user"
+
+
+class Guardrails(_Block):
+    """F6: redaction of tool results, and what an injection detection does."""
+
+    redact: bool = True
+    injection: Literal["warn", "replace", "off"] = "warn"
+
+    @field_validator("injection", mode="before")
+    @classmethod
+    def _off(cls, value: object) -> object:
+        return "off" if value is False else value  # YAML reads a bare `off` as false
+
+
+class AskUser(_Block):
+    """F9: how long a question waits before an answer to it is stale."""
+
+    ttl_s: int = Field(604800, gt=0)
 
 
 class Frontmatter(BaseModel):
@@ -49,6 +115,14 @@ class Frontmatter(BaseModel):
     text_nudges: int | None = Field(None, strict=True, ge=0)  # default
     max_cost_usd: float | None = None  # this agent's cost cap (K11)
     mcp: list[str] = Field(default_factory=list)  # MCP servers by name (P3)
+    # The building blocks, off by default (ADRs 0068-0076).
+    sandbox: Sandbox | None = None
+    workspace: str | None = None  # a folder relative to the agent file; needs sandbox
+    compaction: Compaction | None = None
+    outputs: Outputs | None = None
+    memory: Memory | None = None
+    guardrails: Guardrails | None = None
+    ask_user: bool | AskUser = False
 
 
 class AgentFile(Frontmatter):

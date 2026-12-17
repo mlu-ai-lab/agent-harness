@@ -43,9 +43,11 @@ from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ApprovalDesk, ApprovalsExtension
 from contract.ledger import LedgerExtension
+from contract.memory import MemoryProvider
 from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
+from contract.sandbox import SandboxBackend
 from features.skills import (
     READ_SKILL,
     SkillLibrary,
@@ -65,7 +67,14 @@ from kernel.agent import (
 )
 from kernel.brain import Brain, servers
 from kernel.context import CredentialResolver, RunContext
-from kernel.effects import ApprovalRequest, Decision, ToolCall, ToolFailure, ToolSpec
+from kernel.effects import (
+    ApprovalRequest,
+    Choice,
+    Decision,
+    ToolCall,
+    ToolFailure,
+    ToolSpec,
+)
 from kernel.observer import Observer
 from kernel.pipeline import Extension
 from kernel.ports import (
@@ -132,6 +141,8 @@ class Harness:
         credentials: CredentialResolver = EnvCredentials(),  # noqa: B008
         mcp: Sequence[MCPServer] = (),
         inspection: RunContext | None = None,
+        sandbox: SandboxBackend | None = None,
+        memory: MemoryProvider | None = None,
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
@@ -140,8 +151,15 @@ class Harness:
         and the checkpointer. `credentials` resolves a run's secrets (K6); `mcp`
         lists the MCP servers agents name (P3). `inspection`: a run context whose
         credentials the build may use to list the servers that need them, for
-        explain() and the name checks; it is not kept (ADR 0080).
+        explain() and the name checks; it is not kept (ADR 0080). `sandbox` runs
+        agents' sandboxes: None is DockerSandbox(), or E2BSandbox() for an agent
+        whose file says `backend: e2b` (F7). `memory` is the memory provider:
+        None is the built-in one on the Harness's database (F3).
         """
+        if sandbox is not None:
+            raise NotImplementedError("#160: Harness(sandbox) (F7)")
+        if memory is not None:
+            raise NotImplementedError("#164: Harness(memory) (F3)")
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.credentials = runtime, credentials
@@ -167,6 +185,9 @@ class Harness:
             load_agent_file(Path(a)) if isinstance(a, (Path, str)) else a
             for a in agents
         ]
+        for item in loaded:
+            if isinstance(item, AgentFile):
+                _check_blocks(item)
         # Agent files as this harness read them, so a replay runs the agents it
         # was built from even when a file changes on disk afterwards (E2).
         self._sources: list[Any] = loaded
@@ -333,7 +354,7 @@ class Harness:
     async def resume(
         self,
         run: Paused | str,
-        answers: Mapping[str, Decision],
+        answers: Mapping[str, Decision | Choice],
         *,
         accept_new_version: bool = False,
     ) -> RunStatus:
@@ -726,6 +747,24 @@ def _markdown_brain(
     if isinstance(brain, ToolLoopBrain) and not _is_brain(named):
         brain.prompt_hash = file.prompts.hash  # the file is its prompt (A2, K9)
     return brain
+
+
+# Each building block's agent-file key, and the ticket that builds it (#155).
+_BLOCKS = {
+    "sandbox": "#160",
+    "workspace": "#161",
+    "compaction": "#162",
+    "outputs": "#163",
+    "memory": "#164",
+    "guardrails": "#165",
+    "ask_user": "#132",
+}
+
+
+def _check_blocks(file: AgentFile) -> None:
+    for key, ticket in _BLOCKS.items():
+        if getattr(file, key):
+            raise NotImplementedError(f"{ticket}: the agent-file key {key!r}")
 
 
 def _check_bindings(brain: Brain, port: FunctionTools) -> None:

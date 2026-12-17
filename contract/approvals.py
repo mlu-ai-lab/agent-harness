@@ -4,7 +4,7 @@ from typing import Protocol
 from pydantic import ValidationError
 
 from kernel.agent import FailClosed
-from kernel.approval import args_hash, review
+from kernel.approval import approval_of, args_hash, review
 from kernel.effects import (
     ApprovalRequest,
     AskHuman,
@@ -78,7 +78,7 @@ class ApprovalDesk:
 
     def stamp(self, effect: AskHuman, now: float) -> AskHuman:
         """Set `expires_at` once, when the request is first emitted."""
-        request = effect.request
+        request = approval_of(effect.request)
         if request.expires_at is not None:
             return effect
         ttl = self.ttl.get(request.tool, DEFAULT_TTL_S)
@@ -95,7 +95,7 @@ class ApprovalDesk:
         self, effect: AskHuman, answer: object | None, now: float
     ) -> EffectResult | None:
         """The ask's result, or `None` while the question stays open."""
-        request = effect.request
+        request = approval_of(effect.request)
         recorded = self._recorded(effect)
         if recorded is not None:
             return _answered(effect, recorded)
@@ -121,8 +121,9 @@ class ApprovalDesk:
         """The decision recorded for this exact call: same scope and arguments."""
         if self.store is None:
             return None
-        decision = self.store.get(effect.request.scope)
-        if decision is None or review(effect.request, decision) == "stale":
+        request = approval_of(effect.request)
+        decision = self.store.get(request.scope)
+        if decision is None or review(request, decision) == "stale":
             return None
         return decision
 

@@ -28,6 +28,7 @@ from kernel.agent import (
     Registry,
     run_agent,
 )
+from kernel.approval import approval_of
 from kernel.brain import Brain, Pins
 from kernel.charges import (
     ChargedFailure,
@@ -395,6 +396,7 @@ def report_settled(
     """
     if result.error_kind is None:
         decision = Decision.model_validate(result.value)
-        observers.human_resolved(watch, effect.request, decision)
-        observers.human_answered(watch, effect.request, decision, at)
+        request = approval_of(effect.request)
+        observers.human_resolved(watch, request, decision)
+        observers.human_answered(watch, request, decision, at)
     observers.effect_finished(watch, effect, result, Usage())

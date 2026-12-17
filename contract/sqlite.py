@@ -14,6 +14,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
+from contract.files import RunFile, RunFiles
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
@@ -44,6 +45,7 @@ from contract.runs import (
     Stamped,
     StampLog,
 )
+from contract.sandbox import SandboxLog
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -634,3 +636,37 @@ class SQLiteAnswerStore(_Store, AnswerStore):
                 [(thread_id, a) for a, _, _ in saved if a not in open_ids],
             )
         return still_open(saved, open_ids)
+
+
+class SQLiteSandboxLog(SandboxLog):
+    """A run's finished contained commands, in finish order (F7)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def append(self, scope: RunScope, command: JsonValue) -> None:
+        raise NotImplementedError("#160: SQLiteSandboxLog.append (F7)")
+
+    def commands(self, thread_id: str, run_id: str) -> list[JsonValue]:
+        raise NotImplementedError("#160: SQLiteSandboxLog.commands (F7)")
+
+
+class SQLiteRunFiles(RunFiles):
+    """Tools' full outputs over the agent's limit, with their run (F5)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def put(self, scope: RunScope, data: bytes) -> RunFile:
+        raise NotImplementedError("#163: SQLiteRunFiles.put (F5)")
+
+    def read(
+        self,
+        thread_id: str,
+        run_id: str,
+        path: str,
+        *,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> bytes:
+        raise NotImplementedError("#163: SQLiteRunFiles.read (F5)")

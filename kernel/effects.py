@@ -12,7 +12,9 @@ class ToolSpec(BaseModel):
     name: str
     description: str
     input_schema: dict[str, JsonValue]
-    risk: Literal["read", "write", "irreversible"] = "read"
+    # contained (F7, ADR 0070): acts only inside the run's sandbox. Never needs
+    # approval; goes through the ledger like a write (invariant 6).
+    risk: Literal["read", "contained", "write", "irreversible"] = "read"
     requires_approval: bool = False
     idempotent: bool = False
     timeout_s: float | None = None
@@ -111,10 +113,50 @@ class Decision(BaseModel):
     message: str | None = None
 
 
+class Option(BaseModel):
+    """One answer a decision question offers (F9, ADR 0076)."""
+
+    id: str
+    label: str
+    gets: str
+    gives_up: str
+    current: bool = False
+
+
+class Question(BaseModel):
+    """What a run pauses for besides an approval: a question to a human (F9).
+
+    No options: a free-text question. Options: a decision question, at least two,
+    exactly one `recommended`, optional scores on up to 5 named `qualities`.
+    """
+
+    question_id: str
+    scope: RunScope
+    text: str
+    options: list[Option] = Field(default_factory=list)
+    recommended: str | None = None
+    qualities: list[str] = Field(default_factory=list)  # most decisive first
+    # option id -> quality -> level
+    scores: dict[str, dict[str, Literal["high", "medium", "low"]]] = Field(
+        default_factory=dict
+    )
+    expires_at: float | None = None  # stamped by the host; default 7 days
+
+
+class Choice(BaseModel):
+    """The answer to a `Question`: an option id with an optional note, or free text."""
+
+    option_id: str | None = None
+    text: str | None = None
+    note: str | None = None
+    answerer: str
+
+
 class AskHuman(BaseModel):
     kind: Literal["human"] = "human"
     effect_id: str
-    request: ApprovalRequest
+    # An approval is the yes/no question about one exact call (ADR 0076).
+    request: ApprovalRequest | Question
 
 
 class RunAgent(BaseModel):

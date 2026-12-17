@@ -31,6 +31,7 @@ from contract.recording import (
     model_request_hash,
     tool_request_hash,
 )
+from kernel.approval import approval_of
 from kernel.brain import Pins
 from kernel.charges import model_failure, model_result
 from kernel.context import RunContext
@@ -40,9 +41,11 @@ from kernel.effects import (
     AskHuman,
     CallLLM,
     CallTool,
+    Choice,
     Decision,
     Effect,
     EffectResult,
+    Question,
     ToolCall,
     ToolFailure,
     ToolSpec,
@@ -151,7 +154,7 @@ class Recorder(Observer, RunInputs):
             kind = "tool"
             request_hash = tool_request_hash(effect.call.name, effect.call.args)
         elif isinstance(effect, AskHuman):
-            self._settled(effect.request, result)
+            self._settled(approval_of(effect.request), result)
             return
         else:  # a sub-agent is its effects
             return
@@ -279,7 +282,7 @@ class RecordedDesk(ApprovalDesk):
     def settle(
         self, effect: AskHuman, answer: object | None, now: float
     ) -> EffectResult:
-        request = effect.request
+        request = approval_of(effect.request)
         path = request.scope.path
         recorded = self.asks.get((path, request.approval_id))
         if recorded is None:
@@ -388,6 +391,8 @@ class MeteredHuman(HumanPort):
     def __init__(self, human: HumanPort):
         self.human = human
 
-    async def ask(self, requests: list[ApprovalRequest]) -> dict[str, Decision]:
+    async def ask(
+        self, requests: list[ApprovalRequest | Question]
+    ) -> dict[str, Decision | Choice]:
         _tick()
         return await self.human.ask(requests)

@@ -47,7 +47,13 @@ from ag_ui.core import (
 from pydantic import BaseModel, JsonValue
 
 from contract.outbox import Outbox
-from kernel.effects import AgentResult, ApprovalRequest, Decision, EffectResult
+from kernel.effects import (
+    AgentResult,
+    ApprovalRequest,
+    Decision,
+    EffectResult,
+    Question,
+)
 from kernel.ids import RunScope
 from kernel.ports import EventSink
 
@@ -78,12 +84,15 @@ class AgUiSink(EventSink):
         self.outbox.emit(scope, key, mapped.model_dump(mode="json", by_alias=True))
 
 
-def to_interrupt(request: ApprovalRequest) -> dict[str, JsonValue]:
-    """An approval request as an AG-UI `Interrupt` (C2): one per open request.
+def to_interrupt(request: ApprovalRequest | Question) -> dict[str, JsonValue]:
+    """An approval request or a question (F9) as an AG-UI `Interrupt` (C2): one per
+    open request.
 
     Its `toolCallId` is the stream's id for the gated call, and `metadata` carries
     the tool, arguments and their hash, which a resume's payload must echo.
     """
+    if isinstance(request, Question):
+        raise NotImplementedError("#132: to_interrupt for a Question (F9)")
     run_id, path = request.scope.run_id, request.scope.path
     expires = request.expires_at
     interrupt = Interrupt(

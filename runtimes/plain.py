@@ -14,11 +14,13 @@ from pydantic import JsonValue
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
 from kernel.agent import Agent, FailClosed, Registry, run_cap
+from kernel.approval import approval_of
 from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
     AskHuman,
     CallLLM,
     CallTool,
+    Choice,
     Decision,
     EffectResult,
     RunAgent,
@@ -117,7 +119,7 @@ class PlainHost(HostBase, Host):
     async def resume(
         self,
         thread_id: str,
-        answers: Mapping[str, Decision],
+        answers: Mapping[str, Decision | Choice],
         *,
         accept_new_version: bool = False,
     ) -> RunStatus:
@@ -178,7 +180,7 @@ class _PlainRuntime(AgentRuntime):
             now = time.time()
             waiting = []
             for effect in open_:
-                answer = answers.get(effect.request.approval_id)
+                answer = answers.get(approval_of(effect.request).approval_id)
                 result = self.desk.settle(effect, answer, now)
                 if result is None:
                     waiting.append(effect)
@@ -190,12 +192,12 @@ class _PlainRuntime(AgentRuntime):
             if not waiting:
                 return [results[effect.effect_id] for effect in effects]
             if asked and len(waiting) == len(open_):
-                ids = [effect.request.approval_id for effect in waiting]
+                ids = [approval_of(effect.request).approval_id for effect in waiting]
                 raise FailClosed(f"HumanPort left approvals unanswered: {ids}")
             if self.human is None:
                 raise FailClosed("PlainHost requires a HumanPort for AskHuman")
             for effect in waiting:
-                request = effect.request
+                request = approval_of(effect.request)
                 self.observers.human_requested(watch[effect.effect_id], request)
                 if not asked:  # asked again later rounds: not a new question
                     at = self.desk.asked_at(request)

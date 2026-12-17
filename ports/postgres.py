@@ -24,6 +24,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore
 from contract.attempts import AttemptStore
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
+from contract.files import RunFile, RunFiles
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
@@ -48,6 +49,7 @@ from contract.rows import (
     still_open,
 )
 from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
+from contract.sandbox import SandboxLog
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -702,3 +704,37 @@ class PostgresThreadLock(_Store, ThreadLock):
             db, key = held
             with closing(db):
                 _unlock(db, key)
+
+
+class PostgresSandboxLog(SandboxLog):
+    """A run's finished contained commands, in finish order (F7)."""
+
+    def __init__(self, url: str):
+        self.url = url
+
+    def append(self, scope: RunScope, command: JsonValue) -> None:
+        raise NotImplementedError("#160: PostgresSandboxLog.append (F7)")
+
+    def commands(self, thread_id: str, run_id: str) -> list[JsonValue]:
+        raise NotImplementedError("#160: PostgresSandboxLog.commands (F7)")
+
+
+class PostgresRunFiles(RunFiles):
+    """Tools' full outputs over the agent's limit, with their run (F5)."""
+
+    def __init__(self, url: str):
+        self.url = url
+
+    def put(self, scope: RunScope, data: bytes) -> RunFile:
+        raise NotImplementedError("#163: PostgresRunFiles.put (F5)")
+
+    def read(
+        self,
+        thread_id: str,
+        run_id: str,
+        path: str,
+        *,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> bytes:
+        raise NotImplementedError("#163: PostgresRunFiles.read (F5)")
