@@ -93,7 +93,6 @@ async def test_L3_coding_agent_makes_the_failing_test_pass(
     assert after.returncode == 0, after.stdout
 
 
-@stub_xfail("#158")
 async def test_L4_recommender_recommends_real_new_items_and_answers(
     tmp_path, live_model
 ):
