@@ -1,17 +1,91 @@
-"""The sandbox block (F7, ADR 0070): one sandbox per run, and the contained tool
-`run_command` that acts in it.
+"""The sandbox block (F7, ADR 0070, ADR 0096): one sandbox per run, and the
+contained tool `run_command` that acts in it.
 
 The run's sandbox is named by `sandbox_name`; a resume reattaches to it, and a
 sandbox that is gone is rebuilt by replaying the run's `SandboxLog`, with no model
 call repeated. No network by default; with `network=True`, `run_command` is a
-`write` tool that needs approval. No secret enters the sandbox.
+`write` tool that needs approval. No secret enters the sandbox: nothing here
+passes an environment variable or a credential to the backend (K6).
+
+Two stages. `SandboxExtension` (TOOL, inside the ledger) answers `run_command`:
+it runs the command in the run's sandbox and logs it once it finished.
+`SandboxExtension.reattach` (APPROVAL, the last stage before the ledger) makes
+sure the run's sandbox is there for every contained call before the ledger
+decides it, so a resume whose first call is the one a kill left `started`
+still reattaches or rebuilds, though the ledger answers that call
+`unknown_outcome` without running it (X12, X13). Add both; the Harness does.
+
+`sandbox(scope)` is the seam the workspace block (#161) shares: the run's sandbox,
+attached or rebuilt as `run_command` gets it. `sweep` and `release` are the
+clean-up the Harness runs, and M2's retention job can call `sweep` too.
 """
 
-from contract.sandbox import SandboxBackend, SandboxLog
+import asyncio
+import math
+import time
+from collections.abc import Mapping
+from weakref import WeakValueDictionary
+
+from pydantic import JsonValue
+
+from contract.fence import StaleFence
+from contract.sandbox import (
+    CommandResult,
+    Sandbox,
+    SandboxBackend,
+    SandboxGone,
+    SandboxIndex,
+    SandboxLog,
+    sandbox_name,
+)
+from kernel.effects import ToolCall, ToolFailure, ToolSpec
+from kernel.ids import RunScope
 from kernel.pipeline import Stage
+from kernel.ports import ToolContext, ToolPort
+
+RUN_COMMAND = "run_command"
+COMMAND_TIMEOUT_S = 300.0  # a command past it is stopped and exits 124
+
+
+def run_command_spec(*, network: bool) -> ToolSpec:
+    reach = (
+        "It can reach the network, so each command waits for a person's approval."
+        if network
+        else "It has no network."
+    )
+    return ToolSpec(
+        name=RUN_COMMAND,
+        description=(
+            "Run a shell command in your sandbox: a Linux machine of your own for"
+            f" this run, whose files last between commands. {reach} Returns the"
+            f" exit code, stdout and stderr; a command still running after"
+            f" {COMMAND_TIMEOUT_S:.0f} seconds is stopped and exits 124."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {"command": {"type": "string", "minLength": 1}},
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+        risk="write" if network else "contained",
+        requires_approval=network,
+    )
+
+
+def backend_kind(backend: SandboxBackend) -> str:
+    """How the index names the backend that holds a sandbox: its class name."""
+    return type(backend).__name__
 
 
 class SandboxExtension:
+    """Provides "sandbox" and answers `run_command` (F7).
+
+    `image` is the image the agent file names; the backend decides what runs
+    (the Harness builds `DockerSandbox(image=...)` from it), so here it only
+    shows in explain(). `ttl_s`: a sandbox whose run never finishes is deleted
+    by the sweep once this long has passed since it was created.
+    """
+
     stage = Stage.TOOL
     provides = frozenset({"sandbox"})
 
@@ -24,4 +98,152 @@ class SandboxExtension:
         network: bool = False,
         ttl_s: float = 3600,
     ):
-        raise NotImplementedError("#160: SandboxExtension (F7)")
+        if not (isinstance(ttl_s, (int, float)) and math.isfinite(ttl_s) and ttl_s > 0):
+            raise ValueError("ttl_s must be a finite number of seconds above 0")
+        self.backend, self.log = backend, log
+        self.image, self.network, self.ttl_s = image, network, float(ttl_s)
+        self.answers = [run_command_spec(network=network)]  # the tools it runs itself
+        self.reattach = _Reattach(self)
+        # One lock per sandbox name while anyone holds it: a batch's first
+        # commands create one sandbox, not one each.
+        self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+    def wrap_tools(self, tools: ToolPort) -> ToolPort:
+        return _SandboxTools(self, tools)
+
+    async def sandbox(self, scope: RunScope) -> Sandbox:
+        """The run's sandbox: attached by name, or created and rebuilt from the log.
+
+        A rebuild replays the run's finished commands in the order they
+        finished. If any exits other than it did, the rebuilt sandbox stays and
+        this raises `permanent`, once, naming them (ADR 0096).
+        """
+        name = sandbox_name(scope.thread_id, scope.run_id)
+        lock = self._locks.get(name)
+        if lock is None:
+            lock = self._locks[name] = asyncio.Lock()
+        async with lock:
+            try:
+                return await self.backend.attach(name)
+            except SandboxGone:
+                pass
+            if isinstance(self.log, SandboxIndex):  # before it exists, so a kill
+                expires = time.time() + self.ttl_s  # mid-create leaves it swept
+                self.log.track(name, backend_kind(self.backend), expires)
+            box = await self.backend.create(name, network=self.network)
+            changed = await _replay(
+                box, self.log.commands(scope.thread_id, scope.run_id)
+            )
+        if changed:
+            raise ToolFailure(
+                "permanent",
+                "Your sandbox was lost and rebuilt by running your earlier commands"
+                f" again, but {'; '.join(changed)}. Its files may differ from what"
+                " you saw. This command did not run: run it again if you still"
+                " need it.",
+            )
+        return box
+
+    async def command(self, scope: RunScope, command: str) -> JsonValue:
+        """`run_command`'s body: run `command` in the run's sandbox, log it once it
+        finished, and return its `CommandResult` as JSON."""
+        try:
+            box = await self.sandbox(scope)
+        except ToolFailure, StaleFence:
+            raise
+        except Exception as error:  # the command never reached a sandbox
+            raise ToolFailure(
+                "retryable",
+                f"The sandbox is unavailable: {type(error).__name__}: {error}",
+                nothing_sent=True,
+            ) from error
+        try:
+            result = await box.run(command, timeout_s=COMMAND_TIMEOUT_S)
+        except Exception as error:  # it may have run, and changed the sandbox
+            raise ToolFailure(
+                "unknown_outcome",
+                f"{RUN_COMMAND} raised {type(error).__name__}: {error}",
+            ) from error
+        entry = {"op": "run", "command": command, "timeout_s": COMMAND_TIMEOUT_S}
+        self.log.append(scope, {**entry, "exit_code": result.exit_code})
+        return result.model_dump(mode="json")
+
+
+async def _replay(box: Sandbox, entries: list[JsonValue]) -> list[str]:
+    """Run the logged commands into a fresh sandbox; what exited differently."""
+    changed = []
+    for entry in entries:
+        command = entry.get("command") if isinstance(entry, Mapping) else None
+        timeout_s = entry.get("timeout_s") if isinstance(entry, Mapping) else None
+        saved = entry.get("exit_code") if isinstance(entry, Mapping) else None
+        if not (isinstance(command, str) and isinstance(timeout_s, (int, float))):
+            raise ToolFailure("permanent", f"Can't rebuild the sandbox from {entry!r}")
+        result: CommandResult = await box.run(command, timeout_s=timeout_s)
+        if result.exit_code != saved:
+            changed.append(f"`{command}` exited {result.exit_code}, not {saved}")
+    return changed
+
+
+class _SandboxTools(ToolPort):
+    """Answers `run_command` in the run's sandbox; passes every other call on."""
+
+    def __init__(self, extension: SandboxExtension, inner: ToolPort):
+        self.extension, self.inner = extension, inner
+
+    async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
+        if call.name != RUN_COMMAND:
+            return await self.inner.run(call, ctx)
+        return await self.extension.command(ctx.scope, str(call.args["command"]))
+
+
+class _Reattach:
+    """The stage before the ledger: the run's sandbox, attached or rebuilt, for
+    every contained call and `run_command` before the ledger decides them."""
+
+    stage = Stage.APPROVAL  # its wrapper sits just outside the ledger's
+    provides: frozenset[str] = frozenset()
+
+    def __init__(self, extension: SandboxExtension):
+        self.extension = extension
+
+    def wrap_tools(self, tools: ToolPort) -> ToolPort:
+        return _ReattachedTools(self.extension, tools)
+
+
+class _ReattachedTools(ToolPort):
+    def __init__(self, extension: SandboxExtension, inner: ToolPort):
+        self.extension, self.inner = extension, inner
+
+    async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
+        if ctx.spec.risk == "contained" or call.name == RUN_COMMAND:
+            try:
+                await self.extension.sandbox(ctx.scope)
+            except ToolFailure, StaleFence:
+                raise
+            except Exception:
+                # Best effort: the ledger below still answers a call it holds,
+                # and a call that runs gets the sandbox again and reports why not.
+                pass
+        return await self.inner.run(call, ctx)
+
+
+async def release(
+    backend: SandboxBackend, index: SandboxIndex, thread_id: str, run_id: str
+) -> None:
+    """A finished run's sandbox: deleted if `backend` holds it, then forgotten."""
+    name = sandbox_name(thread_id, run_id)
+    if index.tracked(name) == backend_kind(backend):
+        await backend.delete(name)
+        index.untrack(name)
+
+
+async def sweep(
+    backend: SandboxBackend, index: SandboxIndex, *, now: float
+) -> list[str]:
+    """Delete the expired sandboxes `backend` holds; returns their names. The
+    Harness runs it when it starts a run; M2's retention job can run it too."""
+    names = index.expired(backend_kind(backend), now)
+    for name in names:
+        await backend.delete(name)
+        index.untrack(name)
+    return names
