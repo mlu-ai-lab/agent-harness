@@ -6,7 +6,7 @@ runs go on being queued, a v2 worker starts and a v1 worker drains. A run's
 code version is the one that queued it (`submit(code_version=...)`), and the
 pool's claim log says which worker, of which version, ran what. `just fork`
 runs in this process as the new code (HARNESS_CODE_VERSION=v2), with
-HARNESS_DATABASE naming the pool's database (ADR 0091).
+HARNESS_DATABASE naming the pool's database (ADR 0092).
 """
 
 import json
@@ -51,7 +51,7 @@ async def test_U67_old_and_new_code_side_by_side(worker_pool, monkeypatch, capsy
     done_new = pool.wait_status("new", "done")
     assert (done_new["run_id"], done_new["result"]["answer"]) == (new, COUNTER_ANSWER)
     pool.start("v1-drain", scenario="versions", code_version="v1", drain=True)
-    pool.wait(lambda: pool.executions()["tool wait_for:slow"], "the slow run runs")
+    pool.wait(lambda: pool.executions()["tool wait_for:slow"] >= 1, "the slow run runs")
     assert pool.exit_code("v1-drain") is None  # still running its v1 run
     pool.open_gate("slow")
     assert pool.wait_status("slow", "done")["result"]["answer"] == SLOW_ANSWER

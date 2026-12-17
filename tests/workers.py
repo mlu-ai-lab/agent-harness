@@ -116,7 +116,8 @@ class WorkerPool:
         return self.processes[name].poll()
 
     def wait_exit(self, name: str, timeout: float = WAIT_S) -> int:
-        return self.wait(lambda: self.exit_code(name), f"{name} exits", timeout)
+        self.wait(lambda: self.exit_code(name) is not None, f"{name} exits", timeout)
+        return self.processes[name].returncode
 
     def close(self) -> None:
         for process in self.processes.values():
@@ -163,7 +164,7 @@ class WorkerPool:
             for stub in self.events("stub"):
                 raise NotImplementedError(stub["message"])
             value = found()
-            if value is not None and value is not False and value != []:
+            if value:
                 return value
             if time.monotonic() > deadline:
                 raise TimeoutError(f"waited {timeout}s for {what}\n{self.errors()}")

@@ -132,7 +132,7 @@ async def test_X7_a_stalled_holder_writes_nothing_after_the_takeover(worker_pool
     pool = worker_pool
     pool.start("w1", scenario="versions", ttl_s=TTL)
     run_id = await pool.submit("slow", "slow", "Wait", scenario="versions")
-    pool.wait(lambda: pool.executions()["tool wait_for:slow"], "w1 waits")
+    pool.wait(lambda: pool.executions()["tool wait_for:slow"] >= 1, "w1 waits")
     pool.freeze("w1")  # alive, holding the run, renewing nothing
     pool.start("w2", scenario="versions", ttl_s=TTL)
     took_over(pool, "slow", "w1", "w2")

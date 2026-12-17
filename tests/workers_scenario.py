@@ -193,6 +193,14 @@ class PoolLog:
         self.log.append(json.dumps(line | fields | {"at": time.time()}))
 
 
+def logged(lease) -> dict:
+    """A lease's fields for the pool's log: the name the Worker claimed under is
+    `lease_worker`, so `worker` stays the pool's name for the process."""
+    fields = lease.model_dump(mode="json")
+    fields["lease_worker"] = fields.pop("worker")
+    return fields
+
+
 class LoggedLeases:
     """A LeaseStore that logs what its worker claimed, renewed and released."""
 
@@ -209,7 +217,7 @@ class LoggedLeases:
                 "claimed",
                 clock=self.clock(),
                 run_code_version=code_version,
-                **lease.model_dump(mode="json"),
+                **logged(lease),
             )
         return lease
 
@@ -217,14 +225,14 @@ class LoggedLeases:
         try:
             renewed = self.inner.renew(lease, ttl_s=ttl_s)
         except StaleFence:
-            self.log.write("stale", op="renew", **lease.model_dump(mode="json"))
+            self.log.write("stale", op="renew", **logged(lease))
             raise
-        self.log.write("renewed", clock=self.clock(), **renewed.model_dump(mode="json"))
+        self.log.write("renewed", clock=self.clock(), **logged(renewed))
         return renewed
 
     def release(self, lease):
         self.inner.release(lease)
-        self.log.write("released", **lease.model_dump(mode="json"))
+        self.log.write("released", **logged(lease))
 
 
 class LoggedHost:

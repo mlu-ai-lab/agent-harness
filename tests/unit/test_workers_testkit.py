@@ -76,7 +76,9 @@ def test_pool_raises_a_workers_stub_and_times_out_otherwise(tmp_path):
     pool = pool_with(tmp_path)
     with pytest.raises(TimeoutError, match="nothing"):
         pool.wait(lambda: None, "nothing", timeout=0.2)
-    assert pool.wait(lambda: 0, "an exit code of 0") == 0
+    with pytest.raises(TimeoutError):  # a count of 0 is not found yet
+        pool.wait(lambda: 0, "a count above 0", timeout=0.2)
+    assert pool.wait(lambda: 2, "a count above 0") == 2
     with (pool.root / "pool.jsonl").open("a") as log:
         log.write(json.dumps({"event": "stub", "message": "#53: Worker.serve"}) + "\n")
     with pytest.raises(NotImplementedError, match="#53"):
