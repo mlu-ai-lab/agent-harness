@@ -68,6 +68,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-ai-harness", extra = ["e2b", "prompt-injection-defender"] },
     { name = "pydantic-ai-slim", extra = ["google", "openai"] },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "pyyaml" },
 ]
 
@@ -78,7 +79,6 @@ dev = [
     { name = "hypothesis" },
     { name = "import-linter" },
     { name = "mem0ai" },
-    { name = "pyjwt", extra = ["crypto"] },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -105,6 +105,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.13,<2.14" },
     { name = "pydantic-ai-harness", extras = ["e2b", "prompt-injection-defender"], specifier = "==0.82.0" },
     { name = "pydantic-ai-slim", extras = ["openai", "google"], specifier = "==2.82.0" },
+    { name = "pyjwt", extras = ["crypto"], specifier = "==2.15.1" },
     { name = "pyyaml", specifier = ">=6" },
 ]
 
@@ -115,7 +116,6 @@ dev = [
     { name = "hypothesis", specifier = "==6.170.11" },
     { name = "import-linter", specifier = "==2.17" },
     { name = "mem0ai", specifier = "==2.2.1" },
-    { name = "pyjwt", extras = ["crypto"], specifier = "==2.15.1" },
     { name = "pytest", specifier = "==9.1.1" },
     { name = "pytest-asyncio", specifier = "==1.4.1" },
     { name = "ruff", specifier = "==0.17.6" },
