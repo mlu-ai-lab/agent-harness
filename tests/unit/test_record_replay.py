@@ -14,6 +14,7 @@ from contract.recording import (
 )
 from contract.sqlite import SQLiteRecordingStore
 from kernel.approval import review
+from kernel.context import CredentialsHandle, RunContext
 from kernel.effects import (
     ApprovalRequest,
     AskHuman,
@@ -264,6 +265,29 @@ def test_the_recorder_keeps_each_runs_input_from_its_host(tmp_path):
     assert store.started("r1") == RecordedRun(
         thread_id="t", run_id="r1", agent="lead", task="Why?", max_cost_usd=0.5
     )
+
+
+def test_the_recorder_keeps_who_a_run_acted_for_and_its_own_cap(tmp_path):
+    """The whole run context, handle and budget included (#109); the replay
+    applies the tighter of the cap and the budget again, as the run did."""
+    store = SQLiteRecordingStore(tmp_path / "h.sqlite")
+    context = RunContext(
+        user_id="u42",
+        tenant_id="acme",
+        budget_usd=0.2,
+        credentials=CredentialsHandle(ref="user:42"),
+    )
+    run = RunInfo(thread_id="t", run_id="r1", agent="lead", context=context)
+    Recorder(store).run_input(run, "Why?", 0.5)
+    assert store.started("r1") == RecordedRun(
+        thread_id="t",
+        run_id="r1",
+        agent="lead",
+        task="Why?",
+        max_cost_usd=0.5,
+        context=context,
+    )
+    assert store.started("r1").context == context
 
 
 # The replay ports -------------------------------------------------------------
