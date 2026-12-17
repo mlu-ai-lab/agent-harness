@@ -11,11 +11,11 @@
 
 "contract/fence.py" = "b6069ddeffd6222c14e0a2599ad512dd0ae2f608ee1bdb3090e5375ede37c5c0"
 
-"contract/outbox.py" = "b2292e9b85c43bf2833636b621fea9f1c3d5829b4fecd67ffc9608e31876b783"
+"contract/outbox.py" = "6bfaa5805a41641876d0031c866b9f195e2181ee488339216d259b39d043f5c2"
 
-"ports/postgres.py" = "1244a7089bc941b276defa5d32a0eb82bcf0ed4ecef325f2a7e9df0ebde203a2"
+"ports/postgres.py" = "c9ce58ed6240e657d58585ea01d4e163ab6ae76c3dd5c3d42838384a2365fd5b"
 
-"contract/sqlite.py" = "15f12354fb294a87931c67b1d95038796509eeb57a713e5b208bd3ae65eafa63"
+"contract/sqlite.py" = "1fe016bb768fec552acf1516f03abef5529ebc55a040f993b04098075d6fa0e0"
 
 "kernel/agent.py" = "2a1b2cba2d62c67e70cee8172c562c1b3267bde81906e521b2c9c18ab2b2d988"
 
@@ -37,7 +37,7 @@
 
 "ports/model.py" = "bdeadfd4f795f01f2d0f6aa1ccb3ed41983f63a108ad6960d35ec6b86c142b91"
 
-"runtimes/wiring.py" = "19fab7c66a809a819036aa1af7e5fcb1b50f5f7f036879623a5b63c9122638d7"
+"runtimes/wiring.py" = "35db2301b1d009604aa8b6364b331a35e9881c39c46be4d4a816e295f4b5547f"
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]
