@@ -18,7 +18,7 @@ from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.inbox import InboxEntry, InboxStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
-from contract.migrations import Migration
+from contract.migrations import Migration, migrate
 from contract.outbox import OutboxStore
 from contract.pinning import PinStore
 from contract.recording import (
@@ -63,29 +63,22 @@ FENCES = (
 
 
 class _Store:
-    """One SQLite file shared by every store: `SCHEMA` is created when it opens,
-    with the thread tokens every write checks.
+    """One SQLite file shared by every store: opening any store migrates the file
+    to every store's latest schema (`migrations`, #92).
 
     Each operation opens its own short-lived connection (ADR 0009). Each write,
     and the ledger read that decides a send, is one transaction that checks the
     fence in force first (`_fenced`).
     """
 
+    # The store's tables as they stood when migrations began: part of the first
+    # changes, never edited. A later table or column is a new change (`_LATER`).
     SCHEMA: tuple[str, ...] = ()
-    # Columns added to a `SCHEMA` table after it first shipped: (table, column).
-    ADDED: tuple[tuple[str, str], ...] = ()
 
     def __init__(self, path: Path):
         self.path = path
         with self._db() as db:
-            for statement in (FENCES, *self.SCHEMA):
-                db.execute(statement)
-            for table, column in self.ADDED:
-                try:
-                    db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
-                except sqlite3.OperationalError as error:
-                    if "duplicate column" not in str(error):
-                        raise
+            migrate(db, migrations())
 
     @contextmanager
     def _db(self) -> Generator[sqlite3.Connection]:
@@ -337,7 +330,6 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         " args_hash TEXT NOT NULL, decision TEXT,"
         " PRIMARY KEY (thread_id, run_id, path, approval_id))",
     )
-    ADDED = (("recorded_runs", "context TEXT"), ("recorded_asks", "stale TEXT"))
 
     def put(self, recording: Recording) -> None:
         scope = RunScope(
@@ -814,6 +806,36 @@ class SQLiteRetentionStore(RetentionStore):
         raise NotImplementedError("#128: SQLiteRetentionStore.get (S9)")
 
 
+# Changes made after the first ones, oldest first: append, never edit or reorder.
+_LATER = (
+    # ADR 0080: a run's context and an ask gone stale.
+    "ALTER TABLE recorded_runs ADD COLUMN context TEXT",
+    "ALTER TABLE recorded_asks ADD COLUMN stale TEXT",
+)
+
+_CHANGES = [
+    Migration(v=v, sql=sql)
+    for v, sql in enumerate(
+        (
+            # The first changes: every table as it stood when migrations began.
+            FENCES,
+            *SQLiteApprovalStore.SCHEMA,
+            *SQLitePinStore.SCHEMA,
+            *SQLiteOutboxStore.SCHEMA,
+            *SQLiteLedgerStore.SCHEMA,
+            *SQLiteRecordingStore.SCHEMA,
+            *SQLiteAttemptStore.SCHEMA,
+            *SQLiteCallMarks.SCHEMA,
+            *SQLiteStampLog.SCHEMA,
+            *SQLiteSegmentStore.SCHEMA,
+            *SQLiteAnswerStore.SCHEMA,
+            *_LATER,
+        ),
+        start=1,
+    )
+]
+
+
 def migrations() -> list[Migration]:
     """Every SQLite store's schema as numbered changes, oldest first (#92)."""
-    raise NotImplementedError("#92: the SQLite migrations")
+    return list(_CHANGES)
