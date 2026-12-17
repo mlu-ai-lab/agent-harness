@@ -18,12 +18,15 @@ the stream a UI tails holds each event once.
   calls `read(n)` next, so a tailing UI never misses or repeats one. A thread's
   events never interleave across its runs or segments, because a thread has one
   live execution at a time (ADR 0012).
+- **One thread's events.** A store may also implement `ThreadEvents`: a thread's
+  events with their sequence numbers and run ids, read by the stored key's
+  `[thread_id,` prefix. The run API streams a run from it (S1, ADR 0100).
 """
 
 import json
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 
 from kernel.ids import RunScope
 
@@ -42,6 +45,23 @@ class OutboxStore(Protocol):
         raise NotImplementedError
 
 
+class StoredEvent(BaseModel):
+    """One stored event with its sequence number and the run that wrote it."""
+
+    seq: int
+    run_id: str
+    event: dict[str, JsonValue]
+
+
+@runtime_checkable
+class ThreadEvents(Protocol):
+    """Optional beside `OutboxStore`: one thread's events, numbered (S1, ADR 0100)."""
+
+    def thread(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
+        """The thread's events whose sequence number is greater than `after`, in order."""
+        raise NotImplementedError
+
+
 def outbox_key(scope: RunScope, key: str) -> str:
     """The stored key: compact UTF-8 JSON `[thread_id, run_id, key]`.
 
@@ -50,6 +70,16 @@ def outbox_key(scope: RunScope, key: str) -> str:
     return json.dumps(
         [scope.thread_id, scope.run_id, key], separators=(",", ":"), ensure_ascii=False
     )
+
+
+def thread_prefix(thread_id: str) -> str:
+    """The start every stored key of `thread_id` shares: `["<thread_id>",`."""
+    return json.dumps([thread_id], separators=(",", ":"), ensure_ascii=False)[:-1] + ","
+
+
+def stored_event(seq: int, key: str, event: str) -> StoredEvent:
+    """A row of `(seq, key, event)` as a `StoredEvent`."""
+    return StoredEvent(seq=seq, run_id=json.loads(key)[1], event=json.loads(event))
 
 
 class Outbox:
@@ -62,3 +92,9 @@ class Outbox:
 
     def read(self, after: int = 0) -> list[dict[str, JsonValue]]:
         return self.store.read(after)
+
+    def thread(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
+        """`thread_id`'s events after `after`; the store must be `ThreadEvents`."""
+        if not isinstance(self.store, ThreadEvents):
+            raise TypeError(f"{type(self.store).__name__} can't read one thread")
+        return self.store.thread(thread_id, after)

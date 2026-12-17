@@ -11,11 +11,11 @@
 
 "contract/fence.py" = "b6069ddeffd6222c14e0a2599ad512dd0ae2f608ee1bdb3090e5375ede37c5c0"
 
-"contract/outbox.py" = "b831945ddcbb83fe3bb9341c4ee0f2a47bdb8adbc3ca6b8e8b1408888051ecb4"
+"contract/outbox.py" = "b2292e9b85c43bf2833636b621fea9f1c3d5829b4fecd67ffc9608e31876b783"
 
-"ports/postgres.py" = "77e1285435bf2919362c04dad192521e3711eb6cd2c51b1cffdd8e6c72c77a55"
+"ports/postgres.py" = "ef7c65ab16aaa12a01566a3240ba738d3d85095fd507289999dd67d2eb137b32"
 
-"contract/sqlite.py" = "437c33bc8c367c210c76e1ff0575dbcd293842cb1a57a87f6a72c265cb025f37"
+"contract/sqlite.py" = "9c1dba8bbb61f01e921cf0ff29aa152c5d984eee6d823f6f5a6bfe32fa7ae477"
 
 "kernel/agent.py" = "fee45005cfb55085e05729c31df11a01406eb1d7a56d5fd5983283b8732d6e9e"
 

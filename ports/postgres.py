@@ -32,7 +32,13 @@ from contract.inbox import InboxEntry, InboxStore
 from contract.leases import Clock, Lease, LeaseStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.migrations import Migration, advisory_key, migrate
-from contract.outbox import OutboxStore
+from contract.outbox import (
+    OutboxStore,
+    StoredEvent,
+    ThreadEvents,
+    stored_event,
+    thread_prefix,
+)
 from contract.pinning import PinStore
 from contract.recording import (
     RecordedDecision,
@@ -345,7 +351,7 @@ class PostgresCallMarks(_Store, CallMarks):
         return row[0]
 
 
-class PostgresOutboxStore(_Store, OutboxStore):
+class PostgresOutboxStore(_Store, OutboxStore, ThreadEvents):
     """`outbox(seq, key, event)`: one row per key, numbered densely in commit order.
 
     A Postgres sequence hands out numbers before commit, so concurrent writers
@@ -380,6 +386,15 @@ class PostgresOutboxStore(_Store, OutboxStore):
                 "SELECT event FROM outbox WHERE seq > %s ORDER BY seq", (after,)
             ).fetchall()
         return [json.loads(event) for (event,) in rows]
+
+    def thread(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT seq, key, event FROM outbox"
+                " WHERE seq > %s AND starts_with(key, %s) ORDER BY seq",
+                (after, thread_prefix(thread_id)),
+            ).fetchall()
+        return [stored_event(*row) for row in rows]
 
 
 class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
