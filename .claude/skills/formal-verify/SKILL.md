@@ -21,8 +21,9 @@ Each property is a definition in `models/Ledger.tla`. "Breaks" means a user is h
 | `DoneIsFinal` | A `done` ledger row is never overwritten or cleared. | A replay sends again, or returns a different result. |
 | `SingleLiveExecution` | At most one execution of the step runs at a time, even when a replay is tried while a worker presumed dead still runs. | The two findings below: the brain is told `retryable` after a send, or a result the ledger doesn't keep. |
 | `StaleFenceNeverWrites` | No write by an execution whose token is stale (another execution has taken the thread since) ever lands, in the ledger or as the saved step result. | A holder that lost its lock overwrites what the thread's current execution decided. |
+| `LeaseIsCurrent` | A held lease always carries the thread's current token: once taken over, a worker never holds the run again (S7, ADR 0106). | Two workers each believe they hold the run, and the stale one keeps renewing it. |
 
-These come from prd.md invariant 6, C1, C6 and K5, from ADR 0009, from ADR 0012 (the thread lock) and from ADR 0050 and ADR 0060 (the token).
+These come from prd.md invariant 6, C1, C6 and K5, from ADR 0009, from ADR 0012 (the thread lock), from ADR 0050 and ADR 0060 (the token) and from ADR 0106 (leases).
 
 The outbox promises are definitions in `models/Outbox.tla`:
 
@@ -72,6 +73,9 @@ The model describes the functions below. If your diff changes any of them, or ch
 | `contract/sqlite.py` `SQLiteThreadLock.release` (`os.close`), process death | the lock drops only when `start`/`resume` returns or the process is gone; no timeout or lease releases it | `Release` |
 | `ports/postgres.py` `PostgresThreadLock.acquire/release` | the same guard and token on Postgres with a session advisory lock (`pg_try_advisory_lock`), but the server also drops it when its connection drops while the holder runs. On a shared pool (#110) the lock's connection goes back at `release` unlocked, or closed if the unlock failed, so no later borrower holds it | `StepStarts`; `Release` with `LockLoss` (`ledger-lock-lost`) |
 | `runtimes/langgraph.py` `_Runtime.tool`, `LangGraphHost.step` | one `@task` per tool effect; its result is saved before the caller sees it | `StepStarts`, `Save` |
+| `ports/postgres.py` `PostgresLeaseStore.claim`, `runtimes/langgraph.py` `LangGraphHost._execution` under `leased` | a worker claims a queued run or an expired lease with `FOR UPDATE SKIP LOCKED` and bumps the thread's token in the claim's transaction; the host runs the leased execution under that token, taking no lock (S7, ADR 0106) | `StepStarts` (with `Leases`) |
+| `server/worker.py` `Worker._renew`, a killed or frozen worker | a lease ends when its holder stops renewing while it still runs | `Expire` (`ledger-lease`) |
+| `ports/postgres.py` `PostgresLeaseStore.renew/release` | renew and release match the lease's token, and renew the thread's current token too; a stale holder's renew raises `StaleFence`, its release changes nothing | `Renew`, `LeaseIsCurrent` |
 | `runtimes/langgraph.py` `_SQLiteSaver.cursor`, `_PostgresSaver._cursor` | each checkpoint save (`put`, `put_writes`) is one fenced transaction, like a store write | `Save` (`Current`), `Refuse` |
 
 One model action is one atomic thing in the code: one store transaction, one tool call, or the runtime saving the step result. Python between two of them touches no shared state, so the model folds it into the action before it.
