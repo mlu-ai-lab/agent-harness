@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/mlu-ai/agent-harness.git",
       "provider": "github",
-      "revision": "8635d27397bdaa890df4fdf7761e2e1b526db916"
+      "revision": "d4637d36a002f9fa2a232fa0b089ad3bbeefd37f"
     },
     "views": [
       {
@@ -38,11 +38,12 @@
         "label": "3. The agents layer",
         "focus": [
           "you",
+          "cli",
           "harness",
           "toolloop",
           "tools"
         ],
-        "note": "Markdown agent files and @tool functions become a ToolLoopBrain; Harness wires them to a host."
+        "note": "Agent files and @tool functions become a ToolLoopBrain; Harness wires them to a host, from Python or from just run."
       },
       {
         "id": "step-4-contract-runtimes",
@@ -104,6 +105,35 @@
           "line": 1,
           "end_line": 40,
           "label": "example run"
+        }
+      ],
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        160,
+        58
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "frontend",
+      "label": "just run",
+      "sublabel": "agents/cli.py, the shell",
+      "explanation": "just run <agent> '<ask>' (D2, ADR 0067): runs one agent from ./agents once, through Harness.from_dir; prints the answer, or one JSON result with --json; the exit code is the run's status.",
+      "sources": [
+        {
+          "path": "agents/cli.py",
+          "line": 1,
+          "end_line": 20,
+          "label": "module docstring"
+        },
+        {
+          "path": "agents/cli.py",
+          "line": 134,
+          "end_line": 160,
+          "label": "build: Harness.from_dir"
         }
       ],
       "pos": [
@@ -641,6 +671,7 @@
       "kind": "region",
       "label": "agents/",
       "wraps": [
+        "cli",
         "harness",
         "toolloop",
         "tools"
@@ -691,7 +722,15 @@
       "from": "you",
       "to": "harness",
       "label": "from_dir, run",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "cli-harness",
+      "from": "cli",
+      "to": "harness",
+      "label": "Harness.from_dir"
     },
     {
       "id": "harness-toolloop",
@@ -704,7 +743,7 @@
       "from": "harness",
       "to": "plain",
       "label": "runtime=plain",
-      "fromSide": "left",
+      "fromSide": "bottom",
       "toSide": "top"
     },
     {
