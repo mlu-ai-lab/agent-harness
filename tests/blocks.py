@@ -599,3 +599,31 @@ def seen(request) -> str:
 
 def requests_at(model, path: tuple[str, ...]) -> list:
     return [r for r in model.requests if tuple(r.path) == path]
+
+
+def run_blocks(folder: Path, scenario: str, mode: str, *, crash: str | None = None):
+    """One step of tests/blocks_scenario.py in a fresh process: (0, result), or
+    (9, None) when `crash` killed it. A stub's NotImplementedError is raised here."""
+    import sys
+
+    from tests.support import ROOT
+
+    env = {k: v for k, v in os.environ.items() if k != "CRASH_AT"}
+    if crash:
+        env["CRASH_AT"] = crash
+    process = subprocess.run(
+        [sys.executable, "-m", "tests.blocks_scenario", str(folder), scenario, mode],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert process.returncode in (0, 9), process.stderr
+    if process.returncode == 9:
+        return 9, None
+    result = json.loads(process.stdout.splitlines()[-1])
+    if result.get("stub") == "NotImplementedError":
+        raise NotImplementedError(result["message"])
+    return 0, result
