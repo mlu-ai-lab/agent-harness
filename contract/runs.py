@@ -1,7 +1,8 @@
-"""The LangGraph host's own tables as stores (ADR 0046, #80).
+"""The LangGraph host's own tables as stores (ADR 0046, #80), and the carried
+state a thread's next run continues (ADR 0095).
 
-Each has a SQLite implementation in contract/sqlite.py and a Postgres one in
-ports/postgres.py, so `runtimes/langgraph.py` keeps no SQL of its own.
+Each store has a SQLite implementation in contract/sqlite.py and a Postgres one
+in ports/postgres.py, so `runtimes/langgraph.py` keeps no SQL of its own.
 """
 
 from collections.abc import Mapping
@@ -9,6 +10,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
+from kernel.context import RunContext
 from kernel.effects import Decision
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
@@ -93,3 +95,46 @@ class AnswerStore(Protocol):
         One transaction, so a kill saves all of `given` or none of it.
         """
         raise NotImplementedError
+
+
+class Carried(BaseModel):
+    """What a thread's last finished run leaves its next run, when it ended done
+    (ADR 0095): its root agent, who it acted for, and the agent's final state."""
+
+    agent: str
+    tenant_id: str | None = None
+    user_id: str | None = None
+    state: dict[str, JsonValue]
+
+    @classmethod
+    def of(
+        cls, agent: str, context: RunContext, state: dict[str, JsonValue]
+    ) -> Carried:
+        """The carried state of a done run of `agent` acting under `context`."""
+        return cls(
+            agent=agent,
+            tenant_id=context.tenant_id,
+            user_id=context.user_id,
+            state=state,
+        )
+
+
+def carried(saved: object) -> Carried | None:
+    """`saved` read as a `Carried`; None for anything else, such as nothing
+    saved, or a LangGraph run's output from before #184."""
+    try:
+        return Carried.model_validate(saved)
+    except ValidationError:
+        return None
+
+
+def previous_state(
+    last: Carried | None, agent: str, context: RunContext
+) -> dict[str, JsonValue] | None:
+    """The state a run of `agent` under `context` continues: the thread's last
+    run's, if that run was the same agent acting for the same tenant and user;
+    else None, and the run starts fresh."""
+    if last is None:
+        return None
+    same = (last.agent, last.tenant_id, last.user_id)
+    return last.state if same == (agent, context.tenant_id, context.user_id) else None

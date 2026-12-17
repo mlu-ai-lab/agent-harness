@@ -456,8 +456,8 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT INTO recorded_runs"
-                " (run_id, thread_id, agent, task, max_cost_usd, context)"
-                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                " (run_id, thread_id, agent, task, max_cost_usd, context, previous)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
                 (
                     run.run_id,
                     run.thread_id,
@@ -465,13 +465,14 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                     run.task,
                     run.max_cost_usd,
                     run.context.model_dump_json(),
+                    None if run.previous is None else json_text(run.previous),
                 ),
             )
 
     def started(self, run_id: str) -> RecordedRun | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT thread_id, agent, task, max_cost_usd, context"
+                "SELECT thread_id, agent, task, max_cost_usd, context, previous"
                 " FROM recorded_runs WHERE run_id=%s",
                 (run_id,),
             ).fetchone()
@@ -934,6 +935,8 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
     " backend TEXT NOT NULL, expires_at DOUBLE PRECISION NOT NULL,"
     " built BOOLEAN NOT NULL DEFAULT FALSE)",
+    # ADR 0095 (#184): the state a run that continued its thread started from.
+    "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS previous TEXT",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

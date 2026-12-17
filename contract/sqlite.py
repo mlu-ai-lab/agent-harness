@@ -379,7 +379,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recorded_runs (run_id, thread_id, agent, task,"
-                " max_cost_usd, context) VALUES (?, ?, ?, ?, ?, ?)",
+                " max_cost_usd, context, previous) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     run.run_id,
                     run.thread_id,
@@ -387,13 +387,14 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
                     run.task,
                     run.max_cost_usd,
                     run.context.model_dump_json(),
+                    None if run.previous is None else json_text(run.previous),
                 ),
             )
 
     def started(self, run_id: str) -> RecordedRun | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT thread_id, agent, task, max_cost_usd, context"
+                "SELECT thread_id, agent, task, max_cost_usd, context, previous"
                 " FROM recorded_runs WHERE run_id=?",
                 (run_id,),
             ).fetchone()
@@ -824,6 +825,8 @@ _LATER = (
     "CREATE TABLE IF NOT EXISTS sandboxes (name TEXT PRIMARY KEY,"
     " backend TEXT NOT NULL, expires_at REAL NOT NULL,"
     " built INTEGER NOT NULL DEFAULT 0)",
+    # ADR 0095 (#184): the state a run that continued its thread started from.
+    "ALTER TABLE recorded_runs ADD COLUMN previous TEXT",
 )
 
 _CHANGES = [

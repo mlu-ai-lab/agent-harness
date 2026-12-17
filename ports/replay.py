@@ -53,7 +53,13 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope
-from kernel.observer import EffectContext, Observer, RunInfo, RunInputs
+from kernel.observer import (
+    ContinuedRuns,
+    EffectContext,
+    Observer,
+    RunInfo,
+    RunInputs,
+)
 from kernel.ports import (
     CallCeiling,
     HumanPort,
@@ -114,21 +120,29 @@ def _position(path: tuple[str, ...]) -> tuple[tuple[int, ...], ...]:
     return tuple(tuple(int(n) for n in re.findall(r"\d+", part)) for part in path)
 
 
-class Recorder(Observer, RunInputs):
+class Recorder(Observer, RunInputs, ContinuedRuns):
     """Writes every model and tool result to `store`; the other callbacks are unused.
 
     With a store that also keeps `RunRecords`, it records each run's input (from
-    `run_input`, which every host calls) and how each ask settled (from the ask's
-    `effect_finished`, stale ones too): what a replay needs besides the results.
+    `run_input`, which every host calls, with the state from `run_continues`
+    just before it when the run continues its thread) and how each ask settled
+    (from the ask's `effect_finished`, stale ones too): what a replay needs
+    besides the results.
     """
 
     def __init__(self, store: RecordingStore):
         self.store = store
+        # The state each run continues, from `run_continues` to its `run_input`.
+        self.continues: dict[str, dict[str, JsonValue]] = {}
 
     def run_started(self, run: RunInfo) -> None:
         pass
 
+    def run_continues(self, run: RunInfo, previous: dict[str, JsonValue]) -> None:
+        self.continues[run.run_id] = previous
+
     def run_input(self, run: RunInfo, task: str, max_cost_usd: float | None) -> None:
+        previous = self.continues.pop(run.run_id, None)
         if isinstance(self.store, RunRecords):  # every segment; the first is kept
             self.store.begin(
                 RecordedRun(
@@ -138,6 +152,7 @@ class Recorder(Observer, RunInputs):
                     task=task,
                     max_cost_usd=max_cost_usd,
                     context=run.context,
+                    previous=previous,
                 )
             )
 
