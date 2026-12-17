@@ -25,7 +25,7 @@ from kernel.brain import Pins, servers
 class ToolPolicy(BaseModel):
     """What a tool's spec says about running it, beyond its schema (ADR 0043)."""
 
-    risk: Literal["read", "write", "irreversible"]
+    risk: Literal["read", "contained", "write", "irreversible"]
     requires_approval: bool
 
 

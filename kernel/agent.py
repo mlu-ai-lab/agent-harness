@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
-from kernel.approval import args_hash, review
+from kernel.approval import approval_of, args_hash, review
 from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
 from kernel.brain import Brain, Pins, servers
 from kernel.charges import ChargedFailure, MeteredCall, step_cost
@@ -181,6 +181,9 @@ def make_agent(
     extensions: Sequence[Extension] = (),
 ) -> Agent:
     cap = cost_cap(max_cost_usd)
+    if any(tool.risk == "contained" for tool in brain.tools):
+        # A contained tool needs "ledger" and "sandbox" (K7, F7, ADR 0070).
+        raise NotImplementedError("#160: make_agent with a contained tool (F7)")
     capabilities = {
         capability for extension in extensions for capability in extension.provides
     }
@@ -471,7 +474,9 @@ class _Gate(Runtime):
                 request = effect.request.model_copy(update={"scope": scope})
                 effect = effect.model_copy(update={"request": request})
             first.append(effect)
-        approval_ids = [e.request.approval_id for e in first if isinstance(e, AskHuman)]
+        approval_ids = [
+            approval_of(e.request).approval_id for e in first if isinstance(e, AskHuman)
+        ]
         if len(set(approval_ids)) != len(approval_ids):  # answers apply by approval id
             raise BrainError(f"Duplicate approval ids in one batch: {approval_ids}")
         answers = {r.effect_id: r for r in await run_batch(first, self)}

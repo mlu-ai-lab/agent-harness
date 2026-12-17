@@ -10,8 +10,10 @@ from kernel.effects import (
     AskHuman,
     CallLLM,
     CallTool,
+    Choice,
     Decision,
     EffectResult,
+    Question,
     RunAgent,
     ToolCall,
     ToolSpec,
@@ -75,7 +77,7 @@ class Finished(BaseModel):
 class Paused(BaseModel):
     run_id: str
     segment: int
-    requests: list[ApprovalRequest]
+    requests: list[ApprovalRequest | Question]  # questions from F9 (#132)
     # What the run has spent up to the pause, counted again from its saved
     # results on every execution and never saved (K11, ADR 0065).
     usage: Usage = Field(default_factory=Usage)
@@ -95,7 +97,9 @@ class ToolPort(Protocol):
 
 
 class HumanPort(Protocol):
-    async def ask(self, requests: list[ApprovalRequest]) -> dict[str, Decision]:
+    async def ask(
+        self, requests: list[ApprovalRequest | Question]
+    ) -> dict[str, Decision | Choice]:
         raise NotImplementedError
 
 
@@ -143,7 +147,7 @@ class Host(Protocol):
     async def resume(
         self,
         thread_id: str,
-        answers: Mapping[str, Decision],
+        answers: Mapping[str, Decision | Choice],  # by approval id or question id
         *,
         accept_new_version: bool = False,
     ) -> RunStatus:

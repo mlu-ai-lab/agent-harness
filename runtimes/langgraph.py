@@ -62,7 +62,7 @@ from collections.abc import (
 from contextlib import AbstractContextManager, closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from uuid import uuid4
 
 from langgraph.checkpoint.base import (
@@ -87,6 +87,7 @@ from contract.runs import Answer, StampLog
 from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
+from kernel.approval import approval_of
 from kernel.charges import ChargedFailure, model_failure, model_result
 from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
@@ -95,6 +96,7 @@ from kernel.effects import (
     AskHuman,
     CallLLM,
     CallTool,
+    Choice,
     Decision,
     EffectResult,
     ModelFailure,
@@ -192,7 +194,7 @@ class LangGraphHost(HostBase, Host):
     async def resume(
         self,
         thread_id: str,
-        answers: Mapping[str, Decision],
+        answers: Mapping[str, Decision | Choice],
         *,
         accept_new_version: bool = False,
     ) -> RunStatus:
@@ -211,7 +213,10 @@ class LangGraphHost(HostBase, Host):
         changes nothing (K9). A run started before version stamps is refused,
         accepted or not (ADR 0043).
         """
-        return await _drained(self._resume(thread_id, answers, accept_new_version))
+        if any(isinstance(answer, Choice) for answer in answers.values()):
+            raise NotImplementedError("#132: resume with a Choice (F9)")
+        decisions = cast(Mapping[str, Decision], answers)
+        return await _drained(self._resume(thread_id, decisions, accept_new_version))
 
     async def _start(
         self,
@@ -515,7 +520,7 @@ class _Runtime(AgentRuntime):
             request = emitted.request.model_dump(mode="json")
             answer: Decision | None = None
             # The store answers first; an untyped answer leaves the question open.
-            arrived = received.get(emitted.request.approval_id)
+            arrived = received.get(approval_of(emitted.request).approval_id)
             while (
                 result := self.desk.settle(emitted, answer, arrived or time.time())
             ) is None:
@@ -523,10 +528,11 @@ class _Runtime(AgentRuntime):
                     answer = interrupt(request, response_schema=Answer)
                 except GraphInterrupt as pause:
                     asked.update((i.id, i) for i in pause.args[0])
-                    observers.human_requested(watch, emitted.request)
-                    if emitted.request.approval_id not in execution.asked_before:
-                        at = self.desk.asked_at(emitted.request)
-                        observers.human_asked(watch, emitted.request, at)
+                    asking = approval_of(emitted.request)
+                    observers.human_requested(watch, asking)
+                    if asking.approval_id not in execution.asked_before:
+                        at = self.desk.asked_at(asking)
+                        observers.human_asked(watch, asking, at)
                     raise
                 except ValidationError as error:
                     if not is_invalid_resume(error):

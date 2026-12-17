@@ -60,6 +60,7 @@ from opentelemetry.trace import (
 from opentelemetry.util.types import AttributeValue
 from pydantic import JsonValue
 
+from contract.guardrails import Redactor
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -126,7 +127,15 @@ class OpenTelemetryObserver(
 ):
     """The harness's spans on `tracer_provider`; metadata only unless `content`."""
 
-    def __init__(self, tracer_provider: TracerProvider, *, content: bool = False):
+    def __init__(
+        self,
+        tracer_provider: TracerProvider,
+        *,
+        content: bool = False,
+        redactor: Redactor | None = None,  # runs over content before export (F6)
+    ):
+        if redactor is not None:
+            raise NotImplementedError("#165: OpenTelemetryObserver(redactor) (F6)")
         self.provider = tracer_provider
         self.content = content
         self.tracer = _pinnable(tracer_provider.get_tracer(SCOPE))

@@ -6,7 +6,7 @@ observers as `RunInfo.context`. A run never holds a secret: only the handle is
 saved, and a `CredentialResolver` looks the secret up at the moment of use.
 """
 
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, SecretStr
 
@@ -21,7 +21,8 @@ class RunContext(BaseModel):
     budget_usd: float | None = None  # K11 applies the tightest cap
     credentials: CredentialsHandle | None = None
     permissions: tuple[str, ...] = ()  # empty until M2 (S3)
-    memory_scope: str | None = None  # empty until M3 (F3)
+    # Whose memory the run reads and writes (F3, ADR 0074); None: the agent file's.
+    memory_scope: Literal["user", "tenant", "agent"] | None = None
 
 
 class CredentialMissing(Exception):

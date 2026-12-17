@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-from kernel.effects import ApprovalRequest, Decision, ToolFailure
+from kernel.effects import ApprovalRequest, Decision, Question, ToolFailure
 
 
 def args_hash(tool: str, args: dict[str, JsonValue]) -> str:
@@ -43,3 +43,10 @@ def review(request: ApprovalRequest, decision: Decision) -> ReviewOutcome:
     if decision.args_hash != request.args_hash:
         return "stale"
     return "approved" if decision.approved else "denied"
+
+
+def approval_of(request: ApprovalRequest | Question) -> ApprovalRequest:
+    """`request` as an approval: a question in a pause comes with F9 (#132)."""
+    if isinstance(request, Question):
+        raise NotImplementedError("#132: a Question in a pause (F9)")
+    return request

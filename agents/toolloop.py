@@ -88,6 +88,7 @@ from itertools import groupby
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from agents.agentfile import AskUser, Compaction
 from contract.messages import Msg, TextPart, ToolCallPart, ToolResultPart
 from features.skills import READ_SKILL, SkillsExtension
 from kernel.brain import Brain, Pins
@@ -184,13 +185,20 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         answer_retries: int = 2,
         text_nudges: int = 1,
         mcp: Sequence[str] = (),
+        compaction: Compaction | None = None,
+        ask_user: bool | AskUser = False,
     ):
         """`settings` go with every model call (`CallLLM.settings`, e.g. `model`);
         `description` describes this agent to a parent (its delegate tool, ADR 0018).
         `output` is the answer's type (A3); `answer_retries` and `text_nudges` are
         how often an invalid answer and a text-only reply are sent back, in total
-        per run (ADR 0024, ADR 0037).
+        per run (ADR 0024, ADR 0037). `compaction` turns on summaries (F4);
+        `ask_user` adds the ask_user tool, which the brain handles itself (F9).
         """
+        if compaction is not None:
+            raise NotImplementedError("#162: ToolLoopBrain(compaction) (F4)")
+        if ask_user:
+            raise NotImplementedError("#132: ToolLoopBrain(ask_user) (F9)")
         self.mcp = tuple(mcp)  # MCP server names, like `skills` (P3)
         limits = {"answer_retries": answer_retries, "text_nudges": text_nudges}
         for limit, value in limits.items():
