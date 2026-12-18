@@ -267,3 +267,20 @@ def test_branches_that_edit_one_part_conflict_there_as_their_code_does(
     )
     assert merge.returncode != 0
     assert "models/coverage/pkg/store.py.toml" in merge.stdout
+
+
+def test_verdict_reports_final_distinct_state_count():
+    # Excerpt from TLC 1.8.0, via just formal tlc ledger.
+    output = (
+        "Progress(12) at 2026-12-18 02:34:13: 7,066 states generated (7,066 s/min), "
+        "4,341 distinct states found (4,341 ds/min), 1,622 states left on queue.\n"
+        "Model checking completed. No error has been found.\n"
+        "  Estimates of the probability that TLC did not check all reachable states\n"
+        "  because two distinct states had the same fingerprint:\n"
+        "  calculated (optimistic):  val = 8.5E-10\n"
+        "  based on the actual fingerprints:  val = 1.1E-9\n"
+        "250764 states generated, 125318 distinct states found, 0 states left on queue.\n"
+        "The depth of the complete state graph search is 28.\n"
+    )
+
+    assert load().verdict(output) == ("holds", "125318")

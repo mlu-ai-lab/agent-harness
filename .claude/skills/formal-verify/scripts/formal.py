@@ -139,7 +139,11 @@ def tlc(check: dict, temporal: list[str], props: list[str], spec: str) -> str:
 def verdict(output: str) -> tuple[str, str]:
     """("holds", states) | ("breaks", property) | ("error", output)."""
     if "Model checking completed. No error has been found." in output:
-        found = re.search(r"([\d,]+) distinct states found", output)
+        found = re.search(
+            r"^[\d,]+ states generated, ([\d,]+) distinct states found,",
+            output,
+            flags=re.MULTILINE,
+        )
         return "holds", found.group(1) if found else "?"
     broken = re.search(
         r"Error: (?:Invariant|Action property|Temporal property) (\w+) is violated",
