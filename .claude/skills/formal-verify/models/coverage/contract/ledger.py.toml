@@ -1,0 +1,75 @@
+# sha256 of each part of contract/ledger.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"LedgerEntry" = "0b051b1948aa3e1f7de0498f56a8c8a4427eac2ce1788751e23728f86fc0159d"
+
+"LedgerEntry.result" = "67f08425f8a3302061935951949edccbc3955954f465f4680e3b3b42d20ed76e"
+
+"LedgerEntry.status" = "1f5fcc082b882d5f218fa061b52541b9cecaf046702b6835c5e9dcb1986c8062"
+
+"LedgerExtension" = "9fd8e2fd46283341deae238b8c2f1695f90e73e023cd30373c71dcd101412409"
+
+"LedgerExtension.__init__" = "ef315dd2d8e79734833ac8b893b15336ff02bcb03799a1db9d81d3bec45b09b3"
+
+"LedgerExtension.provides" = "03edeed9b77148cab1444af2ce9859f423c49748361838154847606bed087889"
+
+"LedgerExtension.side_effects" = "ddc7ca0993d5d2f729751fbbb9653679d3c9a0368bbc9cd27b5a3d8bdd30cb94"
+
+"LedgerExtension.stage" = "dc51cef63a2b0b825e0f17b2c8fc316591390da3c718636d7dfab6bf34f8512c"
+
+"LedgerExtension.wrap_tools" = "8f9628a0719d0b6ac9bf098d401e46a6c2d9a7e1b92c6ca2d92e142c3690ff2a"
+
+"LedgerIndex" = "51e72523102ef7d182f49ad10363b0a0ca93b5ff58e768fac5832cf6ae446318"
+
+"LedgerIndex.<doc>" = "5cf47ee8b6e79223b77d19cf4768b2f163e67a65dcc891ed291dd9f82e4090be"
+
+"LedgerIndex.record" = "49c17c146762bf2a4960bdf164628e72b1ab2ce9f3a01b9cb7719b033cb61c85"
+
+"LedgerIndex.under" = "9a2a4320e9513d8cbf677e02d5c3161f7b7453c2f3c7504b887d1280dfd13f3a"
+
+"LedgerRecord" = "2ae09fa7a7a3781fae08f5ad7cf7bf302013dbae57e70efdbf1324c9438aee9b"
+
+"LedgerRecord.<doc>" = "4f7843cc2d07a86dc562c3e273a88709d9fe91c680ede0f78cd6086ea5e087b4"
+
+"LedgerRecord.entry" = "30794952b449ed15f2e3faa7fde98ad21825d75be3e2b879ac54721103fc50dd"
+
+"LedgerRecord.path" = "2d85109679bc7478fb64ea0139c48a5b48aa8fd6e5c199e6f08d1e512674c6a7"
+
+"LedgerRecord.tool" = "62f66980b1e68324dba79aec94caf9f9ebbdceb6ee03ca1eddd117a9f9e075d6"
+
+"LedgerStore" = "be4c822609af3494d140af05102a867650e2177e4c4b05d331da0382a8c2dee1"
+
+"LedgerStore.clear" = "fa918949ebae66badf3bc8fa9c4222ec974e1d22739dbe7951984023b6068e29"
+
+"LedgerStore.finish" = "090d923bd16a55633f66179d0900dea8381e679189d9906e1bc2848596b9e5f7"
+
+"LedgerStore.get" = "5032b64d90396d0684ec03e41c6fbd64799e2a813460cd8d347f98dd3cc4bc99"
+
+"LedgerStore.start" = "714b5ee8ce1de73ce3ebacb2ffe7031b7d46030aca8f7739a445f2ddf806eb2b"
+
+"_LedgeredTools" = "97bd9bc7d57d3e6ef2f7364f668e5b5a1a625976d23c86eb53561c648f4a8620"
+
+"_LedgeredTools.<doc>" = "630e5f529fd3ab8fe929ebadf6cd59a4936f847c1ca20fe1512eafc208960ce8"
+
+"_LedgeredTools.__init__" = "8773f6fd9050278283ec62cfeda82c5006bbfbc68dd227d52e3d3bb3c429bda0"
+
+"_LedgeredTools._claim" = "e0c9423d7f72291e336c2c2801c10107cadfac15cfe091a7f040c6b6cd091431"
+
+"_LedgeredTools.run" = "fccd224b156d0446567bbf2482f47929876d28095db7e0ac5b0aa31aecd68b7c"
+
+"from kernel.agent" = "f204470276a693e28153a97d923e9d0381affb94f593e888ad7faa88f821cab7"
+
+"from kernel.effects" = "30fc5d0562aee80ecbf8ed26b4e7e5585ea0449fced68c100340cc785844f940"
+
+"from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.pipeline" = "e0bb5db6919ee9444f2e7afc42f2d4814a1544d8f6dcf5002cd5b4a45a8d56da"
+
+"from kernel.ports" = "8c221d9219259a4de21448d9acceccb53e052d4d415907f6ae5f55420a84aa3e"
+
+"from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
+
+"from typing" = "f794ee2638d0af85514ad1ed1fec74da6eeaaf338637c107fc41f65df92d12d6"

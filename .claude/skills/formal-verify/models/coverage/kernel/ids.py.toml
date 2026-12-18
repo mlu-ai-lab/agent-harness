@@ -1,0 +1,43 @@
+# sha256 of each part of kernel/ids.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"PIN" = "ac649caf4685125ec6964fc020e6ebed72eca7c20b404a0683dd773231c3e9a2"
+
+"RunScope" = "3f6b6e0553d07b75f18d2e42228aea1458d0c4b42edc5db1a264698ff24301ce"
+
+"RunScope.path" = "5741d347467029daa295faa86c20c0b1731b727d339e2c76d0a78c5b1d94eb8e"
+
+"RunScope.run_id" = "2dae28a4aeb0751d4189bc9f2c17a0e9b64b0325566396c17934dad2d133c659"
+
+"RunScope.thread_id" = "72f62a08cd6441e69b38fb000a6190ccccb4ac4ee46b03e71f1f614385ec0403"
+
+"VERSION" = "881885fbc03a9000469c929511650857ef75cd826073bb99c7863a34aa17177f"
+
+"agent_id" = "c08eb57f874a9beef9789a650caedad28d424914f42b8594001c21748ab6548a"
+
+"ask_id" = "b94fef90699d8d962fcc5da950b2ebce6a1006b31b88e29648671f778eb0510d"
+
+"child_path" = "4811c8205415832000d9302a00b9d7c24e4674d7a47cabef207ec66bfa0093d5"
+
+"child_scope" = "5d136585f5c1d36a0c6961baf537b35de43c2b757933d49a18f6bc4de280ef0e"
+
+"content_hash" = "fe8d9a3eaeae8dcecaed15872561f6fe1d9db5d2d2fb39b3f7b59f5ac80f2e70"
+
+"from collections.abc" = "428b14f88fc1279c312019be0072a7cd68ddb362ec1c0879381a761c2b941141"
+
+"from hashlib" = "20aae86d13fb9a00e80294a6c5c7e1d512e7e5fcbab2d1754a019decc944ffd8"
+
+"from pydantic" = "96b49735d66bd85eb9e8c8fe07432a11df9c46b62ba074b7a08d361e779779bd"
+
+"idempotency_key" = "e5499687dd47008a7e2b8616ed2f5ae2a0e7b808a836b6534be7116e6365ff1d"
+
+"import json" = "261a9112a2918e2aba03e19a2f221a027ab4b6f9e946a6c39814f54e18e07dfc"
+
+"llm_id" = "612974d4af67c31a032cba7b56b6139a552481f0b0fcb5cbf93f7c6812831235"
+
+"parent_scope" = "ff845ddddbd2b15a6f9ca4e6a4e3e45f7924d06b83db1a513034146b715c5120"
+
+"tool_id" = "0009bf56f0a668ac81510b0b32fdcb561bd3077f926e89c0f049d8a21629bcf0"

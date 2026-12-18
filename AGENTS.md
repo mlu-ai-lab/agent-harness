@@ -20,7 +20,7 @@ The spec is `prd.md`. Read sections 0–5 before any task. Each GitHub ticket na
 - Vendored or adapted code: only stable logic. A header naming source, version and licence; an entry in `vendor.toml`; the notice in `THIRD_PARTY_NOTICES`.
 - A dependency bump touches only the adapter module that imports it, and must pass the conformance tests (`tests/contract/`) and the crash suite.
 - Tracing and eval code only watch (invariant 18): go through the `Observer` protocol; never import OpenTelemetry outside its one observer module. Eval cases and scorers live in `evals/<agent>/`; metric libraries are optional extras imported only in their adapter.
-- New decisions: record them as ADRs, one line of reason each, and new terms in `GLOSSARY.md`. Use the ADR number the coordinator reserved for your ticket; if it is taken when you rebase, take the next free one. Open each ADR's open edges as GitHub issues (ADR 0030).
+- New decisions: record them as ADRs, one line of reason each, and each new term as its own file under `docs/glossary/<section>/` (how: `GLOSSARY.md`; ADR 0123). Use the ADR number the coordinator reserved for your ticket; if it is taken when you rebase, take the next free one. Open each ADR's open edges as GitHub issues (ADR 0030).
 
 ## Roles
 | Agent | Does | Never |
@@ -66,8 +66,9 @@ Run everything through `just` (recipes in `justfile`; each calls its tool via `u
 - Fast suites: `just test` (`pytest -m "not crash and not live"`; extra args pass through to pytest)
 - Crash suite: `just crash` (crash-marked tests in `tests/crash`, `tests/contract`, `tests/unit`; required before any PR merges)
 - End to end: `just verify` (the verify-agent-harness skill drives every journey)
-- Everything CI runs: `just check` (lint, format check, type check, fast suites, crash suite)
-- Model checking: `just formal` (the formal-verify skill: TLA+ models of the ledger and outbox)
+- Everything CI runs: `just check` (lint, format check, type check, layer rule, glossary check, formal coverage staleness, fast suites, crash suite)
+- Model checking: `just formal` (the formal-verify skill: TLA+ models of the ledger, outbox and cost cap). After changing covered code, confirm the models and run `just formal sync` in the same commit; the hashes are per part of each file in `models/coverage/`, so parallel PRs rarely conflict there (ADR 0123)
+- Glossary: `just glossary` prints every term; `just glossary check` checks `docs/glossary/`
 - Live provider checks (nightly, from M1a): `doppler run -- uv run pytest -m live`
 
 ## Agent skills
@@ -82,4 +83,4 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 
 ### Domain docs
 
-Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context: one glossary (`GLOSSARY.md` at the repo root, a term per file under `docs/glossary/`) and `docs/adr/`. See `docs/agents/domain.md`.

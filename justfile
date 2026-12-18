@@ -137,8 +137,16 @@ langfuse:
     @echo "export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:${LANGFUSE_PORT:-3000}/api/public/otel"
     @printf '%s\n' 'export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic%20$(printf %s "$LANGFUSE_PUBLIC_KEY:$LANGFUSE_SECRET_KEY" | base64 | tr -d "\n")"'
 
+# Covered code changed since the formal models were last confirmed (`just formal sync`, ADR 0123)
+formal-stale:
+    uv run python .claude/skills/formal-verify/scripts/formal.py stale
+
+# The glossary, one file per term under docs/glossary/ (ADR 0123): print it all, or `check` its files
+glossary *args:
+    uv run python scripts/glossary.py {{args}}
+
 # Everything CI runs
-check: lint fmt-check typecheck layers test crash
+check: lint fmt-check typecheck layers (glossary "check") formal-stale test crash
 
 # Model-check the ledger's side-effect promises with TLC (formal-verify skill; first run downloads a pinned JRE and TLC)
 formal *args:

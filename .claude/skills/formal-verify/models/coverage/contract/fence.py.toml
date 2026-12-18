@@ -1,0 +1,45 @@
+# sha256 of each part of contract/fence.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "75472283a033ed946d529418807a07b07eeea91133dd826739429e10161662ae"
+
+"Fence" = "965ab547e9a910d8e62e4026a20ccdc4fc6187218da255c8e5b7040f17fd3c17"
+
+"Fence.thread_id" = "72f62a08cd6441e69b38fb000a6190ccccb4ac4ee46b03e71f1f614385ec0403"
+
+"Fence.token" = "c2ab5cf88856c59b3a6cf7b5966856300804c9b02d34fd8d0684fa2a8b01290e"
+
+"StaleFence" = "ce9c73e9304024924a5705b6a30c098ca60524c8e1ba108875a133259ca6cd81"
+
+"StaleFence.<doc>" = "1cfc601477d94e97ef558609e0a877c12bf6d547e62aa1d5462bd76ccf4aaee7"
+
+"ThreadBusy" = "b476582719953075c29b09ea220f31106850570f55476acded4f65601c0f4d82"
+
+"ThreadBusy.<doc>" = "62dcafd55c1dbc8ab7763cc190adb0e6ff9bb418b33d4e442d5f5eebf440b5d6"
+
+"ThreadLock" = "be9e970d8e1a60c4d516e8f8ce724b4502d4e327e3ea199bf5392d969b4459cc"
+
+"ThreadLock.acquire" = "f604592cdcac42c4c2825404abbdf33bdb0842e8fb47e9e53b7da79bf3545d84"
+
+"ThreadLock.release" = "bb39f760d640fa40ce20587d2f867951c579422806173f02ade73be19f97d9bc"
+
+"_fence" = "dd88ba1a7c99e4c6e8e1f9eabbcb338ed55087902aafe063df2ad9f7e7b9ff68"
+
+"check" = "e852d115a3fc8ff4778e73031738bb1649deb1db77855b5d87ddc331e552b877"
+
+"fenced" = "90f7f5dfd96ecf4ebc2be9b757189348f3f63d77005fb9abb75c957ad23cfdb0"
+
+"from collections.abc" = "2d483df8237aed3aa61241dc919362c74094f15dfd7b4f0c841284e89bcb2531"
+
+"from contextlib" = "6059afacb69bc73adea9bd2a8cd99b6bc4e746f6c9cadecae1eda078ed22c4a3"
+
+"from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
+
+"from pydantic" = "96b49735d66bd85eb9e8c8fe07432a11df9c46b62ba074b7a08d361e779779bd"
+
+"from typing" = "ca7adff352e4eca11ce19838b4be09c2f6351d469266d6048a370dd5a9f3c161"
+
+"in_force" = "24054ce5ed00d25ca2d71cd9d3d82e8185de1f14c4cb1f9816d9243eff91cf9d"

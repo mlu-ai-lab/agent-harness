@@ -1,0 +1,55 @@
+# sha256 of each part of contract/outbox.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "a4a4c93fdd5768934cebd3438696b5387765f31a3f775cbc8576d6a3ecc4e741"
+
+"Outbox" = "7fb97cf6c1df4bfffa4872f859e21c52933b9553f2f0b1c1106dc564b8de77ca"
+
+"Outbox.__init__" = "f9b02909cba180f3458b9c38661df70848017620bd15cbaa9a86fee09f32ef17"
+
+"Outbox.emit" = "71ccd8157e2f224c44b0ea3167be78c2b6e4529c427b92b539f18767eaa075ce"
+
+"Outbox.read" = "a2aa107870e3671ec1495e9caf5bf1df9a99012e43c297689def50b114a30c97"
+
+"Outbox.thread" = "91cebf4149fef2157d2b8e2be7b32100e8c128a3fc6e449587c7ef5d39277ffa"
+
+"OutboxStore" = "888ee5018d8235239e16cf693b6fda386ab0470d0a1432eff1ccd54845b54ad0"
+
+"OutboxStore.append" = "243b0540a069276afc57642b4915f9bffad871dd79a2823c0407b661c837dad6"
+
+"OutboxStore.read" = "191d0d3b6123320008780c65d04be0f13ff057488d7c367231376ab38edbe7f8"
+
+"StoredEvent" = "0a2b79017813c16fd400066efbef86186ec8ba205c784ac91739881dec5de3f1"
+
+"StoredEvent.<doc>" = "b75c3c2b81962924ad1087ea0b72f8d815783874657f58598e363653047cb80c"
+
+"StoredEvent.event" = "761867783df083f5dc606da388c62310a12da9e08077d604458998da457ea733"
+
+"StoredEvent.run_id" = "2dae28a4aeb0751d4189bc9f2c17a0e9b64b0325566396c17934dad2d133c659"
+
+"StoredEvent.seq" = "867f85e3e45cbc59b738264cb005c433d6a7c89506352f750438dc83fcfb59fe"
+
+"ThreadEvents" = "b5bbc84cddb5d62ca178a4e50d4eeddb391adf9552dadfbf259eddbcd3544b57"
+
+"ThreadEvents.<doc>" = "a0a89f8f4acc1a12a027ace87f6a56939a4f27fc200a3096836505109f57824c"
+
+"ThreadEvents.thread" = "ffbe63df7481218002bee56e92b4641595e9cc11c0ad607000aaf173fbe8e4f6"
+
+"from kernel.ids" = "e530e5eb930c92dfa602e1c346301e38f1ca3fd0419a316c36c5b3421c978864"
+
+"from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
+
+"from typing" = "8dd1856fbb5eac26d0409b42669cb00a14e788a2b41ece0cff3bbf52342a422a"
+
+"import json" = "37011632dce2c0705df6e46eaab2529ac5644d584ed1ee7ae3223af0f8218b99"
+
+"key_thread" = "e4b1fe73025a13e61ffc8ad32d422348681a7978c76aa39e437566c2737972be"
+
+"outbox_key" = "b5138ff7c22162ea0db3d5d9d6547b90cf1275d552df6e92413a17fb12dc3570"
+
+"stored_event" = "dd18eaf3b75301580fedc24c9785aa5080898a71d6f7071f9f7e9c841d00a3e0"
+
+"thread_prefix" = "2727f01cc5fb605fdb94f2580477734a8f12756bfe868aa987acac766e7d4367"

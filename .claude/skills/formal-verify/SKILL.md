@@ -55,7 +55,9 @@ These come from prd.md K11 and K4, and from ADR 0027, ADR 0040, ADR 0062, ADR 00
 
 ## Does your change touch the verified code?
 
-The model describes the functions below. If your diff changes any of them, or changes how a runtime saves or replays a step, rerun the check and read the "Keep it in step" section. `just formal stale` lists the covered files whose content no longer matches the sha256 recorded for it in `models/checks.toml` `[coverage]`. `just formal` fails while any covered file is stale.
+The model describes the functions below. If your diff changes any of them, or changes how a runtime saves or replays a step, rerun the check and read the "Keep it in step" section. `just formal stale` lists the covered files whose content no longer matches the sha256s recorded for them in `models/coverage/`, with the parts that moved. `just formal` and `just check` (so CI) fail while any covered file is stale.
+
+`models/coverage/<file>.toml` holds one sha256 per part of a covered file: each top-level statement, class header, statement in a class body (`Class.method`) and line of names in a long import, with the comments above it. Every line of the file is in exactly one part, so any edit leaves a part stale; only moving a whole part unchanged does not. Two branches that change different parts merge without a conflict, on GitHub's "Update branch" too (ADR 0123). To cover a new file, run `just formal sync <file>`; to stop covering one, delete its `.toml`.
 
 | Code | What it does | Model action in `Ledger.tla` |
 |---|---|---|
@@ -119,8 +121,9 @@ just formal install                  # download the tools; prints the java and j
 just formal tlc ledger               # TLC's full output for one check, with the trace
 just formal tlc ledger AtMostOnce    # one property only
 just formal export ledger-overlap DIR  # the spec, a .cfg and the chart view, for /statechart
-just formal stale                    # covered files whose hash differs from checks.toml
+just formal stale                    # covered files whose parts differ from models/coverage/
 just formal sync                     # record the covered files' current hashes
+just formal sync contract/new.py     # the same, and start covering contract/new.py
 uv run python .claude/skills/formal-verify/scripts/replay_findings.py  # replay the findings on the real code
 ```
 
@@ -156,7 +159,7 @@ When you change covered code on purpose:
 2. If you removed a check that a mutant in `checks.toml` breaks, the mutant's `edits` no longer match and the script says so. Rewrite the mutant to break the new code's check.
 3. Add a mutant for any new guard. A guard that no mutant breaks is a guard the check has never been seen to need.
 4. Run `just formal` and the replay script.
-5. Run `just formal sync` only after you have confirmed that every model action still matches its code. Commit the new hashes in the same commit as the code change, so the PR needs no follow-up.
+5. Run `just formal sync` only after you have confirmed that every model action still matches its code. Commit the new hashes in the same commit as the code change, so the PR needs no follow-up. A rebase conflict in `models/coverage/` means both branches changed the same part: resolve the code, confirm the models against it, and run `just formal sync` again.
 
 ## What a pass covers
 
@@ -204,7 +207,7 @@ A lock lost while its holder runs (Postgres) brings both findings back without t
 
 ## Next properties
 
-Add each one as its own module next to `Ledger.tla`, with `[[check]]` and `[[mutant]]` entries in `checks.toml` and its files in `[coverage]`. Model each one only after its code has merged:
+Add each one as its own module next to `Ledger.tla`, with `[[check]]` and `[[mutant]]` entries in `checks.toml` and its files covered with `just formal sync <file>`. Model each one only after its code has merged:
 
 - **Approvals (#5).** An approval authorises only its exact call, once. It is bound to the arguments' hash and the run scope, and it is recorded before the resume (invariant 7). The approval stage runs before the ledger in the same step, so the first step of the model is to add an approval check in front of `Get`.
 - **Parallel sub-agents (#6).** Parallel sub-agent results never swap after a kill. A batch joins results by effect id in listed order (invariant 4), and each sub-agent has its own durable namespace (invariant 5). Model the siblings, a kill at any point, and the resume.

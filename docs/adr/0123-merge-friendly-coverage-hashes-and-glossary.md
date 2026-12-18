@@ -1,0 +1,18 @@
+# 0123 · Coverage hashes per part of a file, and one glossary file per term, so parallel PRs don't conflict
+
+Status: accepted, 2026-12-18 (tooling). Supersedes the blank-line layout of `checks.toml` `[coverage]` (M1 retro item 4, #135).
+
+In the two days before this, 21 merged PRs changed `.claude/skills/formal-verify/models/checks.toml` and 18 changed `GLOSSARY.md`, and almost every rebase conflict was in one of them. Most hash conflicts came from two PRs editing different parts of one big covered file (`contract/sqlite.py`, `ports/postgres.py`, `runtimes/langgraph.py`): the code merged, but the file's one hash changed on both sides. Most glossary conflicts came from two PRs appending a term to the end of the same section. GitHub's merge queue isn't available on this user-owned repo, and its "Update branch" merges on the server, where custom merge drivers don't run.
+
+- Coverage hashes move out of `checks.toml` into `models/coverage/<covered file>.toml`, one sha256 per part of the file: each top-level statement, class header, statement in a class body (`Class.method`) and line of names in a multi-line import, with the comments and blank lines above it. Sorted, a blank line between parts. Reason: two PRs that change different parts of a file change different lines, so git merges them, locally and on GitHub; replaying the 21 PRs, pairs that would collide fell from 138 (same file) to 53 (same part), and most of the 53 edited the same function.
+- Every line of a covered file is in exactly one part (the script asserts the parts join back to the file), so any edit leaves a part stale. The one change it doesn't see is moving a whole part, comments included, unchanged. Reason: strict where meaning can change; a moved function or method means the same.
+- After a clean merge of two PRs that changed different parts, the merged hashes match the merged code; two PRs that changed the same part conflict on that line, like the code. Each part is confirmed on its own, not together with the other PR's part. Reason: that is the same bet git's merge of the code makes, and the tests check the merge.
+- `just check`, so CI, runs `just formal stale`: a stale part fails CI, not only `just formal`. Reason: before this, CI never looked at the hashes.
+- `just formal sync FILE` starts covering a file; deleting its `.toml` stops it. Reason: the coverage folder is the list.
+- Each glossary term is its own file, `docs/glossary/<section>/<term>.md`, holding its block unchanged; the file name is the term in lower case with each run of other characters as one `-`. `GLOSSARY.md` keeps the intro, how to add a term and the sections in reading order. Reason: two PRs that add different terms add different files, so they never conflict; one file kept sorted would still conflict when two terms land in the same gap.
+- `just glossary` prints the whole glossary (sections in order, terms A to Z); `just glossary check`, in `just check`, checks that every section is listed and every term file is one well-formed block with the right name. Reason: one page to read, and a check instead of a convention.
+- No `.gitattributes` merge driver. Reason: GitHub's "Update branch" ignores it, and with this layout there is nothing for it to do.
+
+Open edges:
+- `prd.md` still says full definitions live in `GLOSSARY.md` (section 3) and lists it in the layout (section 5); the next spec PR should name `docs/glossary/`.
+- New `[[check]]` and `[[mutant]]` entries are still appended to `checks.toml`, so two PRs that each add one at the end can conflict. Rare so far; split them per spec if it starts to bite.

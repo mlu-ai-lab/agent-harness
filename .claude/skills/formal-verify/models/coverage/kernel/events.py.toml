@@ -1,0 +1,85 @@
+# sha256 of each part of kernel/events.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "58e94ee8b21617c938e570cbade559111a18a83cad8ce8f156429536a6b12bf0"
+
+"<typealias>" = "bf4bfee07d6777679f2aa8bfa846a2235257074bfa5535f105f9c8bd349f74ec"
+
+"Events" = "cd2096c97b6cf59e89ff2630157225e3fbcf1dcf7a2ec3660aca1f15d57749ad"
+
+"Events.<doc>" = "a2ef3a008ff5ce078fbc0dcec541e855bfef2f585b8e05b200cab61ad057232e"
+
+"Events.__init__" = "9e27738674d6f03a26124f8a9a550d96edb612bd3631ad16378735c12be24a82"
+
+"Events._emit" = "a1437ca6324baa9d18e5faf8deaa98674230b32ac00f3f410334a858e3ffc2f7"
+
+"Events.announce" = "cb175d9fe29552ad5eca65e181d47f7c3faf4af6dbdec9576b5e04dd7b5a8d32"
+
+"Events.announce_effect" = "ba9f9523ef44ac6c69d60846eee032a005378949ee3a294f769e0d72f148bb0d"
+
+"Events.kept" = "db796e7dcf48d1b20b122d9206120d0b4042f2b636102fce83bf87a5b217df7f"
+
+"Events.model_said" = "1cc8b5f018f889b3780e95643ea2c870d72010488225550d8d21816d9391b83d"
+
+"Events.pinned" = "884389596d2e51acf0bc486004ed84176e0747596048fe7d0c8a0a0fdaea543f"
+
+"Events.result" = "8cfe8a1c3cf2fd9007f29f8de6133437fa2e33611c9b18c43249a65c79741342"
+
+"Events.run_finished" = "309218181bbda795c72569429b29b8a18c023562cc92c57f003a39f8dffc1268"
+
+"Events.run_paused" = "90ba3ee05343ac7ec57966d2a190f43589fda2294613618ec38da9c7c53f83bd"
+
+"Events.run_started" = "0f1c5e500f78e9ec9c1e0c45f8f473394985cea65b058acc141a2e8e44060e7b"
+
+"Events.subagent_ended" = "af54361145fca6613476c21981e59dfdb5ea38b6baba70a373c8c2661ce51f50"
+
+"Events.subagent_started" = "230b85bab76805e5623f48d79245c5b8b8dde3ecce90c542d77cb99009172ac0"
+
+"Events.subagent_suspended" = "95d8ac9e66796ea60b4a45ea605a15df2b74658c806094340c7875204f072031"
+
+"Shown" = "bf019b18d7d56ea5abc30798b42713c677e8d4e5957757bab8ebb3c913ca8527"
+
+"Shown.<doc>" = "30acc302f1cb6e7716290d60d13e19c8bdea1c47ac89d94e69d70184df422554"
+
+"Shown.calls" = "e60a895ab0e284a536e674c3f5f9b9ae01258403efeb4143598fe3139c84025b"
+
+"Shown.text" = "1569fb7e678d2147f5c7515ba1ab96a231228e1a34459174e7f37e1066be77e5"
+
+"ShownCall" = "f1b2e931cfad8847e095391d10d8f3345babb8c07096813c7040661319528836"
+
+"ShownCall.<doc>" = "c04a894d74baf954b9f589a143b21f5f0aa0d228d47db1ac7c572b42c9f68bf2"
+
+"ShownCall.call" = "96be7d9c28dff84b6b40dafdd75a7e06efaf08f893c9398d1b8c37d30debedc9"
+
+"ShownCall.effect_id" = "d96fdef4ea333b7f67af9105ace761f48eefccad4243b30a30783da48ecc0203"
+
+"event_key" = "9ed1f5b42d08d51c94e07a564ade43b17aec8e933d65857c4be19c7495171c4f"
+
+"from collections.abc" = "262bb7510c0a51b4c6fb7744b5cdb8e4791c9e88de23ed6cfd2010f8dab059e8"
+
+"from kernel.brain" = "cb87eb97344dd82473636ece132edb6dccb5e112d6f69544e6f73f436cb49185"
+
+"from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
+
+"from kernel.effects import AgentResult" = "362205684ed1e3a638241efb7c4b8a5e1e8e830145a151288f8441408d7c19c1"
+
+"from kernel.effects import ApprovalRequest" = "80d5881cee2d9429b5cda4c11fca810dc7534032ca33b2dfa2f0cd08d499cdf3"
+
+"from kernel.effects import CallTool" = "dd5795fe35506bce75f290548f1219201642e198a05a5605531fd74a3693fb17"
+
+"from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
+
+"from kernel.effects import RunAgent" = "c9fb2fc741c54b1780656ffca522b8cac00dd6da5f1259f13b074c293fde6c96"
+
+"from kernel.effects import ToolCall" = "b5d13d710ab1550e8c86463d27dcce173dc31edf03e447b2b329097764c47bf8"
+
+"from kernel.ids" = "920540f5e803caf1fe0f0a899cef0c72c4b58f6e685d7944adfad2193ac9dfc3"
+
+"from kernel.ports" = "78d9e6577003db4711cd2797e1b44d252ade75ff4a671baa86a956d91b0bc580"
+
+"from pydantic" = "dc0d886403ea66bf28e25077cc87a81e53ee0b06fa370fbc48d279664d54e6c9"
+
+"import json" = "37011632dce2c0705df6e46eaab2529ac5644d584ed1ee7ae3223af0f8218b99"
