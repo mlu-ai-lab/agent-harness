@@ -186,3 +186,12 @@ async def test_a_provider_error_reaches_the_ledger_as_a_tool_failure(tmp_path):
         await tools.run(*call("recall", {"query": "tea"}, agent, RECALL))
     assert (read.value.kind, read.value.nothing_sent) == ("retryable", True)
     assert "green tea" not in str(read.value)
+
+
+async def test_an_mcp_tool_that_shares_a_name_is_never_answered_from_memory(tmp_path):
+    provider = Provider(pinned=True)
+    tools, inner, agent = wired(tmp_path, provider, {"k1": "Alice likes tea"})
+    call_, ctx = call("recall", {"query": "tea"}, agent, RECALL)
+    routed = ctx.model_copy(update={"mcp_server": "notes"})
+    assert await tools.run(call_, routed) == "passed"
+    assert inner.calls == ["recall"]

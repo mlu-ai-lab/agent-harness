@@ -32,6 +32,7 @@ from contract.memory import (
     scope_key,
 )
 from contract.pinning import PinStore
+from kernel.agent import FailClosed
 from kernel.brain import MemoryPin
 from kernel.context import RunContext
 from kernel.effects import JsonValue, ToolCall, ToolFailure, ToolSpec
@@ -137,7 +138,7 @@ class _MemoryTools(ToolPort):
         self.inner, self.extension = inner, extension
 
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
-        if call.name not in (REMEMBER.name, RECALL.name):
+        if call.name not in (REMEMBER.name, RECALL.name) or ctx.mcp_server:
             return await self.inner.run(call, ctx)
         pin = self.extension.pinned(ctx.scope)
         if pin is None:
@@ -173,7 +174,7 @@ async def _guarded[T](call: Awaitable[T], *, wrote: bool = False) -> T:
     copied into an error."""
     try:
         return await call
-    except ToolFailure, StaleFence:
+    except ToolFailure, StaleFence, FailClosed:
         raise
     except Exception as error:
         name = type(error).__name__
