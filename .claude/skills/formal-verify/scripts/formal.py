@@ -38,7 +38,7 @@ HOME = Path(
 
 TLA_JAR = (
     "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar",
-    "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b",
+    "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7",
 )
 JRE = "jdk-21.0.13.1+2"  # Eclipse Temurin 21 JRE
 JRE_URL = (
@@ -79,7 +79,7 @@ def install() -> tuple[Path, Path]:
     if system is None or machine is None:
         sys.exit(f"no pinned JRE for {platform.system()} {platform.machine()}")
     HOME.mkdir(parents=True, exist_ok=True)
-    jar = HOME / "tla2tools-1.8.0.jar"
+    jar = HOME / f"tla2tools-1.8.0-{TLA_JAR[1][:12]}.jar"
     if not jar.exists():
         with tempfile.TemporaryDirectory(dir=HOME) as tmp:
             part = Path(tmp) / jar.name

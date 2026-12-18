@@ -302,3 +302,26 @@ def test_tlc_sets_max_heap(monkeypatch, override, heap):
 
     monkeypatch.setattr(formal.subprocess, "run", run)
     formal.tlc({"spec": "Ledger", "constants": {}}, [], [], "")
+
+
+def test_install_uses_the_pinned_jar_when_an_older_jar_is_cached(tmp_path, monkeypatch):
+    formal = load()
+    monkeypatch.setattr(formal, "HOME", tmp_path)
+    monkeypatch.setattr(formal.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(formal.platform, "machine", lambda: "x86_64")
+    (tmp_path / f"{formal.JRE}-jre-linux-x64").mkdir()
+    old_jar = tmp_path / "tla2tools-1.8.0.jar"
+    old_jar.write_bytes(b"previous release asset")
+    downloads = []
+
+    def download(url, digest, dest):
+        downloads.append((url, digest))
+        dest.write_bytes(b"pinned release asset")
+
+    monkeypatch.setattr(formal, "_download", download)
+    _, jar = formal.install()
+
+    assert jar.read_bytes() == b"pinned release asset"
+    assert old_jar.read_bytes() == b"previous release asset"
+    assert formal.install()[1] == jar
+    assert downloads == [formal.TLA_JAR]
