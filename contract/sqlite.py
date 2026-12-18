@@ -14,6 +14,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLine, AuditLog
+from contract.feedback import Feedback, FeedbackStore
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.forks import ForkLog, ForkSource
@@ -66,6 +67,8 @@ from contract.rows import (
     approval_row,
     audit_line,
     audit_row,
+    feedback_entry,
+    feedback_row,
     fork_source,
     json_text,
     ledger_entry,
@@ -1050,6 +1053,30 @@ class SQLiteAuditLog(_Store, AuditLog):
         return [audit_line(row) for row in rows]
 
 
+FEEDBACK_COLUMNS = "thread_id, run_id, tenant_id, user_id, rating, labels, comment, at"
+
+
+class SQLiteFeedbackStore(_Store, FeedbackStore):
+    """`feedback(seq, ...)`: one row per feedback given, never rewritten (E4)."""
+
+    def add(self, feedback: Feedback) -> None:
+        with self._db() as db:
+            db.execute(
+                f"INSERT INTO feedback ({FEEDBACK_COLUMNS})"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                feedback_row(feedback),
+            )
+
+    def run(self, thread_id: str, run_id: str, *, tenant_id: str) -> list[Feedback]:
+        with self._db() as db:
+            rows = db.execute(
+                f"SELECT {FEEDBACK_COLUMNS} FROM feedback WHERE tenant_id = ?"
+                " AND thread_id = ? AND run_id = ? ORDER BY seq",
+                (tenant_id, thread_id, run_id),
+            ).fetchall()
+        return [feedback_entry(row) for row in rows]
+
+
 class SQLiteThreadOwners(_Store, ThreadOwners):
     """`threads(thread_id, tenant_id, user_id, created_at)`: each thread's owner,
     set once by the first claim (S3)."""
@@ -1565,6 +1592,13 @@ _LATER = (
     ENTRIES.format(identity="INTEGER PRIMARY KEY AUTOINCREMENT"),
     UNREAD,
     READS,
+    # E4 (#178, ADR 0141): feedback on runs, per tenant.
+    "CREATE TABLE IF NOT EXISTS feedback (seq INTEGER PRIMARY KEY AUTOINCREMENT,"
+    " thread_id TEXT NOT NULL, run_id TEXT NOT NULL, tenant_id TEXT NOT NULL,"
+    " user_id TEXT NOT NULL, rating REAL NOT NULL, labels TEXT NOT NULL,"
+    " comment TEXT, at REAL NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS feedback_run ON feedback"
+    " (tenant_id, thread_id, run_id, seq)",
 )
 
 _CHANGES = [

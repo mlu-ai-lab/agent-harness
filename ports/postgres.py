@@ -33,6 +33,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLine, AuditLog
+from contract.feedback import Feedback, FeedbackStore
 from contract.fence import Fence, StaleFence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.forks import ForkLog, ForkSource
@@ -86,6 +87,8 @@ from contract.rows import (
     approval_row,
     audit_line,
     audit_row,
+    feedback_entry,
+    feedback_row,
     fork_source,
     json_text,
     ledger_entry,
@@ -1215,6 +1218,28 @@ class PostgresAuditLog(_Store, AuditLog):
         return [audit_line(row) for row in rows]
 
 
+class PostgresFeedbackStore(_Store, FeedbackStore):
+    """Feedback on runs, as SQLiteFeedbackStore keeps it (E4)."""
+
+    def add(self, feedback: Feedback) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO feedback (thread_id, run_id, tenant_id, user_id, rating,"
+                " labels, comment, at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                feedback_row(feedback),
+            )
+
+    def run(self, thread_id: str, run_id: str, *, tenant_id: str) -> list[Feedback]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT thread_id, run_id, tenant_id, user_id, rating, labels,"
+                " comment, at FROM feedback WHERE tenant_id = %s AND thread_id = %s"
+                " AND run_id = %s ORDER BY seq",
+                (tenant_id, thread_id, run_id),
+            ).fetchall()
+        return [feedback_entry(row) for row in rows]
+
+
 class PostgresThreadOwners(_Store, ThreadOwners):
     """Each thread's owner, as SQLiteThreadOwners keeps it (S3)."""
 
@@ -1510,6 +1535,14 @@ _LATER: tuple[LiteralString, ...] = (
     ENTRIES.format(identity="BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"),
     UNREAD,
     READS,
+    # E4 (#178, ADR 0141): feedback on runs, per tenant.
+    "CREATE TABLE IF NOT EXISTS feedback (seq BIGINT GENERATED ALWAYS AS IDENTITY"
+    " PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
+    " tenant_id TEXT NOT NULL, user_id TEXT NOT NULL,"
+    " rating DOUBLE PRECISION NOT NULL, labels TEXT NOT NULL, comment TEXT,"
+    " at DOUBLE PRECISION NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS feedback_run ON feedback"
+    " (tenant_id, thread_id, run_id, seq)",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

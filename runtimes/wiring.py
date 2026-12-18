@@ -34,6 +34,7 @@ from contract.sqlite import (
     SQLiteAttemptStore,
     SQLiteAuditLog,
     SQLiteCallMarks,
+    SQLiteFeedbackStore,
     SQLiteForkLog,
     SQLiteInboxStore,
     SQLiteLedgerStore,
@@ -84,6 +85,7 @@ from ports.postgres import (
     PostgresAttemptStore,
     PostgresAuditLog,
     PostgresCallMarks,
+    PostgresFeedbackStore,
     PostgresForkLog,
     PostgresInboxStore,
     PostgresLeaseStore,
@@ -193,6 +195,11 @@ class Backend:
     @cached_property
     def audit(self):
         return self._open(SQLiteAuditLog, PostgresAuditLog)
+
+    @cached_property
+    def feedback(self):
+        """Ratings and labels on runs, per tenant (E4)."""
+        return self._open(SQLiteFeedbackStore, PostgresFeedbackStore)
 
     @cached_property
     def owners(self):

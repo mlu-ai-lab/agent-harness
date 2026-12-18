@@ -551,6 +551,13 @@ class Harness:
         await self._release(into, status)
         return status
 
+    def trace_id(self, thread_id: str, run_id: str) -> str | None:
+        """The trace id saved with the run when it started (P4, ADR 0061), as
+        its spans carry it; None for a run this thread never saved, or on a
+        host that saves nothing (PlainHost)."""
+        saved = getattr(self.host, "trace_id", None)
+        return None if saved is None else saved(thread_id, run_id)
+
     async def replay(
         self, run_id: str, *, change: Sequence[AgentSource] = ()
     ) -> ReplayReport:
