@@ -495,6 +495,7 @@ class _PlainRuntime(AgentRuntime):
         isn't a typed Decision) is asked again in the next round, as a pausing
         host would ask it in its next pause.
         """
+        originals = {effect.effect_id: effect for effect in effects}
         watch = {}
         for effect in effects:
             watch[effect.effect_id] = EffectContext.at(*self._begin(effect.effect_id))
@@ -527,7 +528,12 @@ class _PlainRuntime(AgentRuntime):
                 else:
                     results[effect.effect_id] = result
                     report_settled(
-                        self.observers, watch[effect.effect_id], effect, result, now
+                        self.observers,
+                        watch[effect.effect_id],
+                        effect,
+                        result,
+                        now,
+                        original=originals[effect.effect_id],
                     )
             if not waiting:
                 return [results[effect.effect_id] for effect in effects]

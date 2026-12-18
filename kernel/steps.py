@@ -50,6 +50,7 @@ from kernel.control import (
 )
 from kernel.effects import (
     AgentResult,
+    ApprovalRequest,
     AskHuman,
     CallLLM,
     CallTool,
@@ -543,6 +544,8 @@ def report_settled(
     effect: AskHuman,
     result: EffectResult,
     at: float | None,
+    *,
+    original: AskHuman,
 ) -> None:
     """A host's ask step settled `effect`: the decision, if any, then the result.
 
@@ -560,4 +563,8 @@ def report_settled(
         )
         observers.human_resolved(watch, request, answer)
         observers.human_answered(watch, request, answer, at)
+    if isinstance(original.request, ApprovalRequest):
+        watch = watch.model_copy(
+            update={"approval_call_hash": original.request.args_hash}
+        )
     observers.effect_finished(watch, effect, result, Usage())

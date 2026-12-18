@@ -231,7 +231,10 @@ def test_the_recorder_skips_sub_agents_and_keeps_how_each_ask_settled(tmp_path):
     ]
 
 
-def test_the_recorded_desk_settles_each_ask_as_the_recorded_run_did(tmp_path):
+@pytest.mark.parametrize("legacy_shown_hash", [False, True])
+def test_the_recorded_desk_settles_each_ask_as_the_recorded_run_did(
+    tmp_path, legacy_shown_hash
+):
     """A stale ask goes stale again with the same error, so the kernel asks a
     gated call again under the next id and a brain sees what it saw (#105)."""
     store = SQLiteRecordingStore(tmp_path / "h.sqlite")
@@ -246,10 +249,17 @@ def test_the_recorded_desk_settles_each_ask_as_the_recorded_run_did(tmp_path):
         effect_id=again.effect_id, value=decision.model_dump(mode="json")
     )
     settle(recorder, again, answered)
-    desk = RecordedDesk(store.decisions("r"))
+    decisions = store.decisions("r")
+    if legacy_shown_hash:
+        decisions = [d.model_copy(update={"args_hash": "shown"}) for d in decisions]
+    desk = RecordedDesk(decisions)
     assert desk.settle(stale, None, now=0) == expired
     assert desk.settle(again, None, now=0) == answered
-    for unknown in (question(2), question(1, args_hash="b")):
+    for unknown in (
+        question(2),
+        question(0, args_hash="b"),
+        question(1, args_hash="shown"),
+    ):
         with pytest.raises(Diverged) as diverged:
             desk.settle(unknown, None, now=0)
         assert diverged.value.path == ("tool:1.0",)

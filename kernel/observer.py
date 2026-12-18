@@ -48,6 +48,9 @@ class EffectContext(BaseModel):
     run_id: str
     path: tuple[str, ...]
     attempt: int
+    # An approval can show extra arguments. Its settlement also carries the
+    # hash of the original call for observers that record it for replay.
+    approval_call_hash: str | None = Field(default=None, exclude=True)
 
     @classmethod
     def at(cls, scope: RunScope, attempt: int) -> EffectContext:
