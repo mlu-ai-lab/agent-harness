@@ -66,6 +66,7 @@ from contract.pinning import Pinner
 from contract.records import RecordSink, RunRecord
 from contract.sandbox import SandboxBackend
 from contract.spend import SpendLimit
+from features.data import SQL, DataExtension
 from features.guardrails import GuardrailsExtension
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
 from features.sandbox import (
@@ -122,6 +123,7 @@ from kernel.ports import (
 )
 from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
+from ports.duckdb import DuckDBEngine
 from ports.harness import (
     HarnessFileSystem,
     HarnessInjectionCheck,
@@ -599,6 +601,15 @@ class Harness:
         """The building blocks `file` turns on that `given` doesn't provide."""
         have = {capability for e in given for capability in e.provides}
         added: list[Any] = []
+        if file is not None and file.data is not None and "data" not in have:
+            config = file.data
+            added.append(
+                DataExtension(
+                    DuckDBEngine(file.path.parent / config.files),
+                    max_rows=config.max_rows,
+                    timeout_s=config.timeout_s,
+                )
+            )
         if file is not None and file.outputs and "outputs" not in have:
             sizes = file.outputs.model_dump()
             added.append(
@@ -926,6 +937,8 @@ def _markdown_brain(
                 f"{file.path}: tool {ref!r} is not a @tool given to the Harness"
             )
         specs.append(spec)
+    if file.data is not None:
+        specs.append(SQL)
     if file.outputs:
         specs.append(READ_OUTPUT)  # answered by LargeOutputsExtension (F5)
     if file.sandbox:  # answered by SandboxExtension (F7)
@@ -951,6 +964,10 @@ def _markdown_brain(
         if carried:
             raise ValueError(
                 f"{file.path}: {file.brain} is a Brain instance; it has its own {carried}"
+            )
+        if file.data is not None and SQL not in named.tools:
+            raise ValueError(
+                f"{file.path}: data needs the sql tool (features.data.SQL)"
             )
         if file.outputs and READ_OUTPUT not in named.tools:
             raise ValueError(
@@ -994,12 +1011,13 @@ _BLOCKS = {
     "compaction": "#162",
     "memory": "#164",
     "timeout_s": "#177",
-    "data": "#219",
     "citations": "#224",
 }
 
 
 def _check_blocks(file: AgentFile) -> None:
+    if file.data is not None and file.data.metrics is not None:
+        raise NotImplementedError("#221: the data block's metric definitions")
     for key, ticket in _BLOCKS.items():
         if getattr(file, key):
             raise NotImplementedError(f"{ticket}: the agent-file key {key!r}")
@@ -1060,6 +1078,8 @@ def _check_bindings(
         raise ValueError(f"{brain.name!r}: tool names used twice: {sorted(twice)}")
     for spec in brain.tools:
         if spec.name in brain.delegates or (brain.skills and spec == READ_SKILL):
+            continue
+        if spec == SQL and "data" in provides:
             continue
         if spec == READ_OUTPUT and "outputs" in provides:
             continue

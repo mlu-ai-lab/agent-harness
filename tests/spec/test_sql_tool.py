@@ -23,9 +23,7 @@ from tests.data_agent import (
     tool_results,
 )
 from tests.m3 import CountingEngine
-from tests.support import ScriptedModel, final, response, stub_xfail
-
-pytestmark = stub_xfail("#219")
+from tests.support import ScriptedModel, final, response
 
 TOTAL = "SELECT sum(sessions) AS sessions FROM traffic"
 WRITES = [

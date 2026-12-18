@@ -33,6 +33,7 @@ dependencies = [
     "a2ui-agent-sdk==0.14.1",
     # S4 (#103, ADR 0119): MCP OAuth tokens encrypted with AES-GCM, in ports/mcp.py only.
     "cryptography==51.0.1",
+    "duckdb==1.5.6",
 ]
 
 # S4 (#103, ADR 0119): each secret manager's SDK, imported only in ports/secrets.py.

@@ -2,9 +2,12 @@
 
 import pytest
 
-from ports.duckdb import DuckDBEngine
-from tests.data_agent import refusal, sql
 from features.data import DataExtension
+from kernel.ports import Finished
+from ports.duckdb import DuckDBEngine
+from tests.blocks import blocks_harness, requests_at
+from tests.data_agent import analyst_file, refusal, sql, tool_results
+from tests.support import ScriptedModel, final, response
 
 
 def test_query_ids_ignore_comments_but_preserve_literal_whitespace(tmp_path):
@@ -36,7 +39,9 @@ async def test_query_cannot_read_files_even_inside_data_folder(tmp_path):
     path.write_text("id\n1\n")
     engine = DuckDBEngine(tmp_path)
     extension = DataExtension(engine)
-    assert await refusal(extension, f"SELECT * FROM read_csv('{path}')") == "invalid_args"
+    assert (
+        await refusal(extension, f"SELECT * FROM read_csv('{path}')") == "invalid_args"
+    )
     with pytest.raises(Exception) as raised:
         engine.connection.execute("SELECT * FROM read_csv(?)", [str(path)])
     assert type(raised.value).__module__.startswith(("duckdb", "_duckdb"))
@@ -50,3 +55,32 @@ def test_symlinked_data_file_is_outside_the_catalog(tmp_path):
     outside.write_text("id\n1\n")
     (folder / "linked.csv").symlink_to(outside)
     assert DuckDBEngine(folder).tables() == []
+
+
+async def test_large_sql_results_go_through_outputs_and_replay_without_files(tmp_path):
+    folder = tmp_path / "data"
+    folder.mkdir()
+    source = folder / "events.csv"
+    source.write_text("id\n1\n")
+    model = ScriptedModel(
+        {
+            ("llm:0",): response(
+                calls=[("s", "sql", {"query": "SELECT repeat('a', 5000) FROM events"})]
+            ),
+            ("llm:1",): final("done"),
+        }
+    )
+    agent = analyst_file(
+        folder,
+        extra="outputs: {limit_chars: 1000, head_chars: 200, tail_chars: 100}",
+    )
+    harness = blocks_harness(tmp_path, {"analyst": agent}, model, runtime="plain")
+    done = await harness.run("analyst", "Read the data.", thread="t1")
+    assert isinstance(done, Finished) and done.result.answer == "done"
+    [shown] = tool_results(requests_at(model, ("llm:1",)), "sql")
+    assert "call read_output" in shown and "a" * 5000 not in shown
+
+    source.unlink()
+    folder.rmdir()
+    report = await harness.replay(done.run_id)
+    assert report.first_divergence is None and report.live_calls == 0

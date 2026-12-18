@@ -15,9 +15,6 @@ from pathlib import Path
 import pytest
 
 from ports.duckdb import DuckDBEngine
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#219")
 
 FILES = Path(__file__).parent / "data" / "duckdb"
 
