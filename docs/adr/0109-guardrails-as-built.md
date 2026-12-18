@@ -16,4 +16,4 @@ Status: proposed for Mi's review in the #165 PR, 2026-12-18. Builds on ADR 0075;
 Open edges:
 
 1. A result that a tool-stage extension answers itself never reaches the redact stage. That covers `run_command`, the workspace file tools, `apply_changes` and `read_skill` (#205). Until #205 lands, the coding agent's guardrails cover only `check_python`.
-2. A file read back with a placeholder can't be edited around its secret with `edit_file`, whose `old_text` must match the real bytes. A whole-file `write_file` would write the placeholder, though the approval's patch shows that change (issue to be opened with the PR).
+2. A file read back with a placeholder can't be edited around its secret with `edit_file`, whose `old_text` must match the real bytes. A whole-file `write_file` would write the placeholder, though the approval's patch shows that change (#233).
