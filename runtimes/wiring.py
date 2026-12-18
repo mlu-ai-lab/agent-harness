@@ -211,6 +211,13 @@ class Backend:
         return sqlite_version(database) >= len(sqlite_migrations())
 
     @cached_property
+    def requests(self) -> PostgresRunRequests:
+        """Queued runs' requests (S7): Postgres only, as the lease table is."""
+        if not isinstance(self.database, str):
+            raise ValueError("Workers need Postgres: SQLite runs in one process")
+        return PostgresRunRequests(self.database, pool=self.pool)
+
+    @cached_property
     def spend(self) -> SpendStore:
         """SQLite's twin, or the pinned PostgresSpendStore (F8)."""
         database = self.database
@@ -271,13 +278,6 @@ def forked(
         for decided in recordings.decisions(source.run_id):
             if decided.thread_id == source.thread_id and reusable(decided.path, k):
                 recordings.decide(decided.model_copy(update=moved))
-
-    @cached_property
-    def requests(self) -> PostgresRunRequests:
-        """Queued runs' requests (S7): Postgres only, as the lease table is."""
-        if not isinstance(self.database, str):
-            raise ValueError("Workers need Postgres: SQLite runs in one process")
-        return PostgresRunRequests(self.database, pool=self.pool)
 
 
 class MemoryStamps(StampLog):
