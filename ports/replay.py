@@ -209,7 +209,7 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
             arguments = effect.call.args
             request_hash = tool_request_hash(effect.call.name, effect.call.args)
         elif isinstance(effect, AskHuman):
-            self._settled(effect.request, result)
+            self._settled(effect.request, result, ctx.approval_call_hash)
             kind, label, request_hash = "human", "human", ""
             arguments = effect.request.model_dump(mode="json")
         elif isinstance(effect, RunAgent):
@@ -270,7 +270,10 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
         pass
 
     def _settled(
-        self, request: ApprovalRequest | Question, result: EffectResult
+        self,
+        request: ApprovalRequest | Question,
+        result: EffectResult,
+        approval_call_hash: str | None,
     ) -> None:
         """How one ask settled: its decision or a question's choice (F9), or
         stale when the result is an error."""
@@ -283,7 +286,11 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
                 run_id=scope.run_id,
                 path=scope.path,
                 approval_id=request_id(request),
-                args_hash=request_hash(request),
+                args_hash=(
+                    request_hash(request)
+                    if approval_call_hash is None
+                    else approval_call_hash
+                ),
                 decision=None
                 if result.error_kind is not None
                 else Choice.model_validate(result.value)
@@ -383,6 +390,14 @@ class RecordedDesk(ApprovalDesk):
     def __init__(self, decisions: Sequence[RecordedDecision]):
         super().__init__(None)
         self.asks = {(d.path, d.approval_id): d for d in decisions}
+        # The kernel retries stale approvals at the same path for the exact
+        # same call. Older stale rows kept the shown hash, but the final
+        # decision for that path already carries the original call hash.
+        self.approval_hashes = {
+            d.path: d.decision.args_hash
+            for d in decisions
+            if isinstance(d.decision, Decision)
+        }
 
     def settle(
         self, effect: AskHuman, answer: object | None, now: float
@@ -392,7 +407,13 @@ class RecordedDesk(ApprovalDesk):
         recorded = self.asks.get((path, asked))
         if recorded is None:
             raise _diverged(path, f"no recorded answer to {asked}")
-        if recorded.args_hash != request_hash(request):
+        expected = recorded.args_hash
+        if isinstance(request, ApprovalRequest):
+            if isinstance(recorded.decision, Decision):
+                expected = recorded.decision.args_hash
+            elif recorded.decision is None:
+                expected = self.approval_hashes.get(path, expected)
+        if expected != request_hash(request):
             raise _diverged(path, "the question was recorded for other arguments")
         if recorded.decision is not None:
             value = recorded.decision.model_dump(mode="json")

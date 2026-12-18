@@ -126,6 +126,8 @@
 
 "from kernel.effects import AgentResult" = "362205684ed1e3a638241efb7c4b8a5e1e8e830145a151288f8441408d7c19c1"
 
+"from kernel.effects import ApprovalRequest" = "80d5881cee2d9429b5cda4c11fca810dc7534032ca33b2dfa2f0cd08d499cdf3"
+
 "from kernel.effects import AskHuman" = "7e6eb9204854df9875d88d38a2f1f4f2bb09c0bf3499dc780d5d22537f92ae03"
 
 "from kernel.effects import CallLLM" = "48055acf5a9c2f2a70946fa6523b3c48687168f162ec1beeec2b470b81979a8e"
@@ -190,4 +192,4 @@
 
 "import json" = "261a9112a2918e2aba03e19a2f221a027ab4b6f9e946a6c39814f54e18e07dfc"
 
-"report_settled" = "70c5d7330691d9940987054661f9cc5000e0765324c9969d4d08d05c3ff3c1f5"
+"report_settled" = "82224ab6f353aced490165304c5e5e4c38b9ad0114c9dc68716a6b7f6c7a04c4"

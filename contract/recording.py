@@ -77,7 +77,7 @@ class RecordedDecision(BaseModel):
     run_id: str
     path: tuple[str, ...]  # the request's scope: the gated or asking call's path
     approval_id: str  # or the question id
-    args_hash: str  # the request's: the arguments or the question it asked about
+    args_hash: str  # original request hash (older approvals may hold the shown hash)
     decision: Decision | Choice | None  # None: the ask went stale
     stale: str | None = None  # a stale ask's error, as its brain saw it (ADR 0080)
 

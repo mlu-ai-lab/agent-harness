@@ -1169,7 +1169,7 @@ class _Runtime(AgentRuntime):
                     if not is_invalid_resume(error):
                         raise
                     answer = None  # rejected; asked again under the same id
-            report_settled(observers, watch, emitted, result, arrived)
+            report_settled(observers, watch, emitted, result, arrived, original=effect)
             return result.model_dump(mode="json")
 
         return _parsed(EffectResult, self._step(scope, body))

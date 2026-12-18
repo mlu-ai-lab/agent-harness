@@ -225,6 +225,46 @@ async def test_a_second_apply_holds_only_the_later_changes(tmp_path, fake_sandbo
     assert "Error (" not in seen(model.requests[-1])
 
 
+@pytest.mark.parametrize("stale_first", [False, True])
+async def test_replay_serves_a_workspace_approval(tmp_path, fake_sandbox, stale_first):
+    folder = project(tmp_path)
+    edit = {"path": "src/app.py", "old_text": "a - b", "new_text": "b - a"}
+    script = {
+        ("llm:0",): response(calls=[("call_0", "edit_file", edit)]),
+        ("llm:1",): response(calls=[("call_0", "apply_changes", {})]),
+        ("llm:2",): final("done"),
+    }
+    harness, model = build(tmp_path, folder, fake_sandbox, script)
+    paused = await harness.run("coder", "Edit.", thread="t1")
+    [request] = paused.requests
+    assert "+    return b - a" in request.args["patch"]
+    if stale_first:
+        wrong = Harness.approve(request, "Mi").model_copy(update={"args_hash": "old"})
+        paused = await harness.resume(paused, {request.approval_id: wrong})
+        [next_request] = paused.requests
+        assert next_request.approval_id != request.approval_id
+    done = await approved(harness, paused)
+    assert "return b - a" in (folder / "src" / "app.py").read_text()
+    shown = [
+        effect.arguments
+        for effect in harness.record(done.run_id).effects
+        if effect.kind == "human"
+    ]
+    assert request.model_dump(mode="json") in shown
+
+    later = "changed after the run\n"
+    (folder / "src" / "app.py").write_text(later)
+    sandbox_events = fake_sandbox.events()
+    model_calls = len(model.requests)
+    report = await harness.replay(done.run_id)
+    assert report.first_divergence is None
+    assert report.result == done.result
+    assert report.live_calls == 0
+    assert len(model.requests) == model_calls
+    assert fake_sandbox.events() == sandbox_events
+    assert (folder / "src" / "app.py").read_text() == later
+
+
 async def test_a_lost_sandbox_comes_back_with_the_copy_and_the_edits(
     tmp_path, fake_sandbox
 ):
