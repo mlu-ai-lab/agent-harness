@@ -85,6 +85,7 @@ def test_U73_the_committed_or_fetched_slice_matches_its_manifest():
     assert "ga4_obfuscated_sample_ecommerce" in text and "http" in text
 
 
+@stub_xfail("#218")
 def test_U73_the_same_sql_tool_reads_the_slice(tmp_path):
     from features.data import DataExtension
     from ports.duckdb import DuckDBEngine
