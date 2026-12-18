@@ -16,7 +16,10 @@ def provider(config):
 
 def stored(memory, scope):
     """Every memory mem0 holds for `scope`, read through mem0 itself."""
-    return memory.memory.get_all(filters={"user_id": scope}, top_k=100)["results"]
+    from ports.mem0 import _hashed
+
+    owner = _hashed(scope)
+    return memory.memory.get_all(filters={"user_id": owner}, top_k=100)["results"]
 
 
 async def test_a_replayed_remember_finds_the_memory_its_key_wrote(mem0_local):
@@ -54,3 +57,16 @@ async def test_forget_never_reaches_another_scope(mem0_local):
     await memory.forget(BOB, key, idempotency_key="f1")
     await memory.forget(ALICE, "not-a-memory-id", idempotency_key="f2")
     assert [h.key for h in await memory.recall(ALICE, "green tea")] == [key]
+
+
+async def test_any_scope_or_key_string_stays_exact(mem0_local):
+    """mem0 trims and refuses entity ids with spaces, and reads `*` as a pattern:
+    the adapter hashes both, so the port's strings mean what they say."""
+    memory = provider(mem0_local)
+    spaced, padded = "team a/user b", " team a/user b "
+    key = await memory.remember(spaced, "Team A meets on Mondays", idempotency_key="*")
+    assert [h.key for h in await memory.recall(spaced, "Mondays")] == [key]
+    assert await memory.recall(padded, "Mondays") == []  # never trimmed together
+    other = await memory.remember(spaced, "Team A eats at noon", idempotency_key="k2")
+    assert other != key  # "*" matched nothing but itself
+    assert await memory.recall(spaced, "Mondays", limit=0) == []

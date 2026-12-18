@@ -11,6 +11,7 @@ stores the text as given and calls no model.
 """
 
 import asyncio
+import hashlib
 import os
 import threading
 import uuid
@@ -24,7 +25,7 @@ os.environ.setdefault("MEM0_TELEMETRY", "False")
 
 from mem0 import Memory  # after the telemetry default above
 
-# The metadata key that carries a memory's idempotency key.
+# The metadata key that carries a memory's idempotency key (hashed).
 KEY = "harness_idempotency_key"
 
 
@@ -43,7 +44,9 @@ class Mem0Memory(MemoryProvider):
         self, scope: str, query: str, *, limit: int = 5
     ) -> list[MemoryHit]:
         """mem0's search in the scope; an empty query lists it (`get_all`)."""
-        scoped = {"user_id": scope}
+        if limit < 1:
+            return []
+        scoped = {"user_id": _hashed(scope)}
         if query.strip():
             found = await self._call(
                 self.memory.search, query, filters=scoped, top_k=limit
@@ -62,13 +65,14 @@ class Mem0Memory(MemoryProvider):
         await self._call(self._forget, scope, key)
 
     def _remember(self, scope: str, text: str, idempotency_key: str) -> str:
+        owner, receipt = _hashed(scope), _hashed(idempotency_key)
         written = self.memory.get_all(
-            filters={"user_id": scope, KEY: idempotency_key}, top_k=1
+            filters={"user_id": owner, KEY: receipt}, top_k=1
         )["results"]
         if written:  # this step's write landed before a kill: never twice
             return str(written[0]["id"])
         added = self.memory.add(
-            text, user_id=scope, metadata={KEY: idempotency_key}, infer=False
+            text, user_id=owner, metadata={KEY: receipt}, infer=False
         )
         [result] = added["results"]
         return str(result["id"])
@@ -79,7 +83,7 @@ class Mem0Memory(MemoryProvider):
         except ValueError:
             return  # never one of mem0's ids: nothing to delete
         found = self.memory.get(key)
-        if found is None or found.get("user_id") != scope:
+        if found is None or found.get("user_id") != _hashed(scope):
             return  # gone already, or another scope's: not ours to delete
         self.memory.delete(key)
 
@@ -89,3 +93,10 @@ class Mem0Memory(MemoryProvider):
                 return fn(*args, **options)
 
         return await asyncio.to_thread(locked)
+
+
+def _hashed(value: str) -> str:
+    """A scope or an idempotency key as mem0 keeps it: its SHA-256. mem0 refuses
+    an entity id with spaces and trims one at its ends, and its filters read some
+    values as patterns (`*`), so any string the port is given stays exact."""
+    return hashlib.sha256(value.encode()).hexdigest()
