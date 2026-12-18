@@ -37,7 +37,7 @@ from contract.fence import StaleFence
 from contract.sandbox import CommandResult, Sandbox, sandbox_name
 from contract.workspace import COPY_ROOT, OpenFiles
 from features.sandbox import RUN_COMMAND, SandboxExtension, write_entry, written
-from kernel.effects import ApprovalRequest, ToolCall, ToolFailure, ToolSpec
+from kernel.effects import ApprovalRequest, Decision, ToolCall, ToolFailure, ToolSpec
 from kernel.ids import RunScope
 from kernel.pipeline import Stage
 from kernel.ports import ToolContext, ToolPort
@@ -274,7 +274,7 @@ class WorkspaceExtension:
         if self.approvals is not None:
             decision = self.approvals.get(ctx.scope)
             approved = args_hash(APPLY_CHANGES, {PATCH: shown})
-            if decision is None or decision.args_hash != approved:
+            if not isinstance(decision, Decision) or decision.args_hash != approved:
                 raise ToolFailure(
                     "permanent",
                     "The changes in your workspace are not the ones approved, so"

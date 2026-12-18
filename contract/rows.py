@@ -9,15 +9,16 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 
 from contract.audit import AuditLine
+from contract.approvals import SavedChoice
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
 from contract.runs import Stamped, typed
 from contract.tenancy import APIKey
 from kernel.context import RunContext
-from kernel.effects import Decision, EffectResult
+from kernel.effects import Choice, Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
@@ -34,6 +35,48 @@ def scope_key(scope: RunScope) -> tuple[str, str, str]:
 def json_text(value: JsonValue) -> str:
     """Compact JSON, as recordings and outbox events are stored."""
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+type ApprovalRow = tuple[str, bool, str, str | None, str | None]
+
+
+def approval_row(answer: Decision | SavedChoice) -> ApprovalRow:
+    """An answer as its (args_hash, approved, approver, message, choice) columns.
+
+    A decision keeps its M0 columns and no choice. A question's answer (F9)
+    keeps the question's hash as `args_hash`, `approved` true (answered), the
+    answerer as `approver`, its note as `message`, and the `Choice` as JSON.
+    """
+    if isinstance(answer, Decision):
+        return (
+            answer.args_hash,
+            answer.approved,
+            answer.approver,
+            answer.message,
+            None,
+        )
+    choice = answer.choice
+    return (
+        answer.question_hash,
+        True,
+        choice.answerer,
+        choice.note,
+        choice.model_dump_json(),
+    )
+
+
+def approval_answer(row: Sequence[Any]) -> Decision | SavedChoice:
+    """An (args_hash, approved, approver, message, choice) row as its answer."""
+    args_hash, approved, approver, message, choice = row
+    if choice is not None:
+        parsed = Choice.model_validate_json(choice)
+        return SavedChoice(question_hash=args_hash, choice=parsed)
+    return Decision(
+        args_hash=args_hash, approved=bool(approved), approver=approver, message=message
+    )
+
+
+_ANSWER: TypeAdapter[Decision | Choice] = TypeAdapter(Decision | Choice)
 
 
 def ledger_entry(status: str, result: str | None) -> LedgerEntry:
@@ -97,7 +140,7 @@ def recorded_decision(run_id: str, row: Sequence[Any]) -> RecordedDecision:
         path=tuple(json.loads(path)),
         approval_id=approval_id,
         args_hash=args_hash,
-        decision=None if decision is None else Decision.model_validate_json(decision),
+        decision=None if decision is None else _ANSWER.validate_json(decision),
         stale=stale,
     )
 

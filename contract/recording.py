@@ -16,7 +16,7 @@ from typing import Literal, Protocol, runtime_checkable
 from pydantic import BaseModel, JsonValue
 
 from kernel.context import RunContext
-from kernel.effects import Decision, ToolSpec
+from kernel.effects import Choice, Decision, ToolSpec
 
 
 class Recording(BaseModel):
@@ -59,19 +59,21 @@ class RecordedRun(BaseModel):
 
 
 class RecordedDecision(BaseModel):
-    """How one ask settled: a decision, or stale (ADR 0044).
+    """How one ask settled: a decision, a question's choice (F9), or stale
+    (ADR 0044).
 
     A stale ask (expired, or answered for other arguments) is asked again under
     the next approval id, so each ask of a gated call is kept apart. A stale ask
-    recorded before its error was kept has `stale` None.
+    recorded before its error was kept has `stale` None. A question's ask keeps
+    its question id as `approval_id` and the question's hash as `args_hash`.
     """
 
     thread_id: str
     run_id: str
-    path: tuple[str, ...]  # the request's scope: the gated tool call's effect path
-    approval_id: str
-    args_hash: str  # the request's: the arguments it asked about
-    decision: Decision | None  # None: the ask went stale
+    path: tuple[str, ...]  # the request's scope: the gated or asking call's path
+    approval_id: str  # or the question id
+    args_hash: str  # the request's: the arguments or the question it asked about
+    decision: Decision | Choice | None  # None: the ask went stale
     stale: str | None = None  # a stale ask's error, as its brain saw it (ADR 0080)
 
 
