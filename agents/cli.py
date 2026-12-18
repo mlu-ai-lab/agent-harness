@@ -193,10 +193,13 @@ def build(
     model: ModelPort | None,
     *,
     spend: Sequence[SpendLimit] = (),
-    **stores: Path | str | None,
+    stores: tuple[Path | None, str | None] = (None, None),
 ) -> Harness:
     """The harness over ./agents, with `given`'s tools, model and runtime;
-    `stores` (`home` or `database`) where its stores live, `.harness` by default."""
+    `stores` (a `home`, or a Postgres `database`) where its stores live,
+    `.harness` by default."""
+    home, url = stores
+    where: dict[str, Path | str] = {} if home is None else {"home": home}
     files = {p.stem: load_agent_file(p) for p in sorted(AGENTS.glob("*.md"))}
     if given.agent not in files:
         raise ValueError(f"no agent file {AGENTS / given.agent}.md")
@@ -221,7 +224,8 @@ def build(
         runtime=given.runtime
         or ("langgraph" if spend or given.thread is not None else "plain"),
         spend=spend,
-        **{name: value for name, value in stores.items() if value is not None},
+        database=url,
+        **where,
     )
 
 
@@ -662,7 +666,9 @@ def fork(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         agent = _forked_agent(stores, given.thread)
         runtime = given.runtime or _ran_on(stores, given.thread)
         options = Options(agent, "", given.json, given.tools, runtime, given.model)
-        harness = build(options, model, **_harness_stores(where))
+        harness = build(
+            options, model, spend=_spend_limits(), stores=_harness_stores(where)
+        )
     except SETUP_ERRORS as error:
         print(f"just fork: {error}", file=sys.stderr)
         return EXIT["failed"]
@@ -703,16 +709,16 @@ def _ran_on(stores: Backend, thread: str) -> Literal["plain", "langgraph"]:
     return "plain" if stores.stamps.latest(thread) is None else "langgraph"
 
 
-def _harness_stores(where: Path | str) -> dict[str, Path | str]:
+def _harness_stores(where: Path | str) -> tuple[Path | None, str | None]:
     """The Harness's `home` or `database` for the stores at `where`."""
     if isinstance(where, str):
-        return {"database": where}
+        return None, where
     if where.name != DEFAULT_DATABASE.name:
         raise ValueError(
             f"HARNESS_DATABASE: a postgresql:// URL or a file named"
             f" {DEFAULT_DATABASE.name}, not {where}"
         )
-    return {"home": where.parent}
+    return where.parent, None
 
 
 def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) -> int:

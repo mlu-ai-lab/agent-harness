@@ -4,55 +4,95 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"<doc>" = "9f72d8c1d8acb51a042fc743156e95e23bf2225d607519ec61e68d7f4c03dab5"
+"<doc>" = "218313471ccb6b1a907c2006e2783cc3edc2fd9e033cd0f4ccfc92971866ce65"
 
 "PlainHost" = "ba9dcdd7421b7d7614c1fe3c3251f4d5db8ab80d2f4fb9566740017d307b73c7"
 
-"PlainHost.__init__" = "4ba74e3b415fa24c1a84753c7cdbcf099f64ab823b8850eb2518124578a5b095"
+"PlainHost.__init__" = "227838a9300e3bfef78bc19f24853a842b36fe58f297752f508cb189a516bfc6"
 
 "PlainHost._previous" = "d24c43661b2e937ec2dab01c96961b4fa4aaf0068624aff2b52ddf8dda3f9074"
+
+"PlainHost._run" = "9aeeed232f6e459390760694f700ac2aa8863540ffe5b7b70acb43e9690cef78"
 
 "PlainHost._runtime" = "c7879a7b0a9960980268fe5dad3671f0de2a075cdefcc1936cc2d0d812b5005e"
 
 "PlainHost._saved" = "5bee7a75099ed06698ff851160afb1495f8eb8dcd078b5b029215270caea9833"
 
-"PlainHost.fork" = "5cdc0ebcd1326fc1a21c30b7fb7d9cdd3866c90338996fd6ce53e310803fe52f"
+"PlainHost.fork" = "95f4513dd9bf25f2712a7596259c336b303efb2ddeb91b219051f4d358cf59bf"
 
 "PlainHost.resume" = "33524a51b1caa1329d48aa245e537adfc4b4558d918f45d432c76ad9a92fe4b3"
 
-"PlainHost.start" = "68660313f7b0e6c6d7f531b1d3761157179ef5bed69aa99a0fcdf8a0c8ea9f63"
+"PlainHost.start" = "d6a591f8ba900df68c851908d0420abe87028a8d4444383d5edd1d71ee73c7cc"
 
 "_PlainRuntime" = "285ebbfcf3b45fd8ce6b337c67b6af68a8669685aa9000eb5d0788768dcbf0a0"
 
 "_PlainRuntime.<doc>" = "f45daacf65a549cc210dd5051b903785009c03eba5304ff6bd702bd00884a879"
 
-"_PlainRuntime.__init__" = "ac81adf64ad8688b58b7f338ccc752a6f453f9f6c82569b74bfc8d4d5e26c2b8"
+"_PlainRuntime.__init__" = "65c4d1380ccd8550b5985f729ab61c1e8a3a7593cc49515f3114a8641de2a4ef"
+
+"_PlainRuntime._ask" = "ac447ebd8d24bbcd6671087b886813957577fd1b483b67d9a8cb1587e2bcf6a7"
 
 "_PlainRuntime._ask_spend" = "c85fc61f815a94819569cb8dfe69c0adaf49b357c5027e3a3b0c76750af25bf4"
 
 "_PlainRuntime._begin" = "35e315e00c48562c826037644da4c211953460a84011d4543aebd7319fd912a2"
 
+"_PlainRuntime._recorded" = "1c833a31350cdc7f67b5770961b06b77c000b015ea2d64e0a2c30db0353f1246"
+
 "_PlainRuntime.agent" = "2befdfc1613cc0f4573e4538be5f7676f44e8f9f7549be8f726084f34b65d640"
 
-"_PlainRuntime.ask" = "85f0345ce29cd3e813b85b409f5ba50a8c54aa09c5f6526bbba67cc53646f9c5"
+"_PlainRuntime.ask" = "f61c880124a3e128857d75897a1a0dfe129e300e129daccb2f7fa8414074d5bb"
 
 "_PlainRuntime.is_control_flow" = "58e62275f22e27c2748c68e0b6c8f78f5e15f48a5c31449cf71b6d7a09f94446"
 
-"_PlainRuntime.llm" = "472a00c314cf7c18bf371dca96a72b0da2d9fe26d3bb9a87535a971f1b0b37c0"
+"_PlainRuntime.llm" = "6412fb2a3bb98c0d547e0721ad6c5be7f2b8e7e520a290610ceaef00e0eb4f83"
 
-"_PlainRuntime.tool" = "c8e001483a7a312c92bbf1b4a04ec7d754a6c41bafdd4ba0ba61f7c3b5604b3e"
+"_PlainRuntime.tool" = "0ec23f2f0633913146841142a1ecfa31b2006d92b8301225a43832f42bcf8093"
+
+"_Served" = "5cc12225bfc6a474248679575f8119f2d8e3f5d515bcf76990eff862e1a7ac04"
+
+"_Served.<doc>" = "820afbdc3ffccd47799e31b0c65891ed40e0a148f6c3aec1f8b9151f43d74553"
+
+"_Served.ask" = "6c04485c268656cbe3bc29226e62de009e08fadfc911e74f82d14834a6d9d7b0"
+
+"_Served.asks" = "1cbb0c9f6c6323a88852868052decf41a9a43c17a3232f528cd621262905c575"
+
+"_Served.from_step" = "382fc392fc20df6f3d11eba2de2624be1d91379cd23d8a3d1b7e9dbeade368f0"
+
+"_Served.step" = "599ca1469906f9271dbffa3525e47b1cf229e8bc2e86ffe9c7329436986c867f"
+
+"_Served.steps" = "8f7f8a811d030a5965b94108fbebf2d4aa702d186e188875a67ff06e406f37fa"
 
 "from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
 
 "from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
 
+"from contract.forks" = "7bfd3146e42fe173c7eb3e35e9f3c7b8917dc88a9e573de47281a921b8ea9d1c"
+
+"from contract.forks import ForkDiverged" = "8ec9196dc56fcc24e0b8337602d0977608b03012d7ad535dd2e953c6fa6c81d7"
+
+"from contract.forks import ForkSource" = "198832f2cd7f11a36685df2d5fb73d1a685d49587d79ac8adbeaee505be58d97"
+
+"from contract.forks import check_step" = "bf4221a6ed3b5e0a7de160c9be32043ddaea8ee34d21ddbf9b3bfc0603450579"
+
+"from contract.forks import reusable" = "08e3b0ff6f41e02a0a6c2fb9d13aeca9b108309e45428808acfe47dd391cff28"
+
+"from contract.forks import root_model_call" = "c0a2eb8d013d3b46ba44f7c169c6f88283c9dce04f2efc21c9002d6035bee0b0"
+
+"from contract.forks import turns" = "d583631093aec7942f9a9fef7d895f5cf631f7143df4973cfa92bbad23642466"
+
 "from contract.pinning" = "f5768c11cdfd4673f30cb0cbf56bcd8659745a92c72bddf3b5f41b0fb79d4831"
+
+"from contract.recording" = "917b30c67001ac01bd06dca5bf602d58b16c01a96aca99d939f6458740e9b195"
 
 "from contract.runs" = "471b38ed14bb29adaf41b8635d72f7661be699528a4d216a7b5f1dce8920ae59"
 
+"from dataclasses" = "07ac27eea41ef7e0d14eeb4cc65ebf0beaa2041ad913826ebdf97d56d6febd5f"
+
 "from kernel.agent" = "326e3bb8106810939acd9f3bee12c0c06f62e17f42996033ae9462ac3bd72047"
 
-"from kernel.approval" = "2343de383c843b5ec0f2f10976d345d6bc81bb36cf7c6095065e12cf892a0034"
+"from kernel.approval" = "e2d302bf07872f1a83983b7531135f7febc035b28b21a6097d3dbb2a24505f8d"
+
+"from kernel.charges" = "5c0c19c4c45425850e5ea89d46a085849a9644d7e84ed0a8c7b34baa757a2a72"
 
 "from kernel.context" = "a94d2e5abc872ec10925c3f84d9c0fd6167c45c323a61ff9a643ba2e075f195f"
 
@@ -72,7 +112,7 @@
 
 "from kernel.effects import RunAgent" = "ab4508e74736188bfc22a528d4a29ad905b4561d5eaf009405c17818e5b81576"
 
-"from kernel.ids" = "b98f66ba49c9630a7cc9b61789378a6fcaadf1df92e5b95bc6c034cc37016210"
+"from kernel.ids" = "38dbede9ded5576beda26b17882652af0ba02e26465191791c12f003c8107b03"
 
 "from kernel.observer" = "9977f15b76bcdbf68bcde696fd0ef17495c975fe94c903310b565be42e38cc84"
 
@@ -106,7 +146,7 @@
 
 "from pydantic" = "76b14175274ac54deb0473eb4e0b94a648925ea530781124ec932582bd95815a"
 
-"from runtimes.wiring" = "f9afa5210ff0e45a7f353de5a90caf2a9e7cd4e882dfd056a0631929e67a5f3d"
+"from runtimes.wiring" = "b9440337b52f9522c59556e4d0733f024124969b40a775ee13dc9f556d137b82"
 
 "from uuid" = "bfc1294e2831a4708101009636bb0e78fbe437440b3a644d1e695b0e1b01cecb"
 

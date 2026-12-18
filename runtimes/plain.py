@@ -332,11 +332,11 @@ class _PlainRuntime(AgentRuntime):
             else SpendStep(host.spend, context, save=host._saved, ask=self._ask_spend)
         )
         self.window_metered = self.spend_step is not None
+        self.served = host.serving.get(scope.run_id)  # a fork's source (S8)
 
     async def _ask_spend(self, effect: AskHuman) -> EffectResult:
         [answer] = await self.ask([effect])
         return answer
-        self.served = host.serving.get(scope.run_id)  # a fork's source (S8)
 
     def _begin(self, effect_id: str) -> tuple[RunScope, int]:
         """The step's scope and attempt; without a store every step is attempt 1."""

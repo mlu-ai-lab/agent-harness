@@ -4,7 +4,7 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"<doc>" = "4530060312a5537390c60cc882ef21c00a8a7707bf90ee8d3e7ee0448b304fd8"
+"<doc>" = "e702e981f97acd2fea34f120057253125a0962ceb3ceb0a22bd50c26139103d3"
 
 "LangGraphHost" = "4993ae2336183bbf2cdda269097629bd6ab1527b14856a8423207a01a0888cae"
 
@@ -12,7 +12,9 @@
 
 "LangGraphHost._execution" = "088f8f2d1ea12ddfd4b532a599231f7c76976330f0506630a8d484d6380a5b5f"
 
-"LangGraphHost._graph" = "e049d7a794d2e68c89811ba89463b0dcc703eee76512795c597202f601806c39"
+"LangGraphHost._fork" = "ce55eab9a850b3d2c74e401175e256a394c1d5eaf215c1114fead426475f394f"
+
+"LangGraphHost._graph" = "10605e047ea70de77bf7cd709e6c377f458acb7ea370efb6bfd30b3745c07ace"
 
 "LangGraphHost._invoke" = "4a1fa1cfb9f6d8ed471e3a7a3d85f12e07ee7ef0ab3df20caa149816e9c90b90"
 
@@ -26,13 +28,13 @@
 
 "LangGraphHost._start" = "025b536162085a8a277751dd2ba6e272300a9be74a504983580568ba0e780a8a"
 
-"LangGraphHost.fork" = "69d40caf6bdfe1e5bcaeb7a823ed8190d8904798fc55d2a63ecb992a45dea76d"
+"LangGraphHost.fork" = "edf8b8e29c726c422d4a28fcea55f34acde02871ab7ea1b60d46839d781deee0"
 
 "LangGraphHost.resume" = "a0310200ec0255db06969c650fa8bc12fc49da35f22a94bd021f9a82bd164fe5"
 
 "LangGraphHost.start" = "3215089ac68afc3a87d508b7a6f648283091ed5020e1b1691f5ba8a074e7584c"
 
-"LangGraphHost.step" = "66368ca3eb8691edc799d270cd929a566f99f9ede38a13f5e73698eb3c196e35"
+"LangGraphHost.step" = "dc970b102bec1556281cc6061f24e7fd1c91f75c06051d2489e5a88d181036ab"
 
 "_Execution" = "d53efaa29c6d0bf1258e660329644e9e6028f542786efcadc95134ee300c663d"
 
@@ -44,6 +46,8 @@
 
 "_Execution.received" = "aeeddbec948af561e910ec12eedf47913900dddbe4c58af3111b9a25cfa2a4b4"
 
+"_Execution.reuse" = "6c2fb02b8f8285e7b72db5442e6787aa23fdc8a94aa908af2c60c8a72e4cd2c9"
+
 "_Execution.run" = "327f1675857e879e1c03100bb9920ea7f9cb0862238431336d552c1126d31a3e"
 
 "_Execution.segment" = "7e5a2dbf648394ee5fb897e1e955d1d054e61a12b2e9af1d7c1368b1e1e325ed"
@@ -52,6 +56,8 @@
 
 "_Execution.tally" = "0776836d9e45e67613f237dfbef5ee5861c64e01fcfb9ef87c46d1040702796e"
 
+"_LIVE" = "35aaaae5a5fd1455b87e7eb4878d259554451b08c4370015ff3a3c1c36a05f7e"
+
 "_PostgresSaver" = "3daa259a0b0fe2199ba30d361491a8701c94085c53fe150b8004c0b7c731c986"
 
 "_PostgresSaver.<doc>" = "0e330a6f25a12836eeae9e95a9b506ef2c5ab8cfa47f11765aa3722ca44f236f"
@@ -59,6 +65,22 @@
 "_PostgresSaver._cursor" = "5c1e005c11b54dbfec1de5ed1e28ea8d314b808891821b1f15bb3e07cee4fb20"
 
 "_REQUEST" = "807cb7963a873368892ab07a638bcb2dc811d9a126d8ead84c7fdfa24202151e"
+
+"_RETURN" = "583b38099590b31deb28fd56c4df19f1ad589bff1fbf335605a7e788bb44012f"
+
+"_Reuse" = "7f6224a85eef231a353b13f942497947d71d2afcedae2ef195207740849bc704"
+
+"_Reuse.<doc>" = "e82cc93bfbacd4c31bfaec202a245acc041f460e7600709f4f1fc49c695332de"
+
+"_Reuse.from_step" = "382fc392fc20df6f3d11eba2de2624be1d91379cd23d8a3d1b7e9dbeade368f0"
+
+"_Reuse.ids" = "f3ca2a5bd5b8a60e28770a2d1d76cb3b80f713329e33f6694588633a12274ae8"
+
+"_Reuse.read" = "4bf071e227cdadc0c5a72e82db7f64d181e0d1794a6659c154e662bee8f79568"
+
+"_Reuse.saved" = "50b332314586e5f08abd545ada98c595d177d1b8d70ab4c6d8e3f05941455311"
+
+"_Reuse.served" = "d3c4d4ce7af43ff35584a5c6d12d3a477b5286c9e3bb381a8c7025b9480b155f"
 
 "_RunLog" = "99fb93e450bef63f348f3fe6d8e320a105a178c5f5f008e70b0c02a891fa54b7"
 
@@ -93,6 +115,8 @@
 "_SQLiteSaver.<doc>" = "45d47b9e237b0e42745fa8f87134f063d80f0b6acee7336bfbd3a0e8e82c31c9"
 
 "_SQLiteSaver.cursor" = "9eefcc5c8c2866e95ee41b30dbd106879c31eb50fed25d7f31faf9f75088b3c9"
+
+"_START" = "7f56a424b78ea9374fcb5221f0ff76c7ae1d08b758721b3dd5e9478c9ed3899d"
 
 "_SavesNow" = "04637fdbf584517865e2a3951f3d47f2d725e4f01a852b01fda7b4d5c90293c4"
 
@@ -136,6 +160,8 @@
 
 "_request" = "ce97dffebcc20333bf218e1a5cd79d8cafa2ff8958cf92bb4b4f76dbb862f46c"
 
+"_run_checkpoint" = "d035dd32a964e9b11781fbdbfd23f852193d0a70d8d417a5202a68961ecf9191"
+
 "_saver" = "8bdf77318078522cafa13f592626883cb992cac1f6cff37f0dd67c5fd50d7bca"
 
 "_sqlite_saver" = "27b447b138e1a3969f9c3755e8006971771bd92e2889a0b1625170003dd89057"
@@ -165,6 +191,20 @@
 "from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
 
 "from contract.fence" = "4571d3b10e2a35838b57f42cf6b8590129f65d9ce45cfea94bcae5d5f5f00ad2"
+
+"from contract.forks" = "7bfd3146e42fe173c7eb3e35e9f3c7b8917dc88a9e573de47281a921b8ea9d1c"
+
+"from contract.forks import ForkDiverged" = "8ec9196dc56fcc24e0b8337602d0977608b03012d7ad535dd2e953c6fa6c81d7"
+
+"from contract.forks import ForkSource" = "198832f2cd7f11a36685df2d5fb73d1a685d49587d79ac8adbeaee505be58d97"
+
+"from contract.forks import check_step" = "bf4221a6ed3b5e0a7de160c9be32043ddaea8ee34d21ddbf9b3bfc0603450579"
+
+"from contract.forks import reusable" = "08e3b0ff6f41e02a0a6c2fb9d13aeca9b108309e45428808acfe47dd391cff28"
+
+"from contract.forks import root_model_call" = "c0a2eb8d013d3b46ba44f7c169c6f88283c9dce04f2efc21c9002d6035bee0b0"
+
+"from contract.forks import turns" = "d583631093aec7942f9a9fef7d895f5cf631f7143df4973cfa92bbad23642466"
 
 "from contract.migrations" = "cb431229f505e0e9725cbc05ffad72f839c28a70dc460012686ec66c10e0e79f"
 
@@ -276,6 +316,8 @@
 
 "from langgraph.checkpoint.sqlite" = "6a22dbc912c7676f0a64bc2b23d6f695c4069c365020c3dfe25d9d797013186c"
 
+"from langgraph.config" = "5ea914e72f51518f74d5303a53d2ec8560ea84c26235002ce6324374b7c6d6ec"
+
 "from langgraph.constants" = "99a2a2b8701abf0e90893d8a46fcc30180b5c0d2584a4ceec4eadd746fdcdbb9"
 
 "from langgraph.errors" = "4e345cd94d2dae2731140b8a048dcc5f13cf95813448dbb42589fe5c0dd45bcf"
@@ -303,6 +345,8 @@
 "from runtimes.wiring import HostBase" = "588b645503e74490ee2889b1ed014be602a8634cb9b007b5425481ba962f6104"
 
 "from runtimes.wiring import derived_trace_id" = "6044d2d0a6a7e690fffeb96317bf1d3187f6fbc6150b28fe549674ee65e052cd"
+
+"from runtimes.wiring import forked" = "1bc64ac1b503acea525469d349449cd50e1dbb445b05ddee5e20b90dedb7b4bb"
 
 "from runtimes.wiring import new_trace_id" = "3050a1572f13c321c984c71decc525134c35714afce9ce792efbcb278d81b175"
 
