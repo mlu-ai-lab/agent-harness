@@ -7,6 +7,7 @@ backends; crash tests run each call in a fresh process
 (`tests/unit/thread_driver.py`) and kill it with `os._exit` at a label.
 """
 
+import asyncio
 import json
 from collections import defaultdict
 from types import SimpleNamespace
@@ -19,6 +20,7 @@ from agents.harness import Harness
 from agents.messages import Msg, TextPart
 from agents.toolloop import NUDGE, ToolLoopBrain, ToolLoopState
 from agents.tools import tool
+from contract.fence import ThreadBusy
 from kernel.agent import make_agent
 from kernel.brain import Pins, SkillPin
 from kernel.context import RunContext
@@ -207,6 +209,44 @@ async def test_plain_host_keeps_threads_in_memory_only(tmp_path):
     await harness(tmp_path, SQLITE, "plain", model).run("chat", "one", thread="t")
     await harness(tmp_path, SQLITE, "plain", model).run("chat", "two", thread="t")
     assert view(model.requests[-1]) == [("user", "two")]
+
+
+@pytest.mark.parametrize("entry", ["start", "fork"])
+async def test_plain_host_refuses_a_second_run_on_an_active_thread(tmp_path, entry):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class BlockingModel(ScriptedModel):
+        async def complete(self, request):
+            if asked(request) == "two":
+                entered.set()
+                await release.wait()
+            return await super().complete(request)
+
+    source = harness(tmp_path, SQLITE, "plain", chat_model())
+    await source.run("chat", "source", thread="source")
+    model = BlockingModel(defaultdict(lambda: reply))
+    # With no sink, the database has no outbox rows for the active target.
+    host = PlainHost(
+        source.registry, model=model, tools=Tools(), database=source.database
+    )
+    await host.start("t", "chat", "one")
+    first = asyncio.create_task(host.start("t", "chat", "two"))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        with pytest.raises(ThreadBusy, match="'t'"):
+            if entry == "fork":
+                await host.fork("source", from_step=1, into="t")
+            else:
+                await host.start("t", "chat", "overlap")
+        await host.start("other", "chat", "independent")
+    finally:
+        release.set()
+        await asyncio.gather(first, return_exceptions=True)
+
+    assert isinstance(first.result(), Finished)
+    third = await host.start("t", "chat", "three")
+    assert isinstance(third, Finished) and third.result.answer == "re three"
+    assert view(model.requests[-1]) == [*turn("one"), *turn("two"), ("user", "three")]
 
 
 # Pauses, resumes and replays --------------------------------------------------
