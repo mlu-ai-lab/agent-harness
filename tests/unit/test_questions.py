@@ -13,8 +13,8 @@ from pydantic import BaseModel, JsonValue
 
 from agents.agentfile import AskUser
 from agents.harness import Harness
-from agents.tools import tool
 from agents.toolloop import ToolLoopBrain
+from agents.tools import tool
 from contract.approvals import (
     ASK_USER,
     QUESTION_TTL_S,

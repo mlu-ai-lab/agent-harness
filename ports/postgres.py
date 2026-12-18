@@ -52,10 +52,10 @@ from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
     answer_rows,
     api_key,
-    audit_line,
-    audit_row,
     approval_answer,
     approval_row,
+    audit_line,
+    audit_row,
     json_text,
     ledger_entry,
     ledger_records,

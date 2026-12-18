@@ -11,8 +11,8 @@ from typing import Any
 
 from pydantic import JsonValue, TypeAdapter
 
-from contract.audit import AuditLine
 from contract.approvals import SavedChoice
+from contract.audit import AuditLine
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
 from contract.runs import Stamped, typed
