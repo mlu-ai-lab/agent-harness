@@ -18,6 +18,9 @@ from pydantic import JsonValue
 from kernel.effects import CallLLM, ModelFailure, Usage
 from kernel.ports import ModelResult
 
+COST_SPENT = "cost budget spent"
+SPEND_STOP = "spend limit reached"
+
 type FailureKind = Literal["retryable", "permanent"]
 
 
@@ -54,13 +57,17 @@ class ChargedFailure(ModelFailure):
         lost: Usage,
         *,
         spent: bool = False,
+        spend_stopped: bool = False,
     ):
         super().__init__(kind, message)
-        self.lost, self.spent = lost, spent
+        self.lost, self.spent, self.spend_stopped = lost, spent, spend_stopped
 
     def saved(self) -> dict[str, JsonValue]:
         """The charge as JSON, beside the failure's kind and message."""
-        return {"lost": self.lost.model_dump(mode="json"), "spent": self.spent}
+        saved = {"lost": self.lost.model_dump(mode="json"), "spent": self.spent}
+        if self.spend_stopped:
+            saved["spend_stopped"] = True
+        return saved
 
 
 def lost_charge(
@@ -93,7 +100,13 @@ def model_failure(kind: FailureKind, message: str, saved: JsonValue) -> ModelFai
     """A model step's saved or recorded failure, with its charge if it has one."""
     if isinstance(saved, dict) and isinstance(saved.get("lost"), dict):
         lost = Usage.model_validate(saved["lost"])
-        return ChargedFailure(kind, message, lost, spent=saved.get("spent") is True)
+        return ChargedFailure(
+            kind,
+            message,
+            lost,
+            spent=saved.get("spent") is True,
+            spend_stopped=saved.get("spend_stopped") is True,
+        )
     return ModelFailure(kind, message)
 
 

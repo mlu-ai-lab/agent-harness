@@ -19,6 +19,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
@@ -42,6 +43,17 @@ from pydantic_ai_harness.guardrails.detectors import (
 )
 from pydantic_ai_harness.prompt_injection_defender import PromptInjectionDefender
 from pydantic_ai_harness.prompt_injection_defender._capability import _flagged
+from pydantic_ai_harness.spend_limits import (
+    BatchSpendStore,
+    InMemorySpendStore,
+    PostgresSpendStore,
+)
+from pydantic_ai_harness.spend_limits import (
+    SpendEntry as HarnessSpendEntry,
+)
+from pydantic_ai_harness.spend_limits import (
+    Spent as HarnessSpent,
+)
 from pydantic_ai_harness.tool_output_limits import Band, Spill
 from pydantic_ai_harness.tool_output_limits._capability import _select_action
 from pydantic_ai_harness.tool_output_limits._payload import measure
@@ -53,7 +65,7 @@ from pydantic_ai_harness.warn_on_cache_busts._capability import (
 from contract.memory import MemoryHit, MemoryProvider
 from contract.messages import Msg
 from contract.sandbox import CommandResult, Sandbox, SandboxBackend, SandboxGone
-from contract.spend import SpendStore
+from contract.spend import SpendEntry, SpendStore, Spent
 from contract.workspace import COPY_ROOT, FileTools
 from kernel.effects import (
     ApprovalRequest,
@@ -77,7 +89,7 @@ from ports.model import (
     workspace_gone,
     workspace_ref,
 )
-from ports.postgres import Pool
+from ports.postgres import Pool, SpendPool
 
 # The release the blocks are written and pinned against (ADR 0069).
 HARNESS_VERSION = "0.82.0"
@@ -730,7 +742,54 @@ def harness_spend_store(
     """Harness's spend store behind our `SpendStore` (ADR 0113, ADR 0117): its
     `InMemorySpendStore` for None (unit tests), its `PostgresSpendStore` on the
     schema a `postgresql://` URL names, on `pool` when given (#110)."""
-    raise NotImplementedError("#223: harness_spend_store (F8)")
+    # Upstream defaults to an hour; a killed run can resume much later.
+    retain = timedelta(days=365_000)
+    upstream: BatchSpendStore = (
+        InMemorySpendStore(dedup_retain=retain)
+        if database is None
+        else PostgresSpendStore(SpendPool(database, pool=pool), dedup_retain=retain)
+    )
+    return _SpendStore(upstream)
+
+
+class _SpendStore(SpendStore):
+    def __init__(self, store: BatchSpendStore):
+        self.store = store
+
+    @staticmethod
+    def _totals(totals: Mapping[str, HarnessSpent]) -> dict[str, Spent]:
+        return {
+            key: Spent(
+                usd=value.usd,
+                tokens=value.tokens,
+                requests=value.requests,
+                unpriced_requests=value.unpriced_requests,
+            )
+            for key, value in totals.items()
+        }
+
+    async def get_many(self, keys: Sequence[str]) -> Mapping[str, Spent]:
+        return self._totals(await self.store.get_many(keys))
+
+    async def add_many(self, entries: Sequence[SpendEntry]) -> Mapping[str, Spent]:
+        return self._totals(
+            await self.store.add_many(
+                [
+                    HarnessSpendEntry(
+                        key=entry.key,
+                        usd=entry.usd,
+                        tokens=entry.tokens,
+                        requests=entry.requests,
+                        unpriced=entry.unpriced,
+                        token=entry.token,
+                        ttl=None
+                        if entry.ttl_s is None
+                        else timedelta(seconds=entry.ttl_s),
+                    )
+                    for entry in entries
+                ]
+            )
+        )
 
 
 # ---- Cache-bust warnings (P8, #222): warn_on_cache_busts' detection

@@ -1,0 +1,113 @@
+# sha256 of each part of kernel/spend.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "66271796515f17ca030d84d8dc275ea6a20b3fe960a42d6030173b54e6ed984a"
+
+"<typealias>" = "882fc8a38a2cb1147cfe6000a16d1f62e0633780aae75973c806b9dbe81da648"
+
+"<typealias>#2" = "e1abe82144472b01238a70d52a4dbeced56fcd88908533e959f9f8f5cd08e0b2"
+
+"SpendCall" = "3a99458539026e76c76669c3c187ec265392491d0e67418c64a9d15b12e816a7"
+
+"SpendCall.at" = "552b895010ca8df107fc514ee7f6a1a5494e6b9ea6f105a664a14aa4b4d6cd52"
+
+"SpendCall.usage" = "c0c5ebff1c7fe62121e4fa79ca61905effd0560acd04af2058a272fdcbb9abff"
+
+"SpendCallEffect" = "81b3a837f05d70d01add2bd913c4031f7e8aa43b17a51d971f169c11bf170684"
+
+"SpendCallEffect.<doc>" = "12dff2a92ebf8291a26a6872d71e1ddb098ca15d2f1daa98af775752395be7ca"
+
+"SpendCallEffect.basis" = "5000e5d2443aeb8993a40e8662ffd4970ae8c313ba210d0007ccf078ecc3526d"
+
+"SpendStep" = "7672b4bc6a33dbf64ada9885770909d5cffd218696057eb8161c913e45aca2cd"
+
+"SpendStep.__init__" = "8258cf698300a570cece3ce7a9cdc9302158ab6ae38081d1dd714ab0d5b40355"
+
+"SpendStep._allow" = "6c0c3d76078ff16e06694224c78c36e95bde3678923d689fcaa0fc79279ee6a5"
+
+"SpendStep._call" = "399962297a1ef9014117524698b91430dc17d2fc9c89d636d507c7e3ab9b307d"
+
+"SpendStep._charge" = "658cf21616f99f6f8603e568aec8234e8eb646ea6a827e3e43d8e95eee39f548"
+
+"SpendStep._question" = "a25e8ff08fb0ab6b1c861c88b13a04f2243165f87185150dd677091d86641602"
+
+"SpendStep._round" = "e568447fdf812834311eff848b4db5860d1584f7558397ed20286cbb9b90a617"
+
+"SpendStep.run" = "e4f5726115125546ae790b91dddf7da817bf37a24a0cfbd56d4b773d22da592a"
+
+"WindowCheck" = "e620314067211882dc2c2e787ed823f366c060057092246b9ff87f4197b920f6"
+
+"WindowCheck.<doc>" = "b7366de775e0b758dd1dfc2f2e4ae3aa726bf216323cd0d886a57e0ff3fc7827"
+
+"WindowCheck.at" = "d3eb101e5fc22e51abc305da4ce217b03eeddb5d30e1a6fe73b387ea92b5a832"
+
+"_Round" = "c403a877114f57d189450d3dcb02a61a44826669dee7fd5fff4d53b3e1ddf2e3"
+
+"_Round.answer" = "516821793113b15a82db972fdf0e745feb12d56121a76ba9696b09ed63c78b69"
+
+"_Round.charges" = "16074e636efa72b03c771f37f1ba4312630f014d17929b177a352fc2cb12ce84"
+
+"_Round.check" = "8963b72b509eda7aa074058ff16ea2d2a2cb7d0de84f192e581fa47ed64e9868"
+
+"_Round.failure" = "6bac59b8df3890bff3931d3e9286f6278ba01722a8a7af6ef2255782d354ca5c"
+
+"_Round.lost" = "1ad06b9727c1f70e2f2db08acdb703f06125b3379008f126490ec1573e2856ba"
+
+"_Round.message" = "ae138b7ee1f8416f105b82c43d673459e90283d14c2451aff366268ce10d0134"
+
+"from collections.abc" = "2ce2521ca41e28da23bbb9ce388d2354c416e6ffe174718f66e2581dd28e6677"
+
+"from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
+
+"from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
+
+"from kernel.charges" = "d5623cff7a24d6813fadc385452ac6fa67c944986d7fb79aef2dfd8753576425"
+
+"from kernel.charges import COST_SPENT" = "e83095cf6849bc560e51d3aac53077d6711c3bd5f0d500dadc174d4aad8eeb11"
+
+"from kernel.charges import ChargedFailure" = "3fbaadd2d3c16ab66fbd60dd52cac5f69ca0eb29af2684d4b02b3e759677b8e3"
+
+"from kernel.charges import ChargedResult" = "6d98d8bb89c0916e9852d195f66dcbd47ef8e67f139aa1ebebdd372ca7dc22b3"
+
+"from kernel.charges import MeteredCall" = "51a394c587f7159ef57723cda75ad994b5d8b4e0ac0fc885052411f0eec4a814"
+
+"from kernel.charges import SPEND_STOP" = "e02fe874d21556d252405e6c914e88fa68821b73402bb615458e9598409f0f06"
+
+"from kernel.charges import lost_charge" = "189bc4f4f3668329c4db299805de23f1e99a31ea30280c3116ca08ae7cc33344"
+
+"from kernel.charges import model_failure" = "28a7f79e486cd5b22762fcb4c48c4d4cf39b6bb5d9d1a667d60096508ba30c24"
+
+"from kernel.charges import model_result" = "9b81d137587c2f3869c236df893f540b2e8cbfb81dbe0adb403889753a1b60c6"
+
+"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+
+"from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
+
+"from kernel.effects import AskHuman" = "7e6eb9204854df9875d88d38a2f1f4f2bb09c0bf3499dc780d5d22537f92ae03"
+
+"from kernel.effects import CallLLM" = "48055acf5a9c2f2a70946fa6523b3c48687168f162ec1beeec2b470b81979a8e"
+
+"from kernel.effects import Choice" = "05336261496df007b46f66669553e95cab83d138236fbedff001fa1e296ae50c"
+
+"from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
+
+"from kernel.effects import ModelFailure" = "181d230b70223893bf5d17767501ff2896186026fc1829c0dae903c7c118c5f8"
+
+"from kernel.effects import Option" = "49caa42529c489c57cd5725cadfd7b962d2930b10782699c40500c137d409091"
+
+"from kernel.effects import Question" = "318bbe3df5c54cad83cc54d9a32727b5cf766b720f0727d679eecd9b2baf92d0"
+
+"from kernel.effects import Usage" = "b4cb4ed656b6d3116b25bcf219e29dfcca3b04e97d72e4285b2826c55641ff9c"
+
+"from kernel.events" = "c2c02c13d54c6c207e0e77b3b0af4514d1d848219c3765d118d09efa5e12863c"
+
+"from kernel.ids" = "40870fa28477cd8c3bff96ed75fcf036ba79e28135af5d2152794bbf922ea8bb"
+
+"from kernel.ports" = "51db1a9cc1cf9bcd57c65c20d38384f449bd48eba50f8947af378177e399fc1d"
+
+"from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
+
+"spend_at" = "8ce33fe6f340684341f608b3574265b6204b0daaa34313ad4d77957574f99df2"

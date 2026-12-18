@@ -1,6 +1,6 @@
 """X20 (M3, #223): spend limits across kills, one step per fresh process.
 
-    python -m tests.spend_limits_scenario <folder> <start|allow>
+    python -m tests.spend_limits_scenario <folder> <start|allow> [database]
 
 The lead tallies three times and answers: four model calls at PRICE each, under
 a user day limit of $0.03 (ceiling $0.06, allowance $0.015), so the run pauses
@@ -76,15 +76,15 @@ def script():
     return steps
 
 
-def build(folder: Path):
-    from contract.sqlite import SQLiteSpendStore
+def build(folder: Path, database: str | None = None):
     from features.spend import SpendLimits
+    from runtimes.wiring import Backend
 
     guard = CrashingGuard(
-        SpendLimits([LIMIT], SQLiteSpendStore(folder / "harness.sqlite"))
+        SpendLimits([LIMIT], Backend(database or folder / "harness.sqlite").spend)
     )
     host = approval_host(
-        folder,
+        database or folder,
         [ToolLoopBrain("lead", "Tally.", [TALLY])],
         model=ScriptedModel(script(), ExecutionLog(folder / "executions.log")),
         tools=Tools("ok"),
@@ -93,10 +93,10 @@ def build(folder: Path):
     return host, guard
 
 
-async def step(folder: Path, mode: str) -> dict:
+async def step(folder: Path, mode: str, database: str | None = None) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        host, guard = build(folder)
+        host, guard = build(folder, database)
         if mode == "start":
             status = await host.start(THREAD, "lead", "Tally.", context=ALICE)
         else:
@@ -130,5 +130,5 @@ async def step(folder: Path, mode: str) -> dict:
 
 
 if __name__ == "__main__":
-    folder, mode = sys.argv[1:]
-    print(json.dumps(asyncio.run(step(Path(folder), mode))))
+    folder, mode, *database = sys.argv[1:]
+    print(json.dumps(asyncio.run(step(Path(folder), mode, *database))))

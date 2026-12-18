@@ -46,3 +46,12 @@ upstream = "pydantic_ai_slim/pydantic_ai/_cache_health.py"
 version = "pydantic-ai-slim 2.82.0 (detector used by pydantic-ai-harness 0.82.0)"
 commit = "faf7d73d3eef8e9a9859b720652c83002d86ed29"
 licence = "MIT"
+
+[[file]]
+path = "ports/postgres.py"
+mode = "adapted"
+source = "https://github.com/pydantic/pydantic-ai"
+upstream = "src/pydantic_ai_harness/pydantic_ai_harness/spend_limits/_postgres.py"
+version = "pydantic-ai-harness 0.82.0"
+commit = "faf7d73d3eef8e9a9859b720652c83002d86ed29"
+licence = "MIT"

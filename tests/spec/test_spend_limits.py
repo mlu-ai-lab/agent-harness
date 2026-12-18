@@ -25,9 +25,7 @@ from kernel.ports import Finished, Paused
 from runtimes.wiring import Backend
 from tests.blocks import agent_files
 from tests.harness import host
-from tests.support import PRICE, ScriptedModel, Tools, final, response, spec, stub_xfail
-
-pytestmark = stub_xfail("#223")
+from tests.support import PRICE, ScriptedModel, Tools, final, response, spec
 
 ALICE = RunContext(user_id="alice", tenant_id="acme")
 BOB = RunContext(user_id="bob", tenant_id="acme")
@@ -410,7 +408,7 @@ async def test_U78_the_question_is_stored_and_expires_like_any_other(tmp_path):
 
 
 async def test_U78_a_replay_serves_the_answer_with_no_pause(tmp_path):
-    h = spend_harness(tmp_path, tallies(4), tools=[tally_tool()])
+    h = spend_harness(tmp_path, tallies(3), tools=[tally_tool()])
     question = spend_question(await h.run("lead", "Count.", thread="t1", context=ALICE))
     done = await h.resume("t1", allow(question))
     assert isinstance(done, Finished) and done.result.answer == "tallied"

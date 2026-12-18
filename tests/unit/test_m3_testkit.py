@@ -7,6 +7,7 @@ import gzip
 import json
 import urllib.error
 import urllib.request
+from decimal import Decimal
 
 import pytest
 import yaml
@@ -152,8 +153,9 @@ def test_the_keyword_embedder_is_deterministic():
     assert embedder.calls == [["Click click", "rain"]]
 
 
-def test_the_spend_scenario_reports_the_stub(tmp_path):
+def test_the_spend_scenario_reports_the_spend_pause(tmp_path):
     from tests.support import run_module
 
     result = run_module("tests.spend_limits_scenario", tmp_path / "x", "start")
-    assert result["stub"] == "NotImplementedError" and "#223" in result["message"]
+    assert result["questions"] == ["llm:3/spend:1"]
+    assert Decimal(result["spent"]) == Decimal("0.03")

@@ -62,12 +62,13 @@ from contract.runs import (
     StampLog,
 )
 from contract.sandbox import SandboxIndex, SandboxLog
-from contract.spend import SpendEntry, SpendStore, Spent
+from contract.spend import SpendEntry, SpendStore, Spent, spend_tenant
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
+from kernel.spend import SpendCall
 from kernel.version import VersionStamp
 
 # A row's tenant (S3): its thread owner's, looked up in the row's own INSERT
@@ -540,6 +541,34 @@ class SQLiteCallMarks(_Store, CallMarks):
             ).fetchone()
         return row[0]
 
+    def spend_calls(
+        self, scope: RunScope, calls: list[SpendCall] | None
+    ) -> list[SpendCall]:
+        with self._fenced() as db:
+            if calls is None:
+                row = db.execute(
+                    "SELECT spend_calls FROM model_call_marks"
+                    " WHERE thread_id = ? AND run_id = ? AND path = ?",
+                    scope_key(scope),
+                ).fetchone()
+                return (
+                    []
+                    if row is None or row[0] is None
+                    else [SpendCall.model_validate(item) for item in json.loads(row[0])]
+                )
+            db.execute(
+                "INSERT INTO model_call_marks (thread_id, run_id, path, calls, spend_calls, tenant_id)"
+                " VALUES (?, ?, ?, 0, ?, " + TENANT + ")"
+                " ON CONFLICT (thread_id, run_id, path) DO UPDATE"
+                " SET spend_calls = excluded.spend_calls",
+                (
+                    *scope_key(scope),
+                    json.dumps([call.model_dump(mode="json") for call in calls]),
+                    scope.thread_id,
+                ),
+            )
+            return calls
+
 
 class SQLiteThreadLock(_Store, ThreadLock):
     """ADR 0012's `flock` per thread, plus a token row per thread in the same
@@ -999,18 +1028,83 @@ class SQLiteRetentionStore(RetentionStore):
         raise NotImplementedError("#128: SQLiteRetentionStore.get (S9)")
 
 
-class SQLiteSpendStore(SpendStore):
-    """Spend windows for local runs (F8, #223): the SQLite twin of Harness's
-    `PostgresSpendStore`, with its idempotent entry tokens (ADR 0113, ADR 0117)."""
+class SQLiteSpendStore(_Store, SpendStore):
+    """The local batch store. A token and all its deltas commit together."""
 
-    def __init__(self, path: Path):
-        self.path = path
+    @staticmethod
+    def _totals(db: sqlite3.Connection, keys: Sequence[str]) -> dict[str, Spent]:
+        result = {}
+        now = time.time()
+        for key in keys:
+            row = db.execute(
+                "SELECT usd, tokens, requests, unpriced FROM spend_counters"
+                " WHERE key = ? AND (expires_at IS NULL OR expires_at > ?)",
+                (key, now),
+            ).fetchone()
+            result[key] = (
+                Spent()
+                if row is None
+                else Spent(
+                    usd=row[0],
+                    tokens=row[1],
+                    requests=row[2],
+                    unpriced_requests=row[3],
+                )
+            )
+        return result
 
     async def get_many(self, keys: Sequence[str]) -> Mapping[str, Spent]:
-        raise NotImplementedError("#223: SQLiteSpendStore.get_many (F8)")
+        with self._db() as db:
+            # One read snapshot across all windows and their allowances.
+            db.execute("BEGIN")
+            return self._totals(db, keys)
 
     async def add_many(self, entries: Sequence[SpendEntry]) -> Mapping[str, Spent]:
-        raise NotImplementedError("#223: SQLiteSpendStore.add_many (F8)")
+        if any(entry.ttl_s is not None and entry.ttl_s <= 0 for entry in entries):
+            raise ValueError("Spend entry ttl_s must be positive")
+        with self._fenced() as db:
+            keys = [entry.key for entry in entries]
+            totals = self._totals(db, keys)
+            now = time.time()
+            tenant = spend_tenant.get()
+            for entry in entries:
+                expiry = None if entry.ttl_s is None else now + entry.ttl_s
+                if entry.token is not None:
+                    claimed = db.execute(
+                        "INSERT INTO spend_tokens (key, token, expires_at, tenant_id)"
+                        " VALUES (?, ?, ?, ?)"
+                        " ON CONFLICT (key, token) DO UPDATE SET expires_at = excluded.expires_at"
+                        " WHERE spend_tokens.expires_at <= ? RETURNING 1",
+                        (entry.key, entry.token, expiry, tenant, now),
+                    ).fetchone()
+                    if claimed is None:
+                        continue
+                old = totals[entry.key]
+                total = Spent(
+                    usd=old.usd + entry.usd,
+                    tokens=old.tokens + entry.tokens,
+                    requests=old.requests + entry.requests,
+                    unpriced_requests=old.unpriced_requests + entry.unpriced,
+                )
+                db.execute(
+                    "INSERT INTO spend_counters"
+                    " (key, usd, tokens, requests, unpriced, expires_at, tenant_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)"
+                    " ON CONFLICT (key) DO UPDATE SET usd = excluded.usd,"
+                    " tokens = excluded.tokens, requests = excluded.requests,"
+                    " unpriced = excluded.unpriced, expires_at = excluded.expires_at",
+                    (
+                        entry.key,
+                        str(total.usd),
+                        total.tokens,
+                        total.requests,
+                        total.unpriced_requests,
+                        expiry,
+                        tenant,
+                    ),
+                )
+                totals[entry.key] = total
+            return totals
 
 
 # Changes made after the first ones, oldest first: append, never edit or reorder.
@@ -1040,6 +1134,13 @@ _LATER = (
     " user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, kind TEXT NOT NULL,"
     " sealed BLOB NOT NULL, updated_at REAL NOT NULL,"
     " PRIMARY KEY (server, user_id, tenant_id, kind))",
+    # F8 (#223): batch counter and replay markers.
+    "CREATE TABLE IF NOT EXISTS spend_counters (key TEXT PRIMARY KEY, usd TEXT NOT NULL,"
+    " tokens INTEGER NOT NULL, requests INTEGER NOT NULL, unpriced INTEGER NOT NULL,"
+    " expires_at REAL, tenant_id TEXT)",
+    "CREATE TABLE IF NOT EXISTS spend_tokens (key TEXT NOT NULL, token TEXT NOT NULL,"
+    " expires_at REAL, tenant_id TEXT, PRIMARY KEY (key, token))",
+    "ALTER TABLE model_call_marks ADD COLUMN spend_calls TEXT",
 )
 
 _CHANGES = [

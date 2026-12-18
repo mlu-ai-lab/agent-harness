@@ -26,6 +26,7 @@ import asyncio
 import getpass
 import importlib
 import json
+import os
 import sys
 import time
 from collections.abc import Sequence
@@ -36,7 +37,7 @@ from uuid import uuid4
 
 from cyclopts import App, Parameter
 from cyclopts.exceptions import CycloptsError
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 
 from agents.agentfile import load_agent_file
 from agents.harness import Harness
@@ -45,7 +46,10 @@ from contract.audit import AuditLine
 from contract.leases import Clock
 from contract.outbox import StoredEvent
 from contract.runs import PauseAnswers, PauseChanged
+from contract.spend import SpendLimit
 from kernel.agent import COST_SPENT, DelegationError, FailClosed
+from kernel.charges import SPEND_STOP
+from kernel.context import RunContext
 from kernel.effects import ApprovalRequest, Choice, Decision, Question, Usage
 from kernel.ports import ModelPort, Paused, RunStatus
 from kernel.version import VersionChanged
@@ -60,6 +64,7 @@ USAGE_ERROR = 64  # sysexits' EX_USAGE, so a typo never reads as a run's status
 # Why a stopped run stopped: the budget that ran out (K11, K2).
 REASONS = {
     COST_SPENT: "cost",
+    SPEND_STOP: "spend",
     "max_steps reached": "steps",
     "run step budget spent": "steps",
 }
@@ -145,12 +150,23 @@ def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         )
         return USAGE_ERROR
     try:
-        harness = build(given, model)
+        spend = _spend_limits()
+        harness = build(given, model, spend=spend)
     except SETUP_ERRORS as error:
         print(f"just run: {error}", file=sys.stderr)
         return EXIT["failed"]
     thread = given.thread or str(uuid4())
-    status = asyncio.run(harness.run(given.agent, given.ask, thread=thread))
+    context = (
+        RunContext(user_id=f"shell:{getpass.getuser()}", tenant_id="local")
+        if spend
+        else None
+    )
+    try:
+        status = asyncio.run(
+            harness.run(given.agent, given.ask, thread=thread, context=context)
+        )
+    finally:
+        harness.close()
     return print_result(status, thread, as_json=given.json)
 
 
@@ -165,7 +181,14 @@ def print_result(status: RunStatus, thread: str, *, as_json: bool) -> int:
     return EXIT[str(outcome["status"])]
 
 
-def build(given: Options, model: ModelPort | None) -> Harness:
+def _spend_limits() -> list[SpendLimit]:
+    raw = os.environ.get("HARNESS_SPEND")
+    return [] if raw is None else TypeAdapter(list[SpendLimit]).validate_json(raw)
+
+
+def build(
+    given: Options, model: ModelPort | None, *, spend: Sequence[SpendLimit] = ()
+) -> Harness:
     """The harness over ./agents, with `given`'s tools, model and runtime."""
     files = {p.stem: load_agent_file(p) for p in sorted(AGENTS.glob("*.md"))}
     if given.agent not in files:
@@ -188,7 +211,9 @@ def build(given: Options, model: ModelPort | None) -> Harness:
         agents=list(files.values()),
         model=model,
         tools=list(found.values()),
-        runtime=given.runtime or ("plain" if given.thread is None else "langgraph"),
+        runtime=given.runtime
+        or ("langgraph" if spend or given.thread is not None else "plain"),
+        spend=spend,
     )
 
 
@@ -449,8 +474,12 @@ def resume(argv: Sequence[str] | None = None, *, model: ModelPort | None = None)
                 started.agent, "", given.json, given.tools, "langgraph", given.model
             ),
             model,
+            spend=_spend_limits(),
         )
-        status = asyncio.run(harness.resume(given.thread, answers))
+        try:
+            status = asyncio.run(harness.resume(given.thread, answers))
+        finally:
+            harness.close()
     except PauseChanged as error:
         print(f"just resume: {error}", file=sys.stderr)
         return USAGE_ERROR

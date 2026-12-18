@@ -11,7 +11,8 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from kernel.approval import args_hash, choice_problem, request_id, review
 from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
 from kernel.brain import Brain, Pins, servers
-from kernel.charges import ChargedFailure, MeteredCall, step_cost
+from kernel.charges import COST_SPENT as COST_SPENT
+from kernel.charges import SPEND_STOP, ChargedFailure, MeteredCall, step_cost
 from kernel.context import RunContext
 from kernel.effects import (
     AgentResult,
@@ -44,6 +45,7 @@ from kernel.pipeline import (
     most_restrictive,
 )
 from kernel.ports import ArgsValidator, ModelResult, Runtime
+from kernel.spend import SpendCallEffect
 from kernel.subagents import (
     Delegation,
     Tally,
@@ -55,7 +57,6 @@ from kernel.subagents import (
 )
 
 STRIKES = 3  # the third invalid_args per tool per agent run is permanent (K5)
-COST_SPENT = "cost budget spent"
 # A cancelled or timed-out run ends stopped with one of these errors (K10, #177).
 CANCELLED = "cancelled"
 TIMEOUT = "timeout"
@@ -367,6 +368,8 @@ class _Gate(Runtime):
         called = effect.model_copy(update={"messages": view})
         if self.left is not None:  # capped: the host charges calls lost to kills
             called = MeteredCall(**dict(called), left=self.left, basis=self.basis)
+        elif getattr(self.rt, "window_metered", False):
+            called = SpendCallEffect(**dict(called), basis=self.basis)
         return self._metered(effect.effect_id, self.rt.llm(called))
 
     async def _metered(
@@ -747,15 +750,17 @@ async def run_agent(
             )
         remaining = left(cap, spent)
         model_calls = sum(isinstance(effect, CallLLM) for effect in effects)
-        if model_calls and remaining is not None:
+        window_metered = getattr(rt, "window_metered", False)
+        if model_calls and (remaining is not None or window_metered):
             check_batch(effects)  # a cap never hides a brain bug
             if model_calls > 1:  # each could overshoot, not one (ADR 0045)
+                bound = "cost cap" if remaining is not None else "spend limit"
                 return ended(
                     "failed",
                     f"a batch with {model_calls} model calls can't be held to the"
-                    " cost cap; a capped agent makes one model call per batch",
+                    f" {bound}; a capped agent makes one model call per batch",
                 )
-            if remaining <= 0:
+            if remaining is not None and remaining <= 0:
                 return ended("stopped", COST_SPENT)  # the whole batch never starts
         gate.plan(effects, budget - used - 1, remaining)  # this step itself costs one
         try:
@@ -768,10 +773,20 @@ async def run_agent(
             if isinstance(exc, ChargedFailure) and exc.spent:
                 # Calls lost to kills spent the cap before this one could start.
                 return ended("stopped", COST_SPENT)
+            if isinstance(exc, ChargedFailure) and exc.spend_stopped:
+                return ended("stopped", SPEND_STOP)
             return ended("failed", str(exc))
         steps += 1
         used += 1 + gate.charged
         spent += gate.spent()
+        if any(
+            isinstance(effect, RunAgent)
+            and isinstance(result.value, dict)
+            and result.value.get("status") == "stopped"
+            and result.value.get("error") == SPEND_STOP
+            for effect, result in zip(effects, results, strict=True)
+        ):
+            return ended("stopped", SPEND_STOP)
         unpriced = None if cap is None else _no_price(effects, results)
         if unpriced is not None:
             return ended("failed", unpriced)

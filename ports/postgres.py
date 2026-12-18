@@ -14,8 +14,8 @@ fence in force (C6, `fenced_transaction`).
 
 import json
 import time
-from collections.abc import Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
 from typing import LiteralString
 
 import psycopg
@@ -69,11 +69,13 @@ from contract.rows import (
 )
 from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
 from contract.sandbox import SandboxIndex, SandboxLog
+from contract.spend import spend_tenant
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
+from kernel.spend import SpendCall
 from kernel.version import VersionStamp
 
 # The shared pool's type, for modules that may not import psycopg_pool (invariant 1).
@@ -182,16 +184,75 @@ def fenced_transaction(db: psycopg.Connection) -> Generator[None]:
     Anything raised, `StaleFence` included, rolls the whole block back.
     """
     with db.transaction():
-        fence = in_force()
-        if fence is not None:
-            # A cursor of its own: the saver's connection returns dict rows.
-            with db.cursor(row_factory=tuple_row) as cursor:
-                row = cursor.execute(
-                    "SELECT token FROM thread_fences WHERE thread_id = %s FOR SHARE",
-                    (fence.thread_id,),
-                ).fetchone()
-            check(fence, None if row is None else row[0])
+        _check_fence(db)
         yield
+
+
+def _check_fence(db: psycopg.Connection) -> None:
+    fence = in_force()
+    if fence is not None:
+        # A cursor of its own: the saver's connection returns dict rows.
+        with db.cursor(row_factory=tuple_row) as cursor:
+            row = cursor.execute(
+                "SELECT token FROM thread_fences WHERE thread_id = %s FOR SHARE",
+                (fence.thread_id,),
+            ).fetchone()
+        check(fence, None if row is None else row[0])
+
+
+class SpendPool(_Store):
+    """The structural pool expected by the pinned Harness spend store."""
+
+    @asynccontextmanager
+    async def acquire(self) -> AsyncGenerator[_SpendConnection]:
+        with self._db() as db:
+            yield _SpendConnection(db)
+
+
+class _SpendConnection:
+    _isolation: LiteralString = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
+
+    def __init__(self, db: psycopg.Connection):
+        self.db = db
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncGenerator[None]:
+        # Set isolation before the fence SELECT. PostgreSQL forbids a late SET.
+        with self.db.transaction():
+            self.db.execute(self._isolation)
+            _check_fence(self.db)
+            # The pinned store omits our tenant column. Its column default
+            # observes this setting only for the lifetime of the transaction.
+            self.db.execute(
+                "SELECT set_config('agent_harness.spend_tenant', %s, true)",
+                (spend_tenant.get() or "",),
+            )
+            yield
+
+    async def execute(self, query: str, *args: object) -> None:
+        if query == self._isolation:
+            return
+        if query.startswith("CREATE"):
+            raise RuntimeError("Spend tables must be installed by Harness migrations")
+        with psycopg.RawCursor(self.db, row_factory=tuple_row) as cursor:
+            if query.startswith("DELETE"):
+                # Upstream's expiry sweep runs after its transaction commits.
+                with fenced_transaction(self.db):
+                    cursor.execute(query.encode(), args)
+            else:
+                cursor.execute(query.encode(), args)
+
+    async def fetch(self, query: str, *args: object) -> Sequence[Sequence[object]]:
+        with psycopg.RawCursor(self.db, row_factory=tuple_row) as cursor:
+            return cursor.execute(query.encode(), args).fetchall()
+
+    async def fetchrow(self, query: str, *args: object) -> Sequence[object] | None:
+        with psycopg.RawCursor(self.db, row_factory=tuple_row) as cursor:
+            return cursor.execute(query.encode(), args).fetchone()
+
+    async def fetchval(self, query: str, *args: object) -> object:
+        row = await self.fetchrow(query, *args)
+        return None if row is None else row[0]
 
 
 class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
@@ -363,6 +424,34 @@ class PostgresCallMarks(_Store, CallMarks):
             ).fetchone()
         assert row is not None  # an upsert always returns its row
         return row[0]
+
+    def spend_calls(
+        self, scope: RunScope, calls: list[SpendCall] | None
+    ) -> list[SpendCall]:
+        with self._fenced() as db:
+            if calls is None:
+                row = db.execute(
+                    "SELECT spend_calls FROM model_call_marks"
+                    " WHERE thread_id = %s AND run_id = %s AND path = %s",
+                    scope_key(scope),
+                ).fetchone()
+                return (
+                    []
+                    if row is None or row[0] is None
+                    else [SpendCall.model_validate(item) for item in json.loads(row[0])]
+                )
+            db.execute(
+                "INSERT INTO model_call_marks (thread_id, run_id, path, calls, spend_calls, tenant_id)"
+                " VALUES (%s, %s, %s, 0, %s, " + _TENANT + ")"
+                " ON CONFLICT (thread_id, run_id, path) DO UPDATE"
+                " SET spend_calls = excluded.spend_calls",
+                (
+                    *scope_key(scope),
+                    json.dumps([call.model_dump(mode="json") for call in calls]),
+                    scope.thread_id,
+                ),
+            )
+            return calls
 
 
 class PostgresOutboxStore(_Store, OutboxStore, ThreadEvents):
@@ -1120,6 +1209,19 @@ _LATER: tuple[LiteralString, ...] = (
     " user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, kind TEXT NOT NULL,"
     " sealed BYTEA NOT NULL, updated_at DOUBLE PRECISION NOT NULL,"
     " PRIMARY KEY (server, user_id, tenant_id, kind))",
+    # F8: schema from pydantic-ai-harness 0.82.0, spend_limits/_postgres.py (MIT).
+    "CREATE TABLE IF NOT EXISTS spend_counters ("
+    "key_sha256 TEXT PRIMARY KEY, key BYTEA NOT NULL, usd_nanos BIGINT NOT NULL,"
+    " tokens BIGINT NOT NULL, requests BIGINT NOT NULL, unpriced BIGINT NOT NULL,"
+    " expires_at TIMESTAMPTZ,"
+    " tenant_id TEXT DEFAULT NULLIF(current_setting('agent_harness.spend_tenant', true), ''))",
+    "CREATE INDEX IF NOT EXISTS spend_counters_expiry ON spend_counters (expires_at)"
+    " WHERE expires_at IS NOT NULL",
+    "CREATE TABLE IF NOT EXISTS spend_dedup ("
+    "marker_sha256 TEXT PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL,"
+    " tenant_id TEXT DEFAULT NULLIF(current_setting('agent_harness.spend_tenant', true), ''))",
+    "CREATE INDEX IF NOT EXISTS spend_dedup_expiry ON spend_dedup (expires_at)",
+    "ALTER TABLE model_call_marks ADD COLUMN IF NOT EXISTS spend_calls TEXT",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

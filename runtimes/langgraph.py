@@ -77,6 +77,7 @@ from langgraph.checkpoint.base import (
 )
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.constants import START
 from langgraph.errors import GraphBubbleUp, GraphInterrupt, is_invalid_resume
 from langgraph.func import entrypoint, task
 from langgraph.pregel import Pregel
@@ -131,6 +132,7 @@ from kernel.ports import (
     SpendGuard,
     ToolPort,
 )
+from kernel.spend import SpendStep
 from kernel.steps import report_settled
 from kernel.subagents import Tally
 from ports.postgres import Pool, one_at_a_time
@@ -169,8 +171,6 @@ class LangGraphHost(HostBase, Host):
         """`pool`: the server's shared Postgres pool (#110, ADR 0085), for every
         store, the thread lock and the checkpointer; None opens connections
         from the URL. `spend`: spend limits across runs (F8, #223)."""
-        if spend is not None:
-            raise NotImplementedError("#223: LangGraphHost(spend) (F8)")
         if database is None:
             raise ValueError("LangGraphHost needs a database: a SQLite file or a URL")
         self.backend = backend = Backend(database, pool=pool)
@@ -188,6 +188,7 @@ class LangGraphHost(HostBase, Host):
             versions=backend.stamps,
             credentials=credentials,
             marks=backend.marks.mark,
+            spend=spend,
         )
         self.database = backend.database
         # The invocation running each thread (one, by the fence).
@@ -211,6 +212,7 @@ class LangGraphHost(HostBase, Host):
         if timeout_s is not None:
             raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
         context = context or RunContext()
+        self._validate_spend(context)
         run_cap(max_cost_usd, context)  # a bad cap fails before anything is saved
         return await _drained(
             self._start(thread_id, agent, task, max_cost_usd, context)
@@ -269,6 +271,7 @@ class LangGraphHost(HostBase, Host):
                 "agent": agent,
                 "task": task,
                 "max_cost_usd": max_cost_usd,  # read back on every resume (K11)
+                "spend_enabled": self.spend is not None,
                 # Read back on every resume, never re-supplied; only the
                 # credentials handle, never a secret (K6).
                 "context": context.model_dump(mode="json"),
@@ -316,6 +319,17 @@ class LangGraphHost(HostBase, Host):
             if not state.next or _raised(state):
                 # Nothing left, or a run that raised: replaying won't fix it (K2).
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
+            if self.spend is None:
+                saver = graph.checkpointer
+                assert isinstance(saver, BaseCheckpointSaver)
+                saved = await saver.aget_tuple(_config(thread_id))
+                start = (
+                    {}
+                    if saved is None
+                    else saved.checkpoint["channel_values"].get(START, {})
+                )
+                if isinstance(start, dict) and start.get("spend_enabled"):
+                    raise RuntimeError("This run requires its spend limits to resume")
             # A killed segment leaves its answered questions in the saved state,
             # so only a pause this host saw end its segment names who waits.
             self._resumed(thread_id, self.backend.stamps.waiting(thread_id), accept)
@@ -430,6 +444,11 @@ class LangGraphHost(HostBase, Host):
                 context=context,
             )
             execution = self.executions[scope.thread_id]
+            if start.get("spend_enabled", False):
+                if self.spend is None:
+                    raise RuntimeError("This run requires its spend limits to resume")
+                self._validate_spend(context)
+                execution.spend = self.spend
             execution.run = run
             # A run saved before #101 has no trace id: one from its run id.
             self.traces[scope.thread_id] = start.get("trace_id") or derived_trace_id(
@@ -509,13 +528,31 @@ class _Runtime(AgentRuntime):
     ):
         super().__init__(host, agent, scope, context)
         self.host = host
+        execution = host.executions[scope.thread_id]
+        self.spend_step = (
+            None
+            if execution.spend is None
+            else SpendStep(
+                execution.spend,
+                context,
+                save=host._saved,
+                ask=self._ask,
+                journal=host.backend.marks.spend_calls,
+                tally=execution.tally.add,
+            )
+        )
+        self.window_metered = self.spend_step is not None
+        if self.window_metered and self.desk.store is None:
+            self.desk.store = host.backend.approvals
 
     def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
         scope = child_scope(self.scope, effect.effect_id)
 
         async def body(attempt: int) -> JsonValue:
             try:
-                result = await self.model.run(effect, scope, attempt)
+                result = await self.model.run(
+                    effect, scope, attempt, spend=self.spend_step
+                )
             except ModelFailure as failure:
                 # Saved like any result, so a replay hands the kernel the same
                 # failure without calling the model again (K5), with the charge
@@ -524,9 +561,22 @@ class _Runtime(AgentRuntime):
                 if isinstance(failure, ChargedFailure):
                     saved |= failure.saved()
                 return saved
-            return result.model_dump(mode="json")
+            saved = result.model_dump(mode="json")
+            if self.spend_step is not None:
+                saved["spend_questions"] = self.spend_step.questions
+            return saved
 
-        return _model_result(self.host.step(scope, body))
+        pending = self.host.step(scope, body)
+        return self._model_result(pending)
+
+    async def _model_result(self, pending: Awaitable[JsonValue]) -> ModelResult:
+        value = await pending
+        assert isinstance(value, dict)
+        if self.spend_step is not None:
+            questions = value.get("spend_questions", 0)
+            assert isinstance(questions, int)
+            self.spend_step.questions = questions
+        return _model_result(value)
 
     def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
         scope = child_scope(self.scope, effect.effect_id)
@@ -733,6 +783,7 @@ class _Execution:
     asked_before: frozenset[str] = frozenset()
     # The run this invocation replays, as its entrypoint read it.
     run: RunInfo | None = None
+    spend: SpendGuard | None = None
     # What the run has spent, counted from zero as this invocation replays it:
     # a pause reports it (ADR 0065).
     tally: Tally = field(default_factory=Tally)
@@ -821,8 +872,7 @@ async def _kept(
     return await _task((*scope.path, "outcome"), first)
 
 
-async def _model_result(pending: Awaitable[Any]) -> ModelResult:
-    value = await pending
+def _model_result(value: Any) -> ModelResult:
     if "failure" in value:
         raise model_failure(value["failure"], value["message"], value)
     return model_result(value)

@@ -60,6 +60,8 @@
 
 "SQLiteCallMarks.mark" = "4875ef7c5bf5775e16f4f621689b4483ecf057705a5587bad4e014f8926f49b5"
 
+"SQLiteCallMarks.spend_calls" = "eb829f1fcb7eb74565c33b3fc617bb6e0f4d76e0b968253498c77046f6d79b35"
+
 "SQLiteInboxStore" = "fbde2394c8c051e8c7db83d229529ec7932d2885f58fda10351508fbea3e47be"
 
 "SQLiteInboxStore.<doc>" = "ccaf034dec55a30669ddda7abf79b2ba6bf6848302f7d62b96112c8c76a380ba"
@@ -192,15 +194,15 @@
 
 "SQLiteSegmentStore.next" = "4afd537edfff243c0eecd1a12d6f61031c37252c63080c0a9e211e861d3419e5"
 
-"SQLiteSpendStore" = "c0c6ff8fbe6689d0d7cb8525ac3bd6a3fb5bafa1ef5961ac64f59f76cf784ebd"
+"SQLiteSpendStore" = "a6bc6cb41c1cea91c25fcf0f70bcc714baf8ade38bf0a4fdc5d39660d1e169e3"
 
-"SQLiteSpendStore.<doc>" = "3a1e12cb35700820e038c83af6b61da9575b4355afbc933f78fdd13a8d662773"
+"SQLiteSpendStore.<doc>" = "3a6b4020c38816877f1f626288cf81e764871d4f012b6784851112b6e774c9b6"
 
-"SQLiteSpendStore.__init__" = "47069011de18f831c610bd19333e1fe268cfbfefe0fe0c335fc3d388b3f29c00"
+"SQLiteSpendStore._totals" = "dc0118b8d6da16655958208ff396a02582b85581569a3201f194f7d9f609d606"
 
-"SQLiteSpendStore.add_many" = "2c12e0ee9f2a19fe1e9428b2dfdf2d1754f90f5eb5880758cb56bfc2346576de"
+"SQLiteSpendStore.add_many" = "bac12fc15f173d25f38c86460b5675d22124bbb9bc7554553ffd8acaeaf67aca"
 
-"SQLiteSpendStore.get_many" = "13f1a2e6b00d6e316ebfcd5b6f4514532d516957cb79683dee1a27a48f3c2896"
+"SQLiteSpendStore.get_many" = "e18d9d5c9b04f3276bf94fdd36533d9b458939c33d29c3e3a620633afd7ae9de"
 
 "SQLiteStampLog" = "009acb2677ccaf033c3c64c4810e0fdce75afa25b494831c50e9aed1a16020c2"
 
@@ -244,7 +246,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "31c8d2db5d08fca3a7409fd40fe6f4b25625f71e7c7114573945ef33c865ea9c"
+"_LATER" = "8bb1c88848ce8ce3cf7c6e3ab62eb063e3838bd428c2ee46b0b7a24583973e6a"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -360,7 +362,7 @@
 
 "from contract.sandbox" = "c88e3932acceeef9d02e0c6aa5ece38d6e0b0d29d9613ab65f417038c857d330"
 
-"from contract.spend" = "f6c1e5aac7a8f75ebb27d82849c8a96600012231ffd796ad9c854da9902d69c9"
+"from contract.spend" = "8419ba719e9ec4e5296057156daba9a62f689d71a87c6f4157a59798157ba6a5"
 
 "from contract.tenancy" = "af1d9133674c799fab3ba62885b4f2e35757b0c0a94f13b7c4c105028bbe6de6"
 
@@ -371,6 +373,8 @@
 "from kernel.effects" = "5f00628a7babc40b57c0e6a40dfedb8f827c3460a8d780cd7687fa17ad62fdb6"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.spend" = "b9fb3f83bedcf2cf9f2921b5350f40007462e9d6bd50453349f0ec715b1a375c"
 
 "from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
 
