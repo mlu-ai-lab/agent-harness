@@ -42,7 +42,7 @@ from agents.harness import Harness
 from agents.tools import FunctionTool
 from contract.leases import Clock
 from kernel.agent import COST_SPENT, DelegationError, FailClosed
-from kernel.effects import Usage
+from kernel.effects import ApprovalRequest, Question, Usage
 from kernel.ports import ModelPort, Paused, RunStatus
 from ports.model import PydanticAIModel
 
@@ -205,12 +205,16 @@ def result(status: RunStatus, thread: str) -> dict[str, JsonValue]:
         "thread_id": thread,
     }
     if isinstance(status, Paused):
-        fields = {"approval_id", "tool", "args", "args_hash"}
-        outcome["requests"] = [
-            request.model_dump(mode="json", include=fields)
-            for request in status.requests
-        ]
+        outcome["requests"] = [shown(request) for request in status.requests]
     return outcome
+
+
+def shown(request: ApprovalRequest | Question) -> dict[str, JsonValue]:
+    """What answering `request` needs: its id and what it asks (F9 for questions)."""
+    if isinstance(request, Question):
+        return request.model_dump(mode="json", exclude={"scope"})
+    fields = {"approval_id", "tool", "args", "args_hash"}
+    return request.model_dump(mode="json", include=fields)
 
 
 def cost(usage: Usage) -> float | None:
@@ -223,8 +227,17 @@ def cost(usage: Usage) -> float | None:
 def why(status: RunStatus, thread: str) -> str | None:
     """Why a run isn't done, for stderr; None when it is."""
     if isinstance(status, Paused):
+        asks = sum(isinstance(r, Question) for r in status.requests)
+        counts = [
+            f"{n} {kind}(s)"
+            for n, kind in (
+                (asks, "question"),
+                (len(status.requests) - asks, "approval"),
+            )
+            if n
+        ]
         return (
-            f"paused: {len(status.requests)} approval(s) pending"
+            f"paused: {' and '.join(counts)} pending"
             f" (thread {thread}, run {status.run_id})"
         )
     run = status.result
