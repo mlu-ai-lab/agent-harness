@@ -224,6 +224,8 @@ class Harness:
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.credentials = runtime, credentials
+        self._model = model
+        self._observers = tuple(observers)
         if database is not None and not database.startswith("postgresql://"):
             raise ValueError("database: None for <home>/harness.sqlite, or a URL")
         # Every store on one backend (ADR 0046).
@@ -355,7 +357,11 @@ class Harness:
             model=MeteredModel(model),
             tools=MeteredTools(self.tool_port),
             human=None if human is None else MeteredHuman(human),
-            observers=[*observers, self._recorder, TimelineObserver(stores.timeline)],
+            observers=[
+                *self._observers,
+                self._recorder,
+                TimelineObserver(stores.timeline),
+            ],
         )
         if isinstance(self.host, PlainHost):
             self._recorder.plain_stamps = stores.stamps

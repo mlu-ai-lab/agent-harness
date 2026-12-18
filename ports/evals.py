@@ -19,8 +19,9 @@ from pydantic_evals.evaluators import (
     FunctionEvaluator,
 )
 from pydantic_evals.reporting import EvaluationReport
+from scipy.stats import t
 
-from contract.evals import Case, Scorer, safe_score
+from contract.evals import Case, Score, Scorer, safe_score
 from contract.records import RunRecord
 
 
@@ -32,20 +33,37 @@ async def run_dataset(
     *,
     trials: int = 1,
 ) -> EvaluationReport[Case, RunRecord, None]:
+    report, _ = await evaluate_trials(name, cases, task, scorers, trials=trials)
+    return report
+
+
+async def evaluate_trials(
+    name: str,
+    cases: Sequence[Case],
+    task: Callable[[Case], Awaitable[RunRecord]],
+    scorers: Sequence[Scorer],
+    *,
+    trials: int,
+) -> tuple[EvaluationReport[Case, RunRecord, None], dict[tuple[str, str], Score]]:
+    scores: dict[tuple[str, str], Score] = {}
     dataset = Dataset[Case, RunRecord, None](
         name=name,
         cases=[DatasetCase(name=case.case_id, inputs=case) for case in cases],
-        evaluators=[_evaluator(scorer) for scorer in scorers],
+        evaluators=[_evaluator(scorer, scores) for scorer in scorers],
     )
     # A model port or fake can have its own rate or ordering constraints.
-    return await dataset.evaluate(
+    report = await dataset.evaluate(
         task, name=name, repeat=trials, max_concurrency=1, progress=False
     )
+    return report, scores
 
 
-def _evaluator(scorer: Scorer) -> FunctionEvaluator[Case, RunRecord, None]:
+def _evaluator(
+    scorer: Scorer, scores: dict[tuple[str, str], Score]
+) -> FunctionEvaluator[Case, RunRecord, None]:
     async def evaluate(ctx: EvaluatorContext[Case, RunRecord, None]) -> EvaluatorOutput:
         score = await safe_score(scorer, ctx.output, ctx.inputs.expected)
+        scores[ctx.output.run_id, scorer.name] = score
         return {
             scorer.name: EvaluationReason(score.value, score.reason),
             f"{scorer.name}.passed": EvaluationReason(score.passed, score.reason),
@@ -54,3 +72,7 @@ def _evaluator(scorer: Scorer) -> FunctionEvaluator[Case, RunRecord, None]:
     return FunctionEvaluator(
         evaluate, evaluation_name=scorer.name, version=scorer.version
     )
+
+
+def student_t_critical(degrees_of_freedom: int) -> float:
+    return float(t.ppf(0.975, df=degrees_of_freedom))

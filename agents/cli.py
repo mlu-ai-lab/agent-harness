@@ -33,6 +33,7 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -737,7 +738,113 @@ def evals(argv: Sequence[str] | None = None) -> int:
     and pass^k per case and overall, and the cost. `--braintrust` sends the run's
     records with their scores to Braintrust. Exit 0 when it ran, whatever the
     scores; 64 on a usage error."""
-    raise NotImplementedError("#227: just evals (E3)")
+    from agents.evals import run_trials
+    from contract.evals import Case
+    from features.skills import yaml_mapping
+    from ports.braintrust import BraintrustExporter
+    from ports.otel import OpenTelemetryObserver, otlp_tracer_provider
+
+    command = App(
+        name="just evals",
+        help="Run eval cases for an example agent.",
+        result_action="return_value",
+        exit_on_error=False,
+        version_flags=(),
+    )
+
+    @command.default
+    def evaluate(
+        *,
+        agent: str = "data_agent",
+        split: Literal["dev", "held-out", "all"] = "dev",
+        trials: int = 1,
+        braintrust: Annotated[bool, Parameter(negative=())] = False,
+    ) -> int:
+        if not agent.isidentifier() or trials < 1:
+            raise ValueError("Pass an agent module name and a positive trial count")
+        root = Path(__file__).resolve().parents[1]
+        cases_dir = root / "evals" / agent / "cases"
+        paths = sorted([*cases_dir.glob("*.yaml"), *cases_dir.glob("*.yml")])
+        if not paths:
+            raise ValueError(f"No YAML cases in {cases_dir}")
+        cases = [
+            Case.model_validate(
+                yaml_mapping(path.read_text(encoding="utf-8"), document=str(path))
+            )
+            for path in paths
+        ]
+        scorers = importlib.import_module(f"evals.{agent}.scorers")
+        project = root / "examples" / agent
+        files = project / "agents"
+        model = load_agent_file(files / f"{agent}.md").model
+        if model is None:
+            raise ValueError(f"{agent} names no model in its agent file")
+        tools = (
+            tools_in(f"examples.{agent}.tools")
+            if (project / "tools.py").is_file()
+            else []
+        )
+        sinks = [BraintrustExporter("agent-harness")] if braintrust else []
+        provider = (
+            otlp_tracer_provider()
+            if os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+            or os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+            else None
+        )
+        observer = OpenTelemetryObserver.configured(provider)
+        try:
+            with TemporaryDirectory(prefix="harness-eval-cli-") as home:
+                harness = Harness.from_dir(
+                    files,
+                    model=PydanticAIModel(model, instrument=provider),
+                    tools=tools,
+                    home=home,
+                    observers=() if observer is None else (observer,),
+                )
+                try:
+                    report = asyncio.run(
+                        run_trials(
+                            harness,
+                            cases,
+                            scorers.SCORERS,
+                            agent=agent,
+                            trials=trials,
+                            split=split,
+                            sinks=sinks,
+                            fakes=getattr(scorers, "FAKES", {}),
+                        )
+                    )
+                finally:
+                    harness.close()
+        finally:
+            if provider is not None:
+                provider.shutdown()
+        report.report.print(include_input=False, include_output=False)
+        for case in report.cases:
+            print(
+                f"{case.case_id}  pass@{trials}={case.pass_at_k:.3f}  pass^{trials}={case.pass_hat_k:.3f}"
+            )
+            if case.error:
+                print(f"  {case.error}")
+        print(
+            f"Overall  pass@{trials}={report.pass_at_k:.3f}  pass^{trials}={report.pass_hat_k:.3f}"
+        )
+        print(f"Cost USD {report.cost_usd}  Steps {report.steps}")
+        return 0
+
+    try:
+        return command(argv)
+    except (
+        CycloptsError,
+        OSError,
+        ValueError,
+        ImportError,
+        FailClosed,
+        DelegationError,
+        RuntimeError,
+    ) as exc:
+        print(str(exc), file=sys.stderr)
+        return USAGE_ERROR
 
 
 if __name__ == "__main__":
