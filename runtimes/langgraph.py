@@ -118,9 +118,10 @@ from contract.forks import (
     check_step,
     reusable,
     root_model_call,
+    turn,
     turns,
 )
-from contract.leases import held
+from contract.leases import LeaseStore, NoWorker, deployment_version, held, settle_pause
 from contract.migrations import SCHEMA_SETUP
 from contract.pinning import Pinner
 from contract.runs import (
@@ -171,7 +172,7 @@ from kernel.ports import (
 from kernel.spend import SpendStep
 from kernel.steps import report_settled
 from kernel.subagents import Tally
-from ports.postgres import Pool, one_at_a_time
+from ports.postgres import Pool, PostgresLeaseStore, one_at_a_time
 from ports.postgres import fenced_transaction as postgres_fenced
 from runtimes.wiring import (
     AgentRuntime,
@@ -234,6 +235,7 @@ class LangGraphHost(HostBase, Host):
             spend=spend,
         )
         self.database = backend.database
+        self.code_version = deployment_version()
         # The invocation running each thread (one, by the fence).
         self.executions: dict[str, _Execution] = {}
 
@@ -298,26 +300,47 @@ class LangGraphHost(HostBase, Host):
         return request.run_id
 
     async def deliver(
-        self, thread_id: str, answers: Mapping[str, Decision | Choice]
+        self,
+        thread_id: str,
+        answers: Mapping[str, Decision | Choice],
+        *,
+        leases: LeaseStore | None = None,
     ) -> RunRequest:
-        """Save answers to the thread's paused run for the worker that continues
-        it, as `resume` saves them before it continues (C2); the run's request."""
+        """Save answers to the thread's paused run and return its request.
+
+        With a lease store, check worker presence and enqueue in the same
+        transaction that saves the answers.
+        """
         with _saver(self.backend.database, self.backend.pool) as saver:
             state = await self._graph(saver).aget_state(_config(thread_id))
         if not state.interrupts:
             raise RuntimeError(f"Thread {thread_id!r} has no paused run")
         pending = [(_request(i), i.id) for i in state.interrupts]
-        ids = {_delivery(request): pause for request, pause in pending}
         given = {
             _delivery(request): answers[request_id(request)]
             for request, _ in pending
             if request_id(request) in answers
         }
-        self.backend.answers.deliver(thread_id, ids, given, time.time())
         run_id = pending[0][0].scope.run_id
-        request = self.backend.requests.get(thread_id, run_id)
+        request = await asyncio.to_thread(self.backend.requests.get, thread_id, run_id)
+        if leases is None:
+            if request is None:
+                raise RuntimeError(f"Run {run_id!r} was not queued for a worker")
+            ids = {_delivery(question): pause for question, pause in pending}
+            self.backend.answers.deliver(thread_id, ids, given, time.time())
+            return request
+
+        last_step = max(turn(question.scope.path) or 1 for question, _ in pending)
         if request is None:
-            raise RuntimeError(f"Run {run_id!r} was not queued for a worker")
+            raise NoWorker(thread_id, None, last_step)
+        # A four-method LeaseStore wrapper can leave admission to the host.
+        routing = (
+            leases if isinstance(leases, PostgresLeaseStore) else self.backend.leases
+        )
+        if not await asyncio.to_thread(
+            routing.answer, thread_id, request, given, time.time()
+        ):
+            raise NoWorker(thread_id, request.code_version, last_step)
         return request
 
     async def fork(
@@ -390,6 +413,10 @@ class LangGraphHost(HostBase, Host):
         raised = _raised(state)
         if state.next and not raised:
             raise RuntimeError(f"Thread {thread_id!r} has an unfinished run: resume it")
+        if held() is None:
+            self.backend.tag(
+                thread_id, run_id, agent, task, max_cost_usd, context, self.code_version
+            )
         run = {
             "thread_id": thread_id,
             "run_id": run_id,  # saved with the first checkpoint
@@ -458,6 +485,15 @@ class LangGraphHost(HostBase, Host):
                     f"Thread {target!r} already has runs: fork into a new one"
                 )
             forked(self.backend, origin, target, run["run_id"], context)
+            self.backend.tag(
+                target,
+                run["run_id"],
+                start["agent"],
+                start["task"],
+                start.get("max_cost_usd"),
+                context,
+                self.code_version,
+            )
             version = source.checkpoint["channel_versions"][_START]
             first = Checkpoint(
                 **{
@@ -482,9 +518,18 @@ class LangGraphHost(HostBase, Host):
     async def _resume(
         self, thread_id: str, answers: Mapping[str, Decision | Choice], accept: bool
     ) -> RunStatus:
+        lease = held()
+        checked = None
+        if lease is None:
+            # A refusal should not acquire a fence or interrupt a current worker.
+            with _saver(self.backend.database, self.backend.pool) as saver:
+                graph = self._graph(saver)
+                state = await graph.aget_state(_config(thread_id))
+                if state.next and not _raised(state):
+                    checked = await _saved_run(graph, state)
+                    self._check_resume_code(thread_id, checked, state)
         with self._execution(thread_id) as graph:
             state = await graph.aget_state(_config(thread_id))
-            lease = held()
             if lease is not None and await _saved_run(graph, state) != lease.run_id:
                 # A queued run nobody started yet, or whose first holder died
                 # before its input was saved: start it under its queued run id.
@@ -518,6 +563,8 @@ class LangGraphHost(HostBase, Host):
             if not state.next or _raised(state):
                 # Nothing left, or a run that raised: replaying won't fix it (K2).
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
+            if lease is None and (run_id := await _saved_run(graph, state)) != checked:
+                self._check_resume_code(thread_id, run_id, state)
             if self.spend is None:
                 saver = graph.checkpointer
                 assert isinstance(saver, BaseCheckpointSaver)
@@ -552,6 +599,18 @@ class LangGraphHost(HostBase, Host):
                 ),
             )
 
+    def _check_resume_code(
+        self, thread_id: str, run_id: str | None, state: StateSnapshot
+    ) -> None:
+        if run_id is None:
+            return
+        request = self.backend.requests.get(thread_id, run_id)
+        version = None if request is None else request.code_version
+        if version != self.code_version:
+            recorded = turns([r.path for r in self.backend.recordings.run(run_id)])
+            pending = [turn(_request(i).scope.path) or 1 for i in state.interrupts]
+            raise NoWorker(thread_id, version, max(1, recorded, *pending))
+
     async def _invoke(
         self, graph: Pregel, thread_id: str, input: object, execution: _Execution
     ) -> RunStatus:
@@ -584,10 +643,13 @@ class LangGraphHost(HostBase, Host):
                 )
             assert execution.run is not None  # set by the entrypoint, which ran
             self.observers.run_finished(execution.run, status)
-            return status
         finally:
             del self.executions[thread_id]
             self.traces.pop(thread_id, None)
+
+        if isinstance(status, Paused):
+            settle_pause(thread_id, status.run_id)
+        return status
 
     async def _report_raised(
         self, graph: Pregel, config: Any, execution: _Execution, error: Exception

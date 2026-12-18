@@ -654,9 +654,8 @@ def fork_options(
 def fork(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -> int:
     """`just fork <thread> --from <k> [--json]`, with `just run`'s --tools, --runtime
     and --model: a new run on a new thread from the root agent's first k turns,
-    the rest live on the agents in ./agents. Stamping the fork with
-    HARNESS_CODE_VERSION waits for version-tagged workers (#56). Exit codes as
-    `just run`'s."""
+    the rest live on the agents in ./agents at HARNESS_CODE_VERSION.
+    Exit codes as `just run`'s."""
     try:
         given = forker(argv)
     except CycloptsError:

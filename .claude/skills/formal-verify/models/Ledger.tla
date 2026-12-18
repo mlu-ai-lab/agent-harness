@@ -51,6 +51,9 @@ lock == <<holder, token, held>>
 vars == <<idempotent, maxAttempts, ledger, sent, calls, pc, entry, tries, pending, saved, lock>>
 
 Exec == 1..Executions
+\* Model one v1 run, an original v1 holder, a waiting v2 worker and v1
+\* replacements. The non-lease checks keep all their original executions.
+SameCode(e) == e # 2
 Over == {"done", "crashed", "fenced"}             \* an execution that has stopped
 Writes == {"start", "finish", "clear", "return"}  \* about to write: ledger or checkpoint
 Checked == {"get"} \cup Writes                     \* about to check its token
@@ -87,7 +90,8 @@ Init ==
 StepStarts(e) ==
     /\ pc[e] = "idle"
     /\ saved = NoResult
-    /\ \A d \in 1..(e - 1) : pc[d] # "idle"     \* executions start in order
+    /\ \A d \in 1..(e - 1) : (Leases /\ ~SameCode(d)) \/ pc[d] # "idle"
+    /\ Leases => SameCode(e)
     /\ Overlap \/ \A d \in Exec \ {e} : pc[d] \in {"idle", "crashed", "fenced"}
     /\ Fence => holder = 0
     /\ pc' = [pc EXCEPT ![e] = "get"]
@@ -306,6 +310,9 @@ StaleFenceNeverWrites ==
 \* The lease table names only the thread's current token (S7, ADR 0106): once
 \* taken over, a holder never holds the run again, so one worker holds it.
 LeaseIsCurrent == holder # 0 => held[holder] = token
+
+\* A worker of another code version never entered the run, even after expiry.
+LeaseVersionMatches == \A e \in Exec : pc[e] # "idle" => SameCode(e)
 
 \* A done entry is never overwritten or cleared.
 DoneIsFinal == [][ledger.status = "done" => ledger' = ledger]_vars

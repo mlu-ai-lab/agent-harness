@@ -15,6 +15,8 @@ A small, framework-independent Python harness for running AI agents in productio
 
 ## Architecture
 
+For overlapping Postgres releases, see [Deploy and drain version-tagged workers](docs/deploy-drain.md).
+
 Six packages in layers. An arrow points to the layer a package builds on: each package may import any layer below it and none above, and `features/` and `ports/` never import each other. `just check` enforces this with import-linter (`pyproject.toml`, ADR 0065). `tests/`, `examples/`, `scripts/` and `reference/` sit outside the rule.
 
 ```mermaid

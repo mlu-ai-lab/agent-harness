@@ -74,6 +74,8 @@ from contract.rows import (
 from contract.runs import (
     AnswerStore,
     CallMarks,
+    RunRequest,
+    RunRequests,
     SegmentStore,
     Stamped,
     StampLog,
@@ -1185,6 +1187,26 @@ class SQLiteForkLog(_Store, ForkLog):
         return None if row is None else fork_source(row)
 
 
+class SQLiteRunRequests(_Store, RunRequests):
+    """Code-version records for in-process starts and forks."""
+
+    def put(self, thread_id: str, request: RunRequest) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "INSERT INTO run_requests (thread_id, run_id, request, tenant_id)"
+                " VALUES (?, ?, ?, " + TENANT + ")",
+                (thread_id, request.run_id, request.model_dump_json(), thread_id),
+            )
+
+    def get(self, thread_id: str, run_id: str) -> RunRequest | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT request FROM run_requests WHERE thread_id = ? AND run_id = ?",
+                (thread_id, run_id),
+            ).fetchone()
+        return None if row is None else RunRequest.model_validate_json(row[0])
+
+
 class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
     """The retention job's stubs, one per retained run, and the deletes that make
     them (S9, ADR 0140): plain SQL per table, one fenced transaction per run.
@@ -1502,6 +1524,10 @@ _LATER = (
     " cost_usd REAL, ended_at REAL NOT NULL, last_seq INTEGER,"
     " PRIMARY KEY (thread_id, run_id))",
     "CREATE INDEX IF NOT EXISTS retention_stubs_last_seq ON retention_stubs (last_seq)",
+    # S7 (#56): SQLite stays in-process but records the version of starts and forks.
+    "CREATE TABLE IF NOT EXISTS run_requests (thread_id TEXT NOT NULL,"
+    " run_id TEXT NOT NULL, request TEXT NOT NULL, tenant_id TEXT,"
+    " PRIMARY KEY (thread_id, run_id))",
 )
 
 _CHANGES = [

@@ -36,9 +36,9 @@ holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger",
 [[check]]
 name = "ledger-lease"
 spec = "Ledger"
-about = "S7's leases: a worker's lease expires while it runs (killed, frozen, cut off), another worker's claim takes the run over with the next token, and a lease nobody took renews; the token keeps the old holder from writing, though both run"
-constants = { MaxAttempts = 2, Executions = 3, Overlap = true, Fence = true, Tokens = true, LockLoss = false, Leases = true }
-holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "StaleFenceNeverWrites", "LeaseIsCurrent"]
+about = "S7's leases: a worker's lease expires while it runs (killed, frozen, cut off), another worker's claim takes the run over with the next token, and a lease nobody took renews; the token keeps the old holder from writing, though both run, and a worker on another version never claims the run"
+constants = { MaxAttempts = 2, Executions = 4, Overlap = true, Fence = true, Tokens = true, LockLoss = false, Leases = true }
+holds = ["TypeOK", "AtMostOnce", "RetryableMeansNothingSent", "BrainSeesLedger", "DoneIsFinal", "StaleFenceNeverWrites", "LeaseIsCurrent", "LeaseVersionMatches"]
 
 [[check]]
 name = "ledger-unfenced"
@@ -155,6 +155,13 @@ breaks = "RetryableMeansNothingSent"
 edits = [['''    /\ holder = e
     /\ LockLoss \/ pc[e] \in Over''', '''    /\ holder = e
     /\ pc[e] # "idle"''']]
+
+[[mutant]]
+name = "lease-claim-ignores-code-version"
+code = "ports/postgres.py PostgresLeaseStore.claim: take a queued run or expired lease even when the run belongs to another version"
+check = "ledger-lease"
+breaks = "LeaseVersionMatches"
+edits = [["    /\\ Leases => SameCode(e)", "    /\\ TRUE"]]
 
 [[mutant]]
 name = "lease-takeover-without-token"

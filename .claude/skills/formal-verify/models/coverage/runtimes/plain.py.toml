@@ -8,11 +8,11 @@
 
 "PlainHost" = "ba9dcdd7421b7d7614c1fe3c3251f4d5db8ab80d2f4fb9566740017d307b73c7"
 
-"PlainHost.__init__" = "227838a9300e3bfef78bc19f24853a842b36fe58f297752f508cb189a516bfc6"
+"PlainHost.__init__" = "b4ff0ee7e68fffa4bc936fa83e9f8a9a03c5b92aac39759fd0311295306c9750"
 
 "PlainHost._previous" = "d24c43661b2e937ec2dab01c96961b4fa4aaf0068624aff2b52ddf8dda3f9074"
 
-"PlainHost._run" = "9aeeed232f6e459390760694f700ac2aa8863540ffe5b7b70acb43e9690cef78"
+"PlainHost._run" = "b2eee2c27537ff71938d234282e088bdbb4a88838c57bd06d71e602c6932ba8d"
 
 "PlainHost._runtime" = "c7879a7b0a9960980268fe5dad3671f0de2a075cdefcc1936cc2d0d812b5005e"
 
@@ -79,6 +79,8 @@
 "from contract.forks import root_model_call" = "c0a2eb8d013d3b46ba44f7c169c6f88283c9dce04f2efc21c9002d6035bee0b0"
 
 "from contract.forks import turns" = "d583631093aec7942f9a9fef7d895f5cf631f7143df4973cfa92bbad23642466"
+
+"from contract.leases" = "6710f4fce43e3797cf9eb1da835ce4903b2325c5e0b6788c15e9fe8c9b135729"
 
 "from contract.pinning" = "f5768c11cdfd4673f30cb0cbf56bcd8659745a92c72bddf3b5f41b0fb79d4831"
 
