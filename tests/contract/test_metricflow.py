@@ -11,9 +11,6 @@ from pathlib import Path
 
 from features.data import load_metrics
 from tests.m3 import ROOT
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#221")
 
 DOCS_EXAMPLE = Path(__file__).parent / "data" / "metricflow"
 AGENT_METRICS = ROOT / "examples" / "data_agent" / "metrics"
