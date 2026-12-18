@@ -1,0 +1,9 @@
+{
+  "dataset": "bigquery-public-data.ga4_obfuscated_sample_ecommerce",
+  "start": "2021-01-01",
+  "end": "2021-01-21",
+  "columns": ["event_date", "event_name", "device_category"],
+  "row_count": 1000,
+  "files": ["events.csv"],
+  "sha256": null
+}

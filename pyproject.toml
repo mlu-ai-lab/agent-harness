@@ -44,6 +44,8 @@ dependencies = [
 google-secrets = ["google-cloud-secret-manager==2.34.0"]
 aws-secrets = ["boto3==1.45.3"]
 braintrust = ["braintrust==0.58.0"]
+# Nightly GA4 download (ADR 0111), imported only by ports/bigquery.py.
+ga4 = ["google-cloud-bigquery==3.47.2"]
 
 [dependency-groups]
 dev = [
