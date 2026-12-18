@@ -18,15 +18,13 @@ import json
 import shutil
 
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.profiles import ModelProfile
 
 from agents.harness import Harness
 from kernel.ports import Finished
 from ports.model import PydanticAIModel
 from tests.blocks import reference_agent
 from tests.data_agent import Investigator
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#228")
 
 
 def copy_of(tmp_path):
@@ -62,7 +60,13 @@ async def test_A3_the_data_agent_finds_the_planted_cause_with_every_number_cited
     script = Investigator(truth, people)
     harness = Harness.from_dir(
         folder / "agents",
-        model=PydanticAIModel(FunctionModel(script, model_name="claude-sonnet-4-5")),
+        model=PydanticAIModel(
+            FunctionModel(
+                script,
+                model_name="claude-sonnet-4-5",
+                profile=ModelProfile(supports_cache=True),
+            )
+        ),
         home=tmp_path / "home",
     )
     done = await harness.run("data_agent", "Why did sessions drop?", thread="a3")

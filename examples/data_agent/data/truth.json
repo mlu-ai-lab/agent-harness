@@ -1,0 +1,18 @@
+{
+  "seed": 7,
+  "cause": "source_off",
+  "metric": "sessions",
+  "slice": {
+    "dimension": "source",
+    "value": "newsletter"
+  },
+  "start": "2026-11-01",
+  "drop": 0.75,
+  "noise": 0.05,
+  "range": [
+    "2026-10-04",
+    "2026-11-28"
+  ],
+  "sql": "WITH daily AS (\n    SELECT date, SUM(sessions) AS metric_value\n    FROM traffic\n    WHERE source = 'newsletter'\n    GROUP BY date\n)\nSELECT AVG(CASE WHEN date < '2026-11-01' THEN metric_value END) AS \"before\",\n       AVG(CASE WHEN date >= '2026-11-01' THEN metric_value END) AS \"after\"\nFROM daily",
+  "checksum": "ad0e117ef35709911523304e486d79fea469c2349f0a449d8ae9ec730e2830ef"
+}

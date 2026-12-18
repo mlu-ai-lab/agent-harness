@@ -185,7 +185,11 @@ class Investigator:
         self.answers: list[str] = []
 
     def __call__(self, messages, info):
-        self.settings.append(dict(info.model_settings or {}))
+        # Provider preparation moves the cache setting into request parameters.
+        self.settings.append(
+            dict(info.model_settings or {})
+            | {"cache": info.model_request_parameters.cache}
+        )
         if self.on_call is not None:
             self.on_call(len(self.settings))
         tools = {t.name for t in info.function_tools}
