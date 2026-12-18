@@ -1,9 +1,16 @@
 name: tests
 on:
   push:
+    branches: [main]
   pull_request:
   merge_group:
     types: [checks_requested]
+
+concurrency:
+  # A unique group preserves queued runs on main and in the merge queue.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
