@@ -51,6 +51,8 @@ ga4 = ["google-cloud-bigquery==3.47.2"]
 # F3 (#164, ADR 0142): mem0 as an external memory provider, imported only in ports/mem0.py.
 # Optional because it forces protobuf down to 6.x: `uv sync --extra mem0 --no-group protobuf7`.
 mem0 = ["mem0ai==2.2.1"]
+# E4 (#178, ADR 0118): feedback scores to Langfuse; imported only in ports/langfuse.py.
+langfuse = ["langfuse==5.3.0"]
 
 [dependency-groups]
 dev = [
@@ -73,6 +75,7 @@ dev = [
     "torch==2.16.0",
     "braintrust==0.58.0",  # BT1 drives the optional adapter against a local HTTP fake.
     "dbt-semantic-interfaces==0.9.0",  # MF1 validates the MetricFlow catalogue.
+    "langfuse==5.3.0",  # the `langfuse` extra, so ports/langfuse.py's tests run
 ]
 # The core install's protobuf (7.x, for OpenTelemetry's exporter). mem0ai caps protobuf
 # below 7, so this group and the mem0 extra resolve apart (ADR 0142): a default group,
