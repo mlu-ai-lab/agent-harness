@@ -108,3 +108,31 @@ async def test_a_secret_in_a_workspace_file_is_redacted(tmp_path, fake_sandbox):
     assert isinstance(done, Finished) and done.result.answer == "read"
     shown = seen(requests_at(model, ("llm:1",))[0])
     assert "API_KEY=[redacted]" in shown and SECRET not in shown
+
+
+async def test_the_guardrails_block_redacts_a_command_before_it_is_cut(
+    tmp_path, fake_sandbox
+):
+    key = "AKIAIOSFODNN7EXAMPLE"  # AWS's documented example access key
+    files = {
+        "runner": AGENT.format(
+            extra="guardrails: {redact: true, injection: off}\n"
+            "outputs: {limit_chars: 200, head_chars: 40, tail_chars: 20}"
+        )
+    }
+    model = ScriptedModel(
+        {
+            ("llm:0",): command("c0", f"echo key {key}"),
+            ("llm:1",): command("c1", f"echo {LOG} {key}"),
+            ("llm:2",): final("ok"),
+        }
+    )
+    h = blocks_harness(tmp_path, files, model, sandbox=fake_sandbox)
+    done = await h.run("runner", "Go.", thread="t1")
+    assert isinstance(done, Finished) and done.result.answer == "ok"
+    short = text(requests_at(model, ("llm:1",))[0].messages[-1])
+    assert "key [redacted:aws_access_key]" in short and key not in short
+    long = text(requests_at(model, ("llm:2",))[0].messages[-1])
+    [path] = re.findall(r"`(outputs/[^`]+)`", long)
+    saved = SQLiteRunFiles(h.database).read("t1", done.run_id, path).decode()
+    assert key not in saved and "[redacted:aws_access_key]" in saved
