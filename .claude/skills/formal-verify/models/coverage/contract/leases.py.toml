@@ -1,0 +1,61 @@
+# sha256 of each part of contract/leases.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "76ac5580d59f6b2618c4e114e8dae18f4094b2e3fc0161c6462cb5fbd0579ab7"
+
+"<typealias>" = "371705b88414ab7e3fa1b2ac29eaaf5b9a8f9ac95f7895a830446117b9f7905e"
+
+"Hold" = "52017f1d406ac31673e1cd27150e0cc6c7a2cde89fd6715db1be9004f144cdb0"
+
+"Hold.<doc>" = "c7c7d84b6f4f7c1b7bc8923cda3d6fa8a7a535229543fe4dbee6770a016b2bd9"
+
+"Hold.__init__" = "665c97ed9f3fc2941fc31e7f775b78c495ce5c14c2a75071a57bf525a4928460"
+
+"Lease" = "b2e3de8136c32dbbbfa29b2fe66c9785ac9e703d6781735156744399ae4bc6f6"
+
+"Lease.expires_at" = "76707c93d40dd9010a84ba645606dd106f01b88203479607ad0463faccb30e29"
+
+"Lease.run_id" = "2dae28a4aeb0751d4189bc9f2c17a0e9b64b0325566396c17934dad2d133c659"
+
+"Lease.thread_id" = "72f62a08cd6441e69b38fb000a6190ccccb4ac4ee46b03e71f1f614385ec0403"
+
+"Lease.token" = "e210ca287d89a676eb4099d6935a95720a50ac6ba8eb05dcdaf40d2ca6a170b0"
+
+"Lease.worker" = "7c1527b8fd7dd5ac7653a19fb8fad874f8f1b014ace1a14bacf191305d709bb0"
+
+"LeaseStore" = "79540794f11c735a80e9eccb44e3bc235672822b0391c04cac086b3159fbd4fd"
+
+"LeaseStore.claim" = "df948d56d4cdd8ca9f79c214b35e60e9ab76a087dfa585e41c28e6520287cea8"
+
+"LeaseStore.enqueue" = "0d78fce2c1a4b03df5b59c2a2cfa33ec0c03e7ea915c54b517042cc8524625df"
+
+"LeaseStore.release" = "39d355b20aa55ed3004880f6887dec86db158c5fec586adbfcd240994620e1ef"
+
+"LeaseStore.renew" = "b46a9c6c8e9e4b5357160d2e9070ad276edd44e532da202d9ac8bf3c2852e073"
+
+"_hold" = "a8d43ab20c17b4190f4854caf3ad65bc613265bc4f11d7706bd85d452912020d"
+
+"check_held" = "35b47f3bd2b511f82eaacf6f2cb170dbb3eda22582559aba6328747428979b0f"
+
+"from collections.abc" = "206103b9fa73b9b7886dc1cfb3e0b4c8b1e8343f03615b719e3737d2180ef384"
+
+"from contextlib" = "6059afacb69bc73adea9bd2a8cd99b6bc4e746f6c9cadecae1eda078ed22c4a3"
+
+"from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
+
+"from contract.fence" = "9addafe3d4fd99dc2e67d5b4a567d507d9ccc653d9ed16b1975e09475fb15828"
+
+"from pydantic" = "96b49735d66bd85eb9e8c8fe07432a11df9c46b62ba074b7a08d361e779779bd"
+
+"from typing" = "ca7adff352e4eca11ce19838b4be09c2f6351d469266d6048a370dd5a9f3c161"
+
+"held" = "4fefd25b9b165526e6e783d467235bb2a8588bece7e184a8620736a91dc6a7da"
+
+"import math" = "0e8501a7132a11beb01d1ad59aec489ef614afdbd7688d55b6fd2cee9e7e722b"
+
+"import time" = "7b2ddb8a2e64c6166feedaf30ee50ac62165fe149fdd8b0d7b777ebee21ca34d"
+
+"leased" = "c8388dcbd1ff7a8e4016e40a4c5b9364e251a3cad42476c30eee5f1f84ec3868"
