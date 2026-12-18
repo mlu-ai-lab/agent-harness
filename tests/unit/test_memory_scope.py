@@ -74,3 +74,12 @@ def test_an_empty_query_lists_every_memory_in_key_order():
     assert [h.key for h in ranked(MEMORIES, "  ", limit=5)] == ["k1", "k2", "k3"]
     assert [h.key for h in ranked(MEMORIES, "", limit=2)] == ["k1", "k2"]
     assert all(h.score is None for h in ranked(MEMORIES, "", limit=5))
+
+
+def test_ranked_matches_whole_words_not_punctuation_or_parts():
+    """A model asks in sentences: punctuation never hides a word, and a query
+    word never matches inside another word."""
+    memories = {"k1": "Alice moved to Hobart.", "k2": "Use oat milk instead"}
+    assert [h.key for h in ranked(memories, "Where is Hobart?", limit=5)] == ["k1"]
+    assert ranked(memories, "tea", limit=5) == []  # not inside "instead"
+    assert ranked(memories, "???", limit=5) == []  # words or nothing, never a listing

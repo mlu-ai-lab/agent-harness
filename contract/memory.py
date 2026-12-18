@@ -8,6 +8,7 @@ goes through the ledger with its idempotency key, whichever provider runs.
 Memory text is untrusted input (invariant 12).
 """
 
+import re
 from collections.abc import Mapping
 from typing import Protocol
 from urllib.parse import quote
@@ -76,21 +77,20 @@ def scope_key(context: RunContext, agent: str) -> str:
 
 
 def ranked(memories: Mapping[str, str], query: str, *, limit: int) -> list[MemoryHit]:
-    """The built-in ranking: how often the query's words occur in each text
-    (case-insensitive, as Harness's lexical search counts them), most first,
-    ties by key; texts with none are left out. An empty query lists every
-    memory in key order, unscored.
+    """The built-in ranking: how often the query's words occur as words in each
+    text (case-folded, punctuation ignored), most first, ties by key; texts with
+    none are left out. A blank query lists every memory in key order, unscored;
+    a query with no words finds nothing.
 
     Pure, so a pinned recall answers from the pin exactly as the built-in
     provider answers from its store (ADR 0108).
     """
-    terms = query.lower().split()
-    if not terms:
+    if not query.strip():
         return [MemoryHit(key=k, text=memories[k]) for k in sorted(memories)][:limit]
+    terms = set(_words(query))
     scored = []
     for key, text in memories.items():
-        lower = text.lower()
-        score = sum(lower.count(term) for term in terms)
+        score = sum(word in terms for word in _words(text))
         if score:
             scored.append((-score, key, text))
     scored.sort()
@@ -98,6 +98,10 @@ def ranked(memories: Mapping[str, str], query: str, *, limit: int) -> list[Memor
         MemoryHit(key=key, text=text, score=float(-score))
         for score, key, text in scored[: max(limit, 0)]
     ]
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.casefold())
 
 
 def _quoted(value: str) -> str:
