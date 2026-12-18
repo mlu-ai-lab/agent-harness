@@ -671,8 +671,8 @@ async def replay(variant, scratch, step):
     run_id = json.loads(run_file.read_text())["run_id"]
     if step == "trial":
         from agents.evals import run_trials
+        from agents.evals.graders import ExactMatch
         from contract.evals import Case
-        from features.graders import ExactMatch
 
         harness = Harness.from_dir(
             agents,

@@ -29,6 +29,7 @@ from pydantic import JsonValue
 from contract.evals import Score
 from contract.evals import safe_score as safe_score
 from contract.records import RunRecord
+from ports.jsonschema import JsonSchemaValidator
 
 
 def _expected(expected: JsonValue, key: str) -> JsonValue:
@@ -138,10 +139,13 @@ class AnswerSchema(_Grader):
     name = "answer_schema"
 
     def __init__(self, schema: dict[str, JsonValue]):
-        raise NotImplementedError("#226: AnswerSchema (E5)")
+        self._validate = JsonSchemaValidator().compile_local(schema)
 
     async def score(self, record: RunRecord, expected: JsonValue) -> Score:
-        raise NotImplementedError("#226: AnswerSchema.score (E5)")
+        issues = self._validate(record.answer)
+        if issues:
+            return self._result(0, "Answer violates schema: " + ", ".join(issues))
+        return self._result(1, "Answer validates against schema")
 
 
 class RequiredTools(_Grader):
