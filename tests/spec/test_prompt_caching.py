@@ -29,7 +29,6 @@ from kernel.ports import Finished, ModelRequest, Paused
 from ports.model import PydanticAIModel
 from ports.otel import OpenTelemetryObserver
 from tests.blocks import agent_files
-from tests.support import stub_xfail
 
 OWNER = "#222"
 
