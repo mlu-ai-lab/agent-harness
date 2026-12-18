@@ -26,6 +26,10 @@ def ga4_rows(
     credentials_json: str, start: str, end: str, row_count: int
 ) -> Iterator[tuple[str | None, ...]]:
     """Read at most row_count events from inclusive YYYYMMDD table suffixes."""
+    credentials = json.loads(credentials_json)
+    project = credentials.get("project_id")
+    if not project:
+        raise ValueError("GA4 BigQuery credential must specify its personal project_id")
     bigquery = import_module("google.cloud.bigquery")
     config = bigquery.QueryJobConfig(
         maximum_bytes_billed=2**30,
@@ -36,7 +40,7 @@ def ga4_rows(
         ],
     )
     with bigquery.Client.from_service_account_info(
-        json.loads(credentials_json), location="US"
+        credentials, project=project, location="US"
     ) as client:
         job = client.query(_QUERY, job_config=config, timeout=60)
         for row in job.result(timeout=120):

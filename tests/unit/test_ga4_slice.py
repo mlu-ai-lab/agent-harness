@@ -71,8 +71,9 @@ def test_bigquery_adapter_binds_fixed_public_source_and_limits(monkeypatch):
 
     class Client:
         @staticmethod
-        def from_service_account_info(info, *, location):
+        def from_service_account_info(info, *, project, location):
             assert info == {"project_id": "personal-test"}
+            assert project == "personal-test"
             assert location == "US"
             return Client()
 
