@@ -91,6 +91,8 @@ from contract.runs import (
     Answer,
     Carried,
     ChoiceAnswer,
+    PauseAnswers,
+    PauseChanged,
     StampLog,
     carried,
     previous_state,
@@ -296,13 +298,27 @@ class LangGraphHost(HostBase, Host):
     ) -> RunStatus:
         with self._execution(thread_id) as graph:
             state = await graph.aget_state(_config(thread_id))
+            pending = [(_request(i), i.id) for i in state.interrupts]
+            if isinstance(answers, PauseAnswers):
+                # A CLI can read the pause before a different process resumes
+                # it. Check under the execution lock before delivering anything.
+                open_ids = {
+                    request_id(request)
+                    for request, _ in pending
+                    if request.scope.run_id == answers.run_id
+                }
+                if (
+                    not open_ids
+                    or not open_ids.issuperset(answers)
+                    or self.backend.outbox.thread(thread_id, answers.seq)
+                ):
+                    raise PauseChanged(f"the pause on thread {thread_id!r} has changed")
             if not state.next or _raised(state):
                 # Nothing left, or a run that raised: replaying won't fix it (K2).
                 raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
             # A killed segment leaves its answered questions in the saved state,
             # so only a pause this host saw end its segment names who waits.
             self._resumed(thread_id, self.backend.stamps.waiting(thread_id), accept)
-            pending = [(_request(i), i.id) for i in state.interrupts]
             ids = {_delivery(request): pause for request, pause in pending}
             given = {
                 _delivery(request): answers[request_id(request)]

@@ -17,7 +17,7 @@ from agents.harness import Harness
 from agents.tools import tool
 from runtimes.wiring import Backend
 from tests.blocks import requests_at, seen
-from tests.support import ScriptedModel, final, response, stub_xfail
+from tests.support import ScriptedModel, final, response
 
 HERE = __name__
 SHELL = f"shell:{getpass.getuser()}"
@@ -105,7 +105,6 @@ def decisions(folder, run):
     return Backend(folder / ".harness" / "harness.sqlite").recordings.decisions(run)
 
 
-@stub_xfail("#147")
 def test_U65_approve_finishes_a_paused_run(folder, capsys):
     model = ScriptedModel(script())
     thread, run, [request] = paused(capsys, model)
@@ -124,7 +123,6 @@ def test_U65_approve_finishes_a_paused_run(folder, capsys):
     assert decided.decision.args_hash == request["args_hash"]
 
 
-@stub_xfail("#147")
 def test_U65_deny_with_a_reason_reaches_the_model(folder, capsys):
     model = ScriptedModel(script())
     thread, run, [request] = paused(capsys, model)
@@ -144,7 +142,6 @@ def test_U65_deny_with_a_reason_reaches_the_model(folder, capsys):
     assert not decided.decision.approved and decided.decision.approver == SHELL
 
 
-@stub_xfail("#147")
 @pytest.mark.parametrize("form", ["json", "file"])
 def test_U65_answers_as_json(folder, capsys, form):
     model = ScriptedModel(script())
@@ -161,7 +158,6 @@ def test_U65_answers_as_json(folder, capsys, form):
     assert decided.decision.approved and decided.decision.approver == SHELL
 
 
-@stub_xfail("#147")
 def test_U65_answer_a_question_with_a_choice(folder, capsys):
     model = ScriptedModel(
         {
@@ -180,7 +176,6 @@ def test_U65_answer_a_question_with_a_choice(folder, capsys):
     assert "postgres" in seen(after)
 
 
-@stub_xfail("#147")
 def test_U65_usage_errors_exit_64_and_apply_nothing(folder, capsys):
     model = ScriptedModel(script())
     thread, run, [request] = paused(capsys, model)
@@ -201,7 +196,6 @@ def test_U65_usage_errors_exit_64_and_apply_nothing(folder, capsys):
     assert (code, out["status"]) == (0, "done")
 
 
-@stub_xfail("#147")
 def test_U65_a_choice_the_question_doesnt_offer_exits_64(folder, capsys):
     model = ScriptedModel(
         {
@@ -219,7 +213,6 @@ def test_U65_a_choice_the_question_doesnt_offer_exits_64(folder, capsys):
     assert len(model.requests) == 1
 
 
-@stub_xfail("#147")
 def test_U65_a_run_that_pauses_again_exits_2(folder, capsys):
     model = ScriptedModel(script(again=True))
     thread, _run, [request] = paused(capsys, model)

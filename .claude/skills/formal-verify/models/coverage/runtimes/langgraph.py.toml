@@ -18,7 +18,7 @@
 
 "LangGraphHost._report_raised" = "78bfa8db5f9ad715fc4831cefa9bcaffdcc2259ae4cc9228cd7310cf804daabb"
 
-"LangGraphHost._resume" = "a64b45ce87ac1062cdf168fef175706651fd58d4a40da04256e9364a9f74e4f2"
+"LangGraphHost._resume" = "4346d845cef5d6b4d93c23bd01e89281d7d581a8aa86dc609c3d10b28bbed925"
 
 "LangGraphHost._runtime" = "47a14c243f70f09dcae2de62f0853bbb0f98ba4738a996169482bdec956c7373"
 
@@ -173,6 +173,10 @@
 "from contract.runs import Carried" = "8f106221f03d2f7c1f64c47503ee97599d2b86c753151003f3e00355559400fa"
 
 "from contract.runs import ChoiceAnswer" = "c120cf7bd69f6d4df5d570f1f56a8fef9b6b6a1522ad57a799ce2d7a43f7215e"
+
+"from contract.runs import PauseAnswers" = "587e9f902f9f818c36c1b77a9182f69d320564da132eaa5fdc2d37f0acf0593a"
+
+"from contract.runs import PauseChanged" = "c7bf89993f846e6686183bf501847f02d1c82adb794712140e3ae10a690a6ea8"
 
 "from contract.runs import StampLog" = "df7116ffe64d5089bf1800e79271d788b6e386f76ecdb60e0d8172c5b40dc233"
 
