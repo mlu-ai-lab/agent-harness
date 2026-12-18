@@ -20,11 +20,11 @@
 
 "Agent.pins" = "1637f03145ff7060520063fb51ead8c521255b2eab86c9d92363a173ff18580b"
 
+"Agent.timeout_s" = "2d0eeee9c2b20d03ea09733b743471619fdd38b600aef2b1ae4c48c86da1efcd"
+
 "Agent.tools" = "8bc76cfea7c3441c14b3409f8daec802cdc099fc21dcef71dbd4e6237665ae6d"
 
 "Agent.with_pins" = "3eec2a4c6b15dd7cb2d74a082e7ea7c30c8aa6d7610b23c87c324338230d617e"
-
-"CANCELLED" = "0a14e02c2f674ec6e0697e0a28f9676857be9195e0c1435f5e147785cc2dcd8f"
 
 "DelegationError" = "a3e6d644c3a70ba68183ba6b104cbfbc90819e4fe55848d19d070d95bde2d5ad"
 
@@ -41,8 +41,6 @@
 "Registry.run_step_budget" = "192ef2b02b527eef75f3caaca5a8eb89fd7edb1cd910410cbbf59dc57d47671d"
 
 "STRIKES" = "6e5d081722c4e4d8a27c328b388b3acaf0bd1b4f1e9f870d586ecd6b5618f4aa"
-
-"TIMEOUT" = "002fd74bfbec82a8386fde88785cb9ebf6a3e3b90d814e415ea5f8c97df3f9ff"
 
 "_Gate" = "3d61e53a44e28ebdd9929c2973b2b65eff9fe74147d563dcf62adcb92cc7de1e"
 
@@ -76,9 +74,11 @@
 
 "_Gate.plan" = "f672cd2dc6f655da86a9f3ad6c9e784cf67e792774623e7779c5cb252592c0a3"
 
-"_Gate.run" = "4df770d87ebdc8329aba6adbd21da78b9ca87ca6086dc05314a793efcc461a8f"
+"_Gate.run" = "87dfada3c3a79841db9fabd180738eef1d259823b2fcdde6aad763f3b4625df6"
 
 "_Gate.settle" = "d8a26c020de84d165850d8ef6f6d14e7255c9067e223d8cc8909999e5c29c792"
+
+"_Gate.skip" = "d901bf8357bb9d09de64265ed52e80644f2dead31efe32af5668512d77f48057"
 
 "_Gate.spent" = "45fda4ff585d8daed5ad27429692bd2a9d2dfe9e3ddd5ec65cfa50eac44c9250"
 
@@ -127,6 +127,12 @@
 "from kernel.charges#2" = "f4b267b6bebc29cd40897c93a132fafacb3dfb76884b45b0d7e65cef0f968ff5"
 
 "from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+
+"from kernel.control" = "7e48294363eb32f0fb122ec9de54cae18b975020f2f74aba18b5541f4792ecde"
+
+"from kernel.control#2" = "02ec8b1cf24c461e3de551a1350dc36958742c9cb016b6dec56e77e8d8cb6e4b"
+
+"from kernel.control#3" = "7377de7df4aa42b54f7dbd142dfbed2ab587a3142846f4486b41e5276c8985bb"
 
 "from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
 
@@ -214,12 +220,12 @@
 
 "load_state" = "786f547a5e6c35636369c28a502f5c9a8e714493c555f10aac877c30325fd871"
 
-"make_agent" = "3b75df44512cf4933c4b0e9155582383d92d54e1773edfa8f46ef279617acb9e"
+"make_agent" = "1efd32dc365ed8d403fd10da02568479c94cdee96990fd4db7562bdfea4e34da"
 
 "required_capabilities" = "39a536b731c0ccc388c3ec4fc7eb597f98a191a56140399f8a045ab03d221504"
 
 "reserved_names" = "ca04ab54488e446aff8adc0bd2478922f18a6bb143e814c42ae9eb6b08040190"
 
-"run_agent" = "3e7e1e79863be98b2aeae04f6e8815893abccf5c5ddb0e44b2e2c2623736f749"
+"run_agent" = "9de810a67cdb2e282f602010b0aaba6307f8c72eeb9ed6a418e1c0859ee5252c"
 
 "run_cap" = "0b6058052acc5a7d6a090fff6948667882ca503ab1e8d1e6656cc146aba93a37"

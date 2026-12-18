@@ -14,9 +14,9 @@
 
 "ChargedFailure.<doc>" = "d07223ca782bb240a1ee84b0baa1386866603cecd8125971b6ee445f3115452c"
 
-"ChargedFailure.__init__" = "7728c44babb957c0373f2600bc4c3c87ab2e9e80ab40892bcaeafd6c696aceb7"
+"ChargedFailure.__init__" = "1fb13673df73d37ec1ebabfb6f97d87c6db5c903fa0e60c6a7cae6c82617c4c1"
 
-"ChargedFailure.saved" = "ef432409cb57ab7ffb3579348ebc966338e41ad3488b222587b1626c2cc8b474"
+"ChargedFailure.saved" = "80fe663c67803b2adcdbb838b714cfa245f5ab7b72feed90cca527a8eff33d3e"
 
 "ChargedResult" = "d436a21013a32c8d06f0f007cfd3cc95932d2262a308a62302bf2300d4be9950"
 
@@ -34,9 +34,13 @@
 
 "SPEND_STOP" = "367b2e2633733688f120dea3b782401defeffdbf03da725dc951c5b793d96f69"
 
+"failure_data" = "a8b45156e02b4fe3fb9bd7de44185ea4ab259bb099bb28b50a7b8588f2b9ae44"
+
 "from decimal" = "281d97757dba1e74a0f0386cf51bcd38c11973a39c2bcf730b6005026aac3f34"
 
-"from kernel.effects" = "e2a99131afff4e76f5c7b2c4c9e78003efc27c7c93b521dc460da40f6b58b79b"
+"from kernel.control" = "71260aab54b87cbf97fc086414188057c524750d6613ba02c980511eb3aaa921"
+
+"from kernel.effects" = "394425d03c8eb6b6e2093569ba5a3f8d744ac6f017985116fc0f9ae47394de7f"
 
 "from kernel.ports" = "e638ad872e5dc3e964e37d4e638302088a4df36b4750bed6ba9d325519f492d1"
 
@@ -46,7 +50,7 @@
 
 "lost_charge" = "a7363a02363476f761e925f8d2a30dcc2afb947a2d503546cfd68e1b421c449f"
 
-"model_failure" = "4e6751c470005697c3a92bfd6af5bb683ccef0ceedd92fc37509c61483d29441"
+"model_failure" = "8d97690a92918f26a877f7a517b883a226948fc56e8bf876e9a0a30e54e063c3"
 
 "model_result" = "3f990a32ab8523f1af648192b9b5be51e382f2a60a165ec2a85cca5a699cb221"
 

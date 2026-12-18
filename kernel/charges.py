@@ -15,6 +15,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 
+from kernel.control import ModelStopped, StopReason
 from kernel.effects import CallLLM, ModelFailure, Usage
 from kernel.ports import ModelResult
 
@@ -58,16 +59,23 @@ class ChargedFailure(ModelFailure):
         *,
         spent: bool = False,
         spend_stopped: bool = False,
+        stop: StopReason | None = None,
     ):
         super().__init__(kind, message)
-        self.lost, self.spent, self.spend_stopped = lost, spent, spend_stopped
+        self.lost, self.spent = lost, spent
+        self.spend_stopped, self.stop = spend_stopped, stop
 
     def saved(self) -> dict[str, JsonValue]:
         """The charge as JSON, beside the failure's kind and message."""
-        saved = {"lost": self.lost.model_dump(mode="json"), "spent": self.spent}
+        value: dict[str, JsonValue] = {
+            "lost": self.lost.model_dump(mode="json"),
+            "spent": self.spent,
+        }
         if self.spend_stopped:
-            saved["spend_stopped"] = True
-        return saved
+            value["spend_stopped"] = True
+        if self.stop is not None:
+            value["stop"] = self.stop
+        return value
 
 
 def lost_charge(
@@ -98,6 +106,10 @@ def model_result(value: JsonValue) -> ModelResult:
 
 def model_failure(kind: FailureKind, message: str, saved: JsonValue) -> ModelFailure:
     """A model step's saved or recorded failure, with its charge if it has one."""
+    stop = saved.get("stop") if isinstance(saved, dict) else None
+    reason = (
+        stop if isinstance(stop, str) and stop in ("cancelled", "timeout") else None
+    )
     if isinstance(saved, dict) and isinstance(saved.get("lost"), dict):
         lost = Usage.model_validate(saved["lost"])
         return ChargedFailure(
@@ -106,8 +118,17 @@ def model_failure(kind: FailureKind, message: str, saved: JsonValue) -> ModelFai
             lost,
             spent=saved.get("spent") is True,
             spend_stopped=saved.get("spend_stopped") is True,
+            stop=reason,
         )
-    return ModelFailure(kind, message)
+    return ModelStopped(reason) if reason is not None else ModelFailure(kind, message)
+
+
+def failure_data(failure: ModelFailure) -> dict[str, JsonValue] | None:
+    if isinstance(failure, ChargedFailure):
+        return failure.saved()
+    if isinstance(failure, ModelStopped):
+        return {"stop": failure.reason}
+    return None
 
 
 def step_cost(result: ModelResult) -> Usage:

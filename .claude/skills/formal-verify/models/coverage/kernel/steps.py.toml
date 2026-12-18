@@ -24,13 +24,19 @@
 
 "ModelStep.<doc>" = "213446e53cd42541f53f22e3e525ee518379a765d57edea883fd044641589072"
 
-"ModelStep.__init__" = "ffac06750690586ce0dfdd59511dfac3c3ad0e96c6a7913e2199004b73f14a7a"
+"ModelStep.__init__" = "d2fb7addd2783f89b6a0375935d48f2b1684a11bdb58551175a39613983e86cf"
 
-"ModelStep._answer" = "38fc7959c8138157e99ecc39314355fefd71252ca3ecc0599d0ec30f4954714d"
+"ModelStep._answer" = "6114f0e15f81b2080bddd92699e98497e2ca2954d6dee25f8d410c95ad1fdd73"
 
-"ModelStep._failed" = "3f81024b99990ca9eac03489e7ec9112f77279a8944d32f552a9090c83cc7eb9"
+"ModelStep._complete" = "755071ea78f862ef93e2a49dfdc71bb9579540bcf28ea920c19f25d325693b95"
 
-"ModelStep.run" = "1c3327677e1c67599b51cc5928a36140e810dda137351d7b73593030630add37"
+"ModelStep._failed" = "8e81a4ac91cda5061fcc7fe85f81feffda6e0099c2e2c178c1f14958082da6ae"
+
+"ModelStep._lost" = "a189961f6ef9da55dda2e62ebb0bb6f8f9bf175e281e79588747bd3ea16e30ab"
+
+"ModelStep._timeout" = "ce0b1ef754c78925993e951cff3a4629a28410dd4607ef9b850b3a98bc0ac2fa"
+
+"ModelStep.run" = "26c88c40e514cb703ebfc8c76af6dc8c5b0628edcea5bf8364faf952c905643d"
 
 "ToolStep" = "9c210d51fb0eb406595f9e444d70761fe990d93ba2f633d47b6eed609f500255"
 
@@ -49,6 +55,18 @@
 "_Boundary._once" = "1bc693569abb379e880db431cd9e0d1e71fcdb8eb32c6074c5ec1e30e7906220"
 
 "_Boundary.run" = "54a3aabe40bac64794292e20406dca9accca0b3e06e352c19b38c19a929a3260"
+
+"_StoppedModel" = "4803beda52f93a126ce691e74f36bd52f3a0c0ab877c8853656b15bd5d2ca785"
+
+"_StoppedModel.<doc>" = "2cca760663be6761ef129ed32564a108cbc4c4e7b4935cb5a7a59db8d1ccd41c"
+
+"_StoppedModel.lost" = "147ca630f8e514c7ffe29cfa5524ebfa884a22356d1b119f154d5faf0aad7bac"
+
+"_StoppedModel.stopped" = "63cd56812f656d7f57ffd6e9609b586b3ae0c4fd9f223accca8fda2d5d86bc2e"
+
+"_model_outcome" = "f79e24810321e36dd4093daa8fd1b3d29e6a51e0508ff7421a7f7adff2a6e1c6"
+
+"_retrieve" = "911bbc5d104600053ec831c144b33c9d4c393c39754b484831ed634a7ff11f08"
 
 "from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
 
@@ -78,13 +96,31 @@
 
 "from kernel.charges import MeteredCall" = "51a394c587f7159ef57723cda75ad994b5d8b4e0ac0fc885052411f0eec4a814"
 
+"from kernel.charges import failure_data" = "7ea90769e6464c3ff0b794aef1c8d0cd418b3b9a5316f2bc86985b8c4a7056a5"
+
 "from kernel.charges import lost_charge" = "189bc4f4f3668329c4db299805de23f1e99a31ea30280c3116ca08ae7cc33344"
+
+"from kernel.charges import model_failure" = "28a7f79e486cd5b22762fcb4c48c4d4cf39b6bb5d9d1a667d60096508ba30c24"
 
 "from kernel.charges import model_result" = "747c589fe53fac9062deafb8970bafed490626099c69216632958214810249b5"
 
 "from kernel.charges import step_cost" = "63c068a70f869d5654b94fc84bf873ed2725a5eca667a55771a5cf0b222dca43"
 
 "from kernel.context" = "2a8818beaefa7b270b45933087d6f6ef96da0186299d9b4e7912787cca497903"
+
+"from kernel.control" = "43aea70224c3a7de91671f9a3ab9bfc015569d197dc039c74191b9bdc9fa1a76"
+
+"from kernel.control import ModelStopped" = "aeb11022ade2c00d22d6106cc05fd9c915d25fbfe2bd25f4f29f1dc0614ef355"
+
+"from kernel.control import ReadStop" = "8b55b0920f630ea23d104c52262d88e6b20f464ae790054cccbdac79770c2d4b"
+
+"from kernel.control import SaveStop" = "f4244272ebecba8e0e1deee5bb50f58ec8e45eabce211045b7892ab35674316f"
+
+"from kernel.control import StopReason" = "bca3ccb2e256c3e02a0e1a086524c4917a37953847a6d578e850576fd5305012"
+
+"from kernel.control import WaitStop" = "9714659b121804055cdbb0e1ffb9c6e601bbc98602a7628b731bc14d576ec666"
+
+"from kernel.control import timeout" = "b7723c81b747a8b1e8ff4f4a55c9c868364dddb7b21ddcb88c8dcf577e154c2a"
 
 "from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
 
@@ -148,7 +184,7 @@
 
 "from kernel.version" = "089545fad8adf7906e74a898adc14fa28aaa1a81469e6c0972b7f66037ce7121"
 
-"from pydantic" = "76b14175274ac54deb0473eb4e0b94a648925ea530781124ec932582bd95815a"
+"from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
 
 "import asyncio" = "c6f605a05603b918a527f8b6df712d7bcf9d4df36ac1d3f8b97646cb8b1587ce"
 

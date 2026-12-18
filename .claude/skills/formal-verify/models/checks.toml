@@ -11,6 +11,7 @@
 [temporal]
 Ledger = ["DoneIsFinal", "StaleFenceNeverWrites"]
 Outbox = ["FirstWins"]
+CostCap = ["DroppedCallsCharged"]
 
 [[check]]
 name = "ledger"
@@ -60,15 +61,29 @@ holds = ["TypeOK", "StoredOnce", "DeliveredOnce", "NoneMissed", "EveryEventArriv
 name = "cost-cap"
 spec = "CostCap"
 about = "a root and two concurrent children sharing a cap, calls of unknown cost, batches of up to two model calls, kills at any point, lost calls charged from durable marks at the basis, answers kept before their events"
-constants = { Cap = 5, MaxCost = 2, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3, Ceil = 0 }
+constants = { Cap = 5, MaxCost = 2, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3, Ceil = 0, Drops = false }
 holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound", "KeptAnswerFolded", "StopsOnlyWhenBoundSpent", "KeptAnswerCalledOnce"]
 
 [[check]]
 name = "cost-cap-ceiling"
 spec = "CostCap"
 about = "the cost cap with a model port that bounds every request (ADR 0078): lost calls charged at the ceiling, which bounds what the provider billed for them"
-constants = { Cap = 5, MaxCost = 3, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3, Ceil = 3 }
+constants = { Cap = 5, MaxCost = 3, Kids = 2, MaxCalls = 3, BatchCalls = 2, MaxCrashes = 3, Ceil = 3, Drops = false }
 holds = ["TypeOK", "NoCallOverBudget", "SharesWithinRemaining", "OneCallInFlight", "Bounded", "BilledWithinBound", "KeptAnswerFolded", "StopsOnlyWhenBoundSpent", "KeptAnswerCalledOnce"]
+
+[[check]]
+name = "cost-cap-stop"
+spec = "CostCap"
+about = "a stop drops an in-flight call or charges an earlier lost call without dispatching another"
+constants = { Cap = 4, MaxCost = 2, Kids = 1, MaxCalls = 2, BatchCalls = 2, MaxCrashes = 2, Ceil = 0, Drops = true }
+holds = ["TypeOK", "NoCallOverBudget", "Bounded", "BilledWithinBound", "KeptAnswerFolded", "DroppedCallsCharged"]
+
+[[check]]
+name = "inbox"
+spec = "Inbox"
+about = "input and read commits around kills, with a stale executor trying to consume"
+constants = { Entries = 3, Boundaries = 3, Epochs = 3 }
+holds = ["FrozenRead", "MarkHasResult", "ReadHasMark", "NoStaleConsumption", "FinishDrainsInbox"]
 
 # Broken variants of the real code. Each one rewrites the model the way the code
 # change would, and must make `breaks` fail on its check. `edits` are exact
@@ -403,3 +418,39 @@ code = "SpendStore.add_many: accumulate an allowance without claiming its questi
 check = "spend-limits"
 breaks = "AllowanceOnce"
 edits = [['@ + (IF q \in grants THEN 0 ELSE 1)', '@ + 1']]
+[[mutant]]
+name = "inbox-empty-read-reopens"
+code = "allow a retry of an empty inbox read to take newly arrived input"
+check = "inbox"
+breaks = "FrozenRead"
+edits = [['IF reads[s] = Absent', 'IF reads[s] = Absent \/ reads[s] = {}']]
+
+[[mutant]]
+name = "inbox-mark-without-result"
+code = "save the mark and wait for the runtime checkpoint to keep the result"
+check = "inbox"
+breaks = "MarkHasResult"
+edits = [["reads' = [reads EXCEPT ![s] = waiting]", 'UNCHANGED reads']]
+
+[[mutant]]
+name = "inbox-take-without-fence"
+code = "mark inbox entries read without checking the current fence"
+check = "inbox"
+breaks = "NoStaleConsumption"
+edits = [['token = epoch', 'TRUE']]
+
+[[mutant]]
+name = "inbox-sender-ignores-close"
+code = "enqueue into a run after its final boundary commits"
+check = "inbox"
+breaks = "FinishDrainsInbox"
+edits = [['''/\ m \notin queued
+    /\ ~closed''', '/\ m \notin queued']]
+
+
+[[mutant]]
+name = "dropped-call-not-charged"
+code = "kernel/steps.py: a dropped call contributes no lost-call charge"
+check = "cost-cap-stop"
+breaks = "DroppedCallsCharged"
+edits = [['Saved(a, 0, IF marks[a] = 0 THEN 0 ELSE Charge(a, marks[a]))', 'Saved(a, 0, 0)']]

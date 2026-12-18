@@ -356,6 +356,29 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             update={"messages": [*previous.messages, *fresh.messages], **carried}
         )
 
+    def fold_input(
+        self, state: ToolLoopState, messages: list[JsonValue]
+    ) -> ToolLoopState:
+        """Append another user turn once the preceding tool calls have settled."""
+        incoming = [
+            Msg(
+                role="user",
+                parts=[
+                    TextPart(text=value if isinstance(value, str) else _json(value))
+                ],
+            )
+            for value in messages
+        ]
+        return state.model_copy(
+            update={
+                "messages": [*state.messages, *incoming],
+                "answer": None,
+                "invalid_answers": 0,
+                "answer_error": None,
+                "text_replies": 0,
+            }
+        )
+
     def decide(self, state: ToolLoopState) -> list[Effect]:
         done = self.stop(state)
         if done is not None:

@@ -53,7 +53,7 @@ from contract.outbox import Outbox, StoredEvent
 from contract.retention import RETENTION_DAYS, due, parse_windows, retain
 from contract.runs import PauseAnswers, PauseChanged
 from contract.spend import SpendLimit
-from kernel.agent import COST_SPENT, DelegationError, FailClosed
+from kernel.agent import CANCELLED, COST_SPENT, TIMEOUT, DelegationError, FailClosed
 from kernel.charges import SPEND_STOP
 from kernel.context import RunContext
 from kernel.effects import ApprovalRequest, Choice, Decision, Question, Usage
@@ -70,6 +70,8 @@ EXIT = {"done": 0, "failed": 1, "paused": 2, "stopped": 3}
 USAGE_ERROR = 64  # sysexits' EX_USAGE, so a typo never reads as a run's status
 # Why a stopped run stopped: the budget that ran out (K11, K2).
 REASONS = {
+    CANCELLED: CANCELLED,
+    TIMEOUT: TIMEOUT,
     COST_SPENT: "cost",
     SPEND_STOP: "spend",
     "max_steps reached": "steps",

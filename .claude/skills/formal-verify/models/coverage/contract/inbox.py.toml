@@ -1,0 +1,111 @@
+# sha256 of each part of contract/inbox.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "d9fd9e6d0cd7085bd935b2e15aef677b09f65081d2dc6f8bcf67747bbb6ba237"
+
+"<typealias>" = "2db60ca6d51a8a0a10df1e768c70b11ed6423d47ca94ae72599a19feb1aded3d"
+
+"ENTRIES" = "deb29b3b7081fad1fafad4e26c254242061d9c7dceb7c56387a9275fefc8fe4b"
+
+"InboxEntry" = "9416192a4177078432f6b407e4f0868a8b90a34784b5b455ba981fe772fea3a7"
+
+"InboxEntry.kind" = "a75feb46fb3e7597ae8301fc218ac180a904a78d2f7c7a568b44b704f2d37958"
+
+"InboxEntry.message" = "3b5ec544987d1a3f9a7750f8b8317135cbf42e0b33ac77a45543fd333bb2cdb1"
+
+"InboxEntry.seq" = "9cd9b2a94b2771cc885736224627fe9e0ec0b4ba4e5b763152378108a15e2784"
+
+"InboxStore" = "33f802a4d0157c934f2cf10c2fd4f12591eba95cd7e087e0487a8054dbafbe7b"
+
+"InboxStore.cancel" = "67c6e4c9658324decaeadd0c51ab2990ac1ab14a6b05304682d33753977cbf76"
+
+"InboxStore.cancelled" = "1e780a890f65db187a99ce91b134fbef96a0b14893cd5d75102fa4e32f384c5a"
+
+"InboxStore.put" = "548925fc4543831dbe33d740c6d607dbbe9ccab281b540c9f09583d271f759db"
+
+"InboxStore.take" = "08f2e8ad9648dd518f3a6292a9c5491850295aee339f1482bf3f207dcb6eb1a2"
+
+"InboxTransactions" = "262bdedbd747e319bf65be0551343605a5d43bd2fb75c236a7818212799a051f"
+
+"InboxTransactions.<doc>" = "7a3cefd54ecfc4155268e126090f3b432405c6027981fd25931c9cbae9c0be48"
+
+"InboxTransactions._begin" = "8f87fa55dc4e9d23f5c39d7d7e8526e4be79f0b7cf75268f93f9b831ee6a9d68"
+
+"InboxTransactions._entries" = "584e8b72cc472d568fe5af563d595d923f76de79b43cd2dcefe56327c5d3f60f"
+
+"InboxTransactions._inbox_db" = "118d6ea3bc072af747a0d91bd8de3d8f929fc1fbd55d157e8fd7b36122ea1422"
+
+"InboxTransactions._lock" = "3e5b06590f74e5a427444c07f842a14f0317dd7411f7d208ead4b4e6bb722b24"
+
+"InboxTransactions._put" = "264a3eb0443d9312444cde32911073def76ba90bd32574104f17299a30168c3e"
+
+"InboxTransactions._read" = "a4e2356d13a462bcaa5ee817bdd8cc0904907f19e8e7012cc19e195993764032"
+
+"InboxTransactions.activate" = "b7e2e4bec5d79962c2123d70af9bed3b2a7e7660c275ea3c39bce827034519f6"
+
+"InboxTransactions.activated" = "a848a5b65e74771be339794bf16e1af43f85bbe584aca9b824702f1f734cc477"
+
+"InboxTransactions.begin" = "78763600923729b0b471f6705f42a3449eaff0abcfec2e4070e12054a6866072"
+
+"InboxTransactions.boundary" = "9785868818916c1f9aa6efedd0cfbb676774180db641d51213ddee5e5d150caa"
+
+"InboxTransactions.cancel" = "811697f7fea7d29b60ed8e2320320393de087bdd8fb34f3dd207e96e27f683d0"
+
+"InboxTransactions.cancelled" = "71ed7baf62c88658b4259fe054d0215a944c57ae7337d0bd27ca51187b033bc0"
+
+"InboxTransactions.lock_row" = "442aae1b99177ce1fb05f899287e049b597dd9cf8e78bc022ae28eba7cad7768"
+
+"InboxTransactions.pause" = "96dda2a99775c6f02f776adeb567683cc5dbaa7d2dcd1982c269c92b90bf4993"
+
+"InboxTransactions.phase" = "412a0af9de5ea1c2c1d0997f680a2eb0bcac64cede87b68dec5651b0033c9fc7"
+
+"InboxTransactions.put" = "877bc132066bf2e6249f5fcf5c12252a9e14194a7ed1e7d2d6d8e12ecee937d7"
+
+"InboxTransactions.send" = "04005909dc379b48e0c51f1b5302d15ea6abb395887e230171f682c9680752a3"
+
+"InboxTransactions.state" = "fa11098296c4fe4194cd5b1fc6935e963144e1ca4f0743b0490a856b3b318b31"
+
+"InboxTransactions.stop" = "5862ab4d4dbfad9961050ac2f123e8da518895982d6272b683ed591e36aa42d6"
+
+"InboxTransactions.take" = "435103932e8e16efa0b3ba00e618994027de1c8cb6bba7efe0bf91297c6f8cd9"
+
+"READS" = "3d50ba8a9d8663d83faa1c84cd609f0c7c929b9999fed3f4c889c2481d250bc4"
+
+"RUNS" = "54de8e035d5a0a9f6ee0bbac0666ed6c3eb01d583a04a2be4603cbd119ab933c"
+
+"UNREAD" = "06b79958c6616b0e1ff9a8506e51bc3d30321e68ebbd0e579f6404fab3a51403"
+
+"_RUN" = "9f20fd1976fb345e839930b0c703792f89397472477df38abff5eb5dcb4efc62"
+
+"_TENANT" = "29eee742d5520ae6aff187886690564924e2c496e3e72565ed1dd778a268b1f5"
+
+"_activation" = "dfc32398a349498b5d5ae36620e35792d65d5294152894909e7cd36b1586c846"
+
+"_check_reader" = "f799e498f998d4ca36c032f0b7c5b02331212b71202d7a65cf9d7e299bcac1f6"
+
+"from collections.abc" = "e365843cd914732b927eaa6f6c8244065c4fe82b2160356c4000e2bd8ae7c3cd"
+
+"from contextlib" = "511d7559d374898bad6942859f7c293c53d40c5b7147b2cce66dec28a58b5ade"
+
+"from contract.fence" = "2b2f7f3a8250753fd3216ef1278f8b2da2fa6d9202506164e653d94aa077cdd9"
+
+"from contract.rows" = "9af26f117c328bca4b4242b264b64048d700306978ad61e35ef46116b9d4f5a3"
+
+"from kernel.control" = "251cf272fba42062685dae0914f6165fa9ade8f27660460f31ecae85d9480154"
+
+"from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.ports" = "0b32026159308ac852e51fd9581302905547e1fcb113bb56f0056cf3cc5ce363"
+
+"from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
+
+"from typing" = "9d65ee7ea2cee8ed446093984bbc794152cd01eff05ed5179f7fb127e9bf0ac1"
+
+"import json" = "37011632dce2c0705df6e46eaab2529ac5644d584ed1ee7ae3223af0f8218b99"
+
+"read_boundaries" = "b65b95e9539e3725d96126c58d0c189f5c946018a55f0e7f38d137ec6d0ba632"
+
+"record_boundary" = "7948cc13ff9d852afd8a0bfa58b92e1bfacbcf00e7841f5a81c0e4b5be9cf835"

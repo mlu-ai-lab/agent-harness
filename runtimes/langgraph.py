@@ -87,6 +87,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, closing, contextmanager, suppress
+from contextvars import Context
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -139,8 +140,9 @@ from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
 from kernel.approval import request_id
-from kernel.charges import ChargedFailure, model_failure, model_result
+from kernel.charges import failure_data, model_failure, model_result
 from kernel.context import CredentialResolver, RunContext
+from kernel.control import Boundary, InputKind, StopReason, run_timeout
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -164,6 +166,7 @@ from kernel.ports import (
     HumanPort,
     ModelPort,
     ModelResult,
+    NoActiveRun,
     Paused,
     RunStatus,
     SpendGuard,
@@ -177,6 +180,7 @@ from ports.postgres import fenced_transaction as postgres_fenced
 from runtimes.wiring import (
     AgentRuntime,
     Backend,
+    ForkBoundaries,
     HostBase,
     derived_trace_id,
     forked,
@@ -233,11 +237,13 @@ class LangGraphHost(HostBase, Host):
             credentials=credentials,
             marks=backend.marks.mark,
             spend=spend,
+            count_marks=backend.marks.count,
         )
         self.database = backend.database
         self.code_version = deployment_version()
         # The invocation running each thread (one, by the fence).
         self.executions: dict[str, _Execution] = {}
+        self.pause_timers: dict[str, asyncio.TimerHandle] = {}
 
     async def start(
         self,
@@ -254,13 +260,12 @@ class LangGraphHost(HostBase, Host):
         A killed run may have side effects in flight under its run id, so it is
         resumed, never silently replaced. A run that raised is over (K2).
         """
-        if timeout_s is not None:
-            raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
+        limit = run_timeout(timeout_s, self.registry.agents[agent].timeout_s)
         context = context or RunContext()
         self._validate_spend(context)
         run_cap(max_cost_usd, context)  # a bad cap fails before anything is saved
         return await _drained(
-            self._start(thread_id, agent, task, max_cost_usd, context)
+            self._start(thread_id, agent, task, max_cost_usd, context, limit)
         )
 
     async def queue(
@@ -276,12 +281,10 @@ class LangGraphHost(HostBase, Host):
     ) -> str:
         """Save a start for a worker of `code_version` to run (S7): `start`'s
         checks, then the request; returns the run id the run will have."""
-        if timeout_s is not None:
-            raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
+        limit = run_timeout(timeout_s, self.registry.agents[agent].timeout_s)
         context = context or RunContext()
         self._validate_spend(context)
         run_cap(max_cost_usd, context)
-        self.registry.agents[agent]
         with _saver(self.backend.database, self.backend.pool) as saver:
             state = await self._graph(saver).aget_state(_config(thread_id))
         if state.interrupts:
@@ -295,6 +298,7 @@ class LangGraphHost(HostBase, Host):
             code_version=code_version,
             max_cost_usd=max_cost_usd,
             context=context,
+            timeout_s=limit,
         )
         self.backend.requests.put(thread_id, request)
         return request.run_id
@@ -343,6 +347,86 @@ class LangGraphHost(HostBase, Host):
             raise NoWorker(thread_id, request.code_version, last_step)
         return request
 
+    async def _active_run(self, thread_id: str) -> str:
+        latest = self.backend.stamps.latest(thread_id)
+        if latest is None:
+            raise NoActiveRun(f"Thread {thread_id!r} has no matching unfinished run")
+        run_id = latest[0]
+        if self.backend.inbox.state(thread_id, run_id) is None:
+            # A checkpoint from before K10 can already be paused or interrupted
+            # by a kill. A run that ended before the migration has no inbox.
+            with _saver(self.database, self.backend.pool) as saver:
+                state = await self._graph(saver).aget_state(_config(thread_id))
+            if not state.next or _raised(state):
+                raise NoActiveRun(f"Thread {thread_id!r} has no unfinished run")
+            self.backend.inbox.begin(
+                thread_id, run_id, None, paused=bool(state.interrupts), configure=False
+            )
+        return run_id
+
+    async def send_input(
+        self, thread_id: str, message: JsonValue, *, kind: InputKind
+    ) -> None:
+        active = await self._active_run(thread_id)
+        self.backend.inbox.send(thread_id, active, kind, message)
+
+    async def cancel(self, thread_id: str) -> None:
+        await self._stop_run(thread_id)
+
+    async def _stop_run(
+        self,
+        thread_id: str,
+        run_id: str | None = None,
+        reason: StopReason = "cancelled",
+    ) -> None:
+        try:
+            active = await self._active_run(thread_id)
+        except NoActiveRun:
+            return
+        if run_id is not None and run_id != active:
+            return
+        state = self.backend.inbox.stop(thread_id, active, reason)
+        if state is None:
+            return
+        if state[0] != "paused":
+            # Recover the gap between a saved graph interrupt and publishing the
+            # paused phase. A running tool may itself call cancel on this host.
+            if thread_id in self.executions:
+                return
+            with _saver(self.database, self.backend.pool) as saver:
+                snapshot = await self._graph(saver).aget_state(_config(thread_id))
+            if not any(_request(i).scope.run_id == active for i in snapshot.interrupts):
+                return
+        # A sender may see the committed pause while the lock holder is
+        # returning it. Only a persisted pause is eligible for this retry.
+        while True:
+            try:
+                await _drained(self._resume(thread_id, {}, False, stopping=active))
+                return
+            except ThreadBusy:
+                current = self.backend.inbox.state(thread_id, active)
+                if current is None or current[0] != "paused":
+                    return
+                await asyncio.sleep(0.025)
+
+    def _boundary(
+        self, scope: RunScope, kinds: frozenset[str], finish: bool
+    ) -> Boundary:
+        return self.backend.inbox.boundary(scope, kinds, finish=finish, now=time.time())
+
+    def _stop_reason(self, scope: RunScope) -> StopReason | None:
+        state = self.backend.inbox.state(scope.thread_id, scope.run_id)
+        if state is None:
+            return None
+        _, reason, deadline = state
+        if reason is None and deadline is not None and time.time() >= deadline:
+            return self._save_stop(scope, "timeout")
+        return reason
+
+    def _save_stop(self, scope: RunScope, reason: StopReason) -> StopReason:
+        saved = self.backend.inbox.stop(scope.thread_id, scope.run_id, reason)
+        return reason if saved is None else saved[1]
+
     async def fork(
         self, thread_id: str, *, from_step: int, into: str | None = None
     ) -> RunStatus:
@@ -381,7 +465,9 @@ class LangGraphHost(HostBase, Host):
         changes nothing (K9). A run started before version stamps is refused,
         accepted or not (ADR 0043).
         """
-        return await _drained(self._resume(thread_id, answers, accept_new_version))
+        status = await _drained(self._resume(thread_id, answers, accept_new_version))
+        assert status is not None
+        return status
 
     async def _start(
         self,
@@ -390,11 +476,19 @@ class LangGraphHost(HostBase, Host):
         task: str,
         max_cost_usd: float | None,
         context: RunContext,
+        timeout_s: float | None,
     ) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved
         with self._execution(thread_id) as graph:
             return await self._begin(
-                graph, thread_id, str(uuid4()), agent, task, max_cost_usd, context
+                graph,
+                thread_id,
+                str(uuid4()),
+                agent,
+                task,
+                max_cost_usd,
+                context,
+                timeout_s,
             )
 
     async def _begin(
@@ -406,6 +500,7 @@ class LangGraphHost(HostBase, Host):
         task: str,
         max_cost_usd: float | None,
         context: RunContext,
+        timeout_s: float | None,
     ) -> RunStatus:
         state = await graph.aget_state(_config(thread_id))
         if state.interrupts:
@@ -422,6 +517,7 @@ class LangGraphHost(HostBase, Host):
             "run_id": run_id,  # saved with the first checkpoint
             "agent": agent,
             "task": task,
+            "deadline": None if timeout_s is None else time.time() + timeout_s,
             "max_cost_usd": max_cost_usd,  # read back on every resume (K11)
             "spend_enabled": self.spend is not None,
             # Read back on every resume, never re-supplied; only the
@@ -452,7 +548,8 @@ class LangGraphHost(HostBase, Host):
         if source is None:
             raise ValueError(f"Thread {thread_id!r} has no run to fork")
         start = source.checkpoint["channel_values"][_START]
-        self.registry.agents[start["agent"]]  # an unknown agent fails first
+        configured = self.registry.agents[start["agent"]]  # fail before writing
+        limit = configured.timeout_s
         recorded = [r.path for r in self.backend.recordings.run(start["run_id"])]
         if recorded and k > (made := turns(recorded)):
             raise ValueError(f"Run {start['run_id']!r} made {made} turn(s), not {k}")
@@ -464,6 +561,7 @@ class LangGraphHost(HostBase, Host):
             "thread_id": target,
             "run_id": str(uuid4()),
             "trace_id": new_trace_id(),
+            "deadline": None if limit is None else time.time() + limit,
             "spend_enabled": self.spend is not None,
             # Read back by the entrypoint on every execution (`_Reuse`).
             "fork": {
@@ -516,11 +614,15 @@ class LangGraphHost(HostBase, Host):
             )
 
     async def _resume(
-        self, thread_id: str, answers: Mapping[str, Decision | Choice], accept: bool
-    ) -> RunStatus:
-        lease = held()
+        self,
+        thread_id: str,
+        answers: Mapping[str, Decision | Choice],
+        accept: bool,
+        *,
+        stopping: str | None = None,
+    ) -> RunStatus | None:
         checked = None
-        if lease is None:
+        if held() is None:
             # A refusal should not acquire a fence or interrupt a current worker.
             with _saver(self.backend.database, self.backend.pool) as saver:
                 graph = self._graph(saver)
@@ -529,75 +631,104 @@ class LangGraphHost(HostBase, Host):
                     checked = await _saved_run(graph, state)
                     self._check_resume_code(thread_id, checked, state)
         with self._execution(thread_id) as graph:
-            state = await graph.aget_state(_config(thread_id))
-            if lease is not None and await _saved_run(graph, state) != lease.run_id:
-                # A queued run nobody started yet, or whose first holder died
-                # before its input was saved: start it under its queued run id.
-                request = self.backend.requests.get(thread_id, lease.run_id)
-                if request is None:
-                    raise RuntimeError(f"Run {lease.run_id!r} has no queued request")
-                return await self._begin(
-                    graph,
-                    thread_id,
-                    request.run_id,
-                    request.agent,
-                    request.task,
-                    request.max_cost_usd,
-                    request.context,
-                )
-            pending = [(_request(i), i.id) for i in state.interrupts]
-            if isinstance(answers, PauseAnswers):
-                # A CLI can read the pause before a different process resumes
-                # it. Check under the execution lock before delivering anything.
-                open_ids = {
-                    request_id(request)
-                    for request, _ in pending
-                    if request.scope.run_id == answers.run_id
-                }
-                if (
-                    not open_ids
-                    or not open_ids.issuperset(answers)
-                    or self.backend.outbox.thread(thread_id, answers.seq)
-                ):
-                    raise PauseChanged(f"the pause on thread {thread_id!r} has changed")
-            if not state.next or _raised(state):
-                # Nothing left, or a run that raised: replaying won't fix it (K2).
-                raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
-            if lease is None and (run_id := await _saved_run(graph, state)) != checked:
-                self._check_resume_code(thread_id, run_id, state)
-            if self.spend is None:
-                saver = graph.checkpointer
-                assert isinstance(saver, BaseCheckpointSaver)
-                saved = await saver.aget_tuple(_config(thread_id))
-                start = (
-                    {}
-                    if saved is None
-                    else saved.checkpoint["channel_values"].get(START, {})
-                )
-                if isinstance(start, dict) and start.get("spend_enabled"):
-                    raise RuntimeError("This run requires its spend limits to resume")
-            # A killed segment leaves its answered questions in the saved state,
-            # so only a pause this host saw end its segment names who waits.
-            self._resumed(thread_id, self.backend.stamps.waiting(thread_id), accept)
-            ids = {_delivery(request): pause for request, pause in pending}
-            given = {
-                _delivery(request): answers[request_id(request)]
-                for request, _ in pending
-                if request_id(request) in answers
-            }
-            saved = self.backend.answers.deliver(thread_id, ids, given, time.time())
-            resume = {ids[key]: _wire(value) for key, value in given.items()}
-            resume |= {ids[key]: answer for key, (answer, _) in saved.items()}
-            return await self._invoke(
+            return await self._resume_locked(
+                graph, thread_id, answers, accept, stopping, checked=checked
+            )
+
+    async def _resume_locked(
+        self,
+        graph: Pregel,
+        thread_id: str,
+        answers: Mapping[str, Decision | Choice],
+        accept: bool,
+        stopping: str | None = None,
+        *,
+        checked: str | None = None,
+    ) -> RunStatus | None:
+        state = await graph.aget_state(_config(thread_id))
+        latest = self.backend.stamps.latest(thread_id)
+        if stopping is not None and (
+            not state.interrupts or latest is None or latest[0] != stopping
+        ):
+            return None
+        lease = held()
+        if (
+            stopping is None
+            and lease is not None
+            and await _saved_run(graph, state) != lease.run_id
+        ):
+            # A queued run nobody started yet, or whose first holder died
+            # before its input was saved: start it under its queued run id.
+            request = self.backend.requests.get(thread_id, lease.run_id)
+            if request is None:
+                raise RuntimeError(f"Run {lease.run_id!r} has no queued request")
+            return await self._begin(
                 graph,
                 thread_id,
-                Command(resume=resume),
-                _Execution(
-                    segment=self.backend.segments.next(thread_id),
-                    received={key: at for key, (_, at) in saved.items()},
-                    asked_before=frozenset(request_id(r) for r, _ in pending),
-                ),
+                request.run_id,
+                request.agent,
+                request.task,
+                request.max_cost_usd,
+                request.context,
+                request.timeout_s,
             )
+        pending = [(_request(i), i.id) for i in state.interrupts]
+        if isinstance(answers, PauseAnswers):
+            # A CLI can read the pause before a different process resumes
+            # it. Check under the execution lock before delivering anything.
+            open_ids = {
+                request_id(request)
+                for request, _ in pending
+                if request.scope.run_id == answers.run_id
+            }
+            if (
+                not open_ids
+                or not open_ids.issuperset(answers)
+                or self.backend.outbox.thread(thread_id, answers.seq)
+            ):
+                raise PauseChanged(f"the pause on thread {thread_id!r} has changed")
+        if not state.next or _raised(state):
+            # Nothing left, or a run that raised: replaying won't fix it (K2).
+            raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
+        if lease is None and (run_id := await _saved_run(graph, state)) != checked:
+            self._check_resume_code(thread_id, run_id, state)
+        if self.spend is None:
+            saver = graph.checkpointer
+            assert isinstance(saver, BaseCheckpointSaver)
+            saved = await saver.aget_tuple(_config(thread_id))
+            start = (
+                {}
+                if saved is None
+                else saved.checkpoint["channel_values"].get(START, {})
+            )
+            if isinstance(start, dict) and start.get("spend_enabled"):
+                raise RuntimeError("This run requires its spend limits to resume")
+        # A killed segment leaves its answered questions in the saved state,
+        # so only a pause this host saw end its segment names who waits.
+        self._resumed(thread_id, self.backend.stamps.waiting(thread_id), accept)
+        if latest is not None:
+            self.backend.inbox.phase(thread_id, latest[0], "running")
+        if timer := self.pause_timers.pop(thread_id, None):
+            timer.cancel()
+        ids = {_delivery(request): pause for request, pause in pending}
+        given = {
+            _delivery(request): answers[request_id(request)]
+            for request, _ in pending
+            if request_id(request) in answers
+        }
+        saved = self.backend.answers.deliver(thread_id, ids, given, time.time())
+        resume = {ids[key]: _wire(value) for key, value in given.items()}
+        resume |= {ids[key]: answer for key, (answer, _) in saved.items()}
+        return await self._invoke(
+            graph,
+            thread_id,
+            Command(resume=resume),
+            _Execution(
+                segment=self.backend.segments.next(thread_id),
+                received={key: at for key, (_, at) in saved.items()},
+                asked_before=frozenset(request_id(r) for r, _ in pending),
+            ),
+        )
 
     def _check_resume_code(
         self, thread_id: str, run_id: str | None, state: StateSnapshot
@@ -619,6 +750,7 @@ class LangGraphHost(HostBase, Host):
         segment = execution.segment
         self.executions[thread_id] = execution
         self.backend.stamps.paused(thread_id, [])  # until this segment ends in a pause
+        stop = None
         try:
             try:
                 output = await graph.ainvoke(input, config, durability="sync")
@@ -636,6 +768,9 @@ class LangGraphHost(HostBase, Host):
                     usage=execution.tally.usage,
                 )
                 self.backend.stamps.paused(thread_id, [r.scope.path for r in requests])
+                stop = self.backend.inbox.pause(thread_id, status.run_id)
+                if stop is None:
+                    self._schedule_deadline(thread_id, status.run_id)
             else:
                 status = Finished(
                     run_id=output["run_id"],
@@ -646,10 +781,36 @@ class LangGraphHost(HostBase, Host):
         finally:
             del self.executions[thread_id]
             self.traces.pop(thread_id, None)
-
+        if stop is not None:
+            finished = await self._resume_locked(
+                graph, thread_id, {}, False, status.run_id
+            )
+            assert finished is not None
+            return finished
         if isinstance(status, Paused):
             settle_pause(thread_id, status.run_id)
         return status
+
+    def close(self) -> None:
+        for timer in self.pause_timers.values():
+            timer.cancel()
+        self.pause_timers.clear()
+
+    def _schedule_deadline(self, thread_id: str, run_id: str) -> None:
+        state = self.backend.inbox.state(thread_id, run_id)
+        assert state is not None
+        deadline = state[2]
+        if deadline is None:
+            return
+
+        def expire() -> None:
+            self.pause_timers.pop(thread_id, None)
+            task = asyncio.create_task(self._stop_run(thread_id, run_id, "timeout"))
+            task.add_done_callback(_report_timer_failure)
+
+        self.pause_timers[thread_id] = asyncio.get_running_loop().call_later(
+            max(0, deadline - time.time()), expire, context=Context()
+        )
 
     async def _report_raised(
         self, graph: Pregel, config: Any, execution: _Execution, error: Exception
@@ -665,6 +826,9 @@ class LangGraphHost(HostBase, Host):
             _log.warning("can't read whether %s raised", config, exc_info=True)
             return
         if over:
+            self.backend.inbox.phase(
+                execution.run.thread_id, execution.run.run_id, "closed"
+            )
             self.observers.run_raised(execution.run, type(error).__name__, str(error))
 
     @contextmanager
@@ -705,6 +869,12 @@ class LangGraphHost(HostBase, Host):
                 thread_id=start["thread_id"], run_id=start["run_id"], path=()
             )
             agent = self.registry.agents[start["agent"]]
+            self.backend.inbox.begin(
+                scope.thread_id,
+                scope.run_id,
+                start.get("deadline"),
+                accepts_input=callable(getattr(agent.brain, "fold_input", None)),
+            )
             # A run saved before K6 has no context: it acts for nobody.
             context = RunContext.model_validate(start.get("context", {}))
             run = RunInfo(
@@ -719,6 +889,7 @@ class LangGraphHost(HostBase, Host):
                     raise RuntimeError("This run requires its spend limits to resume")
                 self._validate_spend(context)
                 execution.spend = self.spend
+            execution.legacy = "deadline" not in start
             execution.run = run
             # A run saved before #101 has no trace id: one from its run id.
             self.traces[scope.thread_id] = start.get("trace_id") or derived_trace_id(
@@ -726,7 +897,7 @@ class LangGraphHost(HostBase, Host):
             )
             continued = start.get("previous")  # None before #184 (ADR 0095)
             if start.get("fork") is not None:  # what this fork reuses (S8)
-                execution.reuse = _Reuse.read(start["fork"], saver)
+                execution.reuse = _Reuse.read(start["fork"], saver, self.backend)
             self.observers.run_started(run)  # once per segment, as RUN_STARTED
             if continued is not None:
                 self.observers.run_continues(run, continued)
@@ -759,6 +930,7 @@ class LangGraphHost(HostBase, Host):
                     requests = [_request(i) for i in asked]
                     self.events.run_paused(scope, segment, requests)
                 raise GraphInterrupt(tuple(asked)) from None
+            self.backend.inbox.phase(scope.thread_id, scope.run_id, "closed")
             self.events.run_finished(scope, segment, result)
             # Saved with the run's last checkpoint: the thread's next run goes
             # on from the root's final state if this run is done, else afresh.
@@ -806,6 +978,8 @@ class _Runtime(AgentRuntime):
         super().__init__(host, agent, scope, context)
         self.host = host
         execution = host.executions[scope.thread_id]
+        if execution.reuse is not None:
+            self.fork_boundaries = execution.reuse.boundaries
         self.spend_step = (
             None
             if execution.spend is None
@@ -816,13 +990,43 @@ class _Runtime(AgentRuntime):
                 ask=self._ask,
                 journal=host.backend.marks.spend_calls,
                 tally=execution.tally.add,
+                read_stop=self.model.read_stop,
             )
         )
         self.window_metered = self.spend_step is not None
         if self.window_metered and self.desk.store is None:
             self.desk.store = host.backend.approvals
+        self.activated = not host.executions[
+            scope.thread_id
+        ].legacy or host.backend.inbox.activated(scope)
+
+    def boundary(
+        self,
+        path: tuple[str, ...],
+        kinds: frozenset[str] = frozenset(),
+        *,
+        finish: bool = False,
+    ) -> Boundary:
+        if self.activated or finish:
+            return super().boundary(path, kinds, finish=finish)
+        scope = self.scope.model_copy(update={"path": (*self.scope.path, *path)})
+        return self.host.backend.inbox.boundary(
+            scope, kinds, finish=False, now=time.time(), freeze_empty=True
+        )
+
+    def _step(
+        self, scope: RunScope, body: Callable[[int], Awaitable[JsonValue]]
+    ) -> Awaitable[JsonValue]:
+        async def live(attempt: int) -> JsonValue:
+            if not self.activated:
+                self.host.backend.inbox.activate(self.scope)
+                self.activated = True
+            return await body(attempt)
+
+        return self.host.step(scope, live)
 
     def llm(self, effect: CallLLM) -> Awaitable[ModelResult]:
+        self.model_turns += 1
         scope = child_scope(self.scope, effect.effect_id)
 
         async def body(attempt: int) -> JsonValue:
@@ -834,16 +1038,18 @@ class _Runtime(AgentRuntime):
                 # Saved like any result, so a replay hands the kernel the same
                 # failure without calling the model again (K5), with the charge
                 # for the calls it lost to kills, if any (ADR 0062).
-                saved = {"failure": failure.kind, "message": str(failure)}
-                if isinstance(failure, ChargedFailure):
-                    saved |= failure.saved()
+                saved: dict[str, JsonValue] = {
+                    "failure": failure.kind,
+                    "message": str(failure),
+                }
+                saved |= failure_data(failure) or {}
                 return saved
             saved = result.model_dump(mode="json")
             if self.spend_step is not None:
                 saved["spend_questions"] = self.spend_step.questions
             return saved
 
-        pending = self.host.step(scope, body)
+        pending = self._step(scope, body)
         return self._model_result(pending)
 
     async def _model_result(self, pending: Awaitable[JsonValue]) -> ModelResult:
@@ -863,7 +1069,7 @@ class _Runtime(AgentRuntime):
             result = await self.tools.run(effect, scope, spec, attempt)
             return result.model_dump(mode="json")
 
-        return _parsed(EffectResult, self.host.step(scope, body))
+        return _parsed(EffectResult, self._step(scope, body))
 
     def agent(self, effect: RunAgent) -> Awaitable[EffectResult]:
         """The sub-agent's own task: its steps are nested tasks under its path."""
@@ -895,7 +1101,7 @@ class _Runtime(AgentRuntime):
                 raise
             return result.model_dump(mode="json")
 
-        return _parsed(EffectResult, self.host.step(scope, body))
+        return _parsed(EffectResult, self._step(scope, body))
 
     def ask(self, effects: list[AskHuman]) -> Awaitable[list[EffectResult]]:
         """One task per question, so each is its own interrupt with its own id."""
@@ -927,11 +1133,15 @@ class _Runtime(AgentRuntime):
             answer: Decision | Choice | None = None
             # The store answers first; an untyped answer leaves the question open.
             arrived = received.get(_delivery(asking))
-            while (
-                result := await self.desk.decide(
-                    emitted, answer, arrived or time.time()
+            while True:
+                reason = self.host._stop_reason(scope)
+                result = (
+                    await self.desk.cancel(emitted, reason)
+                    if reason is not None
+                    else await self.desk.decide(emitted, answer, arrived or time.time())
                 )
-            ) is None:
+                if result is not None:
+                    break
                 try:
                     answer = interrupt(request, response_schema=schema)
                 except GraphInterrupt as pause:
@@ -948,7 +1158,7 @@ class _Runtime(AgentRuntime):
             report_settled(observers, watch, emitted, result, arrived)
             return result.model_dump(mode="json")
 
-        return _parsed(EffectResult, self.host.step(scope, body))
+        return _parsed(EffectResult, self._step(scope, body))
 
     def is_control_flow(self, exc: BaseException) -> bool:
         return isinstance(exc, GraphBubbleUp)
@@ -1051,6 +1261,7 @@ class _Execution:
     """What the invocation running a thread keeps, from `_invoke` to its end."""
 
     segment: int
+    legacy: bool = False
     # When each answer delivered to this invocation arrived, by approval id.
     received: dict[str, float] = field(default_factory=dict)
     # The questions asked in this invocation, by interrupt id.
@@ -1076,9 +1287,12 @@ class _Reuse:
     from_step: int
     saved: dict[str, Any]
     ids: frozenset[str]
+    boundaries: ForkBoundaries
 
     @classmethod
-    def read(cls, fork: Mapping[str, Any], saver: BaseCheckpointSaver) -> _Reuse:
+    def read(
+        cls, fork: Mapping[str, Any], saver: BaseCheckpointSaver, backend: Backend
+    ) -> _Reuse:
         """The fork's source steps, read from the source thread's checkpoint."""
         config: Any = {
             "configurable": {
@@ -1098,7 +1312,8 @@ class _Reuse:
                 if channel == _RETURN and task in ids
             }
         )
-        return cls(from_step=fork["from_step"], saved=saved, ids=ids)
+        source = ForkSource.model_validate(fork)
+        return cls(source.from_step, saved, ids, ForkBoundaries(backend, source))
 
     def served(self, path: tuple[str, ...]) -> object:
         """The source's result for the task running now at `path`, or `_LIVE`.
@@ -1139,6 +1354,11 @@ class _Checkpoints:
     def forget(self, thread_id: str) -> None:
         with _saver(self.database, self.pool) as saver:
             saver.delete_thread(thread_id)
+
+
+def _report_timer_failure(task: asyncio.Task[None]) -> None:
+    if not task.cancelled() and (error := task.exception()) is not None:
+        _log.error("Could not stop the timed-out paused run", exc_info=error)
 
 
 def _checkpoints(database: Path | str, pool: Pool | None = None) -> None:
@@ -1184,8 +1404,8 @@ async def _drained[T](work: Coroutine[Any, Any, T]) -> T:
     """Run `work` to its end even if the caller is cancelled, then re-raise.
 
     Cancelling can't stop a step whose work runs in a thread, so the thread's
-    lock stays held, and the run goes on, until every step has stopped (K10
-    brings real cancellation in M2).
+    lock stays held until every step has stopped. K10 requests cancellation
+    through the inbox so that the kernel can finish work at its boundary.
     """
     run = asyncio.ensure_future(work)
     try:

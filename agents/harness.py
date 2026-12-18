@@ -112,6 +112,7 @@ from kernel.agent import (
 )
 from kernel.brain import Brain, servers
 from kernel.context import CredentialResolver, RunContext
+from kernel.control import Boundary
 from kernel.effects import (
     ApprovalRequest,
     Choice,
@@ -319,6 +320,7 @@ class Harness:
                     item,
                     max_steps=max_steps,
                     max_cost_usd=max_cost_usd,
+                    timeout_s=info.file.timeout_s if info.file else None,
                     extensions=[*info.added, *given],
                 )
             )
@@ -391,6 +393,9 @@ class Harness:
     def close(self) -> None:
         """Close the harness's Postgres pool, if it has one; once is enough,
         and a second call does nothing. A run in progress loses its database."""
+        close = getattr(self.host, "close", None)
+        if close is not None:
+            close()
         self._closer()
 
     @property
@@ -490,15 +495,18 @@ class Harness:
         A memory scope the context lacks the ids for raises FailClosed before
         anything runs (F3).
         """
-        if timeout_s is not None:
-            raise NotImplementedError("#177: Harness.run(timeout_s) (K10)")
         self._check_memory(agent, context or RunContext())
         thread = thread or str(uuid4())
         if self._spend is not None:
             self._spend.validate_context(context or RunContext())
         await self._sweep()
         status = await self.host.start(
-            thread, agent, task, max_cost_usd=max_cost_usd, context=context
+            thread,
+            agent,
+            task,
+            max_cost_usd=max_cost_usd,
+            context=context,
+            timeout_s=timeout_s,
         )
         await self._release(thread, status)
         return status
@@ -601,7 +609,12 @@ class Harness:
                     run_id=run_id,
                 )
             host = replica._host(
-                partial(_ReplayHost, desk=desk, previous=started.previous),
+                partial(
+                    _ReplayHost,
+                    desk=desk,
+                    previous=started.previous,
+                    boundaries=self._recordings.boundaries(started.thread_id, run_id),
+                ),
                 model=model,
                 tools=tools,
                 human=None,  # the desk settles every ask
@@ -1035,16 +1048,24 @@ class _ReplayHost(PlainHost):
     """A replay's host: every ask settles from the recording (ADR 0080), and
     the run continues the state it recorded continuing, if any (ADR 0095)."""
 
+    replaying = True
+
     def __init__(
         self,
         registry: Registry,
         *,
         desk: ApprovalDesk,
+        boundaries: dict[tuple[str, ...], Boundary],
         previous: dict[str, JsonValue] | None,
         **options: Any,
     ):
-        self.desk, self.previous = desk, previous
+        self.desk, self.previous, self.boundaries = desk, previous, boundaries
         super().__init__(registry, **options)
+
+    def _boundary(
+        self, scope: RunScope, kinds: frozenset[str], finish: bool
+    ) -> Boundary:
+        return self.boundaries.get(scope.path, Boundary())
 
     def _desk(self, agent: Agent) -> ApprovalDesk:
         return self.desk
@@ -1238,18 +1259,9 @@ def _compaction(file: AgentFile | None, brain: Any) -> Compaction | None:
     return found if isinstance(found, Compaction) else None
 
 
-# Each building block's agent-file key, and the ticket that builds it (#155).
-_BLOCKS = {
-    "timeout_s": "#177",
-}
-
-
 def _check_blocks(file: AgentFile) -> None:
     if file.citations and file.data is None:
         raise ValueError(f"{file.path}: citations: strict needs data:")
-    for key, ticket in _BLOCKS.items():
-        if getattr(file, key):
-            raise NotImplementedError(f"{ticket}: the agent-file key {key!r}")
 
 
 def _workspace(file: AgentFile) -> Path:

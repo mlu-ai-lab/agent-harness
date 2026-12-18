@@ -41,6 +41,7 @@ from kernel.approval import request_hash, request_id
 from kernel.brain import Pins
 from kernel.charges import model_failure, model_result
 from kernel.context import RunContext
+from kernel.control import Boundary
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -64,6 +65,7 @@ from kernel.observer import (
     ContinuedRuns,
     EffectContext,
     Observer,
+    RunBoundaries,
     RunInfo,
     RunInputs,
 )
@@ -129,7 +131,7 @@ def _position(path: tuple[str, ...]) -> tuple[tuple[int, ...], ...]:
     return tuple(tuple(int(n) for n in re.findall(r"\d+", part)) for part in path)
 
 
-class Recorder(Observer, RunInputs, ContinuedRuns):
+class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
     """Writes every model and tool result to `store`; the other callbacks are unused.
 
     With a store that also keeps `RunRecords`, it records each run's input (from
@@ -176,6 +178,11 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
                     redact=self.redact,
                 )
             )
+
+    def run_boundary(self, scope: RunScope, boundary: Boundary) -> None:
+        keep = getattr(self.store, "keep_boundary", None)
+        if keep is not None:
+            keep(scope, boundary)
 
     def effect_started(self, ctx: EffectContext, effect: Effect) -> None:
         pass
@@ -392,7 +399,9 @@ class RecordedDesk(ApprovalDesk):
             return EffectResult(effect_id=effect.effect_id, value=value)
         return EffectResult(
             effect_id=effect.effect_id,
-            error_kind="retryable",
+            error_kind="permanent"
+            if recorded.stale in ("cancelled", "timeout")
+            else "retryable",
             # A stale ask recorded before its error was kept (ADR 0044).
             error=recorded.stale or "Stale: the decision was for other arguments",
         )

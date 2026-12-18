@@ -26,6 +26,7 @@ from typing import Annotated, Protocol, runtime_checkable
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
 from kernel.context import RunContext
+from kernel.control import Boundary
 from kernel.effects import (
     ApprovalRequest,
     Choice,
@@ -151,6 +152,14 @@ class ContinuedRuns(Protocol):
 
 
 @runtime_checkable
+class RunBoundaries(Protocol):
+    """Optional beside Observer: an input or stop that an inline host saw."""
+
+    def run_boundary(self, scope: RunScope, boundary: Boundary) -> None:
+        raise NotImplementedError
+
+
+@runtime_checkable
 class AgentSpans(Protocol):
     """Optional beside `Observer`: each agent's place in its run's trace (P4).
 
@@ -226,6 +235,7 @@ class Observers(
     Observer,
     RunInputs,
     ContinuedRuns,
+    RunBoundaries,
     AgentSpans,
     RunErrors,
     HumanWaits,
@@ -252,6 +262,11 @@ class Observers(
         for observer in self.observers:
             if isinstance(observer, ContinuedRuns):
                 _call(observer, "run_continues", (run, previous))
+
+    def run_boundary(self, scope: RunScope, boundary: Boundary) -> None:
+        for observer in self.observers:
+            if isinstance(observer, RunBoundaries):
+                _call(observer, "run_boundary", (scope, boundary))
 
     def agent_span(self, scope: RunScope, span: AgentSpan, stamp: VersionStamp) -> None:
         for observer in self.observers:
