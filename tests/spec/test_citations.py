@@ -19,7 +19,7 @@ from features.citations import CitationGrader, check_citations
 from kernel.ports import Finished
 from tests.blocks import requests_at
 from tests.m3 import AT, Q_SOURCES, Q_TOTAL, CitedAnswers, effect, run_record
-from tests.support import ScriptedModel, final, response, stub_xfail, text
+from tests.support import ScriptedModel, final, response, text
 
 
 def problems(answer, cited, **options):
@@ -144,7 +144,6 @@ async def test_U79_a_replay_gives_the_same_verdicts_with_no_live_call(
     assert report.result.answer == c.good
 
 
-@stub_xfail("#225: Harness.record")
 async def test_U79_the_run_record_lists_each_cited_query(tmp_path, cited_answers):
     c = cited_answers
     h, _model = harness(tmp_path, c, queried(c.good))
