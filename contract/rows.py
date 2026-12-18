@@ -16,11 +16,12 @@ from contract.audit import AuditLine
 from contract.forks import ForkSource
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
+from contract.records import EffectRecord
 from contract.runs import Stamped, typed
 from contract.tenancy import APIKey
 from contract.timeline import Fact
 from kernel.context import RunContext
-from kernel.effects import Choice, Decision, EffectResult
+from kernel.effects import AgentResult, Choice, Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
@@ -103,8 +104,8 @@ def ledger_records(
 
 
 def recording(run_id: str, row: Sequence[Any]) -> Recording:
-    """A (thread id, path, attempt, kind, request hash, result) row."""
-    thread_id, path, attempt, kind, request_hash, result = row
+    """A (thread id, path, attempt, kind, request hash, result, effect) row."""
+    thread_id, path, attempt, kind, request_hash, result, effect = row
     return Recording(
         thread_id=thread_id,
         run_id=run_id,
@@ -113,13 +114,15 @@ def recording(run_id: str, row: Sequence[Any]) -> Recording:
         kind=kind,
         request_hash=request_hash,
         result=json.loads(result),
+        effect=None if effect is None else EffectRecord.model_validate_json(effect),
     )
 
 
 def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
-    """A (thread id, agent, task, cost cap, context JSON or NULL, previous state
-    JSON or NULL) row."""
-    thread_id, agent, task, max_cost_usd, context, previous = row
+    """Decode a recorded run row, including its optional E1 metadata."""
+    thread_id, agent, task, max_cost_usd, context, previous, trace, finished, redact = (
+        row
+    )
     return RecordedRun(
         thread_id=thread_id,
         run_id=run_id,
@@ -130,6 +133,11 @@ def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
         if context is None
         else RunContext.model_validate_json(context),
         previous=None if previous is None else json.loads(previous),
+        trace_id=trace,
+        finished=None
+        if finished is None
+        else AgentResult.model_validate_json(finished),
+        redact=bool(redact),
     )
 
 

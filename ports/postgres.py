@@ -77,7 +77,7 @@ from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
-from kernel.effects import Decision, EffectResult
+from kernel.effects import AgentResult, Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.spend import SpendCall
 from kernel.version import VersionStamp
@@ -545,8 +545,8 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT INTO recordings (thread_id, run_id, path, attempt, kind,"
-                " request_hash, result, tenant_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
+                " request_hash, result, effect, tenant_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
                 " ON CONFLICT DO NOTHING",
                 (
                     *scope_key(scope),
@@ -554,14 +554,20 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                     recording.kind,
                     recording.request_hash,
                     json_text(recording.result),
+                    None
+                    if recording.effect is None
+                    else recording.effect.model_dump_json(),
                     recording.thread_id,
                 ),
             )
 
     def run(self, run_id: str) -> list[Recording]:
+        return [row for row in self.effects(run_id) if row.kind in ("model", "tool")]
+
+    def effects(self, run_id: str) -> list[Recording]:
         with self._db() as db:
             rows = db.execute(
-                "SELECT thread_id, path, attempt, kind, request_hash, result"
+                "SELECT thread_id, path, attempt, kind, request_hash, result, effect"
                 " FROM recordings WHERE run_id=%s ORDER BY thread_id, path, attempt",
                 (run_id,),
             ).fetchall()
@@ -571,8 +577,8 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT INTO recorded_runs"
-                " (run_id, thread_id, agent, task, max_cost_usd, context, previous,"
-                " tenant_id) VALUES (%s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
+                " (run_id, thread_id, agent, task, max_cost_usd, context, previous, redact,"
+                " tenant_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
                 " ON CONFLICT DO NOTHING",
                 (
                     run.run_id,
@@ -582,6 +588,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                     run.max_cost_usd,
                     run.context.model_dump_json(),
                     None if run.previous is None else json_text(run.previous),
+                    run.redact,
                     run.thread_id,
                 ),
             )
@@ -589,11 +596,28 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
     def started(self, run_id: str) -> RecordedRun | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT thread_id, agent, task, max_cost_usd, context, previous"
+                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact"
                 " FROM recorded_runs WHERE run_id=%s",
                 (run_id,),
             ).fetchone()
         return None if row is None else recorded_run(run_id, row)
+
+    def trace(self, run_id: str, trace_id: str) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "UPDATE recorded_runs SET trace_id=%s WHERE run_id=%s AND trace_id IS NULL",
+                (trace_id, run_id),
+            )
+
+    def finish(self, run_id: str, result: AgentResult) -> bool:
+        with self._fenced() as db:
+            return (
+                db.execute(
+                    "UPDATE recorded_runs SET finished=%s WHERE run_id=%s AND finished IS NULL",
+                    (result.model_dump_json(), run_id),
+                ).rowcount
+                == 1
+            )
 
     def decide(self, decided: RecordedDecision) -> None:
         scope = RunScope(
@@ -693,6 +717,15 @@ class PostgresStampLog(_Store, StampLog):
                 (thread_id, run[0]),
             ).fetchall()
         return run[0], stamped(rows)
+
+    def for_run(self, thread_id: str, run_id: str) -> Stamped:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = %s"
+                " AND run_id = %s ORDER BY path, idx",
+                (thread_id, run_id),
+            ).fetchall()
+        return stamped(rows)
 
 
 class PostgresSegmentStore(_Store, SegmentStore):
@@ -1234,6 +1267,14 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE TABLE IF NOT EXISTS forks (run_id TEXT PRIMARY KEY,"
     " thread_id TEXT NOT NULL, source_thread TEXT NOT NULL,"
     " source_run TEXT NOT NULL, from_step INTEGER NOT NULL, tenant_id TEXT)",
+    # E1 (ADR 0135): extend the existing recordings and run rows.
+    "ALTER TABLE recordings DROP CONSTRAINT IF EXISTS recordings_kind_check",
+    "ALTER TABLE recordings ADD CONSTRAINT recordings_kind_check"
+    " CHECK (kind IN ('model', 'tool', 'human', 'agent'))",
+    "ALTER TABLE recordings ADD COLUMN IF NOT EXISTS effect TEXT",
+    "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS trace_id TEXT",
+    "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS finished TEXT",
+    "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS redact BOOLEAN DEFAULT FALSE",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
