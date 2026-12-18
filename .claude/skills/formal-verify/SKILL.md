@@ -108,11 +108,16 @@ One model action is one atomic thing in the code: one store transaction, one too
 
 ## Run the check
 
+GitHub Actions runs the full suite on every pull request, merge group, and push to main.
+On the shared worker machine, run only the individual model check for an action you changed.
+
 ```sh
 just formal
 ```
 
 On the first run, the script downloads a pinned Eclipse Temurin 21 JRE and `tla2tools.jar` v1.8.0. It checks both against sha256 sums in `scripts/formal.py` and keeps them in `~/.cache/agent-harness/formal` (set `FORMAL_HOME` to move them). The first run needs the network. Every later run works offline and takes about 15 seconds. Java does not need to be installed. Supported platforms are Linux and macOS on x64 and arm64.
+
+TLC uses a 2 GiB maximum Java heap by default. Set `FORMAL_TLC_HEAP` to a JVM heap size such as `512m` to override it.
 
 Other commands:
 
