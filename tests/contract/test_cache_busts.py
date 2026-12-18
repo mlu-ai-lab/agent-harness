@@ -11,9 +11,6 @@ import pytest
 
 from kernel.effects import Usage
 from ports.harness import CacheCall, cache_bust_check
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#222")
 
 MODEL = ("anthropic", "claude-sonnet-4-5")
 

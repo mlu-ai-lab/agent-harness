@@ -14,7 +14,6 @@ assertion, not by a stub: those tests are strict xfail without `raises`.
 import json
 import logging
 
-import pytest
 from pydantic_ai.messages import (
     ModelResponse,
     RequestUsage,
@@ -33,7 +32,6 @@ from tests.blocks import agent_files
 from tests.support import stub_xfail
 
 OWNER = "#222"
-assertion_xfail = pytest.mark.xfail(strict=True, reason=OWNER)
 
 ANALYST = """---
 description: Analyses traffic
@@ -158,7 +156,6 @@ async def finish(h, status):
     return status
 
 
-@assertion_xfail
 async def test_U76_requests_carry_the_cache_setting_where_the_provider_caches():
     caching = Provider()
     await PydanticAIModel(provider_model(caching)).complete(request())
@@ -170,7 +167,6 @@ async def test_U76_requests_carry_the_cache_setting_where_the_provider_caches():
     assert plain.seen[0]["cache"] is None
 
 
-@stub_xfail(OWNER)
 async def test_U76_cache_false_sends_no_cache_setting():
     off = Provider()
     await PydanticAIModel(provider_model(off), cache=False).complete(request())
@@ -178,7 +174,6 @@ async def test_U76_cache_false_sends_no_cache_setting():
     assert off.seen[0]["cache"] is None
 
 
-@assertion_xfail
 async def test_U76_the_cacheable_prefix_is_byte_identical_across_turns_and_a_resume(
     tmp_path,
 ):
@@ -260,7 +255,6 @@ class Chatty:
         )
 
 
-@assertion_xfail
 async def test_U76_each_collapse_warns_once_in_the_log_and_as_a_span_event(
     tmp_path, span_exporter, caplog
 ):
@@ -289,7 +283,6 @@ async def test_U76_each_collapse_warns_once_in_the_log_and_as_a_span_event(
     assert len(events) == 2, events
 
 
-@assertion_xfail
 async def test_U76_a_warning_changes_neither_the_answer_nor_the_effects(tmp_path):
     reader = ANALYST.replace("tools: [count_rows, publish]", "tools: [count_rows]")
     steady = [
