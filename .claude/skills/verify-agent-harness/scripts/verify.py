@@ -1278,13 +1278,16 @@ def server_journey(run_id, variant, opts):
         )
         deadline = time.time() + 60
         while time.time() < deadline:
+            if server["proc"].poll() is not None:
+                break
             try:
-                socket.create_connection(("127.0.0.1", port), 0.1).close()
-                return True
-            except OSError:
-                if server["proc"].poll() is not None:
-                    break
-                time.sleep(0.05)
+                # After SIGKILL, the old socket can briefly accept a TCP
+                # connection. Wait for an HTTP response from the new server.
+                if httpx.get(f"{url}/openapi.json", timeout=1).is_success:
+                    return True
+            except httpx.TransportError:
+                pass
+            time.sleep(0.1)
         return r.check(
             "the server starts", False, (folder / "server.log").read_text()[-2000:]
         )
@@ -1298,7 +1301,7 @@ def server_journey(run_id, variant, opts):
 
     def restart(label):
         down()
-        r.check(f"{label}: the server restarts", up())
+        return r.check(f"{label}: the server restarts", up())
 
     def step(label, op, *args):
         _, res = r.step(
@@ -1362,7 +1365,8 @@ def server_journey(run_id, variant, opts):
         (folder / "open").unlink()
         until("the run pauses", lambda: status_of(thread, run) == "paused")
 
-        restart("paused")
+        if not restart("paused"):
+            return r.finish()
         first = step("stream-paused", "stream", thread, run).get("events", [])
         ids = [e["id"] for e in first]
         r.check(
@@ -1381,7 +1385,8 @@ def server_journey(run_id, variant, opts):
             "the approved write ran once", log_count("tool publish:signups +4%") == 1
         )
 
-        restart("done")
+        if not restart("done"):
+            return r.finish()
         whole = step("stream-done", "stream", thread, run).get("events", [])
         r.check(
             "the whole stream starts with the first segment",
@@ -1417,7 +1422,8 @@ def server_journey(run_id, variant, opts):
             lambda: status_of(second_thread, second) == "stopped",
         )
 
-        restart("stopped")
+        if not restart("stopped"):
+            return r.finish()
         listed = step("runs-second", "runs", second_thread, second).get("runs", [])
         r.check(
             "the second run is listed stopped",
