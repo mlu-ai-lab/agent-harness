@@ -63,10 +63,11 @@ from pydantic import BaseModel, JsonValue
 from agents.harness import Harness
 from contract.audit import AuditLine, AuditLog
 from contract.tenancy import ThreadOwners
-from kernel.context import RunContext
+from kernel.context import CredentialMissing, CredentialsHandle, RunContext
+from ports.mcp import AuthorizationFailed, UnknownAuthorization
 from runtimes.wiring import Backend
 from server.auth import Auth, Caller, Unauthorized
-from server.runs import NotFound, RunError, Runs
+from server.runs import Conflict, NotFound, RunError, Runs
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,30 @@ class Feedback(BaseModel):
 
 class Fork(BaseModel):
     from_step: int  # the root agent's turns to reuse, counted from 1 (S8)
+
+
+class Connect(BaseModel):
+    """What the authorization server sent the user back to the redirect URI with."""
+
+    code: str
+    state: str
+    iss: str | None = None
+
+
+class Upstream(RunError):
+    """An MCP server or its authorization server refused or failed."""
+
+    status_code = 502
+
+
+def context_of(who: Caller) -> RunContext:
+    """The run context of a verified caller: their user and tenant, and their
+    per-user secrets' handle `user:<id>` for the credentials broker (S4)."""
+    return RunContext(
+        user_id=who.user_id,
+        tenant_id=who.tenant_id,
+        credentials=CredentialsHandle(ref=f"user:{who.user_id}"),
+    )
 
 
 class WebhookSource(BaseModel):
@@ -269,7 +294,7 @@ def create_app(
             thread_id,
             body.agent,
             body.task,
-            context=RunContext(user_id=who.user_id, tenant_id=who.tenant_id),
+            context=context_of(who),
             max_cost_usd=body.max_cost_usd,
             timeout_s=body.timeout_s,
         )
@@ -351,6 +376,46 @@ def create_app(
         """Host.fork -> {thread_id, run_id, status}; the new thread is the caller's
         tenant's, and the fork's source goes in the audit trail (S8)."""
         raise NotImplementedError("#51: POST /threads/{thread_id}/fork (S8)")
+
+    @app.post("/mcp/{server}/authorize")
+    async def authorize_mcp(
+        server: str, who: Who, request: Request
+    ) -> dict[str, JsonValue]:
+        """Start connecting an MCP server with OAuth for the caller (S4):
+        -> {authorization_url}, null when their stored tokens already work. The
+        client sends the user there; the authorization server sends them back
+        to the harness's redirect URI, whose page posts the code and state to
+        `POST /mcp/oauth/callback`. A server that isn't an OAuth server here is
+        a 404; a tenant with no token key a 409."""
+        request.state.audit_detail = {"server": server}
+        try:
+            url = await harness.mcp.authorize(server, context_of(who))
+        except UnknownAuthorization:
+            raise NotFound(f"no MCP server {server!r} to connect") from None
+        except CredentialMissing as missing:
+            raise Conflict(str(missing)) from None
+        except AuthorizationFailed as failed:
+            raise Upstream(str(failed)) from None
+        return {"authorization_url": url}
+
+    @app.post("/mcp/oauth/callback")
+    async def connect_mcp(
+        body: Connect, who: Who, request: Request
+    ) -> dict[str, JsonValue]:
+        """Finish connecting: the SDK exchanges the code and the tokens are
+        stored sealed for the caller's user and tenant -> {server, status:
+        "connected"}. Only the caller who started it can finish it: anyone else,
+        or an unknown or expired state, is a 404."""
+        try:
+            server = await harness.mcp.complete(
+                body.state, body.code, context_of(who), iss=body.iss
+            )
+        except UnknownAuthorization:
+            raise NotFound("no such authorization in progress") from None
+        except AuthorizationFailed as failed:
+            raise Upstream(str(failed)) from None
+        request.state.audit_detail = {"server": server}
+        return {"server": server, "status": "connected"}
 
     @app.post("/webhooks/{source}")
     async def webhook(source: str, request: Request) -> dict[str, JsonValue]:

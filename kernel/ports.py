@@ -4,7 +4,12 @@ from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field, JsonValue, PrivateAttr, SecretStr
 
-from kernel.context import CredentialMissing, CredentialResolver, RunContext
+from kernel.context import (
+    CredentialMissing,
+    CredentialResolver,
+    RunContext,
+    lookup,
+)
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -65,7 +70,14 @@ class ToolContext(BaseModel):
         if self._credentials is None:
             raise CredentialMissing(f"no credential resolver for {name!r} ({whose})")
         try:
-            return await self._credentials.resolve(handle, name)
+            return await lookup(
+                self._credentials,
+                handle,
+                name,
+                thread_id=self.scope.thread_id,
+                run_id=self.scope.run_id,
+                tenant_id=self.run_context.tenant_id,
+            )
         except CredentialMissing:
             raise CredentialMissing(f"no secret {name!r} for {whose}") from None
 

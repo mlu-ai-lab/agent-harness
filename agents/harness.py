@@ -190,6 +190,7 @@ class Harness:
         memory: MemoryProvider | None = None,
         spend: Sequence[SpendLimit] = (),
         record_sinks: Sequence[RecordSink] = (),
+        mcp_redirect_uri: str | None = None,
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
@@ -207,6 +208,8 @@ class Harness:
         spend store and enforced before every model call (F8, #223). `record_sinks`
         get each finished run's record, redacted when an agent has `guardrails:
         {redact: true}`; a failing sink is logged and changes nothing (E1, #225).
+        `mcp_redirect_uri`: where an MCP server's authorization server sends a
+        user back when they connect a server with OAuth (`mcp.authorize`, S4).
         """
         if memory is not None:
             raise NotImplementedError("#164: Harness(memory) (F3)")
@@ -217,7 +220,6 @@ class Harness:
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.credentials = runtime, credentials
-        self._mcp = MCPTools(mcp, credentials)
         if database is not None and not database.startswith("postgresql://"):
             raise ValueError("database: None for <home>/harness.sqlite, or a URL")
         # Every store on one backend (ADR 0046).
@@ -227,6 +229,13 @@ class Harness:
         self.pool: Pool | None = None if database is None else open_pool(database)
         self._closer = weakref.finalize(self, _close_pool, self.pool)
         stores = self._stores = Backend(self.database, pool=self.pool)
+        # MCP OAuth tokens (S4) live in the same database, on the same pool.
+        self._mcp = MCPTools(
+            mcp,
+            credentials,
+            tokens=stores.mcp_tokens if any(s.oauth for s in mcp) else None,
+            redirect_uri=mcp_redirect_uri,
+        )
         # One SandboxExtension per agent-file `sandbox:` setting (F7).
         self._sandbox_backend = sandbox
         self._sandboxes: dict[str, SandboxExtension] = {}
@@ -332,6 +341,12 @@ class Harness:
         """Close the harness's Postgres pool, if it has one; once is enough,
         and a second call does nothing. A run in progress loses its database."""
         self._closer()
+
+    @property
+    def mcp(self) -> MCPTools:
+        """The MCP servers agents name; a user connects one with OAuth through
+        `mcp.authorize` and `mcp.complete` (S4, ADR 0119)."""
+        return self._mcp
 
     def _host(
         self,
@@ -698,9 +713,9 @@ class Harness:
             async def describe(name: str) -> tuple[str, dict]:
                 server = self._mcp.servers[name]
                 tools = {}
-                # Without an inspection context a private catalogue is fetched
-                # only by the pin step, with the credentials of its run.
-                if inspection is not None or not server.credentials:
+                # Without an inspection context a private catalogue (secrets or
+                # OAuth) is fetched only by the pin step, for its run's user.
+                if inspection is not None or not (server.credentials or server.oauth):
                     try:
                         listing = await self._mcp.describe(
                             name, inspection or RunContext()

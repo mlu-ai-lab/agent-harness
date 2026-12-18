@@ -678,12 +678,15 @@ class FakeMCPServer:
         """Log these stdio environment variables or HTTP headers with every call."""
         (self.folder / "credentials.json").write_text(json.dumps(list(names)))
 
-    def oauth(self, *, valid=(), refresh=None):
+    def oauth(self, *, valid=(), refresh=None, codes=None):
         """Require these bearer tokens over HTTP; `refresh` maps a refresh token to
-        the token response `POST /token` gives for it (M2a, S4)."""
-        (self.folder / "oauth.json").write_text(
-            json.dumps({"valid": list(valid), "refresh": dict(refresh or {})})
-        )
+        the token response `POST /token` gives for it (M2a, S4). `codes` maps an
+        authorization code to its token response, and makes the server its own
+        authorization server too (metadata, registration; #103)."""
+        config = {"valid": list(valid), "refresh": dict(refresh or {})}
+        if codes is not None:
+            config["codes"] = dict(codes)
+        (self.folder / "oauth.json").write_text(json.dumps(config))
 
     def token_requests(self):
         path = self.folder / "token.jsonl"

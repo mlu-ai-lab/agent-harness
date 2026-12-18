@@ -32,6 +32,7 @@ from contract.sqlite import (
     SQLiteCallMarks,
     SQLiteInboxStore,
     SQLiteLedgerStore,
+    SQLiteMCPTokenRows,
     SQLiteOutboxStore,
     SQLitePinStore,
     SQLiteRecordingStore,
@@ -64,6 +65,7 @@ from ports.postgres import (
     PostgresCallMarks,
     PostgresInboxStore,
     PostgresLedgerStore,
+    PostgresMCPTokenRows,
     PostgresOutboxStore,
     PostgresPinStore,
     PostgresRecordingStore,
@@ -97,6 +99,10 @@ class Backend:
         if isinstance(database, str):
             return postgres(database, pool=self.pool)
         return sqlite(database)
+
+    @cached_property
+    def mcp_tokens(self):
+        return self._open(SQLiteMCPTokenRows, PostgresMCPTokenRows)
 
     @cached_property
     def ledger(self):

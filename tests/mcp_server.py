@@ -25,7 +25,11 @@ OAuth over HTTP (M2a, S4): while `<folder>/oauth.json` exists,
 MCP request needs `Authorization: Bearer <a valid token>` (else a 401), and
 `POST /token` answers a `refresh_token` grant with that token response, after
 which its access token is valid too. Each token request is appended to
-`<folder>/token.jsonl`.
+`<folder>/token.jsonl`. With `"codes": {code: token response}` (#103) it is also
+its own authorization server on the legacy (no resource metadata) path: it
+serves `/.well-known/oauth-authorization-server`, registers any client at
+`POST /register` (as `client_id` "registered"), and answers an
+`authorization_code` grant for a listed code.
 """
 
 import contextlib
@@ -166,6 +170,38 @@ def with_oauth(folder: Path, app):
         if scope["type"] != "http" or not config_path.exists():
             return await app(scope, receive, send)
         config = read_json(config_path, {})
+        origin = "http://" + dict(scope.get("headers", [])).get(b"host", b"").decode()
+        if scope["path"] == "/.well-known/oauth-authorization-server" and (
+            "codes" in config
+        ):
+            return await reply(
+                send,
+                200,
+                {
+                    "issuer": origin,
+                    "authorization_endpoint": f"{origin}/authorize",
+                    "token_endpoint": f"{origin}/token",
+                    "registration_endpoint": f"{origin}/register",
+                    "response_types_supported": ["code"],
+                    "grant_types_supported": ["authorization_code", "refresh_token"],
+                    "code_challenge_methods_supported": ["S256"],
+                    "token_endpoint_auth_methods_supported": ["none"],
+                },
+            )
+        if scope["path"].startswith("/.well-known/"):
+            return await reply(send, 404, {"error": "not_found"})
+        if scope["path"] == "/register" and "codes" in config:
+            body = b""
+            while True:
+                message = await receive()
+                body += message.get("body", b"")
+                if not message.get("more_body"):
+                    break
+            registered = json.loads(body or b"{}") | {
+                "client_id": "registered",
+                "token_endpoint_auth_method": "none",
+            }
+            return await reply(send, 201, registered)
         if scope["path"] == "/token":
             body = b""
             while True:
@@ -175,8 +211,13 @@ def with_oauth(folder: Path, app):
                     break
             form = dict(parse_qsl(body.decode()))
             append(folder / "token.jsonl", json.dumps(form))
-            issued = config.get("refresh", {}).get(form.get("refresh_token"))
-            if form.get("grant_type") != "refresh_token" or issued is None:
+            if form.get("grant_type") == "authorization_code":
+                issued = config.get("codes", {}).get(form.get("code"))
+            elif form.get("grant_type") == "refresh_token":
+                issued = config.get("refresh", {}).get(form.get("refresh_token"))
+            else:
+                issued = None
+            if issued is None:
                 return await reply(send, 400, {"error": "invalid_grant"})
             config["valid"] = [*config.get("valid", []), issued["access_token"]]
             config_path.write_text(json.dumps(config))

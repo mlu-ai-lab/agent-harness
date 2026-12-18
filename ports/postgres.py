@@ -70,6 +70,7 @@ from contract.rows import (
 from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
+from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -1031,6 +1032,39 @@ class PostgresAPIKeys(_Store, APIKeyRows):
             )
 
 
+class PostgresMCPTokenRows(_Store, MCPTokenRows):
+    """Sealed MCP OAuth blobs, as SQLiteMCPTokenRows keeps them (S4)."""
+
+    def get(
+        self, *, server: str, user_id: str, tenant_id: str, kind: TokenKind
+    ) -> bytes | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT sealed FROM mcp_tokens WHERE server = %s AND user_id = %s"
+                " AND tenant_id = %s AND kind = %s",
+                (server, user_id, tenant_id, kind),
+            ).fetchone()
+        return None if row is None else bytes(row[0])
+
+    def put(
+        self,
+        *,
+        server: str,
+        user_id: str,
+        tenant_id: str,
+        kind: TokenKind,
+        sealed: bytes,
+    ) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO mcp_tokens (server, user_id, tenant_id, kind, sealed,"
+                " updated_at) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (server,"
+                " user_id, tenant_id, kind) DO UPDATE SET sealed = EXCLUDED.sealed,"
+                " updated_at = EXCLUDED.updated_at",
+                (server, user_id, tenant_id, kind, sealed, time.time()),
+            )
+
+
 # Changes made after the first ones, oldest first: append, never edit or reorder.
 _LATER: tuple[LiteralString, ...] = (
     # ADR 0080: a run's context and an ask gone stale.
@@ -1081,6 +1115,11 @@ _LATER: tuple[LiteralString, ...] = (
     "ALTER TABLE sandboxes ADD COLUMN IF NOT EXISTS tenant_id TEXT",
     # F9 (#132, ADR 0110): a question's answer, beside the decisions.
     "ALTER TABLE approvals ADD COLUMN IF NOT EXISTS choice TEXT",
+    # S4 (#103, ADR 0119): MCP OAuth tokens and client records, sealed per tenant.
+    "CREATE TABLE IF NOT EXISTS mcp_tokens (server TEXT NOT NULL,"
+    " user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, kind TEXT NOT NULL,"
+    " sealed BYTEA NOT NULL, updated_at DOUBLE PRECISION NOT NULL,"
+    " PRIMARY KEY (server, user_id, tenant_id, kind))",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

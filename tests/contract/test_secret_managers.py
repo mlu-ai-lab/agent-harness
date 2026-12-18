@@ -19,7 +19,6 @@ import pytest
 
 from contract.audit import AuditLine
 from kernel.context import CredentialMissing, CredentialsHandle
-from tests.support import stub_xfail
 
 HANDLE = CredentialsHandle(ref="user:sm1")
 VALUE = "sm1-probe-value"
@@ -77,7 +76,6 @@ def doppler(audit):
     )
 
 
-@stub_xfail("#103")
 @pytest.mark.parametrize(
     "make", [google, aws, doppler], ids=["google", "aws", "doppler"]
 )
