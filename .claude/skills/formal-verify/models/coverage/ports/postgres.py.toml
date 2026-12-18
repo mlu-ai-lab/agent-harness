@@ -6,6 +6,16 @@
 
 "<doc>" = "e60dfe1c31777ec15b15b9eee8a9d00b35b8159bc7d95c9907527776caeebb44"
 
+"AsyncPool" = "20d62702af25fcd0fccfd9950248877a6a790d663bda1f501948315e61385241"
+
+"AsyncPool.<doc>" = "72cdd74b4c46812701d1a0f71721fed1214b9f5c5731812cefcaa13b7211669c"
+
+"AsyncPool.__init__" = "f04d6afaace143139dc651723d79860efb4c92b28bc54d1da7c474f366e0472b"
+
+"AsyncPool.acquire" = "8876edf76574253b249af6a25f2aeebc85b4b3059df79688eb87261b0af554c6"
+
+"AsyncPool.memories" = "98e0d6db2d80342db640b490f0a59c6b4d6af8c19c39c6ab5c6bd7a5dcc7e3f6"
+
 "Pool" = "f1a20c139e1686145ea80d6ed7a2fb8bdb6b95dd68688316a6d8eb0f76da0bf3"
 
 "PostgresAPIKeys" = "09e9f13e8756fd3334c82341c76146baceff8f30e7c213146b614855ce17d2b8"
@@ -336,6 +346,20 @@
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
+"_RawConnection" = "37891c37a24811af1a5f685cfa1e2ab1c8e7f170409e5d2a3e83e86892d2b009"
+
+"_RawConnection.__init__" = "8b990e17e9f20849f7fbde77857fd9edfd28bdd6ad24ecfde081eaab9fe1da6d"
+
+"_RawConnection.execute" = "243cd043fd5720b321e24526343d7976d81fb35d34fb16843851a736fbf8ec76"
+
+"_RawConnection.fetch" = "c552ab1139e1be7af37812e5bca2bb220738bc700554a28347b7e8ebcb290da3"
+
+"_RawConnection.fetchrow" = "977c6b3ba53f18937504acf797cd382ad6e51759b3a1d6f802b209b870399f3b"
+
+"_RawConnection.fetchval" = "d6a92a0c8762f1f89a75ef571944c16d9fe9ce5f73ddf9cfb52f4fb837c15e27"
+
+"_RawConnection.transaction" = "d85230394a02322a90712f815b7fbe63299fb1dc838eefc7ad8dcee1d4305081"
+
 "_SpendConnection" = "0739385ffb31dd8219f31e2c3e8b1ba1798f916045f908caab9dcfb1054abe80"
 
 "_SpendConnection.__init__" = "a0e1a8fffc0f827dc64c4e127fc33f1776350814c1dc758e73c71da83423e0ce"
@@ -392,7 +416,15 @@
 
 "from collections.abc" = "4dc8adff7b87ada75f52813bc0d0aaf217a65bbc6183467c4e34851a39c66b93"
 
-"from contextlib" = "1353a14b007d65bdcbcd3905d26f0f13b17728d6e516c12539814d6872803314"
+"from contextlib" = "d92cf5006ccb96590dcf0ae2ec96d58e47bb550d46dc6ebe82f73d641dccb9e6"
+
+"from contextlib import AbstractAsyncContextManager" = "0d707609f4c0540989631843f90f28ac89715469335e70f3127ffc3b8a13e792"
+
+"from contextlib import AbstractContextManager" = "d73c238c372de9a4b19b70837a6ccd2aa03c6ee2fcc2cd23fafb87178dad880c"
+
+"from contextlib import asynccontextmanager" = "6ad4056edcac41eecdec01a32c17ff0939b7ab6caf54e9ec6040166526eba324"
+
+"from contextlib import contextmanager" = "dae71f3ef6260643cbc55ff1b0743271f1d55f01ecf0e854ae398966d961e599"
 
 "from contract.approvals" = "025c035d2e18e03b0fd8dfcd13e7b218be0625bad3ab43169e84c2d8cf985b50"
 
@@ -565,6 +597,8 @@
 "import psycopg" = "3c94fc8213af8667277106d2ee8fe2e7bf786dab1bfa881f2571939b0b60941e"
 
 "import time" = "7b2ddb8a2e64c6166feedaf30ee50ac62165fe149fdd8b0d7b777ebee21ca34d"
+
+"migrated" = "bb900449627fefa35bdd11a9aa0b91373090b6465330b766facd9f91289f3bb9"
 
 "migrations" = "2bbcef25fddab6d61b465d2586aa1a2eabe1a5d943c1e74119fe1df88b49b4da"
 
