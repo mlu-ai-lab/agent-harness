@@ -56,6 +56,7 @@ and we answer the paused run itself (ADR 0100). `runs.Runs` runs and reads them.
 import asyncio
 import json
 import logging
+import math
 import os
 import time
 from collections.abc import (
@@ -71,6 +72,8 @@ from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, JsonValue, model_validator
@@ -93,6 +96,10 @@ from server.runs import Conflict, Invalid, NotFound, RunError, Runs
 from server.triggers import Started, idempotent_start, request_hash
 
 logger = logging.getLogger(__name__)
+
+
+def _json_float(value: float) -> float | str:
+    return value if math.isfinite(value) else str(value)
 
 
 class StartRun(BaseModel):
@@ -282,6 +289,13 @@ def create_app(
     app.state.webhooks = dict(webhooks or {})
     app.state.runs, app.state.owners = runs, owners
     app.add_middleware(Audited, audit=stores.audit)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(
+        request: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        detail = jsonable_encoder(error.errors(), custom_encoder={float: _json_float})
+        return JSONResponse({"detail": detail}, status_code=422)
 
     @app.exception_handler(RunError)
     async def run_error(request: Request, error: RunError) -> JSONResponse:

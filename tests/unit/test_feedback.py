@@ -10,12 +10,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from langfuse.api.core.api_error import ApiError
-from pydantic import ValidationError
 
 from contract.feedback import Feedback
 from ports import langfuse
 from runtimes.wiring import Backend
-from server.feedback import GiveFeedback
 from tests.server import service_harness
 from tests.support import ScriptedModel, backends, final, response
 
@@ -124,12 +122,35 @@ async def test_a_bad_body_is_a_422_and_stores_nothing(api_client, body):
     assert (await client.get(url)).json() == []
 
 
-@pytest.mark.parametrize("rating", [float("nan"), float("inf"), float("-inf")])
-def test_a_non_finite_rating_is_refused(rating):
-    # Over HTTP FastAPI's own 422 can't serialise a NaN input, so the model is
-    # checked directly; JSON proper has no NaN.
-    with pytest.raises(ValidationError):
-        GiveFeedback.model_validate({"rating": rating})
+@pytest.mark.parametrize(
+    ("rating", "error_type", "error_input"),
+    [
+        ("NaN", "finite_number", "nan"),
+        ("Infinity", "finite_number", "inf"),
+        ("-Infinity", "finite_number", "-inf"),
+        ('[{"nested": NaN}, 1.5]', "float_type", [{"nested": "nan"}, 1.5]),
+    ],
+)
+async def test_a_non_finite_rating_is_a_422(
+    api_client, rating, error_type, error_input
+):
+    api = await api_client(FILES, model())
+    client, url = await finished(api)
+    # Send the literal body so the client's JSON encoder cannot reject it first.
+    rejected = await client.post(
+        url,
+        content=f'{{"rating": {rating}}}',
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert rejected.status_code == 422
+    assert any(
+        error["loc"] == ["body", "rating", "float"]
+        and error["type"] == error_type
+        and error["input"] == error_input
+        for error in rejected.json()["detail"]
+    )
+    assert (await client.get(url)).json() == []
 
 
 async def test_a_repeated_label_is_one_score(api_client, span_exporter):
