@@ -78,6 +78,7 @@ dependencies = [
     { name = "pydantic-evals" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "pyyaml" },
+    { name = "referencing" },
     { name = "scipy" },
 ]
 
@@ -140,6 +141,7 @@ requires-dist = [
     { name = "pydantic-evals", specifier = "==2.82.0" },
     { name = "pyjwt", extras = ["crypto"], specifier = "==2.15.1" },
     { name = "pyyaml", specifier = ">=6" },
+    { name = "referencing", specifier = "==0.37.0" },
     { name = "scipy", specifier = "==1.18.1" },
 ]
 provides-extras = ["google-secrets", "aws-secrets", "braintrust"]

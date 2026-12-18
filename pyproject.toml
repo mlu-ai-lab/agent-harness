@@ -11,6 +11,7 @@ dependencies = [
     "ag-ui-protocol==1.0.0",
     "pyyaml>=6",
     "jsonschema==4.26.0",
+    "referencing==0.37.0",  # JSON Schema references in ports/jsonschema.py only.
     "pydantic-ai-slim[openai,google]==2.82.0",  # openai: the Ollama provider (#54); google: Gemini (ADR 0064)
     "pydantic-evals==2.82.0",  # E3 (ADR 0112); imported only in ports/evals.py.
     "scipy==1.18.1",  # E3 paired confidence intervals, in ports/evals.py.
@@ -83,6 +84,7 @@ markers = [
 
 # The layer rule (D1, ADR 0065): a package imports only those below it in this list;
 # features and ports are siblings and never import each other. `just check` runs it.
+# agents.evals is part of the agents layer, above ports (ADR 0136).
 [tool.importlinter]
 root_packages = ["kernel", "contract", "features", "ports", "runtimes", "agents"]
 

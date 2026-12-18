@@ -11,9 +11,7 @@ import hashlib
 import pytest
 
 from agents.evals import RubricJudge
-from contract.evals import Preference, Score
-from contract.records import SideEffectRecord
-from features.graders import (
+from agents.evals.graders import (
     AnswerSchema,
     ArgumentsMatch,
     CostBudget,
@@ -25,10 +23,12 @@ from features.graders import (
     StepBudget,
     safe_score,
 )
+from contract.evals import Preference, Score
+from contract.records import SideEffectRecord
 from kernel.effects import Usage
 from runtimes.wiring import Backend
 from tests.m3 import run_record
-from tests.support import ScriptedModel, response, stub_xfail
+from tests.support import ScriptedModel, response
 
 ANSWER = {"cause": "source_off", "drop": 0.75, "start": "2026-11-01"}
 SCHEMA = {
@@ -98,13 +98,11 @@ async def test_U81_each_code_grader_gives_a_full_score(make, good, bad):
     assert record == run_record()  # graders only read
 
 
-@stub_xfail("#226")
 async def test_U81_the_grader_names_are_pinned():
     names = [make().name for make, _, _ in CASES] + [AnswerSchema(SCHEMA).name]
     assert names == [*NAMES, "answer_schema"]
 
 
-@stub_xfail("#226")
 async def test_U81_answer_schema_checks_the_answer_against_a_json_schema():
     grader = AnswerSchema(SCHEMA)
     assert (await grader.score(run_record(), {})).passed
