@@ -64,6 +64,7 @@ Run everything through `just` (recipes in `justfile`; each calls its tool via `u
 - Setup: `just setup` (`uv sync`)
 - Lint and format: `just lint`, `just fmt` (ruff; `just fmt-check` only checks); type check: `just typecheck` (ty)
 - Fast suites: `just test` (`pytest -m "not crash and not live"`; extra args pass through to pytest)
+- mem0 tests: `just mem0` (installs the optional `agent-harness[mem0]` extra, which needs protobuf 6, and runs the mem0-marked tests; CI runs them in their own job, ADR 0142)
 - Crash suite: `just crash` (crash-marked tests in `tests/crash`, `tests/contract`, `tests/unit`; required before any PR merges)
 - End to end: `just verify` (the verify-agent-harness skill drives every journey)
 - Everything CI runs: `just check` (lint, format check, type check, layer rule, glossary check, formal coverage staleness, fast suites, crash suite)

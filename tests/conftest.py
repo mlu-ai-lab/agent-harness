@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from tests.blocks import (
+    MEM0_REQUIRED,
     SANDBOX_IMAGE,
     DockerFixture,
     FakeSandboxBackend,
@@ -12,8 +13,11 @@ from tests.blocks import (
     SecretSentinels,
     docker_missing,
     mem0_config,
+    mem0_missing,
     mem0_offline,
+    needs_mem0,
     require_docker,
+    require_mem0,
 )
 from tests.m3 import (
     LOCAL_EMBEDDING_MODEL,
@@ -59,6 +63,15 @@ def pytest_collection_modifyitems(items):
         for part in Path(item.path).parts:
             if part in layers:
                 item.add_marker(getattr(pytest.mark, part))
+        if needs_mem0(item):
+            item.add_marker(pytest.mark.mem0)
+
+
+def pytest_runtest_setup(item):
+    """mem0 is an optional extra (ADR 0142): its tests skip where it isn't
+    installed, and fail instead where `HARNESS_REQUIRE_MEM0` is set."""
+    if item.get_closest_marker("mem0") is not None:
+        require_mem0(mem0_missing(), required=bool(os.environ.get(MEM0_REQUIRED)))
 
 
 @pytest.fixture

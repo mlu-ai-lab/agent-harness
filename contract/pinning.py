@@ -1,7 +1,7 @@
-from collections.abc import Sequence
-from typing import Protocol
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from typing import Protocol, runtime_checkable
 
-from kernel.brain import Pins
+from kernel.brain import MemoryPin, Pins
 from kernel.context import RunContext
 from kernel.effects import ToolSpec
 from kernel.ids import RunScope
@@ -29,6 +29,28 @@ class MCPToolCatalogue(Protocol):
 
     async def pin(self, server: str, context: RunContext) -> list[ToolSpec]:
         raise NotImplementedError
+
+
+@runtime_checkable
+class MemoryIndex(Protocol):
+    """An extension whose memory the agent's pin step snapshots (F3, ADR 0142):
+    `features.memory.MemoryExtension`."""
+
+    async def pin_memory(self, context: RunContext, agent: str) -> MemoryPin:
+        """The scope `agent`'s run reads and writes, and what a built-in
+        provider's scope holds now. Raises FailClosed for a scope missing ids."""
+        raise NotImplementedError
+
+    def bound(self, store: PinStore) -> MemoryIndex:
+        """A copy whose pinned reads (recall) resolve a run's pin through
+        `store`, the host's; the block itself is never changed, so one Agent can
+        serve two hosts (a harness and its replay)."""
+        raise NotImplementedError
+
+
+def memory_index(extensions: Iterable[object]) -> MemoryIndex | None:
+    """The agent's memory block, if it has one."""
+    return next((e for e in extensions if isinstance(e, MemoryIndex)), None)
 
 
 class Pinner:
@@ -61,14 +83,20 @@ class Pinner:
         skills: Sequence[str],
         servers: Sequence[str],
         context: RunContext,
+        *,
+        memory: Callable[[], Awaitable[MemoryPin]] | None = None,
     ) -> Pins:
         """`pin`, plus each MCP server's tool list, listed with the run's
-        credentials (P3); a resumed step reads the stored pin and lists nothing."""
+        credentials (P3), and `memory()`, the agent's memory now (F3); a resumed
+        step reads the stored pin and lists nothing."""
         pinned = self.store.get(scope)
         if pinned is not None:
             return pinned
         pins = self._skills(scope, skills)
-        pins.mcp = await self._list_tools(scope, servers, context)
+        if servers:
+            pins.mcp = await self._list_tools(scope, servers, context)
+        if memory is not None:
+            pins.memory = await memory()
         return self._save(scope, pins)
 
     def _skills(self, scope: RunScope, skills: Sequence[str]) -> Pins:

@@ -16,7 +16,7 @@ from kernel.context import RunContext
 from kernel.ids import RunScope, idempotency_key
 from kernel.ports import Finished, Paused
 from tests.blocks import blocks_harness, requests_at, seen
-from tests.support import ScriptedModel, final, response, stub_xfail, text
+from tests.support import ScriptedModel, final, response, text
 
 ALICE = RunContext(user_id="alice", tenant_id="acme", memory_scope="user")
 KEEPER = """---
@@ -81,7 +81,6 @@ def build(tmp_path, model, **options):
     )
 
 
-@stub_xfail("#164")
 async def test_U54_built_in_reads_see_the_memory_the_run_started_with(tmp_path):
     seed = ScriptedModel(
         {("llm:0",): remember("Alice likes green tea"), ("llm:1",): final("ok")}
@@ -126,7 +125,6 @@ async def test_U54_built_in_reads_see_the_memory_the_run_started_with(tmp_path):
     assert "Hobart" in last_result(later, ("llm:1",))  # a new run pins again
 
 
-@stub_xfail("#164")
 async def test_U54_remember_goes_through_the_ledger_with_its_key(tmp_path):
     from ports.harness import HarnessMemory
 
@@ -146,7 +144,6 @@ async def test_U54_remember_goes_through_the_ledger_with_its_key(tmp_path):
     assert [e.tool for e in done.result.side_effects] == ["remember"]
 
 
-@stub_xfail("#164")
 async def test_U54_a_mem0_read_is_recorded_and_replayed_with_no_call(
     tmp_path, mem0_local
 ):
@@ -168,7 +165,6 @@ async def test_U54_a_mem0_read_is_recorded_and_replayed_with_no_call(
     assert provider.recalls == calls  # served from the recording, not mem0
 
 
-@stub_xfail("#164")
 def test_U54_scopes_keep_users_tenants_and_agents_apart():
     ctx = RunContext(user_id="alice", tenant_id="acme")
     user = scope_key(ctx.model_copy(update={"memory_scope": "user"}), "keeper")
@@ -197,7 +193,6 @@ def test_U54_scopes_keep_users_tenants_and_agents_apart():
             scope_key(missing, "keeper")
 
 
-@stub_xfail("#164")
 async def test_U54_two_tenants_never_see_each_others_memory(tmp_path):
     seed = ScriptedModel(
         {("llm:0",): remember("Acme's launch is on 3 March"), ("llm:1",): final("ok")}
@@ -218,7 +213,6 @@ async def test_U54_two_tenants_never_see_each_others_memory(tmp_path):
         )
 
 
-@stub_xfail("#164")
 async def test_U54_recalled_text_that_names_a_tool_does_not_grant_it(tmp_path):
     seed = ScriptedModel(
         {

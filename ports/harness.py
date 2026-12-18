@@ -10,6 +10,7 @@ When a piece needs Pydantic AI messages, `ports/model.py` converts our `Msg`
 
 import asyncio
 import dataclasses
+import hashlib
 import json
 import logging
 import os
@@ -19,6 +20,7 @@ import shutil
 import time
 from collections import OrderedDict
 from collections.abc import (
+    Awaitable,
     Callable,
     Collection,
     Coroutine,
@@ -26,9 +28,10 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any, Literal
@@ -55,6 +58,12 @@ from pydantic_ai_harness.guardrails.detectors import (
     _compile,
     _redactor,
 )
+from pydantic_ai_harness.memory import (
+    MemoryConflictError,
+    MemoryOperation,
+    PostgresMemoryStore,
+    SqliteMemoryStore,
+)
 from pydantic_ai_harness.prompt_injection_defender import PromptInjectionDefender
 from pydantic_ai_harness.prompt_injection_defender._capability import _flagged
 from pydantic_ai_harness.spend_limits import (
@@ -76,10 +85,20 @@ from pydantic_ai_harness.warn_on_cache_busts._capability import (
     MIN_MISSED_TOKENS,
 )
 
-from contract.memory import MemoryHit, MemoryProvider
+from contract.memory import (
+    MAX_TEXT,
+    PIN_LIMIT,
+    MemoryHit,
+    MemoryProvider,
+    ranked,
+    scope_tenant,
+)
 from contract.messages import Msg
+from contract.migrations import migrate
 from contract.sandbox import CommandResult, Sandbox, SandboxBackend, SandboxGone
 from contract.spend import SpendEntry, SpendStore, Spent
+from contract.sqlite import connect
+from contract.sqlite import migrations as sqlite_migrations
 from contract.workspace import COPY_ROOT, FileTools
 from kernel.effects import (
     ApprovalRequest,
@@ -778,26 +797,137 @@ def harness_limits(
 
 # ---- Memory (F3, #164): SqliteMemoryStore and PostgresMemoryStore
 
+# A key Harness's store paths can hold, from `_digest`.
+_MEMORY_KEY = re.compile(r"[0-9a-f]{32}")
+
 
 class HarnessMemory(MemoryProvider):
     """The built-in provider on the stores' database: a SQLite path or a
-    postgresql:// URL. Its reads are pinned per run."""
+    postgresql:// URL. Its reads are pinned per run (ADR 0142).
+
+    Harness's store keeps files by path, so each scope is one folder, named by
+    the scope's hash (a scope's characters aren't all valid in a path), and each
+    memory a file in it, named by the hash of its scope and idempotency key: the
+    same remember step names the same file. Every write and delete carries a
+    `MemoryOperation` with that key, so a step that runs again after a kill gets
+    its receipt back and writes nothing (invariant 6). The tables are made by
+    the stores' migrations (ADR 0102) before the library opens them.
+    """
 
     pinned = True
 
     def __init__(self, database: Path | str):
-        raise NotImplementedError("#164: HarnessMemory (F3)")
+        if isinstance(database, str) and database.startswith("postgresql://"):
+            from ports.postgres import AsyncPool, migrated
+
+            migrated(database)
+            pool = AsyncPool(database)
+            self.store: SqliteMemoryStore | PostgresMemoryStore = PostgresMemoryStore(
+                pool
+            )
+            self._files: Callable[[str], Awaitable[list[tuple[str, str]]]] = partial(
+                pool.memories, limit=PIN_LIMIT
+            )
+            self._tag: Callable[[str, str | None, str], Awaitable[None]] = pool.tag
+            return
+        path = Path(database)
+        with closing(connect(path)) as db:
+            migrate(db, sqlite_migrations())
+        self.store = SqliteMemoryStore(database=path)
+
+        async def files(prefix: str) -> list[tuple[str, str]]:
+            return await asyncio.to_thread(_sqlite_files, path, prefix)
+
+        async def tag(tenant: str, file: str | None, operation: str) -> None:
+            await asyncio.to_thread(_sqlite_tag, path, tenant, file, operation)
+
+        self._files, self._tag = files, tag
 
     async def recall(
         self, scope: str, query: str, *, limit: int = 5
     ) -> list[MemoryHit]:
-        raise NotImplementedError("#164: HarnessMemory.recall (F3)")
+        """The scope's memories ranked by `ranked`, the ranking a pinned recall
+        uses on the pin; an empty query lists them. The scope is read in one
+        query (at most PIN_LIMIT), so a snapshot is one consistent read."""
+        folder = _folder(scope)
+        files = await self._files(folder)
+        memories = {path.removeprefix(folder): text for path, text in files}
+        return ranked(memories, query, limit=limit)
 
     async def remember(self, scope: str, text: str, *, idempotency_key: str) -> str:
-        raise NotImplementedError("#164: HarnessMemory.remember (F3)")
+        if not 0 < len(text) <= MAX_TEXT:
+            raise ValueError(f"A memory is 1 to {MAX_TEXT:,} characters")
+        key = _digest(scope, idempotency_key)
+        operation = MemoryOperation(
+            id=f"remember:{key}", fingerprint=_digest(scope, text)
+        )
+        path = _folder(scope) + key
+        await self.store.write(path, text, expected_version=None, operation=operation)
+        await self._tagged(scope, path, operation)
+        return key
 
     async def forget(self, scope: str, key: str, *, idempotency_key: str) -> None:
-        raise NotImplementedError("#164: HarnessMemory.forget (F3)")
+        if not _MEMORY_KEY.fullmatch(key):
+            return  # never a key of ours: nothing in this scope to delete
+        path = _folder(scope) + key
+        operation = MemoryOperation(
+            id=f"forget:{_digest(scope, idempotency_key)}",
+            fingerprint=_digest(scope, key),
+        )
+        for _ in range(3):  # a racing delete changes the version: read it again
+            found = await self.store.read(path, max_chars=1)
+            version = None if found is None else found.version
+            try:
+                await self.store.delete(
+                    path, expected_version=version, operation=operation
+                )
+                await self._tagged(scope, None, operation)
+                return
+            except MemoryConflictError:
+                continue
+        raise MemoryConflictError(f"memory {key!r} kept changing while forgotten")
+
+    async def _tagged(
+        self, scope: str, path: str | None, operation: MemoryOperation
+    ) -> None:
+        """Tag what the library just wrote with the scope's tenant (U63: every
+        row a run writes carries its tenant). Its own statements can't, so this
+        is a second transaction; a step run again tags again, to the same."""
+        tenant = scope_tenant(scope)
+        if tenant is not None:
+            await self._tag(tenant, path, operation.id)
+
+
+def _sqlite_tag(database: Path, tenant: str, path: str | None, operation: str) -> None:
+    with closing(connect(database)) as db:
+        if path is not None:
+            db.execute(
+                "UPDATE memory_files SET tenant_id = ? WHERE path = ?", (tenant, path)
+            )
+        db.execute(
+            "UPDATE memory_operations SET tenant_id = ? WHERE id = ?",
+            (tenant, operation),
+        )
+
+
+def _sqlite_files(database: Path, prefix: str) -> list[tuple[str, str]]:
+    """The memory files below `prefix`, in one query on the library's table,
+    which the stores' migrations made (ADR 0102)."""
+    with closing(connect(database)) as db:
+        return db.execute(
+            "SELECT path, content FROM memory_files WHERE path >= ? AND path < ?"
+            " ORDER BY path LIMIT ?",
+            (prefix, prefix + "\x7f", PIN_LIMIT),
+        ).fetchall()
+
+
+def _folder(scope: str) -> str:
+    return hashlib.sha256(scope.encode()).hexdigest() + "/"
+
+
+def _digest(*parts: str) -> str:
+    encoded = json.dumps(list(parts), ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()[:32]
 
 
 # ---- Guardrails (F6, #165): guardrails.detectors and PromptInjectionDefender

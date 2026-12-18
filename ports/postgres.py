@@ -15,7 +15,12 @@ fence in force (C6, `fenced_transaction`).
 import json
 import time
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
+from contextlib import (
+    AbstractAsyncContextManager,
+    AbstractContextManager,
+    asynccontextmanager,
+    contextmanager,
+)
 from threading import Lock
 from typing import LiteralString
 
@@ -1446,6 +1451,24 @@ _LATER: tuple[LiteralString, ...] = (
     " cost_usd DOUBLE PRECISION, ended_at DOUBLE PRECISION NOT NULL,"
     " last_seq BIGINT, PRIMARY KEY (thread_id, run_id))",
     "CREATE INDEX IF NOT EXISTS retention_stubs_last_seq ON retention_stubs (last_seq)",
+    # F3 (#164, ADR 0142): the built-in memory, Harness 0.82's PostgresMemoryStore
+    # schema for its default table, so its own setup finds it made and skips.
+    "CREATE TABLE IF NOT EXISTS agent_memory (path TEXT PRIMARY KEY, content TEXT"
+    " NOT NULL, version BIGINT NOT NULL DEFAULT 1, last_operation_id TEXT,"
+    " write_metadata JSONB)",
+    'CREATE INDEX IF NOT EXISTS agent_memory_path_idx ON agent_memory (path COLLATE "C")',
+    "CREATE TABLE IF NOT EXISTS agent_memory_operations (id TEXT PRIMARY KEY,"
+    " fingerprint TEXT NOT NULL, version TEXT, existed BOOLEAN NOT NULL,"
+    " completed BOOLEAN NOT NULL)",
+    "CREATE SEQUENCE IF NOT EXISTS agent_memory_versions MINVALUE 0 START 0",
+    "CREATE TABLE IF NOT EXISTS agent_memory_metadata (id BOOLEAN PRIMARY KEY"
+    " DEFAULT TRUE CHECK (id), versions_initialized BOOLEAN NOT NULL)",
+    # S3 (ADR 0105): every row a run writes carries its tenant; the provider tags
+    # each memory and receipt with its scope's (ADR 0142). The metadata row is
+    # only the library's one-off upgrade flag, never needed on tables made here.
+    "ALTER TABLE agent_memory ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE agent_memory_operations ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE agent_memory_metadata ADD COLUMN IF NOT EXISTS tenant_id TEXT",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1540,6 +1563,87 @@ class PostgresForkLog(_Store, ForkLog):
                 (run_id,),
             ).fetchone()
         return None if row is None else fork_source(row)
+
+
+def migrated(url: str) -> None:
+    """Migrate the URL's schema to every store's latest tables, as opening a
+    store does: for a store that isn't ours, Harness's memory (F3)."""
+    with _connection(url, None) as db:
+        _schema(db)
+        migrate(db, migrations())
+
+
+class AsyncPool:
+    """An asyncpg-style pool over psycopg, for Harness's `PostgresMemoryStore`
+    (F3, ADR 0142), which takes one: `acquire()` yields a connection with
+    `transaction`, `execute`, `fetchval`, `fetchrow` and `fetch` taking `$n`
+    parameters, which psycopg's raw cursors read as they are. Each acquire opens
+    one autocommit connection from the URL and closes it after, as a store with
+    no shared pool does (ADR 0009)."""
+
+    def __init__(self, url: str):
+        self.url = url
+
+    @asynccontextmanager
+    async def acquire(self) -> AsyncGenerator[_RawConnection]:
+        async with await psycopg.AsyncConnection.connect(
+            self.url, autocommit=True
+        ) as db:
+            yield _RawConnection(db)
+
+    async def memories(self, prefix: str, *, limit: int) -> list[tuple[str, str]]:
+        """The memory files below `prefix`, path and content, in one query: one
+        consistent read of a scope, however many it holds (F3)."""
+        async with self.acquire() as db:
+            rows = await db.fetch(
+                'SELECT path, content FROM agent_memory WHERE path COLLATE "C" >= $1'
+                ' AND path COLLATE "C" < $2 ORDER BY path COLLATE "C" LIMIT $3',
+                prefix,
+                prefix + "\x7f",
+                limit,
+            )
+        return [(str(path), str(content)) for path, content in rows]
+
+    async def tag(self, tenant: str, path: str | None, operation: str) -> None:
+        """Mark a memory file and its operation receipt as `tenant`'s (U63)."""
+        async with self.acquire() as db, db.transaction():
+            if path is not None:
+                await db.execute(
+                    "UPDATE agent_memory SET tenant_id = $1 WHERE path = $2",
+                    tenant,
+                    path,
+                )
+            await db.execute(
+                "UPDATE agent_memory_operations SET tenant_id = $1 WHERE id = $2",
+                tenant,
+                operation,
+            )
+
+
+class _RawConnection:
+    def __init__(self, db: psycopg.AsyncConnection):
+        self.db = db
+
+    def transaction(self) -> AbstractAsyncContextManager[object]:
+        return self.db.transaction()
+
+    async def execute(self, query: LiteralString, *args: object) -> None:
+        await self.fetch(query, *args, rows=False)
+
+    async def fetchrow(self, query: LiteralString, *args: object) -> tuple | None:
+        found = await self.fetch(query, *args)
+        return found[0] if found else None
+
+    async def fetchval(self, query: LiteralString, *args: object) -> object:
+        row = await self.fetchrow(query, *args)
+        return None if row is None else row[0]
+
+    async def fetch(
+        self, query: LiteralString, *args: object, rows: bool = True
+    ) -> list[tuple]:
+        async with psycopg.AsyncRawCursor(self.db) as cursor:
+            await cursor.execute(query, args)
+            return await cursor.fetchall() if rows and cursor.description else []
 
 
 class PostgresRetentionStore(_Store, RetentionStore, RunContents):

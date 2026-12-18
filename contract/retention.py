@@ -67,6 +67,7 @@ KEYED_TABLES = ("outbox", "ledger_scopes")
 # Start keys keep request hashes and run references so repeat deliveries can't
 # start a second run after the first run's contents expire (S5).
 # SQLite's outbox_floor preserves the counter from before ADR 0122.
+# Built-in memory belongs to its scope and outlives individual runs (ADR 0140).
 KEPT_TABLES = (
     "ledger",
     "retention_stubs",
@@ -83,6 +84,12 @@ KEPT_TABLES = (
     "start_keys",
     "outbox_floor",  # SQLite
     "run_leases",  # Postgres; one scheduling slot per thread
+    "memory_files",  # SQLite
+    "memory_operations",
+    "memory_metadata",
+    "agent_memory",  # Postgres
+    "agent_memory_operations",
+    "agent_memory_metadata",
 )
 
 SPENT = (

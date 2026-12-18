@@ -12,7 +12,7 @@ import secrets
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
-from functools import cached_property
+from functools import cached_property, partial
 from hashlib import sha256
 from pathlib import Path
 from typing import Literal, Protocol
@@ -22,7 +22,7 @@ from pydantic import JsonValue, ValidationError
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.forks import ForkSource, reusable
-from contract.pinning import Pinner, PinStore
+from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index
 from contract.recording import RunRecords
 from contract.runs import RunRequest, RunRequests, Stamped, StampLog
 from contract.spend import SpendStore
@@ -60,6 +60,7 @@ from kernel.context import CredentialResolver, RunContext
 from kernel.events import Events, Keep
 from kernel.ids import PIN, RunScope, child_scope, parent_scope
 from kernel.observer import AgentSpan, Observer, Observers
+from kernel.pipeline import Extension
 from kernel.ports import (
     ArgsValidator,
     EventSink,
@@ -371,6 +372,12 @@ class HostBase:
             servers(agent.brain) for agent in registry.agents.values()
         ):
             raise FailClosed("Agents with MCP servers need a Pinner")
+        for agent in registry.agents.values():
+            index = memory_index(agent.extensions)
+            if index is None:
+                continue
+            if pinner is None:  # built-in reads are pinned (invariant 10, F3)
+                raise FailClosed("Agents with memory need a Pinner (invariant 10)")
         self.registry = registry
         self.model = model
         self.tools = tools
@@ -512,26 +519,40 @@ class HostBase:
 
     async def _pin(self, scope: RunScope, agent: Agent, context: RunContext) -> Pins:
         """The pin step at `scope` (`<agent path>/pin`), before `brain.start` (C3):
-        the agent's skills, and its MCP servers' tool lists listed inside the step
-        with the run's credentials (P3).
+        the agent's skills, its MCP servers' tool lists listed inside the step
+        with the run's credentials (P3), and its memory block's scope and, for a
+        built-in provider, the scope's memories (F3).
 
-        An agent with no MCP servers under a Pinner with no skill library gets no
-        step, as before MCP, so runs in flight keep their task positions."""
+        An agent with no MCP servers and no memory under a Pinner with no skill
+        library gets no step, as before MCP, so runs in flight keep their task
+        positions."""
         pinner, skills = self.pinner, agent.brain.skills
         named = servers(agent.brain)
+        index = memory_index(agent.extensions)
         bare = isinstance(pinner, Pinner) and pinner.library is None
-        if pinner is None or (bare and not named):
+        if pinner is None or (bare and not named and index is None):
             return Pins()
+        memory = None
+        if index is not None:
+            memory = partial(index.pin_memory, context, agent.brain.name)
 
         async def body() -> JsonValue:
-            if named:
-                pins = await pinner.capture(scope, skills, named, context)
+            if named or memory is not None:
+                pins = await pinner.capture(
+                    scope, skills, named, context, memory=memory
+                )
             else:
                 pins = pinner.pin(scope, skills)
             self.events.pinned(scope, pins)
             return pins.model_dump(mode="json")
 
         return Pins.model_validate(await self._saved(scope, body))
+
+
+def bound_extensions(extensions: Sequence[Extension], store: PinStore) -> list:
+    """`extensions` with each memory block bound to the host's pin store (F3): a
+    copy per runtime, so one Agent can serve two hosts."""
+    return [e.bound(store) if isinstance(e, MemoryIndex) else e for e in extensions]
 
 
 def new_trace_id() -> str:
@@ -570,9 +591,12 @@ class AgentRuntime:
             agent.brain,
             mark=host.marks,
         )
+        extensions = agent.extensions
+        if memory_index(extensions) is not None and host.pinner is not None:
+            extensions = bound_extensions(extensions, host.pinner.store)
         self.tools = ToolStep(
             host.tools,
-            agent.extensions,
+            extensions,
             host.observers,
             host.events,
             context=context,

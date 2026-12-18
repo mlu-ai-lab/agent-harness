@@ -286,6 +286,37 @@ def _failed(code: int, stderr: str) -> CommandResult:
 # ---- mem0_local ---------------------------------------------------------------
 
 DIMS = 64
+# Set in the mem0 CI job (`just mem0`): a mem0 test fails there rather than skip.
+MEM0_REQUIRED = "HARNESS_REQUIRE_MEM0"
+
+
+def mem0_missing() -> str | None:
+    """Why mem0 can't be imported here, or None when it can. mem0 is the optional
+    extra `agent-harness[mem0]` (ADR 0142): it needs protobuf 6, the core keeps 7."""
+    import importlib.util
+
+    if importlib.util.find_spec("mem0") is None:
+        return (
+            "mem0 is the optional extra agent-harness[mem0], not installed here"
+            " (`just mem0` installs it and runs these tests)"
+        )
+    return None
+
+
+def require_mem0(missing: str | None, *, required: bool) -> None:
+    """Skip a mem0 test when the extra is missing; where it is required (the mem0
+    CI job), fail instead, so a mem0 test never silently skips there."""
+    if missing is None:
+        return
+    if required:
+        pytest.fail(f"mem0 is required here ({MEM0_REQUIRED}): {missing}")
+    pytest.skip(missing)
+
+
+def needs_mem0(item) -> bool:
+    """A test that imports mem0: it uses `mem0_local` or names mem0 (X16's
+    `memory-mem0` leg runs mem0 in its own processes)."""
+    return "mem0" in item.nodeid or "mem0_local" in getattr(item, "fixturenames", ())
 
 
 class HashEmbedding:

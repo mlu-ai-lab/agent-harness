@@ -5,7 +5,7 @@ on mem0 (`mem0_local`)."""
 
 import pytest
 
-from tests.support import backends, stub_xfail
+from tests.support import backends
 
 ALICE = "tenant:acme/user:alice"
 OTHER_TENANT = "tenant:globex/user:alice"
@@ -36,14 +36,13 @@ async def keeps_the_promises(provider, *, pinned):
     assert key not in {h.key for h in await provider.recall(ALICE, "Alice")}
 
 
-@pytest.mark.parametrize("tmp_stores", backends("#164", sqlite="#164"), indirect=True)
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 async def test_M1_built_in_provider(tmp_stores):
     from ports.harness import HarnessMemory
 
     await keeps_the_promises(HarnessMemory(tmp_stores.database), pinned=True)
 
 
-@stub_xfail("#164")
 async def test_M1_mem0_provider(mem0_local):
     from ports.mem0 import Mem0Memory
 

@@ -11,7 +11,7 @@ from contract.memory import scope_key
 from contract.sandbox import sandbox_name
 from tests.blocks import FakeSandboxBackend, run_blocks
 from tests.blocks_scenario import ALICE, PROJECT, SANDBOX_ANSWER, SUMMARIES, THREAD
-from tests.support import ExecutionLog, stub_xfail
+from tests.support import ExecutionLog
 
 ORIGINAL = (PROJECT / "src" / "app.py").read_text()
 EDITED = ORIGINAL.replace("return a - b", "return b - a")
@@ -100,7 +100,6 @@ def test_X15_a_kill_after_the_summary_was_saved_repeats_nothing(tmp_path):
     assert SUMMARIES[0] in first_view
 
 
-@stub_xfail("#164")
 @pytest.mark.parametrize("scenario", ["memory-builtin", "memory-mem0"])
 def test_X16_a_kill_after_remember_committed_leaves_one_memory(tmp_path, scenario):
     code, _ = run_blocks(tmp_path, scenario, "start", crash="after_remember")

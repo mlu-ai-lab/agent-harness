@@ -10,7 +10,7 @@
 
 "AgentRuntime.<doc>" = "9c0fe94cbe2ee39b9de3b6dff531cdbd662bc0d965f5bf340a8cff9d6db2712b"
 
-"AgentRuntime.__init__" = "d127795404bd84b302cc899bd4e5c6386d7ef3744ad0dd7c37a7699ab2de7306"
+"AgentRuntime.__init__" = "3957285070e6edc99ffb2e5d4c007e3d9db1fb309646e9b026a541bf759a95e2"
 
 "Backend" = "7ab801b3f394b054dd7b2e1c6f36b96be00b28dcd4734d994eca359853784247"
 
@@ -84,11 +84,11 @@
 
 "HostBase" = "d1de047a159e8ff40a43436069ea9b9b0f5d7e82011fd225e0e83e574272d9f0"
 
-"HostBase.__init__" = "de570d8831bf6966245b43abfe0c30236a8ae83ab14226bef69c3a2b4a1527ab"
+"HostBase.__init__" = "c40184d0129b32b406adf55fb6ed4deacfbf44e3ed66602d82a8838d5c45aeff"
 
 "HostBase._desk" = "0cb15e145c9544c77562559aacad0067c88a5192f6fbbdbc0d8665b86bacb31f"
 
-"HostBase._pin" = "4ac115dbf6fa0f52841b2f0009e61ddef8efbc77020d197751b7cef883c6b279"
+"HostBase._pin" = "284717aefb55b0f6d8016dc22cc166aecf8a5a33f77be7f45b3aac3b7e117888"
 
 "HostBase._resumed" = "b8f0b3161d789199d82feaba5f62baef063f8224e949627a9171af6fc3bc6a1b"
 
@@ -122,6 +122,8 @@
 
 "allocated_span" = "c9db835e47014ea83abd671d610f46451b3297553bdae31830946b84c4c4ceb0"
 
+"bound_extensions" = "7b02b66ecdca9c3c9badeba8dc238502a7db0b7462d92d54893e6d244acd2006"
+
 "derived_trace_id" = "4aec515cfa183aa925dc5326fce30adfa277993ed2de6c6d5863557e190f59f7"
 
 "forked" = "73d46a969158dc32ccf7b4001f4fb406d270337f004143e09e7fed8be264a085"
@@ -136,7 +138,7 @@
 
 "from contract.forks" = "e1affdb29d8b0adad99762543f11345e4c288e28f491ff9ba8b1903227aa5646"
 
-"from contract.pinning" = "a331a5324ce75cac6ea16f640c62a969bf5bdb77cdd463f929ff914136dfed36"
+"from contract.pinning" = "8fe8fafe9fd847b1291ec79e6cd7f9a17654178e7d223642b59a766efdbca2dc"
 
 "from contract.recording" = "cb3069c1c4510d19b19f86a7541cfab1f9a6873cd6825bad0fc5cf4ab3d3bb1d"
 
@@ -198,7 +200,7 @@
 
 "from contract.sqlite#3" = "fac161c571d730bf8469d24a493f41115c80f732eacbac9c0c0ff5a3caa4f7bb"
 
-"from functools" = "332f9549d63d53e20e2bfd526986fa64f5847284e94e1586e44df7655c0b8d63"
+"from functools" = "bafbd4965ce4a66ad13d96aa68c0c2859ab0a8728161cecab75e67cf111bedfe"
 
 "from hashlib" = "20aae86d13fb9a00e80294a6c5c7e1d512e7e5fcbab2d1754a019decc944ffd8"
 
@@ -213,6 +215,8 @@
 "from kernel.ids" = "cab9d1f9f370da869e380f8609ecab79ee730793460efdd3f2cbe737d473f427"
 
 "from kernel.observer" = "76557955dc734a050bb5d39eb723646af80c642bb75a59c5537dd6e1ad9dd5bd"
+
+"from kernel.pipeline" = "6f4b534932075a2e34be7b1ed86356caff360340dd5d925c5a480480f6489caf"
 
 "from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
 

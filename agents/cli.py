@@ -9,7 +9,9 @@ once per module. An agent that names a tool no module provides fails closed,
 before any model call. `--model` replaces every agent file's model.
 `--thread` runs on that thread, continuing its last done run of the same agent
 (ADR 0095), on the langgraph runtime, which keeps threads between calls; without
-it, every call is a fresh thread.
+it, every call is a fresh thread. Every run acts for the shell's user in a
+local tenant (`shell_context`), so an agent with user-scoped memory (F3)
+remembers across calls, as an approval from the shell records `shell:<OS user>`.
 
 Without `--json`, stdout holds only the answer; with it, one result object
 (`result`), shaped after Claude Code's `--output-format json` where the spec's
@@ -161,14 +163,9 @@ def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         print(f"just run: {error}", file=sys.stderr)
         return EXIT["failed"]
     thread = given.thread or str(uuid4())
-    context = (
-        RunContext(user_id=f"shell:{getpass.getuser()}", tenant_id="local")
-        if spend
-        else None
-    )
     try:
         status = asyncio.run(
-            harness.run(given.agent, given.ask, thread=thread, context=context)
+            harness.run(given.agent, given.ask, thread=thread, context=shell_context())
         )
     finally:
         harness.close()
@@ -184,6 +181,16 @@ def print_result(status: RunStatus, thread: str, *, as_json: bool) -> int:
     if note := why(status, thread):
         print(note, file=sys.stderr)
     return EXIT[str(outcome["status"])]
+
+
+def shell_context() -> RunContext:
+    """Who a run from the shell acts for: the OS user, in the tenant `local`
+    (ADR 0142). Memory scopes (F3) and spend limits (F8) need these ids."""
+    try:
+        user = getpass.getuser()
+    except OSError:  # no login name in this environment
+        user = "unknown"
+    return RunContext(tenant_id="local", user_id=f"shell:{user}")
 
 
 def _spend_limits() -> list[SpendLimit]:
