@@ -12,10 +12,7 @@ import time
 
 import pytest
 
-from tests.support import stub_xfail
 from tests.webhooks_kit import SECRET, headers, sign
-
-pytestmark = stub_xfail("#181")
 
 BODY = json.dumps({"event": "report.ready", "id": 42}).encode()
 MINUTE = 60

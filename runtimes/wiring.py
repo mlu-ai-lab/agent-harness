@@ -46,6 +46,7 @@ from contract.sqlite import (
     SQLiteSegmentStore,
     SQLiteSpendStore,
     SQLiteStampLog,
+    SQLiteStartKeys,
     SQLiteThreadLock,
     SQLiteThreadOwners,
     SQLiteTimeline,
@@ -92,6 +93,7 @@ from ports.postgres import (
     PostgresSandboxLog,
     PostgresSegmentStore,
     PostgresStampLog,
+    PostgresStartKeys,
     PostgresThreadLock,
     PostgresThreadOwners,
     PostgresTimeline,
@@ -190,6 +192,11 @@ class Backend:
     def api_keys(self):
         """API key records and digests (S3)."""
         return self._open(SQLiteAPIKeys, PostgresAPIKeys)
+
+    @cached_property
+    def start_keys(self):
+        """The start keys behind Idempotency-Key and webhook ids (S5)."""
+        return self._open(SQLiteStartKeys, PostgresStartKeys)
 
     @cached_property
     def sandboxes(self):

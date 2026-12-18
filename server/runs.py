@@ -86,6 +86,20 @@ class Runs:
             self.harness.outbox.thread, thread_id, after, tenant_id=tenant_id
         )
 
+    async def last_seq(self, thread_id: str, *, tenant_id: str) -> int:
+        """The outbox sequence number of the thread's last event; 0 for none."""
+        events = await self.events(thread_id, tenant_id=tenant_id)
+        return events[-1].seq if events else 0
+
+    async def started_after(
+        self, thread_id: str, after: int, *, tenant_id: str
+    ) -> str | None:
+        """The run id of the thread's first RUN_STARTED after `after`, if any."""
+        for stored in await self.events(thread_id, after, tenant_id=tenant_id):
+            if stored.event.get("type") == "RUN_STARTED":
+                return stored.run_id
+        return None
+
     async def runs(
         self, thread_id: str, *, tenant_id: str
     ) -> list[dict[str, JsonValue]]:
@@ -270,9 +284,9 @@ class Runs:
     ) -> str:
         while True:
             done = task.done()  # before the read: a run that started shows in it
-            for stored in await self.events(thread_id, after, tenant_id=tenant_id):
-                if stored.event.get("type") == "RUN_STARTED":
-                    return stored.run_id
+            run_id = await self.started_after(thread_id, after, tenant_id=tenant_id)
+            if run_id is not None:
+                return run_id
             if done:
                 try:
                     return task.result().run_id

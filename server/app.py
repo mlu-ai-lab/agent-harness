@@ -37,6 +37,12 @@ applies nothing.
 feedback's rating and labels reach the run's trace; a failed send is logged and
 never fails the request.
 
+Triggers (S5, `server.triggers`, ADR 0120): a start with an `Idempotency-Key`
+starts one run per key and tenant; `POST /webhooks/{source}` checks a Standard
+Webhooks signature (`ports.webhooks`), the one route authenticated by signature
+rather than by caller, and starts its source's run on a new thread, once per
+`webhook-id`. Schedules call the start route from outside (docs/triggers.md).
+
 `server/` sits outside the layer rule: it imports `agents/` and `runtimes/`,
 and nothing imports it.
 
@@ -48,28 +54,39 @@ and we answer the paused run itself (ADR 0100). `runs.Runs` runs and reads them.
 """
 
 import asyncio
+import json
 import logging
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, JsonValue, model_validator
 
 from agents.harness import Harness
 from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
 from contract.spend import SpendLimit
+from contract.start_keys import StartKeys
 from contract.tenancy import ThreadOwners
 from kernel.context import CredentialMissing, CredentialsHandle, RunContext
 from ports.mcp import AuthorizationFailed, UnknownAuthorization
+from ports.webhooks import WebhookRejected, verify_webhook
 from runtimes.wiring import Backend
 from server.auth import Auth, Caller, Unauthorized
-from server.runs import Conflict, NotFound, RunError, Runs
+from server.runs import Conflict, Invalid, NotFound, RunError, Runs
+from server.triggers import Started, idempotent_start, request_hash
 
 logger = logging.getLogger(__name__)
 
@@ -128,12 +145,29 @@ def context_of(who: Caller) -> RunContext:
 class WebhookSource(BaseModel):
     """A sender `POST /webhooks/{source}` accepts (S5, #181): its Standard Webhooks
     secret, and the run each delivery starts, for whom. The delivery's JSON body is
-    the run's task; its `webhook-id` is the start's idempotency key."""
+    the run's task; its `webhook-id` is the start's idempotency key.
 
-    secret: str  # whsec_...
+    The secret is `secret` itself, or `secret_name` looked up through the
+    harness's credentials resolver (K6, S4) for the handle `tenant:<tenant_id>`
+    on each delivery, so a rotated secret needs no restart."""
+
+    secret: str | None = None  # whsec_...
+    secret_name: str | None = None
     agent: str
     user_id: str
     tenant_id: str
+
+    @model_validator(mode="after")
+    def _one_secret(self) -> Self:
+        if (self.secret is None) == (self.secret_name is None):
+            raise ValueError("A webhook source needs secret or secret_name, not both")
+        return self
+
+
+class BadSignature(RunError):
+    """A webhook delivery whose signature or timestamp doesn't verify (S5)."""
+
+    status_code = 401
 
 
 def caller(request: Request) -> Caller:
@@ -236,6 +270,7 @@ def create_app(
     runs = Runs(harness)
     stores = Backend(harness.database, pool=harness.pool)
     owners: ThreadOwners = stores.owners
+    start_keys: StartKeys = stores.start_keys
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -270,6 +305,36 @@ def create_app(
         if owner != who.tenant_id:
             raise NotFound(f"no thread {thread_id!r}")
 
+    async def once(
+        tenant_id: str,
+        key: str,
+        request: Mapping[str, JsonValue],
+        thread_id: str,
+        start: Callable[[str], Awaitable[Started]],
+    ) -> tuple[str, Started]:
+        """One run per start key (S5): the first request's, whoever repeats it."""
+
+        async def status(thread: str, run_id: str) -> str:
+            return await runs.status(thread, run_id, tenant_id=tenant_id)
+
+        async def started(thread: str, after: int) -> str | None:
+            return await runs.started_after(thread, after, tenant_id=tenant_id)
+
+        async def after(thread: str) -> int:
+            return await runs.last_seq(thread, tenant_id=tenant_id)
+
+        return await idempotent_start(
+            start_keys,
+            tenant_id=tenant_id,
+            key=key,
+            request=request_hash(request),
+            thread_id=thread_id,
+            start=start,
+            status=status,
+            started=started,
+            after=after,
+        )
+
     @app.post("/threads")
     async def create_thread(who: Who) -> dict[str, str]:
         thread_id = str(uuid4())
@@ -288,21 +353,28 @@ def create_app(
         An `Idempotency-Key` makes a trigger fired twice start one run (S5, #181):
         a repeat, sequential or concurrent, returns the first run's id; the same
         key with another body is a 422. Keys are scoped by tenant."""
-        if idempotency_key is not None:
-            raise NotImplementedError(
-                "#181: POST /threads/{thread_id}/runs with an Idempotency-Key (S5)"
-            )
         # A thread nobody owns yet becomes the caller's tenant's, as LangGraph
         # Agent Server's `if_not_exists="create"` makes it.
         await claim(thread_id, who)
-        return await runs.start(
-            thread_id,
-            body.agent,
-            body.task,
-            context=context_of(who),
-            max_cost_usd=body.max_cost_usd,
-            timeout_s=body.timeout_s,
+        context = context_of(who)
+
+        async def start(thread: str) -> Started:
+            return await runs.start(
+                thread,
+                body.agent,
+                body.task,
+                context=context,
+                max_cost_usd=body.max_cost_usd,
+                timeout_s=body.timeout_s,
+            )
+
+        if idempotency_key is None:
+            return await start(thread_id)
+        request = {"route": "start", "thread_id": thread_id} | body.model_dump()
+        _, started = await once(
+            who.tenant_id, f"start:{idempotency_key}", request, thread_id, start
         )
+        return started
 
     @app.get("/threads/{thread_id}/runs", dependencies=OWNED)
     async def list_runs(thread_id: str, who: Who) -> list[dict[str, JsonValue]]:
@@ -442,7 +514,46 @@ def create_app(
         """A Standard Webhooks delivery from a configured source starts its run,
         once per `webhook-id`: -> {thread_id, run_id, status}. A bad signature or
         a stale timestamp is a 401 and starts nothing; an unknown source a 404."""
-        raise NotImplementedError("#181: POST /webhooks/{source} (S5)")
+        sender: WebhookSource | None = app.state.webhooks.get(source)
+        if sender is None:
+            raise NotFound(f"no webhook source {source!r}")
+        body = await request.body()
+        try:
+            payload = verify_webhook(
+                await webhook_secret(sender), request.headers, body
+            )
+        except WebhookRejected as error:
+            logger.info("401 on webhook %r: %s", source, error)
+            raise BadSignature("Bad webhook signature") from error
+        except ValueError as error:  # signed, but not JSON
+            raise Invalid(f"webhook body is not JSON: {error}") from error
+        who = Caller(user_id=sender.user_id, tenant_id=sender.tenant_id, via="webhook")
+        request.state.caller = who
+        delivery = request.headers["webhook-id"]
+        request.state.audit_detail = {"source": source, "webhook_id": delivery}
+        task = json.dumps(payload, ensure_ascii=False)
+        context = context_of(who)
+
+        async def start(thread: str) -> Started:
+            await claim(thread, who)
+            return await runs.start(thread, sender.agent, task, context=context)
+
+        thread_id, started = await once(
+            who.tenant_id,
+            f"webhook:{source}:{delivery}",
+            {"route": "webhook", "source": source, "agent": sender.agent, "task": task},
+            str(uuid4()),  # each delivery gets a new thread
+            start,
+        )
+        return {"thread_id": thread_id} | started
+
+    async def webhook_secret(sender: WebhookSource) -> str:
+        if sender.secret is not None:
+            return sender.secret
+        assert sender.secret_name is not None
+        handle = CredentialsHandle(ref=f"tenant:{sender.tenant_id}")
+        secret = await harness.credentials.resolve(handle, sender.secret_name)
+        return secret.get_secret_value()
 
     @app.post("/retention")
     async def retention(who: Who) -> dict[str, JsonValue]:
