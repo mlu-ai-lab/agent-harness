@@ -436,17 +436,15 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         effect: EffectRecord | None,
         recording: Recording | None,
     ) -> None:
-        if recording is None:
-            assert effect is not None
-            kind = effect.kind.partition(":")[0]
-        else:
-            kind = recording.kind
+        # The legacy discriminator is used only by replay. E1-only rows
+        # carry their actual kind in the effect and never enter the replay view.
+        kind = recording.kind if recording is not None else "tool"
         scope = RunScope(thread_id=ctx.thread_id, run_id=ctx.run_id, path=ctx.path)
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recordings (thread_id, run_id, path, attempt,"
-                " kind, request_hash, result, effect, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
+                " kind, request_hash, result, effect, replayable, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     *scope_key(scope),
                     ctx.attempt,
@@ -454,6 +452,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
                     "" if recording is None else recording.request_hash,
                     json_text(None if recording is None else recording.result),
                     None if effect is None else effect.model_dump_json(),
+                    recording is not None,
                     ctx.thread_id,
                 ),
             )
@@ -462,7 +461,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         with self._db() as db:
             rows = db.execute(
                 "SELECT thread_id, path, attempt, kind, request_hash, result"
-                " FROM recordings WHERE run_id=? AND kind IN ('model', 'tool')"
+                " FROM recordings WHERE run_id=? AND replayable"
                 " ORDER BY thread_id, path, attempt",
                 (run_id,),
             ).fetchall()
@@ -1100,18 +1099,9 @@ _LATER = (
     " user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, kind TEXT NOT NULL,"
     " sealed BLOB NOT NULL, updated_at REAL NOT NULL,"
     " PRIMARY KEY (server, user_id, tenant_id, kind))",
-    # E1 (ADR 0135): extend the existing recordings and run rows.
-    "ALTER TABLE recordings RENAME TO recordings_e2",
-    "CREATE TABLE recordings (thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
-    " path TEXT NOT NULL, attempt INTEGER NOT NULL,"
-    " kind TEXT NOT NULL CHECK (kind IN ('model', 'tool', 'human', 'agent')),"
-    " request_hash TEXT NOT NULL, result TEXT NOT NULL, tenant_id TEXT, effect TEXT,"
-    " PRIMARY KEY (thread_id, run_id, path, attempt))",
-    "INSERT INTO recordings (thread_id, run_id, path, attempt, kind, request_hash,"
-    " result, tenant_id) SELECT thread_id, run_id, path, attempt, kind, request_hash,"
-    " result, tenant_id FROM recordings_e2",
-    "DROP TABLE recordings_e2",
-    "CREATE INDEX recordings_run ON recordings (run_id)",
+    # E1 (ADR 0135): add public effect data without rewriting existing rows.
+    "ALTER TABLE recordings ADD COLUMN effect TEXT",
+    "ALTER TABLE recordings ADD COLUMN replayable INTEGER NOT NULL DEFAULT 1",
     "ALTER TABLE recorded_runs ADD COLUMN trace_id TEXT",
     "ALTER TABLE recorded_runs ADD COLUMN finished TEXT",
     "ALTER TABLE recorded_runs ADD COLUMN redact INTEGER DEFAULT 0",
