@@ -15,13 +15,15 @@ from contextlib import suppress
 from functools import cached_property
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import JsonValue, ValidationError
 
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
+from contract.forks import ForkSource, reusable
 from contract.pinning import Pinner, PinStore
+from contract.recording import RunRecords
 from contract.runs import Stamped, StampLog
 from contract.spend import SpendStore
 from contract.sqlite import (
@@ -31,6 +33,7 @@ from contract.sqlite import (
     SQLiteAttemptStore,
     SQLiteAuditLog,
     SQLiteCallMarks,
+    SQLiteForkLog,
     SQLiteInboxStore,
     SQLiteLedgerStore,
     SQLiteMCPTokenRows,
@@ -45,6 +48,7 @@ from contract.sqlite import (
     SQLiteStampLog,
     SQLiteThreadLock,
     SQLiteThreadOwners,
+    SQLiteTimeline,
 )
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins, servers
@@ -56,6 +60,7 @@ from kernel.ports import (
     ArgsValidator,
     EventSink,
     ModelPort,
+    RunStatus,
     Runtime,
     SpendGuard,
     ToolPort,
@@ -72,6 +77,7 @@ from ports.postgres import (
     PostgresAttemptStore,
     PostgresAuditLog,
     PostgresCallMarks,
+    PostgresForkLog,
     PostgresInboxStore,
     PostgresLedgerStore,
     PostgresMCPTokenRows,
@@ -85,6 +91,7 @@ from ports.postgres import (
     PostgresStampLog,
     PostgresThreadLock,
     PostgresThreadOwners,
+    PostgresTimeline,
 )
 
 
@@ -197,6 +204,58 @@ class Backend:
         from ports.harness import harness_spend_store
 
         return harness_spend_store(database, pool=self.pool)
+
+    @cached_property
+    def timeline(self):
+        """The run timeline the inspector reads (S8)."""
+        return self._open(SQLiteTimeline, PostgresTimeline)
+
+    @cached_property
+    def forks(self):
+        """Each fork's source (S8)."""
+        return self._open(SQLiteForkLog, PostgresForkLog)
+
+
+class Forks(Protocol):
+    """A host's `Host.fork` that can take the new thread's id (S8): a caller
+    that must know the thread before the run ends (the run API) names it."""
+
+    async def fork(
+        self, thread_id: str, *, from_step: int, into: str | None = None
+    ) -> RunStatus:
+        raise NotImplementedError
+
+
+def forked(
+    backend: Backend,
+    source: ForkSource,
+    thread_id: str,
+    run_id: str,
+    context: RunContext,
+) -> None:
+    """What a host does before a fork's first step (S8, ADR 0122).
+
+    The new thread takes its source's owner (S3), so every row the fork writes
+    carries that tenant; a thread another tenant owns is refused. The fork log
+    records the source. The source's recordings and decisions for the steps the
+    fork reuses join the fork's own recording, so the fork replays (E2) and
+    forks again like any run.
+    """
+    owner = backend.owners.owner(source.thread_id)
+    if owner is not None:
+        user = context.user_id or "fork"
+        if backend.owners.claim(thread_id, tenant_id=owner, user_id=user) != owner:
+            raise ValueError(f"Thread {thread_id!r} belongs to another tenant")
+    backend.forks.put(thread_id, run_id, source)
+    recordings = backend.recordings
+    k, moved = source.from_step, {"thread_id": thread_id, "run_id": run_id}
+    for recording in recordings.run(source.run_id):
+        if recording.thread_id == source.thread_id and reusable(recording.path, k):
+            recordings.put(recording.model_copy(update=moved))
+    if isinstance(recordings, RunRecords):
+        for decided in recordings.decisions(source.run_id):
+            if decided.thread_id == source.thread_id and reusable(decided.path, k):
+                recordings.decide(decided.model_copy(update=moved))
 
 
 class MemoryStamps(StampLog):
