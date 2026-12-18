@@ -14,10 +14,21 @@ class SkillPin(BaseModel):
     files: dict[str, str]
 
 
+class MemoryPin(BaseModel):
+    """An agent's memory at run start (F3, ADR 0108): the scope its run reads and
+    writes, and for a built-in provider what that scope held, key -> text. None
+    for an external provider, whose reads are saved steps instead (invariant 10)."""
+
+    scope: str
+    memories: dict[str, str] | None = None
+
+
 class Pins(BaseModel):
     skills: dict[str, SkillPin] = Field(default_factory=dict)
     # MCP server -> its tools at run start, config applied (P3, C3)
     mcp: dict[str, list[ToolSpec]] = Field(default_factory=dict)
+    # The agent's memory at run start, when it has the memory block (F3)
+    memory: MemoryPin | None = None
 
 
 S = TypeVar("S", bound=BaseModel)
