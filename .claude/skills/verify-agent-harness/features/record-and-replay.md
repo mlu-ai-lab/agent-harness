@@ -26,6 +26,8 @@ Preconditions:
 - **LangGraph.** Run `$V drive replay --variant langgraph`. Expect `PASS replay.langgraph`.
 - **Proof.** `$VERIFY_ROOT/<run-id>/evidence/replay.<variant>/verdict.json`; `step-01-record.json` holds the recorded status and recordings, `step-02-replay.json` holds the E1 record and the unchanged replay report, and `step-03-change.json` holds the changed replay report. `scratch/.harness/harness.sqlite.json` holds the `recordings`, `recorded_runs` and `recorded_decisions` rows.
 
+- The trial step promotes the same recording into an eval case and runs two trials on fresh threads. Both must pass using the recorded approval and write result, without calling the live tool.
+
 ## Gotchas
 
 - The replay steps build their tools with `live=False`: calling one raises `LiveCall` and would change the result, so a replay that reached a tool fails the result check, not only the log check.

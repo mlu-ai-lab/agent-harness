@@ -629,7 +629,7 @@ async def replay(variant, scratch, step):
     )
     home = scratch / ".harness"
     run_file = scratch / "run.json"
-    if live:
+    if live or step == "trial":
         script = {
             ("llm:0",): response(
                 calls=[
@@ -647,6 +647,7 @@ async def replay(variant, scratch, step):
                 calls=[("call_0", "final_answer", {"answer": "Published."})]
             ),
         }
+    if live:
         harness = Harness.from_dir(
             agents,
             model=ScriptedModel(script, log),
@@ -668,6 +669,26 @@ async def replay(variant, scratch, step):
             "recordings": sorted(["/".join(r.path), r.attempt, r.kind] for r in rows),
         }
     run_id = json.loads(run_file.read_text())["run_id"]
+    if step == "trial":
+        from agents.evals import run_trials
+        from contract.evals import Case
+        from features.graders import ExactMatch
+
+        harness = Harness.from_dir(
+            agents,
+            model=ScriptedModel(script),
+            tools=[lookup, publish],
+            runtime=variant,
+            home=home,
+        )
+        try:
+            case = Case.from_recording(run_id, {"answer": "Published."})
+            report = await run_trials(
+                harness, [case], [ExactMatch()], agent="lead", trials=2
+            )
+            return report.model_dump(mode="json", exclude={"report"})
+        finally:
+            harness.close()
     change = []
     if step == "change":
         changed = scratch / "changed"
