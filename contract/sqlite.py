@@ -62,6 +62,7 @@ from contract.runs import (
     StampLog,
 )
 from contract.sandbox import SandboxIndex, SandboxLog
+from contract.spend import SpendEntry, SpendStore, Spent
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
@@ -961,6 +962,20 @@ class SQLiteRetentionStore(RetentionStore):
 
     def get(self, thread_id: str, run_id: str) -> RetentionStub | None:
         raise NotImplementedError("#128: SQLiteRetentionStore.get (S9)")
+
+
+class SQLiteSpendStore(SpendStore):
+    """Spend windows for local runs (F8, #223): the SQLite twin of Harness's
+    `PostgresSpendStore`, with its idempotent entry tokens (ADR 0113, ADR 0117)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    async def get_many(self, keys: Sequence[str]) -> Mapping[str, Spent]:
+        raise NotImplementedError("#223: SQLiteSpendStore.get_many (F8)")
+
+    async def add_many(self, entries: Sequence[SpendEntry]) -> Mapping[str, Spent]:
+        raise NotImplementedError("#223: SQLiteSpendStore.add_many (F8)")
 
 
 # Changes made after the first ones, oldest first: append, never edit or reorder.

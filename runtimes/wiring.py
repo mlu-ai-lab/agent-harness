@@ -39,6 +39,7 @@ from contract.sqlite import (
     SQLiteRunFiles,
     SQLiteSandboxLog,
     SQLiteSegmentStore,
+    SQLiteSpendStore,
     SQLiteStampLog,
     SQLiteThreadLock,
     SQLiteThreadOwners,
@@ -52,6 +53,7 @@ from kernel.observer import AgentSpan, Observer, Observers
 from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
 from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
 from kernel.version import Started, VersionChanged, VersionStamp, resumed
+from ports.harness import harness_spend_store
 from ports.postgres import (
     Pool,
     PostgresAnswerStore,
@@ -170,6 +172,11 @@ class Backend:
     @cached_property
     def retention(self):
         return self._open(SQLiteRetentionStore, PostgresRetentionStore)
+
+    @cached_property
+    def spend(self):
+        """Spend windows (F8, #223): SQLite's twin, or Harness's PostgresSpendStore."""
+        return self._open(SQLiteSpendStore, harness_spend_store)
 
 
 class MemoryStamps(StampLog):

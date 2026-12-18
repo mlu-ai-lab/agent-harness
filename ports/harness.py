@@ -16,10 +16,11 @@ import shutil
 from collections.abc import Callable, Collection, Mapping, Sequence
 from importlib.metadata import version
 from pathlib import Path
+from typing import Literal
 
 import e2b
 import pydantic_ai_harness  # noqa: F401  # the pinned library each block's adapter borrows from
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 from pydantic_ai_harness._unicode_fold import MAX_ADDED_CHARS
 from pydantic_ai_harness.docker_container import (
     DockerContainer,
@@ -43,8 +44,9 @@ from pydantic_ai_harness.tool_output_limits._payload import measure
 from contract.memory import MemoryHit, MemoryProvider
 from contract.messages import Msg
 from contract.sandbox import CommandResult, Sandbox, SandboxBackend, SandboxGone
+from contract.spend import SpendStore
 from contract.workspace import COPY_ROOT, FileTools
-from kernel.effects import ToolFailure, ToolSpec
+from kernel.effects import ToolFailure, ToolSpec, Usage
 from ports.model import (
     file_entry,
     tool_refusal,
@@ -52,6 +54,7 @@ from ports.model import (
     workspace_gone,
     workspace_ref,
 )
+from ports.postgres import Pool
 
 # The release the blocks are written and pinned against (ADR 0069).
 HARNESS_VERSION = "0.82.0"
@@ -693,3 +696,48 @@ class HarnessInjectionCheck:
             return None
         found = ", ".join(verdict.detections) or "no named pattern"
         return f"possible prompt injection (risk {verdict.risk_level}: {found})"
+
+
+# ---- Spend limits (F8, #223): spend_limits' PostgresSpendStore and InMemorySpendStore
+
+
+def harness_spend_store(
+    database: str | None = None, *, pool: Pool | None = None
+) -> SpendStore:
+    """Harness's spend store behind our `SpendStore` (ADR 0113, ADR 0117): its
+    `InMemorySpendStore` for None (unit tests), its `PostgresSpendStore` on the
+    schema a `postgresql://` URL names, on `pool` when given (#110)."""
+    raise NotImplementedError("#223: harness_spend_store (F8)")
+
+
+# ---- Cache-bust warnings (P8, #222): warn_on_cache_busts' detection
+
+
+class CacheCall(BaseModel):
+    """One model call's cache usage, as `cache_bust_check` reads it."""
+
+    at: float  # seconds, any epoch, increasing
+    usage: Usage  # cache_read and cache_write tokens
+    provider: str
+    model: str
+    compacted: bool = False  # compaction rewrote the history before this call
+
+
+class CacheVerdict(BaseModel):
+    """A collapse: the call read back less than the prefix its provider and model
+    had established, by more than 5% of it and at least 2,000 tokens."""
+
+    reason: Literal["unexpected", "unknown", "ttl_expired", "compacted", "unreported"]
+    warn: bool  # unexpected or unknown, and the first since the cache last held
+    missed_tokens: int
+
+
+def cache_bust_check(
+    calls: Sequence[CacheCall], *, retention_s: float | None
+) -> list[CacheVerdict | None]:
+    """Harness `WarnOnCacheBusts`'s detection over a run's calls, in order: a
+    verdict per call, None where nothing collapsed. Marks are kept per (provider,
+    model); after a collapse the mark re-baselines to what that call established,
+    so a moved prefix warns once until a healthy read-back. `retention_s` is the
+    provider's cache retention (None: unpublished, so a collapse is "unknown")."""
+    raise NotImplementedError("#222: cache_bust_check (P8)")

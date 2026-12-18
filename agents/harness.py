@@ -63,7 +63,9 @@ from contract.memory import MemoryProvider
 from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
+from contract.records import RecordSink, RunRecord
 from contract.sandbox import SandboxBackend
+from contract.spend import SpendLimit
 from features.guardrails import GuardrailsExtension
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
 from features.sandbox import (
@@ -186,6 +188,8 @@ class Harness:
         inspection: RunContext | None = None,
         sandbox: SandboxBackend | None = None,
         memory: MemoryProvider | None = None,
+        spend: Sequence[SpendLimit] = (),
+        record_sinks: Sequence[RecordSink] = (),
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
@@ -198,10 +202,18 @@ class Harness:
         explain() and the name checks; it is not kept (ADR 0080). `sandbox` runs
         agents' sandboxes: None is DockerSandbox(), or E2BSandbox() for an agent
         whose file says `backend: e2b` (F7). `memory` is the memory provider:
-        None is the built-in one on the Harness's database (F3).
+        None is the built-in one on the Harness's database (F3). `spend`: limits
+        per user and tenant, per UTC day and month, counted on this database's
+        spend store and enforced before every model call (F8, #223). `record_sinks`
+        get each finished run's record, redacted when an agent has `guardrails:
+        {redact: true}`; a failing sink is logged and changes nothing (E1, #225).
         """
         if memory is not None:
             raise NotImplementedError("#164: Harness(memory) (F3)")
+        if spend:
+            raise NotImplementedError("#223: Harness(spend) (F8)")
+        if record_sinks:
+            raise NotImplementedError("#225: Harness(record_sinks) (E1)")
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.credentials = runtime, credentials
@@ -348,7 +360,7 @@ class Harness:
         if pinner is None:
             pinner = Pinner(library, self._pins, mcp=self._mcp)
         # PlainHost saves nothing, so only the LangGraph host takes the pool.
-        shared = (
+        shared: dict[str, Any] = (
             {"pool": self.pool}
             if runtime == "langgraph" and self.pool is not None
             else {}
@@ -523,6 +535,12 @@ class Harness:
         return ReplayReport(
             result=status.result, first_divergence=None, live_calls=counted()
         )
+
+    def record(self, run_id: str) -> RunRecord:
+        """The run's record (E1, #225, ADR 0116), built from what it saved (the
+        recordings, the ledger and the version stamps); redacted when the Harness
+        has a redactor (`guardrails: {redact: true}`)."""
+        raise NotImplementedError("#225: Harness.record (E1)")
 
     @staticmethod
     def approve(
@@ -961,6 +979,8 @@ _BLOCKS = {
     "compaction": "#162",
     "memory": "#164",
     "timeout_s": "#177",
+    "data": "#219",
+    "citations": "#224",
 }
 
 

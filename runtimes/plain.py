@@ -42,6 +42,7 @@ from kernel.ports import (
     ModelPort,
     ModelResult,
     RunStatus,
+    SpendGuard,
     ToolPort,
 )
 from kernel.steps import report_settled
@@ -63,7 +64,10 @@ class PlainHost(HostBase, Host):
         observers: Sequence[Observer] = (),
         database: Path | str | None = None,  # unused: nothing is saved
         credentials: CredentialResolver | None = None,
+        spend: SpendGuard | None = None,
     ):
+        if spend is not None:
+            raise NotImplementedError("#223: PlainHost(spend) (F8)")
         self.human = human
         # Each thread's carried state, in this process only (ADR 0095).
         self.carried: dict[str, Carried] = {}

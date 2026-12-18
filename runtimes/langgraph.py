@@ -126,6 +126,7 @@ from kernel.ports import (
     ModelResult,
     Paused,
     RunStatus,
+    SpendGuard,
     ToolPort,
 )
 from kernel.steps import report_settled
@@ -161,10 +162,13 @@ class LangGraphHost(HostBase, Host):
         database: Path | str | None = None,
         credentials: CredentialResolver | None = None,
         pool: Pool | None = None,
+        spend: SpendGuard | None = None,
     ):
         """`pool`: the server's shared Postgres pool (#110, ADR 0085), for every
         store, the thread lock and the checkpointer; None opens connections
-        from the URL."""
+        from the URL. `spend`: spend limits across runs (F8, #223)."""
+        if spend is not None:
+            raise NotImplementedError("#223: LangGraphHost(spend) (F8)")
         if database is None:
             raise ValueError("LangGraphHost needs a database: a SQLite file or a URL")
         self.backend = backend = Backend(database, pool=pool)
