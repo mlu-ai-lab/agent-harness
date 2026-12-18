@@ -2,7 +2,8 @@
 
 Every request goes through `PydanticAIModel` to a Pydantic AI `FunctionModel`, so
 the test sees exactly what reaches the provider: `info.model_settings`, the
-tools and the messages. A FunctionModel whose `system` is "anthropic" stands for
+tools and the messages. The incoming setting is captured before Pydantic AI
+consumes it, and the resolved setting after preparation. A FunctionModel whose `system` is "anthropic" stands for
 a provider that supports prompt caching, one whose `system` is "ollama" for one
 that doesn't (ADR 0117). Usage sequences are scripted on its responses.
 
@@ -21,6 +22,7 @@ from pydantic_ai.messages import (
     ToolCallPart,
 )
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.profiles import ModelProfile
 
 from agents.harness import Harness
 from agents.tools import tool
@@ -59,6 +61,7 @@ class Provider:
 
     def __init__(self, usages=None):
         self.seen: list[dict] = []
+        self.incoming: list[dict] = []
         self.usages = list(usages or [])
 
     def __call__(self, messages, info):
@@ -71,7 +74,7 @@ class Provider:
         ]
         self.seen.append(
             {
-                "settings": dict(info.model_settings or {}),
+                "cache": info.model_request_parameters.cache,
                 "tools": json.dumps(
                     [
                         [t.name, t.description, t.parameters_json_schema]
@@ -102,8 +105,19 @@ class Provider:
         )
 
 
+class _ProviderModel(FunctionModel):
+    async def request(self, messages, model_settings, model_request_parameters):
+        if isinstance(self.function, Provider):
+            self.function.incoming.append(dict(model_settings or {}))
+        return await super().request(messages, model_settings, model_request_parameters)
+
+
 def provider_model(fn, system="anthropic"):
-    model = FunctionModel(fn, model_name="claude-sonnet-4-5")
+    model = _ProviderModel(
+        fn,
+        model_name="claude-sonnet-4-5",
+        profile=ModelProfile(supports_cache=system == "anthropic"),
+    )
     model._system = system  # the provider name Pydantic AI reports (ADR 0117)
     return model
 
@@ -148,17 +162,20 @@ async def finish(h, status):
 async def test_U76_requests_carry_the_cache_setting_where_the_provider_caches():
     caching = Provider()
     await PydanticAIModel(provider_model(caching)).complete(request())
-    assert caching.seen[0]["settings"].get("cache") not in (None, False)
+    assert caching.incoming[0].get("cache") not in (None, False)
+    assert caching.seen[0]["cache"] not in (None, False)
     plain = Provider()
     await PydanticAIModel(provider_model(plain, system="ollama")).complete(request())
-    assert "cache" not in plain.seen[0]["settings"]
+    assert "cache" not in plain.incoming[0]
+    assert plain.seen[0]["cache"] is None
 
 
 @stub_xfail(OWNER)
 async def test_U76_cache_false_sends_no_cache_setting():
     off = Provider()
     await PydanticAIModel(provider_model(off), cache=False).complete(request())
-    assert "cache" not in off.seen[0]["settings"]
+    assert "cache" not in off.incoming[0]
+    assert off.seen[0]["cache"] is None
 
 
 @assertion_xfail
@@ -176,7 +193,10 @@ async def test_U76_the_cacheable_prefix_is_byte_identical_across_turns_and_a_res
     assert len(script.seen) == 3
     assert len({s["tools"] for s in script.seen}) == 1  # tools, in one order
     assert len({s["system"] for s in script.seen}) == 1  # system prompt and catalogue
-    assert all(s["settings"].get("cache") not in (None, False) for s in script.seen)
+    assert all(
+        settings.get("cache") not in (None, False) for settings in script.incoming
+    )
+    assert all(s["cache"] not in (None, False) for s in script.seen)
 
 
 @stub_xfail(OWNER)  # compaction is #162's: its stub raises until both land
