@@ -18,7 +18,7 @@ from contract.messages import Msg
 from kernel.effects import ModelFailure
 from kernel.ports import Finished, Paused
 from tests.blocks import requests_at, seen
-from tests.support import ScriptedModel, final, response, stub_xfail, text
+from tests.support import ScriptedModel, final, response, text
 
 GOLDEN = Path(__file__).with_name("golden") / "u51_views.json"
 TRIMS = ["clear_tool_results", "deduplicate_file_reads", "clamp_oversized_messages"]
@@ -157,9 +157,9 @@ def publish(text: str) -> str:
     return "published"
 
 
-@stub_xfail("#162")
 async def test_U52_a_resume_after_the_summary_reuses_it(tmp_path, long_runs):
     run = long_runs.coding
+    run.agent_file = run.agent_file.replace("run_tests]", "run_tests, publish]")
     script = {(f"llm:{k}",): turn for k, turn in enumerate(run.turns[:6])}
     script |= {
         ("llm:6",): response(calls=[("call_6", "publish", {"text": "fix"})]),
