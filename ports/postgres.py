@@ -13,7 +13,6 @@ fence in force (C6, `fenced_transaction`).
 """
 
 import json
-import re
 import time
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from contextlib import (
@@ -23,7 +22,7 @@ from contextlib import (
     contextmanager,
 )
 from threading import Lock
-from typing import LiteralString, cast
+from typing import LiteralString
 
 import psycopg
 from psycopg import sql
@@ -1574,60 +1573,58 @@ class AsyncPool:
     """An asyncpg-style pool over psycopg, for Harness's `PostgresMemoryStore`
     (F3, ADR 0108), which takes one: `acquire()` yields a connection with
     `transaction`, `execute`, `fetchval`, `fetchrow` and `fetch` taking `$n`
-    parameters. Each acquire opens one autocommit connection from the URL and
-    closes it after, as a store with no shared pool does (ADR 0009)."""
+    parameters, which psycopg's raw cursors read as they are. Each acquire opens
+    one autocommit connection from the URL and closes it after, as a store with
+    no shared pool does (ADR 0009)."""
 
     def __init__(self, url: str):
         self.url = url
 
     @asynccontextmanager
-    async def acquire(self) -> AsyncGenerator[_DollarConnection]:
+    async def acquire(self) -> AsyncGenerator[_RawConnection]:
         async with await psycopg.AsyncConnection.connect(
             self.url, autocommit=True
         ) as db:
-            yield _DollarConnection(db)
+            yield _RawConnection(db)
+
+    async def memories(self, prefix: str, *, limit: int) -> list[tuple[str, str]]:
+        """The memory files below `prefix`, path and content, in one query: one
+        consistent read of a scope, however many it holds (F3)."""
+        async with self.acquire() as db:
+            rows = await db.fetch(
+                'SELECT path, content FROM agent_memory WHERE path COLLATE "C" >= $1'
+                ' AND path COLLATE "C" < $2 ORDER BY path COLLATE "C" LIMIT $3',
+                prefix,
+                prefix + "\x7f",
+                limit,
+            )
+        return [(str(path), str(content)) for path, content in rows]
 
 
-class _DollarConnection:
+class _RawConnection:
     def __init__(self, db: psycopg.AsyncConnection):
         self.db = db
 
     def transaction(self) -> AbstractAsyncContextManager[object]:
         return self.db.transaction()
 
-    async def execute(self, query: str, *args: object) -> None:
-        await self.db.execute(*_query(query, args))
+    async def execute(self, query: LiteralString, *args: object) -> None:
+        await self.fetch(query, *args, rows=False)
 
-    async def fetchrow(self, query: str, *args: object) -> tuple | None:
-        cursor = await self.db.execute(*_query(query, args))
-        return await cursor.fetchone()
+    async def fetchrow(self, query: LiteralString, *args: object) -> tuple | None:
+        found = await self.fetch(query, *args)
+        return found[0] if found else None
 
-    async def fetchval(self, query: str, *args: object) -> object:
+    async def fetchval(self, query: LiteralString, *args: object) -> object:
         row = await self.fetchrow(query, *args)
         return None if row is None else row[0]
 
-    async def fetch(self, query: str, *args: object) -> list[tuple]:
-        cursor = await self.db.execute(*_query(query, args))
-        return await cursor.fetchall()
-
-
-def dollars(query: str, args: Sequence[object]) -> tuple[str, list[object]]:
-    """asyncpg's `$n` placeholders as psycopg's `%s`, each with its argument, in
-    the order they appear (one used twice is passed twice); a literal `%` is
-    doubled, as psycopg reads it."""
-    ordered: list[object] = []
-
-    def swap(match: re.Match[str]) -> str:
-        ordered.append(args[int(match[1]) - 1])
-        return "%s"
-
-    return re.sub(r"\$(\d+)", swap, query.replace("%", "%%")), ordered
-
-
-def _query(query: str, args: Sequence[object]) -> tuple[LiteralString, list[object]]:
-    text, ordered = dollars(query, args)
-    # The library's own statements, with its identifiers; values stay parameters.
-    return cast(LiteralString, text), ordered
+    async def fetch(
+        self, query: LiteralString, *args: object, rows: bool = True
+    ) -> list[tuple]:
+        async with psycopg.AsyncRawCursor(self.db) as cursor:
+            await cursor.execute(query, args)
+            return await cursor.fetchall() if rows and cursor.description else []
 
 
 class PostgresRetentionStore(_Store, RetentionStore, RunContents):

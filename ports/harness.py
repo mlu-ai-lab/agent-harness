@@ -20,6 +20,7 @@ import shutil
 import time
 from collections import OrderedDict
 from collections.abc import (
+    Awaitable,
     Callable,
     Collection,
     Coroutine,
@@ -30,6 +31,7 @@ from collections.abc import (
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any, Literal
@@ -812,8 +814,12 @@ class HarnessMemory(MemoryProvider):
             from ports.postgres import AsyncPool, migrated
 
             migrated(database)
+            pool = AsyncPool(database)
             self.store: SqliteMemoryStore | PostgresMemoryStore = PostgresMemoryStore(
-                AsyncPool(database)
+                pool
+            )
+            self._files: Callable[[str], Awaitable[list[tuple[str, str]]]] = partial(
+                pool.memories, limit=PIN_LIMIT
             )
             return
         path = Path(database)
@@ -821,17 +827,20 @@ class HarnessMemory(MemoryProvider):
             migrate(db, sqlite_migrations())
         self.store = SqliteMemoryStore(database=path)
 
+        async def files(prefix: str) -> list[tuple[str, str]]:
+            return await asyncio.to_thread(_sqlite_files, path, prefix)
+
+        self._files = files
+
     async def recall(
         self, scope: str, query: str, *, limit: int = 5
     ) -> list[MemoryHit]:
         """The scope's memories ranked by `ranked`, the ranking a pinned recall
-        uses on the pin; an empty query lists them (at most PIN_LIMIT read)."""
+        uses on the pin; an empty query lists them. The scope is read in one
+        query (at most PIN_LIMIT), so a snapshot is one consistent read."""
         folder = _folder(scope)
-        memories = {}
-        for path in await self.store.list_child_paths(folder, limit=PIN_LIMIT):
-            found = await self.store.read(path, max_chars=MAX_TEXT)
-            if found is not None:
-                memories[path.removeprefix(folder)] = found.content
+        files = await self._files(folder)
+        memories = {path.removeprefix(folder): text for path, text in files}
         return ranked(memories, query, limit=limit)
 
     async def remember(self, scope: str, text: str, *, idempotency_key: str) -> str:
@@ -865,6 +874,17 @@ class HarnessMemory(MemoryProvider):
             except MemoryConflictError:
                 continue
         raise MemoryConflictError(f"memory {key!r} kept changing while forgotten")
+
+
+def _sqlite_files(database: Path, prefix: str) -> list[tuple[str, str]]:
+    """The memory files below `prefix`, in one query on the library's table,
+    which the stores' migrations made (ADR 0102)."""
+    with closing(connect(database)) as db:
+        return db.execute(
+            "SELECT path, content FROM memory_files WHERE path >= ? AND path < ?"
+            " ORDER BY path LIMIT ?",
+            (prefix, prefix + "\x7f", PIN_LIMIT),
+        ).fetchall()
 
 
 def _folder(scope: str) -> str:

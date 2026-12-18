@@ -9,7 +9,6 @@ import contract.sqlite as sqlite_stores
 import ports.postgres as postgres_stores
 from contract.memory import MAX_TEXT, ranked
 from ports.harness import HarnessMemory
-from ports.postgres import dollars
 from tests.support import backends
 
 ALICE = "tenant:acme/user:alice"
@@ -98,12 +97,12 @@ def test_its_tables_come_from_the_migrations(tmp_path):
     assert any("SEQUENCE IF NOT EXISTS agent_memory_versions" in s for s in pg)
 
 
-def test_dollars_turns_asyncpg_parameters_into_psycopgs():
-    query, args = dollars(
-        "SELECT $2 WHERE a >= $1 AND strpos(substr(p, length($1) + 1), '%') = 0",
-        ("x", 7),
-    )
-    assert query == (
-        "SELECT %s WHERE a >= %s AND strpos(substr(p, length(%s) + 1), '%%') = 0"
-    )
-    assert args == [7, "x", "x"]
+@BOTH
+async def test_text_with_placeholders_and_percent_signs_round_trips(memory):
+    """The library's statements reach psycopg with asyncpg's `$n` parameters;
+    text that looks like SQL placeholders is only ever a value."""
+    text = "Alice wants 50% off with the $1 coupon, %s or $2"
+    key = await memory.remember(ALICE, text, idempotency_key="k1")
+    assert [(h.key, h.text) for h in await memory.recall(ALICE, "coupon")] == [
+        (key, text)
+    ]
