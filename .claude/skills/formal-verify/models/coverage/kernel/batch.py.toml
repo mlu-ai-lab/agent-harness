@@ -1,0 +1,63 @@
+# sha256 of each part of kernel/batch.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"BrainError" = "98e8d099bd472f7db12c1a06c8b3f7d0bac45dbb9756c0270b936ccf7a6f1a3a"
+
+"BrainError.<pass>" = "5445e17aded309745ffda329fcd65862d5296c4ed7b0feceb330475f6e274c61"
+
+"DoneInBatch" = "d19150200d210b7706a824c6354404cebcea4dc36aa918c1308f98a64f601724"
+
+"DoneInBatch.<pass>" = "5445e17aded309745ffda329fcd65862d5296c4ed7b0feceb330475f6e274c61"
+
+"DuplicateEffectId" = "e6ec613c8b783f3c5de7f160ac27141f037ecc34044cb7329b2e2db80e1cb96b"
+
+"DuplicateEffectId.<pass>" = "5445e17aded309745ffda329fcd65862d5296c4ed7b0feceb330475f6e274c61"
+
+"EffectIdMismatch" = "5b854690d364638f8f349b4c98a706e790829ac4bac0b011bd48596dbe4f399c"
+
+"EffectIdMismatch.<doc>" = "9c895f0a4a0b3e5c26a4f9c3cc70b82d6213d4c560ff8b239699aa4e0ed1bf36"
+
+"StateNotSerialisable" = "ef252212718c1c56b3ef8fe03906e3815e9b6620a8fcdebd16918c4d504014f9"
+
+"StateNotSerialisable.<pass>" = "5445e17aded309745ffda329fcd65862d5296c4ed7b0feceb330475f6e274c61"
+
+"UnknownEffect" = "81c8eae2e145c55e1e57b451d8c8e6dfb46260d96be202adcc383b45f40445dc"
+
+"UnknownEffect.<pass>" = "5445e17aded309745ffda329fcd65862d5296c4ed7b0feceb330475f6e274c61"
+
+"_checked" = "e60abdc094427a9672a39ccd39077d1a6449071f9f5f4af3ba7c2b85ff1d1040"
+
+"check_batch" = "ff796913109e0d860d18db01b91cdc4a0d6f985d0a1a1d1908fefc52952811fb"
+
+"from collections.abc" = "95bd0bb477337fe4174645e7915f3689fafd57bddef00d5d5b77c67bee0ff3a1"
+
+"from kernel.charges" = "f084d3d54d205c32c937a7007025bcabb46b1b268fb0817db7814eb4c87cba5d"
+
+"from kernel.control" = "910815caaa43a3e9ca0e2952d5692bc95ca3e445160d9b67ff7dcaec2bb892d0"
+
+"from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
+
+"from kernel.effects import AskHuman" = "7e6eb9204854df9875d88d38a2f1f4f2bb09c0bf3499dc780d5d22537f92ae03"
+
+"from kernel.effects import CallLLM" = "48055acf5a9c2f2a70946fa6523b3c48687168f162ec1beeec2b470b81979a8e"
+
+"from kernel.effects import CallTool" = "dd5795fe35506bce75f290548f1219201642e198a05a5605531fd74a3693fb17"
+
+"from kernel.effects import Done" = "79a7711a997ece465f8d96f0944a076ff5fe47eccbb10110cdede91bf31aa028"
+
+"from kernel.effects import Effect" = "5ed397301a6e26c4797cae5a5d40946911b14df14d33bb4db14aa93b840731ef"
+
+"from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
+
+"from kernel.effects import RunAgent" = "ab4508e74736188bfc22a528d4a29ad905b4561d5eaf009405c17818e5b81576"
+
+"from kernel.ports" = "38e8ebe571bbd93fc3b1ae2b66479f19b8dfaa960c2b93a37cd0da55727bff46"
+
+"import asyncio" = "034c9cdd42f8d88c04425373a7336209f6b2a2dcebec32b4d40593f90be2bb28"
+
+"import json" = "261a9112a2918e2aba03e19a2f221a027ab4b6f9e946a6c39814f54e18e07dfc"
+
+"run_batch" = "3ed34e6310637e687f09cafb1bf56eb6e58ab005b8dcb9a7ee9a8ceac44211c3"

@@ -70,6 +70,8 @@
 
 "PostgresCallMarks.SCHEMA" = "905a002c135d950ecf84f6f4ac0a5bb3d78efde008e82865e8bd69aa9c67c170"
 
+"PostgresCallMarks.count" = "ec0eefd8bf026c597bc7a2885d11464de52db6fe94f356712b629488927426ed"
+
 "PostgresCallMarks.mark" = "35249f32c6f7fe2ad1d2a99945aa994c517f67862d613ce12b1f733cb7396336"
 
 "PostgresCallMarks.spend_calls" = "6c47ea1ca3c5686091f7e6a76c5568d5641f34f93104fcf5f58c0cac9497073f"
@@ -82,17 +84,13 @@
 
 "PostgresForkLog.source" = "76d82e843de6c67bb93c48bb1cc0afebfab716e5d7fd6e308b7d178cbba11e52"
 
-"PostgresInboxStore" = "d5407faf5a01ebfff059befd92cdc45c660a3a4ecc5b19b3ccab68f4f296e57d"
+"PostgresInboxStore" = "85cd5436c22915aa2f4d37f3590adc9492a9dcb301d09503b1fa2bdaa01bc5c5"
 
-"PostgresInboxStore.<doc>" = "ccaf034dec55a30669ddda7abf79b2ba6bf6848302f7d62b96112c8c76a380ba"
+"PostgresInboxStore.<doc>" = "92c517ab72958031c78c7169b41af88d336b81cd275eef8931bf2de05ae2f3c9"
 
-"PostgresInboxStore.cancel" = "1203208e7afbbd5f36dbddd671bc56dc45a43293638a32b47a75dcd333b807a0"
+"PostgresInboxStore._inbox_db" = "d1119cfc0c8a4b58955d2822fcee5e114d3c8a3f6be28adc8a8f7388dcc42882"
 
-"PostgresInboxStore.cancelled" = "a73ca1e7f82d620e60611db63f2e3db051067962578c5d327d0eb95235b34ff5"
-
-"PostgresInboxStore.put" = "fac2daf5abd04eac870ab3bcb88055c5039452a97b0efc4d843b92e1d985208c"
-
-"PostgresInboxStore.take" = "ea2c5eb74a88bba8bc390dfd78cdb36097f75ac436be2eefcf687bb64d548d19"
+"PostgresInboxStore.lock_row" = "5ad2058bb500e9507eb0aa65f7949a8e91fd40f1aed64fa8a022f00b6d4ef689"
 
 "PostgresLeaseStore" = "de144719fb9a319d12be8bc23e6250d11c3e8116c553511dc2e6fbeb009a69c9"
 
@@ -174,6 +172,8 @@
 
 "PostgresRecordingStore.begin" = "36efa6b9258794d30e8fda37e979948f3df3f40b56861dd45f847eab4f941832"
 
+"PostgresRecordingStore.boundaries" = "b8afd1f7fe315173bfc7c4885c4b248fdbc1603912fd26266fd9c43798e1622f"
+
 "PostgresRecordingStore.decide" = "dc8fc96b9bbb773cb726657b8842627616e7c977e836c330e15155c94b4665d8"
 
 "PostgresRecordingStore.decisions" = "b0114844d253038b0d7779500826996287af7ac8240dfe9ecf5044d4e54e0f01"
@@ -181,6 +181,8 @@
 "PostgresRecordingStore.effects" = "9866659b81a4853b61fd0fda70ec4ca27cfc4e313319803e263c64f073af744c"
 
 "PostgresRecordingStore.finish" = "7cd808d81f1d7229d2b5ab0275bc84e75e9378fb9a51f133f814fd39e72086c3"
+
+"PostgresRecordingStore.keep_boundary" = "0bb95aaabfff97e03584322d4777d49aa5c61959f0b27de9bc2a481e06c8944d"
 
 "PostgresRecordingStore.put" = "6042e7867fa7cf7f1cb0314ce8e21b8ce781479ce18ca4b6bee13f9630f36138"
 
@@ -344,7 +346,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "f1966bf120bda1dea2605d55fac1bad00b86fcbb98f95dcd0284b84043f89cb0"
+"_LATER" = "a9986fe9747218ff9cf83df5331a37c4c6cc51d7e37fe3f0d0db5ac91454a6ba"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -440,7 +442,23 @@
 
 "from contract.forks" = "916cb330f9b7a2d51ed6ff80e1e0153d0201e739706d86e03c70efd97caaed2b"
 
-"from contract.inbox" = "14ee70b871d369ce12e74d5cd61dd8f355e746c34dc4c5565ec58a391cb3564f"
+"from contract.inbox" = "197f5d0bff22830824b9cf222fef52e0772ffa1c7a7f2e23ccc4153089d43dd5"
+
+"from contract.inbox import ENTRIES" = "5e4dac383c9b3016fd7fcb700aca106dae1d606bcaba1eeb9fa2ca194d8e8b0d"
+
+"from contract.inbox import InboxTransactions" = "cd1dec541c5ab883e1f8a705a874ef0e7fac50048b1ad9598da013c462e843cb"
+
+"from contract.inbox import Query" = "db7baf16ab49ccce6adb5e7d20185afa12f6e97e0ae54cb04f35943a96f83fec"
+
+"from contract.inbox import READS" = "35ea30585cd50be3f4295107406d4259f108e293250c69ed4e7bec82824c64a3"
+
+"from contract.inbox import RUNS" = "91e31a6380279fc99cbd5698921d158a5b37f4bd2b4b1713e140914215c8c923"
+
+"from contract.inbox import UNREAD" = "0e4d8c6e972dc3810ca02bcace1c39fca4ac990eed1e39b54ebb7abb988bafe8"
+
+"from contract.inbox import read_boundaries" = "c3f1291e87b94b09416fab9afdb0bb29430ce9a774c0e802a4a0364571e1a449"
+
+"from contract.inbox import record_boundary" = "00be49424560daa93b7801a12ba3122e9c411b241b90418d545d062f88f5b3b8"
 
 "from contract.leases" = "fa8ee04e07400ddd75f029a782b6b9572066543aa378a4b9981053840a54a50a"
 
@@ -572,6 +590,8 @@
 
 "from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
 
+"from kernel.control" = "7d44a4fa8c20c83117c1c914405aad1b3a3e9ed113337744a6280d08ba9270e5"
+
 "from kernel.effects" = "67687d6dd6359c98b628d62528e193ef325bf8c4615df369216e112d92df5a69"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
@@ -592,7 +612,7 @@
 
 "from threading" = "86c8d3228db1ea63c2ac1896b431bfc8183665097c4b5b73c4cfb09b02d02410"
 
-"from typing" = "e9c2f27b71fc2d2b50b5f46f60e124d3cc1e0fd169ecb6a1b087e33267e48a41"
+"from typing" = "20beed94eaa24745dc9e890fddf9677204ee37dff285d455132fac43fab9dac1"
 
 "import json" = "37011632dce2c0705df6e46eaab2529ac5644d584ed1ee7ae3223af0f8218b99"
 

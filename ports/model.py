@@ -192,7 +192,9 @@ class PydanticAIModel(ModelPort, CallCeiling):
     async def complete(self, request: ModelRequest) -> ModelResult:
         model = self._pick(request.settings.get("model"))
         messages = to_pydantic_ai([Msg.model_validate(m) for m in request.messages])
-        settings = {k: v for k, v in request.settings.items() if k != "model"}
+        settings = {
+            k: v for k, v in request.settings.items() if k not in {"model", "timeout_s"}
+        }
         tools = [
             ToolDefinition(
                 name=spec.name,

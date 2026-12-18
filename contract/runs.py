@@ -174,6 +174,7 @@ class RunRequest(BaseModel):
     code_version: str
     max_cost_usd: float | None = None
     context: RunContext = RunContext()
+    timeout_s: float | None = None
 
 
 class RunRequests(Protocol):

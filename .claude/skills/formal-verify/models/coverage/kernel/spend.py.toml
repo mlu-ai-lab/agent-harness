@@ -24,19 +24,19 @@
 
 "SpendStep" = "7672b4bc6a33dbf64ada9885770909d5cffd218696057eb8161c913e45aca2cd"
 
-"SpendStep.__init__" = "8258cf698300a570cece3ce7a9cdc9302158ab6ae38081d1dd714ab0d5b40355"
+"SpendStep.__init__" = "e4c21fafdf52dd67a799e8b93a9057ece2127f650496ea3957392a2e41edad5c"
 
 "SpendStep._allow" = "6c0c3d76078ff16e06694224c78c36e95bde3678923d689fcaa0fc79279ee6a5"
 
-"SpendStep._call" = "399962297a1ef9014117524698b91430dc17d2fc9c89d636d507c7e3ab9b307d"
+"SpendStep._call" = "7583bbe3a18e816c000e13b311a808ff04a2476d30ed943475a65928f12cf2fd"
 
 "SpendStep._charge" = "658cf21616f99f6f8603e568aec8234e8eb646ea6a827e3e43d8e95eee39f548"
 
 "SpendStep._question" = "a25e8ff08fb0ab6b1c861c88b13a04f2243165f87185150dd677091d86641602"
 
-"SpendStep._round" = "e568447fdf812834311eff848b4db5860d1584f7558397ed20286cbb9b90a617"
+"SpendStep._round" = "5860c03379b174fc353d91f3d1e6160cf08d9052c5defbfec0eb10f184ff2e55"
 
-"SpendStep.run" = "e4f5726115125546ae790b91dddf7da817bf37a24a0cfbd56d4b773d22da592a"
+"SpendStep.run" = "7ec49ed4535284f7c5cfb2c8655ddef6b82c22869899b9fb7f8c91693eda4af1"
 
 "WindowCheck" = "e620314067211882dc2c2e787ed823f366c060057092246b9ff87f4197b920f6"
 
@@ -58,6 +58,8 @@
 
 "_Round.message" = "ae138b7ee1f8416f105b82c43d673459e90283d14c2451aff366268ce10d0134"
 
+"_lost_usage" = "dfb5ec98b598d5b7347c894dc82ddc63be62034376ea1f702c2c357813db3b97"
+
 "from collections.abc" = "2ce2521ca41e28da23bbb9ce388d2354c416e6ffe174718f66e2581dd28e6677"
 
 "from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
@@ -76,6 +78,8 @@
 
 "from kernel.charges import SPEND_STOP" = "e02fe874d21556d252405e6c914e88fa68821b73402bb615458e9598409f0f06"
 
+"from kernel.charges import failure_data" = "7ea90769e6464c3ff0b794aef1c8d0cd418b3b9a5316f2bc86985b8c4a7056a5"
+
 "from kernel.charges import lost_charge" = "189bc4f4f3668329c4db299805de23f1e99a31ea30280c3116ca08ae7cc33344"
 
 "from kernel.charges import model_failure" = "28a7f79e486cd5b22762fcb4c48c4d4cf39b6bb5d9d1a667d60096508ba30c24"
@@ -83,6 +87,8 @@
 "from kernel.charges import model_result" = "9b81d137587c2f3869c236df893f540b2e8cbfb81dbe0adb403889753a1b60c6"
 
 "from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+
+"from kernel.control" = "86aaf1a994283341f67711355623cdff635bcf963931415f9ebd8eb047a49081"
 
 "from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
 

@@ -14,6 +14,9 @@ from kernel.brain import Brain, Pins, servers
 from kernel.charges import COST_SPENT as COST_SPENT
 from kernel.charges import SPEND_STOP, ChargedFailure, MeteredCall, step_cost
 from kernel.context import RunContext
+from kernel.control import CANCELLED as CANCELLED
+from kernel.control import TIMEOUT as TIMEOUT
+from kernel.control import Boundary, timeout
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -57,9 +60,6 @@ from kernel.subagents import (
 )
 
 STRIKES = 3  # the third invalid_args per tool per agent run is permanent (K5)
-# A cancelled or timed-out run ends stopped with one of these errors (K10, #177).
-CANCELLED = "cancelled"
-TIMEOUT = "timeout"
 
 
 class FailClosed(Exception):
@@ -77,6 +77,7 @@ class Agent:
     extensions: Sequence[Extension]
     max_cost_usd: Decimal | None = None  # this agent's own cost cap (K11)
     pins: Pins = field(default_factory=Pins)  # this run's pin (C3); MCP tools join
+    timeout_s: float | None = None
 
     @property
     def tools(self) -> list[ToolSpec]:
@@ -192,8 +193,7 @@ def make_agent(
     timeout_s: float | None = None,  # K10; markdown key `timeout_s`
 ) -> Agent:
     cap = cost_cap(max_cost_usd)
-    if timeout_s is not None:
-        raise NotImplementedError("#177: make_agent(timeout_s) (K10)")
+    limit = timeout(timeout_s)
     capabilities = {
         capability for extension in extensions for capability in extension.provides
     }
@@ -209,6 +209,7 @@ def make_agent(
         max_steps=max_steps,
         extensions=tuple(extensions),
         max_cost_usd=cap,
+        timeout_s=limit,
     )
 
 
@@ -510,7 +511,11 @@ class _Gate(Runtime):
                 if isinstance(effect, AskHuman):  # a question: its type is Question
                     assert isinstance(request, Question)
                     choice = _choice(answer, request)
-                    if choice is None:
+                    if answer.error_kind == "permanent":
+                        results[effect_id] = answer.model_copy(
+                            update={"effect_id": effect_id}
+                        )
+                    elif choice is None:
                         asked = self._question(effect, number + 1)
                         stale[effect_id] = (effect, number + 1, asked)
                     else:
@@ -537,9 +542,33 @@ class _Gate(Runtime):
                 asks = [_ask(*question) for question in held.values()]
                 answers |= {r.effect_id: r for r in await run_batch(asks, self)}
         if approved:
-            answers |= {r.effect_id: r for r in await run_batch(approved, self)}
+            control = getattr(self.rt, "boundary", None)
+            key = ("approved", *(e.effect_id for e in approved))
+            boundary = Boundary() if control is None else control(key)
+            if boundary.stop is None:
+                settled = await run_batch(approved, self)
+            else:
+                settled = self.skip(approved, boundary.stop)
+            answers |= {r.effect_id: r for r in settled}
         merged = answers | results
         return [merged[effect_id] for effect_id in effect_ids]
+
+    def skip(self, effects: Sequence[Effect], reason: str) -> list[EffectResult]:
+        """Close the calls a model proposed at the boundary where the run stops."""
+        settled = []
+        for effect in effects:
+            if isinstance(effect, Done):
+                continue
+            result = EffectResult(
+                effect_id=effect.effect_id, error_kind="permanent", error=reason
+            )
+            if isinstance(effect, (CallTool, RunAgent)):
+                self.events.announce_effect(
+                    self.scope, self._path(effect.effect_id), effect
+                )
+                self._settled(effect, result)
+            settled.append(result)
+        return settled
 
     def _question(self, effect: AskHuman, number: int) -> Question:
         """A brain's question, stamped by the kernel (F9): its run scope is the
@@ -726,8 +755,49 @@ async def run_agent(
             usage=spent,
         )
 
-    while steps < agent.max_steps and used < budget:
-        effects = brain.decide(state)
+    control = getattr(rt, "boundary", None)
+    fold_input = getattr(brain, "fold_input", None)
+    while True:
+        exhausted = steps >= agent.max_steps or used >= budget
+        effects = [] if exhausted and fold_input is None else brain.decide(state)
+        done_now = len(effects) == 1 and isinstance(effects[0], Done)
+        kinds: frozenset[str] = frozenset()
+        if not scope.path and fold_input is not None and not exhausted:
+            if done_now:
+                kinds = frozenset({"steer", "follow_up"})
+            elif any(isinstance(effect, CallLLM) for effect in effects):
+                kinds = frozenset({"steer"})
+        boundary = (
+            Boundary()
+            if control is None
+            else control(
+                (f"inbox:{steps}",),
+                kinds,
+                finish=not scope.path and (done_now or exhausted),
+            )
+        )
+        if boundary.stop is not None or exhausted:
+            # A model may have announced a batch which will never start.
+            outstanding = [
+                effect
+                for effect in effects
+                if isinstance(effect, (CallTool, RunAgent, AskHuman))
+            ]
+            if outstanding:
+                skipped = gate.skip(outstanding, boundary.stop or "step budget spent")
+                if boundary.stop is not None and len(outstanding) == len(effects):
+                    state = load_state(brain, brain.fold(state, effects, skipped))
+            if boundary.stop is not None:
+                return ended("stopped", boundary.stop)
+            break
+        if boundary.messages:
+            assert fold_input is not None
+            state = load_state(brain, fold_input(state, boundary.messages))
+            effects = brain.decide(state)
+            if done_now and len(effects) == 1 and isinstance(effects[0], Done):
+                raise BrainError(
+                    "fold_input must continue an agent that was about to finish"
+                )
         if len(effects) == 1 and isinstance(effects[0], Done):
             done = effects[0]
             try:
@@ -779,6 +849,9 @@ async def run_agent(
         steps += 1
         used += 1 + gate.charged
         spent += gate.spent()
+        for effect, result in zip(effects, results, strict=True):
+            if isinstance(effect, CallLLM) and result.error in (CANCELLED, TIMEOUT):
+                return ended("stopped", result.error)
         if any(
             isinstance(effect, RunAgent)
             and isinstance(result.value, dict)

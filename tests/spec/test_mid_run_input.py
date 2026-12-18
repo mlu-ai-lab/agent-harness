@@ -34,7 +34,6 @@ from tests.support import (
     final,
     response,
     run_scope,
-    stub_xfail,
     text,
 )
 
@@ -183,7 +182,6 @@ async def cleanup(task) -> None:
 # ---- U60: steer and follow-up ------------------------------------------------
 
 
-@stub_xfail("#177")
 async def test_U60_a_steer_joins_after_the_batch_in_flight(tmp_path):
     a, b = gate("a"), gate("b")
     model = ScriptedModel(
@@ -213,7 +211,6 @@ async def test_U60_a_steer_joins_after_the_batch_in_flight(tmp_path):
     assert seen(next_call).count(STEER) == 1
 
 
-@stub_xfail("#177")
 async def test_U60_a_follow_up_waits_until_the_root_would_end(tmp_path):
     a = gate("a")
     model = ScriptedModel(
@@ -238,7 +235,6 @@ async def test_U60_a_follow_up_waits_until_the_root_would_end(tmp_path):
     assert seen(follow).count(FOLLOW) == 1
 
 
-@stub_xfail("#177")
 async def test_U60_input_to_a_paused_run_is_read_once_after_the_resume(tmp_path):
     model = ScriptedModel(
         {
@@ -260,7 +256,6 @@ async def test_U60_input_to_a_paused_run_is_read_once_after_the_resume(tmp_path)
     assert seen(after).count(STEER) == 1 and seen(last).count(STEER) == 1
 
 
-@stub_xfail("#177")
 async def test_U60_sub_agents_never_see_input(tmp_path):
     a = gate("a")
     model = ScriptedModel(
@@ -288,7 +283,6 @@ async def test_U60_sub_agents_never_see_input(tmp_path):
     assert seen(root_next).count(STEER) == 1
 
 
-@stub_xfail("#177")
 async def test_U60_a_replay_serves_the_input_from_the_recording(tmp_path):
     a = gate("a")
     model = ScriptedModel(
@@ -314,7 +308,6 @@ async def test_U60_a_replay_serves_the_input_from_the_recording(tmp_path):
     assert report.result is not None and report.result.answer == "done with churn"
 
 
-@stub_xfail("#177")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_U60_the_inbox_is_read_once_under_the_fence(tmp_stores):
     inbox, lock = Backend(tmp_stores.database).inbox, tmp_stores.lock
@@ -350,7 +343,6 @@ def test_U60_the_inbox_is_read_once_under_the_fence(tmp_stores):
     assert inbox.cancelled("t", "r") and not inbox.cancelled("t", "other")
 
 
-@stub_xfail("#177")
 async def test_U60_input_without_an_unfinished_run_is_refused(tmp_path):
     model = ScriptedModel({("llm:0",): final("done")})
     h = harness(tmp_path, model)
@@ -366,7 +358,6 @@ async def test_U60_input_without_an_unfinished_run_is_refused(tmp_path):
 # ---- U61: cancel and timeouts ---------------------------------------------------
 
 
-@stub_xfail("#177")
 async def test_U61_a_cancel_during_a_model_call_drops_and_charges_it(tmp_path):
     held_call = Gate()
     model = GatedModel(
@@ -392,7 +383,6 @@ async def test_U61_a_cancel_during_a_model_call_drops_and_charges_it(tmp_path):
     assert [r.path for r in model.requests] == [("llm:0",), ("llm:1",)]
 
 
-@stub_xfail("#177")
 async def test_U61_a_cancel_during_a_tool_batch_lets_the_tools_finish(tmp_path):
     a, b = gate("a"), gate("b")
     model = ScriptedModel(
@@ -436,7 +426,6 @@ def outcome_run(h) -> str:
     return latest[0]
 
 
-@stub_xfail("#177")
 async def test_U61_a_cancel_during_an_irreversible_call_leaves_its_outcome_known(
     tmp_path,
 ):
@@ -461,7 +450,6 @@ async def test_U61_a_cancel_during_an_irreversible_call_leaves_its_outcome_known
     assert RAN == ["fire"]
 
 
-@stub_xfail("#177")
 async def test_U61_a_run_timeout_stops_it_like_a_cancel(tmp_path):
     model = GatedModel({("llm:0",): final("never")}, gates={("llm:0",): Gate()})
     h = harness(tmp_path, model)
@@ -472,7 +460,6 @@ async def test_U61_a_run_timeout_stops_it_like_a_cancel(tmp_path):
     assert (status.result.status, status.result.error) == ("stopped", TIMEOUT)
 
 
-@stub_xfail("#177")
 async def test_U61_the_agent_files_timeout_applies_when_tighter(tmp_path):
     files = {
         "lead": LEAD.replace(
@@ -488,7 +475,6 @@ async def test_U61_the_agent_files_timeout_applies_when_tighter(tmp_path):
     assert (status.result.status, status.result.error) == ("stopped", TIMEOUT)
 
 
-@stub_xfail("#177")
 async def test_U61_a_model_call_timeout_stops_the_run(tmp_path):
     # The per-call timeout is `CallLLM.settings["timeout_s"]` (ADR 0098).
     brain = ScriptBrain(
@@ -501,7 +487,6 @@ async def test_U61_a_model_call_timeout_stops_the_run(tmp_path):
     assert (status.result.status, status.result.error) == ("stopped", TIMEOUT)
 
 
-@stub_xfail("#177")
 async def test_U61_cancelling_a_paused_run_ends_it_and_denies_its_questions(tmp_path):
     model = ScriptedModel(
         {
@@ -526,7 +511,6 @@ async def test_U61_cancelling_a_paused_run_ends_it_and_denies_its_questions(tmp_
     assert isinstance(fresh, Finished) and fresh.run_id != paused.run_id
 
 
-@stub_xfail("#177")
 def test_U61_just_run_reports_timeout_and_cancelled(tmp_path, monkeypatch, capsys):
     (tmp_path / "agents").mkdir()
     (tmp_path / "agents" / "slow.md").write_text(

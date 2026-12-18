@@ -53,7 +53,8 @@ CONSTANTS
     MaxCalls,    \* model calls each agent makes at most (keeps the model finite)
     BatchCalls,  \* model calls a brain may put in one batch
     MaxCrashes,  \* kills of the process
-    Ceil         \* the ceiling the model port gives each request, 1..MaxCost; 0: none
+    Ceil,        \* the ceiling the model port gives each request, 1..MaxCost; 0: none
+    Drops        \* allow explicit stops to drop marked calls
 
 Root == 0
 KidIds == 1..Kids
@@ -270,6 +271,24 @@ Refold(a) ==
     /\ UNCHANGED <<phase, sent, inh, stop, needless, recall, share, rem, billed,
                    breach, crashes>>
 
+\* A stop can drop a sent call or settle an already lost mark before a retry.
+\* This abstracts the saved stopped outcome as atomic with the charge.
+Drop(a) ==
+    /\ Drops
+    /\ inflight[a] = 1
+    /\ kept[a] = 0
+    /\ ~ans[a]
+    /\ Saved(a, 0, IF marks[a] = 0 THEN 0 ELSE Charge(a, marks[a]))
+    /\ sent' = [sent EXCEPT ![a] = 0]
+    /\ billed' = billed + sent[a] * LostCost(a)
+    /\ stop' = [stop EXCEPT ![a] = TRUE]
+    /\ UNCHANGED <<phase, inh, needless, recall, share, rem, breach, crashes>>
+
+DroppedCallsCharged ==
+    [][\A a \in Agents :
+        (inflight[a] = 1 /\ ~stop[a] /\ stop'[a] /\ sent[a] = 1)
+          => paid'[a] = paid[a] + Charge(a, marks[a])]_vars
+
 \* The root's batch of delegations, maybe with `n` model calls of its own:
 \* _Gate.plan gives each child its share of `left(cap, spent)`; the check
 \* before a batch that calls a model covers the root's own calls.
@@ -342,7 +361,7 @@ Next ==
           \/ \E n \in 1..BatchCalls : Call(a, n)
           \/ Mark(a)
           \/ \E c \in 1..MaxCost : Return(a, c) \/ Answer(a, c)
-          \/ Refold(a)
+          \/ Refold(a) \/ Drop(a)
     \/ \E n \in 0..BatchCalls : Delegate(n)
     \/ Join \/ Crash \/ Settled
 

@@ -10,7 +10,9 @@
 
 "AgentRuntime.<doc>" = "9c0fe94cbe2ee39b9de3b6dff531cdbd662bc0d965f5bf340a8cff9d6db2712b"
 
-"AgentRuntime.__init__" = "3957285070e6edc99ffb2e5d4c007e3d9db1fb309646e9b026a541bf759a95e2"
+"AgentRuntime.__init__" = "956ca5d83fd61ee06770e857ce185de0a89f9f6e7036d1a6bd38786db88dc28f"
+
+"AgentRuntime.boundary" = "983656ca0f62f0a2bc8227b0e7df8f9db8276c4cf04c143cf44038a7072a41b8"
 
 "Backend" = "7ab801b3f394b054dd7b2e1c6f36b96be00b28dcd4734d994eca359853784247"
 
@@ -76,6 +78,14 @@
 
 "Backend.timeline" = "279b144830be9dc2a4dbb2d1f01febe9ded1e7f9bbc2b2a2027e21bdaf7640ef"
 
+"ForkBoundaries" = "7099a22e03baa293803d35dd5448e89ddc5b0d355abbc6f826753b87dc5a99a6"
+
+"ForkBoundaries.<doc>" = "c4275bd94dc84c23536182307c2bc0b1a2cac7e8b7a319c23c2363a29e61d7ea"
+
+"ForkBoundaries.__init__" = "b8424957d836a03183cdba4a45357e91f2bdb47e1864b273b93aa5fd436be426"
+
+"ForkBoundaries.reuse" = "ae7d701ae4c82b7a0cdc4ddc36eb8a60d42bb8ad2bd88cbedfcc6e25e970e0e0"
+
 "Forks" = "206423c52b718d08e740015eb30744312803aa036dd9c1db046279b11babaadd"
 
 "Forks.<doc>" = "3e08fa7dfd3a608ca91dacb6e5cfb13e93bb4f2e60d132ed033b543606c52947"
@@ -84,7 +94,9 @@
 
 "HostBase" = "d1de047a159e8ff40a43436069ea9b9b0f5d7e82011fd225e0e83e574272d9f0"
 
-"HostBase.__init__" = "c40184d0129b32b406adf55fb6ed4deacfbf44e3ed66602d82a8838d5c45aeff"
+"HostBase.__init__" = "4eb42b199f45a0d97d5b2e9e81033595ca553221310fd448cd8d75a0da03e87d"
+
+"HostBase._boundary" = "a751353e26a2ae53d57d168c38d51fea3eaea4f8680f0e7b748ab4c5aed436b5"
 
 "HostBase._desk" = "0cb15e145c9544c77562559aacad0067c88a5192f6fbbdbc0d8665b86bacb31f"
 
@@ -94,17 +106,21 @@
 
 "HostBase._runtime" = "f21575008a19e2f4e55c1cf7c1ef4bf03ea53353de108caae2c7f9dc2ec84168"
 
+"HostBase._save_stop" = "24fe40ede885ebdfe69369ef8d4112f2a2f542df6d85f6e491106f5900e1d1f6"
+
 "HostBase._saved" = "cd88b07bd2044f9a79b7951696707fd09ac67e6cdb7730170485c7c7ed08fca7"
 
 "HostBase._span" = "6a3c36c146fe9cd14318b994f1422fc83469ea24fa49fd98bc9fe37b447da9ba"
+
+"HostBase._stop_reason" = "0f7d998015cba4fb411ab4b60d5c5e970840836ab0c2a4b6654f85ea2d4f167a"
 
 "HostBase._validate_spend" = "cd82002fe1abcc606b7f51d0fbe1a326f5de54da9455d55c53ac319a2c5cb407"
 
 "HostBase._version" = "bf4bfc7e118c5a82f23625aec6a62a7008f9358b0489f2c51b40ccac442f503d"
 
-"HostBase.cancel" = "9ea5925d00ad2f7327e7d23287a5c4c518abf919d55bbe9c52292e90a63bcec5"
+"HostBase._wait_stop" = "084f64e1b605a6f0d90f1baf3b3e3110732e69f1a670477e81137a9ffcd918ca"
 
-"HostBase.send_input" = "dc349653718dbcc6f96b51c490346458b230835c95f79009449318dded67bac3"
+"HostBase.replaying" = "b2fcb0e6b911dc655f93743b5f6f9b133efbcd5b97f28263f9b1e5a8555e10e3"
 
 "HostBase.stamps" = "575543021bd1fddf725fd1ba1406b1f530a4a95242002033ab62be90e6ed229c"
 
@@ -210,6 +226,8 @@
 
 "from kernel.context" = "a94d2e5abc872ec10925c3f84d9c0fd6167c45c323a61ff9a643ba2e075f195f"
 
+"from kernel.control" = "85f72654233812e221ee7ca24244638f30bea496437260a8490434d962e80cda"
+
 "from kernel.events" = "157014dbc1f9050728969d9cdfc308ca68d52fb5ce8778fd5aa27b914357f4a4"
 
 "from kernel.ids" = "cab9d1f9f370da869e380f8609ecab79ee730793460efdd3f2cbe737d473f427"
@@ -302,9 +320,11 @@
 
 "from pydantic" = "3424fda606b3549339e7d97dc147657632b335c50491d796aaae8cccee089901"
 
-"from typing" = "028111f776693e1b9437f995b041c9a339ad4fcf4a0ad2e7953e8a881e64dce8"
+"from typing" = "ca7adff352e4eca11ce19838b4be09c2f6351d469266d6048a370dd5a9f3c161"
 
-"import secrets" = "463d201c3e48e0cdac1a99c280162f0219002e6bad94d0cb34f032e929c3c7a1"
+"import asyncio" = "c6f605a05603b918a527f8b6df712d7bcf9d4df36ac1d3f8b97646cb8b1587ce"
+
+"import secrets" = "aac950ab8470d652f9c08e3c34c11f7ab206db9e4da148fe9616c5b415709f35"
 
 "import time" = "7b2ddb8a2e64c6166feedaf30ee50ac62165fe149fdd8b0d7b777ebee21ca34d"
 

@@ -2,6 +2,8 @@ import asyncio
 import json
 from collections.abc import Awaitable, Sequence
 
+from kernel.charges import ChargedFailure
+from kernel.control import ModelStopped
 from kernel.effects import (
     AskHuman,
     CallLLM,
@@ -64,7 +66,20 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
     async def model_result(
         effect: CallLLM, pending: Awaitable[ModelResult]
     ) -> EffectResult:
-        result = await pending
+        try:
+            result = await pending
+        except (ModelStopped, ChargedFailure) as error:
+            stop = error.reason if isinstance(error, ModelStopped) else error.stop
+            if stop is None:
+                raise
+            # The other effects in a mixed batch still settle, including
+            # questions which need a denial and calls already in the ledger.
+            return EffectResult(
+                effect_id=effect.effect_id,
+                error_kind="permanent",
+                error=stop,
+                value={"stop": stop},
+            )
         return EffectResult(
             effect_id=effect.effect_id, value=result.model_dump(mode="json")
         )

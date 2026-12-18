@@ -18,15 +18,17 @@ the path is what matches. A sub-agent of those turns runs again, its own steps
 served the same way. Everything after turn k runs live in the fork's run scope.
 """
 
+import asyncio
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
 from pydantic import JsonValue
 
 from contract.attempts import AttemptStore
+from contract.fence import ThreadBusy
 from contract.forks import (
     ForkDiverged,
     ForkSource,
@@ -43,6 +45,7 @@ from kernel.agent import Agent, FailClosed, Registry, run_cap
 from kernel.approval import request_hash, request_id
 from kernel.charges import model_failure, model_result
 from kernel.context import CredentialResolver, RunContext
+from kernel.control import Boundary, InputKind, StopReason, run_timeout
 from kernel.effects import (
     AskHuman,
     CallLLM,
@@ -62,13 +65,21 @@ from kernel.ports import (
     HumanPort,
     ModelPort,
     ModelResult,
+    NoActiveRun,
     RunStatus,
     SpendGuard,
     ToolPort,
 )
 from kernel.spend import SpendStep
 from kernel.steps import report_settled
-from runtimes.wiring import AgentRuntime, Backend, HostBase, forked, new_trace_id
+from runtimes.wiring import (
+    AgentRuntime,
+    Backend,
+    ForkBoundaries,
+    HostBase,
+    forked,
+    new_trace_id,
+)
 
 
 @dataclass
@@ -79,6 +90,7 @@ class _Served:
     from_step: int
     steps: dict[tuple[str, ...], Recording]
     asks: dict[tuple[tuple[str, ...], str], RecordedDecision]
+    boundaries: ForkBoundaries
 
     def step(self, path: tuple[str, ...], kind: str) -> Recording | None:
         """The recorded step at `path`, if the fork reuses it; a root model
@@ -114,6 +126,15 @@ class _Served:
         )
 
 
+@dataclass
+class _LiveControl:
+    deadline: float | None
+    accepts_input: bool
+    inputs: list[tuple[InputKind, JsonValue]] = field(default_factory=list)
+    stop: StopReason | None = None
+    closed: bool = False
+
+
 class PlainHost(HostBase, Host):
     def __init__(
         self,
@@ -132,6 +153,7 @@ class PlainHost(HostBase, Host):
         spend: SpendGuard | None = None,
     ):
         self.human = human
+        self.running: dict[str, _LiveControl] = {}
         # Each thread's carried state, in this process only (ADR 0095).
         self.carried: dict[str, Carried] = {}
         # The stores a fork reads its source from, and writes its record to.
@@ -162,15 +184,22 @@ class PlainHost(HostBase, Host):
         context: RunContext | None = None,
         timeout_s: float | None = None,
     ) -> RunStatus:
-        if timeout_s is not None:
-            raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
+        if thread_id in self.running:
+            raise ThreadBusy(f"Thread {thread_id!r} is already running")
         context = context or RunContext()
         self._validate_spend(context)
         run_cap(max_cost_usd, context)
         self.registry.agents[agent]
         previous = self._previous(thread_id, agent, context)
         return await self._run(
-            thread_id, str(uuid4()), agent, task, max_cost_usd, context, previous
+            thread_id,
+            str(uuid4()),
+            agent,
+            task,
+            max_cost_usd,
+            context,
+            previous,
+            timeout_s,
         )
 
     async def _run(
@@ -182,6 +211,7 @@ class PlainHost(HostBase, Host):
         max_cost_usd: float | None,
         context: RunContext,
         previous: dict[str, JsonValue] | None,
+        timeout_s: float | None = None,
     ) -> RunStatus:
         cost = run_cap(max_cost_usd, context)
         if self.backend is not None:
@@ -197,9 +227,15 @@ class PlainHost(HostBase, Host):
         if previous is not None:
             self.observers.run_continues(run, previous)
         self.observers.run_input(run, task, max_cost_usd)
-        self.events.run_started(scope, 0)
         kept: list[dict[str, JsonValue]] = []
+        timeout = run_timeout(timeout_s, configured.timeout_s)
+        live = _LiveControl(
+            None if timeout is None else time.monotonic() + timeout,
+            callable(getattr(configured.brain, "fold_input", None)),
+        )
+        self.running[thread_id] = live
         try:
+            self.events.run_started(scope, 0)
             result = await self.agents.start(
                 configured,
                 task,
@@ -214,6 +250,7 @@ class PlainHost(HostBase, Host):
             self.observers.run_raised(run, type(error).__name__, str(error))
             raise
         finally:
+            self.running.pop(thread_id, None)
             self.traces.pop(thread_id, None)
         if kept:
             self.carried[thread_id] = Carried.of(agent, context, kept[0])
@@ -221,6 +258,53 @@ class PlainHost(HostBase, Host):
         status = Finished(run_id=run_id, result=result)
         self.observers.run_finished(run, status)
         return status
+
+    async def send_input(
+        self, thread_id: str, message: JsonValue, *, kind: InputKind
+    ) -> None:
+        live = self.running.get(thread_id)
+        if live is None or live.closed or live.stop is not None:
+            raise NoActiveRun(f"Thread {thread_id!r} has no run accepting input")
+        if not live.accepts_input:
+            raise ValueError("This run's root brain has no fold_input hook")
+        live.inputs.append((kind, message))
+
+    async def cancel(self, thread_id: str) -> None:
+        live = self.running.get(thread_id)
+        if live is not None and not live.closed:
+            live.stop = live.stop or "cancelled"
+
+    def _stop_reason(self, scope: RunScope) -> StopReason | None:
+        live = self.running[scope.thread_id]
+        if (
+            live.stop is None
+            and live.deadline is not None
+            and time.monotonic() >= live.deadline
+        ):
+            live.stop = "timeout"
+        return live.stop
+
+    def _save_stop(self, scope: RunScope, reason: StopReason) -> StopReason:
+        live = self.running[scope.thread_id]
+        live.stop = live.stop or reason
+        return live.stop
+
+    def _boundary(
+        self, scope: RunScope, kinds: frozenset[str], finish: bool
+    ) -> Boundary:
+        live = self.running[scope.thread_id]
+        stop = self._stop_reason(scope)
+        messages = []
+        if stop is None:
+            messages = [message for kind, message in live.inputs if kind in kinds]
+            live.inputs = [
+                (kind, message) for kind, message in live.inputs if kind not in kinds
+            ]
+        live.closed = finish and not messages
+        boundary = Boundary(messages=messages, stop=stop)
+        if messages or stop is not None:
+            self.observers.run_boundary(scope, boundary)
+        return boundary
 
     def _previous(
         self, thread_id: str, agent: str, context: RunContext
@@ -285,13 +369,14 @@ class PlainHost(HostBase, Host):
             if isinstance(recordings, RunRecords)
             else []
         )
+        source = ForkSource(thread_id=thread_id, run_id=source_run, from_step=k)
         served = _Served(
             from_step=k,
             steps={p: r for p, r in steps.items() if reusable(p, k)},
             asks={(d.path, d.approval_id): d for d in decided if reusable(d.path, k)},
+            boundaries=ForkBoundaries(backend, source),
         )
         run_id = str(uuid4())
-        source = ForkSource(thread_id=thread_id, run_id=source_run, from_step=k)
         forked(backend, source, target, run_id, started.context)
         self.serving[run_id] = served
         try:
@@ -335,10 +420,18 @@ class _PlainRuntime(AgentRuntime):
         self.spend_step = (
             None
             if host.spend is None
-            else SpendStep(host.spend, context, save=host._saved, ask=self._ask_spend)
+            else SpendStep(
+                host.spend,
+                context,
+                save=host._saved,
+                ask=self._ask_spend,
+                read_stop=self.model.read_stop,
+            )
         )
         self.window_metered = self.spend_step is not None
         self.served = host.serving.get(scope.run_id)  # a fork's source (S8)
+        if self.served is not None:
+            self.fork_boundaries = self.served.boundaries
 
     async def _ask_spend(self, effect: AskHuman) -> EffectResult:
         [answer] = await self.ask([effect])
@@ -357,6 +450,7 @@ class _PlainRuntime(AgentRuntime):
         return self.served.step(child_path(self.scope.path, effect_id), kind)
 
     async def llm(self, effect: CallLLM) -> ModelResult:
+        self.model_turns += 1
         recorded = self._recorded(effect.effect_id, "model")
         if recorded is not None:  # the source's answer, with any lost-call charge
             result = EffectResult.model_validate(recorded.result)
@@ -418,7 +512,16 @@ class _PlainRuntime(AgentRuntime):
             waiting = []
             for effect in open_:
                 answer = answers.get(request_id(effect.request))
-                result = await self.desk.decide(effect, answer, now)
+                reason = (
+                    None
+                    if self.control_host.replaying
+                    else self.control_host._stop_reason(self.scope)
+                )
+                result = (
+                    await self.desk.cancel(effect, reason)
+                    if reason is not None
+                    else await self.desk.decide(effect, answer, now)
+                )
                 if result is None:
                     waiting.append(effect)
                 else:
@@ -440,7 +543,21 @@ class _PlainRuntime(AgentRuntime):
                     at = self.desk.asked_at(request)
                     self.observers.human_asked(watch[effect.effect_id], request, at)
             open_, asked = waiting, True
-            answers = await self.human.ask([effect.request for effect in open_])
+            request = asyncio.ensure_future(
+                self.human.ask([effect.request for effect in open_])
+            )
+            stop = asyncio.create_task(self.control_host._wait_stop(self.scope))
+            pending = [request, stop]
+            try:
+                ready, _ = await asyncio.wait(
+                    pending, return_when=asyncio.FIRST_COMPLETED
+                )
+                answers = request.result() if stop not in ready else {}
+            finally:
+                for task in pending:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
 
     def is_control_flow(self, exc: BaseException) -> bool:
         return False

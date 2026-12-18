@@ -12,11 +12,13 @@ from kernel.charges import (
     ChargedFailure,
     ChargedResult,
     MeteredCall,
+    failure_data,
     lost_charge,
     model_failure,
     model_result,
 )
 from kernel.context import RunContext
+from kernel.control import CANCELLED, TIMEOUT, ModelStopped, ReadStop
 from kernel.effects import (
     AskHuman,
     CallLLM,
@@ -70,9 +72,11 @@ class SpendStep:
         ask: AskSpend,
         journal: CallJournal | None = None,
         tally: Callable[[tuple[str, ...], Usage], None] | None = None,
+        read_stop: ReadStop | None = None,
     ):
         self.guard, self.context = guard, context
         self.save, self.ask, self.journal, self.tally = save, ask, journal, tally
+        self.read_stop = read_stop
         self.questions = 0
 
     async def run(
@@ -103,6 +107,10 @@ class SpendStep:
             number += 1
             question = self._question(scope, outcome.check, number)
             answer = await self.ask(question)
+            if answer.error == CANCELLED or answer.error == TIMEOUT:
+                raise ChargedFailure(
+                    "permanent", answer.error, outcome.lost, stop=answer.error
+                )
             if answer.error_kind is not None:
                 continue  # F9 expired the answer; ask again only if still needed.
             choice = Choice.model_validate(answer.value)
@@ -127,7 +135,7 @@ class SpendStep:
             return _Round(
                 failure=error.kind,
                 message=str(error),
-                charges=error.saved() if isinstance(error, ChargedFailure) else None,
+                charges=failure_data(error),
             )
 
     async def _call(
@@ -143,15 +151,7 @@ class SpendStep:
         lost = Usage()
         for attempt, call in enumerate(calls, 1):
             if call.usage is None:
-                upper = ceiling(request) if ceiling is not None else None
-                if isinstance(effect, MeteredCall):
-                    call.usage, _ = lost_charge(effect, 1, upper)
-                else:
-                    basis = (
-                        effect.basis if isinstance(effect, SpendCallEffect) else None
-                    )
-                    estimate = upper if upper is not None else basis
-                    call.usage = Usage(cost_usd=estimate)
+                call.usage = _lost_usage(effect, request, ceiling)
                 assert journal is not None
                 journal(scope, calls)
             await self._charge(scope, call, attempt)
@@ -170,6 +170,10 @@ class SpendStep:
             )
 
         check = await self.guard.check(scope, self.context)
+        reason = self.read_stop() if self.read_stop is not None else None
+        if reason is not None:
+            raise ChargedFailure("permanent", reason, lost, stop=reason)
+
         if not isinstance(check, WindowCheck):
             check = WindowCheck.model_validate(check.model_dump())
         if check.verdict == "stop":
@@ -183,6 +187,14 @@ class SpendStep:
             journal(scope, calls)  # the send may be billed even if it never returns
         try:
             result = await complete()
+        except ModelStopped as error:
+            physical.usage = _lost_usage(effect, request, ceiling)
+            if journal is not None:
+                journal(scope, calls)
+            await self._charge(scope, physical, len(calls))
+            raise ChargedFailure(
+                "permanent", error.reason, lost + physical.usage, stop=error.reason
+            ) from error
         except ModelFailure as error:
             if len(calls) == 1:
                 raise
@@ -264,3 +276,15 @@ class SpendCallEffect(CallLLM):
     """A window-metered call without a K11 cap, carrying K11's price basis."""
 
     basis: Decimal | None = None
+
+
+def _lost_usage(
+    effect: CallLLM,
+    request: ModelRequest,
+    ceiling: Callable[[ModelRequest], Decimal | None] | None,
+) -> Usage:
+    upper = ceiling(request) if ceiling is not None else None
+    if isinstance(effect, MeteredCall):
+        return lost_charge(effect, 1, upper)[0]
+    basis = effect.basis if isinstance(effect, SpendCallEffect) else None
+    return Usage(cost_usd=upper if upper is not None else basis)

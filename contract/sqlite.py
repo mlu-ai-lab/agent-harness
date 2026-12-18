@@ -17,7 +17,16 @@ from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.forks import ForkLog, ForkSource
-from contract.inbox import InboxEntry, InboxStore
+from contract.inbox import (
+    ENTRIES,
+    READS,
+    RUNS,
+    UNREAD,
+    InboxTransactions,
+    Query,
+    read_boundaries,
+    record_boundary,
+)
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.migrations import Migration, migrate, version
 from contract.outbox import (
@@ -87,6 +96,7 @@ from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
+from kernel.control import Boundary
 from kernel.effects import AgentResult, Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.observer import EffectContext
@@ -469,6 +479,15 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         " PRIMARY KEY (thread_id, run_id, path, approval_id))",
     )
 
+    def keep_boundary(self, scope: RunScope, boundary: Boundary) -> None:
+        with self._fenced() as db:
+            record_boundary(db.execute, scope, boundary.model_dump_json())
+
+    def boundaries(self, thread_id: str, run_id: str):
+        with self._db() as db:
+            query = db.execute
+            return read_boundaries(query, thread_id, run_id)
+
     def put(self, recording: Recording) -> None:
         ctx = EffectContext(
             thread_id=recording.thread_id,
@@ -632,6 +651,15 @@ class SQLiteCallMarks(_Store, CallMarks):
         "CREATE TABLE IF NOT EXISTS model_call_marks (thread_id TEXT, run_id TEXT,"
         " path TEXT, calls INTEGER NOT NULL, PRIMARY KEY (thread_id, run_id, path))",
     )
+
+    def count(self, scope: RunScope) -> int:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT calls FROM model_call_marks WHERE thread_id = ?"
+                " AND run_id = ? AND path = ?",
+                scope_key(scope),
+            ).fetchone()
+        return 0 if row is None else row[0]
 
     def mark(self, scope: RunScope) -> int:
         with self._fenced() as db:
@@ -992,23 +1020,13 @@ class SQLiteRunFiles(_Store, RunFiles):
         return bytes(row[0] or b"")
 
 
-class SQLiteInboxStore(InboxStore):
-    """A run's steers, follow-ups and cancel (K10): `take` is fenced like a write."""
+class SQLiteInboxStore(_Store, InboxTransactions):
+    """Durable input and run control (K10)."""
 
-    def __init__(self, path: Path):
-        self.path = path
-
-    def put(self, thread_id: str, run_id: str, kind: str, message: JsonValue) -> int:
-        raise NotImplementedError("#177: SQLiteInboxStore.put (K10)")
-
-    def take(self, scope: RunScope, kinds: frozenset[str]) -> list[InboxEntry]:
-        raise NotImplementedError("#177: SQLiteInboxStore.take (K10)")
-
-    def cancel(self, thread_id: str, run_id: str) -> None:
-        raise NotImplementedError("#177: SQLiteInboxStore.cancel (K10)")
-
-    def cancelled(self, thread_id: str, run_id: str) -> bool:
-        raise NotImplementedError("#177: SQLiteInboxStore.cancelled (K10)")
+    @contextmanager
+    def _inbox_db(self, *, write: bool) -> Generator[Query]:
+        with self._fenced() if write else self._db() as db:
+            yield db.execute
 
 
 class SQLiteAuditLog(_Store, AuditLog):
@@ -1542,6 +1560,11 @@ _LATER = (
         f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT"
         for table in ("memory_files", "memory_operations", "memory_metadata")
     ),
+    # K10 (#177): input, lifecycle and the durable boundary recording.
+    RUNS,
+    ENTRIES.format(identity="INTEGER PRIMARY KEY AUTOINCREMENT"),
+    UNREAD,
+    READS,
 )
 
 _CHANGES = [

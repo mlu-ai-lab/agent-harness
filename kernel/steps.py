@@ -18,7 +18,7 @@ import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from decimal import Decimal
 
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 
 from kernel.agent import (
     COST_SPENT,
@@ -33,11 +33,21 @@ from kernel.charges import (
     ChargedFailure,
     ChargedResult,
     MeteredCall,
+    failure_data,
     lost_charge,
+    model_failure,
     model_result,
     step_cost,
 )
 from kernel.context import CredentialMissing, CredentialResolver, RunContext
+from kernel.control import (
+    ModelStopped,
+    ReadStop,
+    SaveStop,
+    StopReason,
+    WaitStop,
+    timeout,
+)
 from kernel.effects import (
     AgentResult,
     AskHuman,
@@ -78,6 +88,19 @@ at the scope, before it starts, and returns the calls marked there so far, this
 one included (ADR 0062)."""
 
 
+class _StoppedModel(BaseModel):
+    """A dropped call's durable outcome, saved before its observer sees it."""
+
+    stopped: StopReason
+    lost: Usage | None = None
+
+
+def _model_outcome(value: JsonValue) -> ModelResult | _StoppedModel:
+    if isinstance(value, dict) and "stopped" in value:
+        return _StoppedModel.model_validate(value)
+    return model_result(value)
+
+
 class ModelStep:
     """A model call through the pipeline's model wrappers; raises `ModelFailure`.
 
@@ -102,13 +125,20 @@ class ModelStep:
         brain: Brain | None = None,
         *,
         mark: Mark | None = None,
+        count: Mark | None = None,
+        read_stop: ReadStop | None = None,
+        wait_stop: WaitStop | None = None,
+        save_stop: SaveStop | None = None,
+        replaying: bool = False,
     ):
         self.model = Pipeline(list(extensions)).wrap_model(model)
         self.ceiling = model.ceiling if isinstance(model, CallCeiling) else None
         self.observers = observers or Observers()
         self.events = events or Events(None)
         self.brain = brain
-        self.mark = mark
+        self.mark, self.count = mark, count
+        self.read_stop, self.wait_stop, self.save_stop = read_stop, wait_stop, save_stop
+        self.replaying = replaying
 
     async def run(
         self,
@@ -120,7 +150,7 @@ class ModelStep:
     ) -> ModelResult:
         marks = 0
         if spend is None and isinstance(effect, MeteredCall) and self.mark is not None:
-            marks = self.mark(scope)  # saved before the call starts
+            marks = self.mark(scope) if self.count is None else self.count(scope) + 1
         # A host without an AttemptStore counts every attempt as 1; a capped
         # call's marks count its attempts, so a recording keeps each (#127).
         watch = EffectContext.at(scope, max(attempt, marks))
@@ -138,10 +168,11 @@ class ModelStep:
                     watch, effect, scope, request, max(marks - 1, 0)
                 )
             else:
+                limit = self._timeout(effect)
 
                 async def complete() -> ModelResult:
                     with self.observers.effect_scope(watch, effect):
-                        return await self.model.complete(request)
+                        return await self._complete(request, limit)
 
                 result, spend.questions = await spend.run(
                     effect, scope, request, complete, self.ceiling, spend.questions
@@ -170,25 +201,81 @@ class ModelStep:
         model (#171); otherwise charge the `lost` calls before calling again
         (ADR 0062), call, and keep that answer with their charge."""
 
-        async def first() -> ModelResult:
+        async def first() -> ModelResult | _StoppedModel:
             charge = Usage()
-            if lost and isinstance(effect, MeteredCall):
-                ceiling = self.ceiling(request) if self.ceiling is not None else None
-                charge, spent = lost_charge(effect, lost, ceiling)
-                if spent:  # the lost calls spent what this one may draw on
+            metered = isinstance(effect, MeteredCall)
+            reason = self.read_stop() if self.read_stop is not None else None
+            if reason is not None:
+                dropped = (
+                    self._lost(effect, request, lost)[0] if lost and metered else None
+                )
+                return _StoppedModel(stopped=reason, lost=dropped)
+            if lost and metered:
+                charge, spent = self._lost(effect, request, lost)
+                if spent:
                     raise ChargedFailure("permanent", COST_SPENT, charge, spent=True)
+            limit = self._timeout(effect)
             try:
                 with self.observers.effect_scope(watch, effect):
-                    result = await self.model.complete(request)
+                    if metered and self.count is not None and self.mark is not None:
+                        self.mark(scope)
+                    result = await self._complete(request, limit)
+            except ModelStopped as failure:
+                if self.replaying:
+                    raise
+                dropped = self._lost(effect, request, lost + 1)[0] if metered else None
+                return _StoppedModel(stopped=failure.reason, lost=dropped)
             except ModelFailure as failure:
                 if not lost:
                     raise
                 raise ChargedFailure(failure.kind, str(failure), charge) from failure
             return ChargedResult(**dict(result), lost=charge) if lost else result
 
-        # A kept answer comes back with the charge saved with it: the calls lost
-        # before the one that answered. A run after it marks but never calls.
-        return await self.events.kept(scope, first, model_result)
+        outcome = await self.events.kept(scope, first, _model_outcome)
+        if isinstance(outcome, _StoppedModel):
+            saved: dict[str, JsonValue] = {"stop": outcome.stopped}
+            if outcome.lost is not None:
+                saved["lost"] = outcome.lost.model_dump(mode="json")
+            raise model_failure("permanent", outcome.stopped, saved)
+        return outcome
+
+    def _lost(
+        self, effect: MeteredCall, request: ModelRequest, calls: int
+    ) -> tuple[Usage, bool]:
+        ceiling = self.ceiling(request) if self.ceiling is not None else None
+        return lost_charge(effect, calls, ceiling)
+
+    def _timeout(self, effect: CallLLM) -> float | None:
+        try:
+            return None if self.replaying else timeout(effect.settings.get("timeout_s"))
+        except ValueError as error:
+            raise ModelFailure("permanent", str(error)) from error
+
+    async def _complete(
+        self, request: ModelRequest, limit: float | None
+    ) -> ModelResult:
+        if self.wait_stop is None and limit is None:
+            return await self.model.complete(request)
+        call = asyncio.create_task(self.model.complete(request))
+        stop = (
+            None if self.wait_stop is None else asyncio.ensure_future(self.wait_stop())
+        )
+        pending = [call] if stop is None else [call, stop]
+        try:
+            done, _ = await asyncio.wait(
+                pending, timeout=limit, return_when=asyncio.FIRST_COMPLETED
+            )
+            if call in done and (stop is None or stop not in done):
+                return call.result()
+            reason = "timeout" if stop is None or stop not in done else stop.result()
+            if self.save_stop is not None:
+                reason = self.save_stop(reason)
+            raise ModelStopped(reason)
+        finally:
+            for task in pending:
+                if not task.done():
+                    task.cancel()
+                task.add_done_callback(_retrieve)
 
     def _failed(
         self, watch: EffectContext, effect: CallLLM, failure: ModelFailure
@@ -196,12 +283,19 @@ class ModelStep:
         charged = isinstance(failure, ChargedFailure)
         failed = EffectResult(
             effect_id=effect.effect_id,
-            value=failure.saved() if charged else None,
+            value=failure_data(failure),
             error_kind=failure.kind,
             error=str(failure),
         )
         usage = failure.lost if charged else Usage()
         self.observers.effect_finished(watch, effect, failed, usage)
+
+
+def _retrieve(task: asyncio.Future) -> None:
+    # A provider can take time to unwind after cancellation. Its late answer
+    # cannot re-enter a step whose stopped outcome has already been saved.
+    if not task.cancelled():
+        task.exception()
 
 
 class ToolStep:

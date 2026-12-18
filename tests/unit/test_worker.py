@@ -142,8 +142,8 @@ async def test_submit_checks_what_start_checks_and_queues_nothing_it_refuses(
         await submit(
             host, store, "t", "greeter", "Hi", code_version="v1", max_cost_usd=-1
         )
-    with pytest.raises(NotImplementedError, match="#177"):
-        await submit(host, store, "t", "greeter", "Hi", code_version="v1", timeout_s=5)
+    with pytest.raises(ValueError, match="timeout_s"):
+        await submit(host, store, "t", "greeter", "Hi", code_version="v1", timeout_s=-1)
     assert store.claim("probe", code_version="v1", ttl_s=TTL) is None
 
 

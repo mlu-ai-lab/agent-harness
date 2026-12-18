@@ -8,29 +8,51 @@
 
 "PlainHost" = "ba9dcdd7421b7d7614c1fe3c3251f4d5db8ab80d2f4fb9566740017d307b73c7"
 
-"PlainHost.__init__" = "b4ff0ee7e68fffa4bc936fa83e9f8a9a03c5b92aac39759fd0311295306c9750"
+"PlainHost.__init__" = "a9c0851a43b33f3296efc52d31362532dc5fbd75881480fc7451158f9ec95e05"
+
+"PlainHost._boundary" = "8d84702b25e1894c5627ab800c1ff189bebf69bdeba3b31ca0c8f13637f2f3ee"
 
 "PlainHost._previous" = "d24c43661b2e937ec2dab01c96961b4fa4aaf0068624aff2b52ddf8dda3f9074"
 
-"PlainHost._run" = "b2eee2c27537ff71938d234282e088bdbb4a88838c57bd06d71e602c6932ba8d"
+"PlainHost._run" = "76fe1813ab0eb6b1974b85e31f3e1dee31d0acb5cf241883a955af53d5fde8d4"
 
 "PlainHost._runtime" = "c7879a7b0a9960980268fe5dad3671f0de2a075cdefcc1936cc2d0d812b5005e"
 
+"PlainHost._save_stop" = "8a677bf5ec08995c4ad42735cf46902782b7d2bfb021d11603d64f5bdd2b97f6"
+
 "PlainHost._saved" = "5bee7a75099ed06698ff851160afb1495f8eb8dcd078b5b029215270caea9833"
 
-"PlainHost.fork" = "95f4513dd9bf25f2712a7596259c336b303efb2ddeb91b219051f4d358cf59bf"
+"PlainHost._stop_reason" = "f90dfbdc24a7831259b87059a1dbd0e6d55c7c9e699d042ea2df6d73a0728033"
+
+"PlainHost.cancel" = "64c3b30cfba130886d3b6ca9c2b1e85be76befcc911e1cd492052c200d752a4c"
+
+"PlainHost.fork" = "1602838aff22b9366a8e95a1edd220df563b2f2ff9505be264d378439a595d06"
 
 "PlainHost.resume" = "33524a51b1caa1329d48aa245e537adfc4b4558d918f45d432c76ad9a92fe4b3"
 
-"PlainHost.start" = "d6a591f8ba900df68c851908d0420abe87028a8d4444383d5edd1d71ee73c7cc"
+"PlainHost.send_input" = "3ae1bdc8f41cfe6b7ad7e736343268a24b400d6c9026c95cd40de9169aad60e2"
+
+"PlainHost.start" = "67170924b84099af57a14e04fc98b22647136613871120c158888a49ba8e6437"
+
+"_LiveControl" = "e300158b40ecb587a58d714c4ba2720cbd08694b310866f40a52d51f1642064c"
+
+"_LiveControl.accepts_input" = "648eaaac3a7a8c40c3e0b016f378deebd0ecf0876a65b61ccd3eb11a765442fc"
+
+"_LiveControl.closed" = "5e2b820a46a5c2e99d019a4383db1d34e9908780a543d3225ae2ac7ea852bc03"
+
+"_LiveControl.deadline" = "baaff11f15ef4f4769e24f68257015923db14218a10e238f5326f8041b0b61d5"
+
+"_LiveControl.inputs" = "eea950c0dbfa0efb837332d02101b7f0ec1c9fd5b1e147c8733dc2e4ffdd8d64"
+
+"_LiveControl.stop" = "25c88db020597be8999cd64235d694c41aede6ace9e8101e04e2ffd755ff67d6"
 
 "_PlainRuntime" = "285ebbfcf3b45fd8ce6b337c67b6af68a8669685aa9000eb5d0788768dcbf0a0"
 
 "_PlainRuntime.<doc>" = "f45daacf65a549cc210dd5051b903785009c03eba5304ff6bd702bd00884a879"
 
-"_PlainRuntime.__init__" = "65c4d1380ccd8550b5985f729ab61c1e8a3a7593cc49515f3114a8641de2a4ef"
+"_PlainRuntime.__init__" = "016c7ead92076a4b0791efbd46c4bf9888930a00e92bdbf569eae7eb069af796"
 
-"_PlainRuntime._ask" = "ac447ebd8d24bbcd6671087b886813957577fd1b483b67d9a8cb1587e2bcf6a7"
+"_PlainRuntime._ask" = "0ead9b6b7e87911855fcc943f33968b4fd1f605b7dfc69b42b5502d52d087a41"
 
 "_PlainRuntime._ask_spend" = "c85fc61f815a94819569cb8dfe69c0adaf49b357c5027e3a3b0c76750af25bf4"
 
@@ -44,7 +66,7 @@
 
 "_PlainRuntime.is_control_flow" = "58e62275f22e27c2748c68e0b6c8f78f5e15f48a5c31449cf71b6d7a09f94446"
 
-"_PlainRuntime.llm" = "6412fb2a3bb98c0d547e0721ad6c5be7f2b8e7e520a290610ceaef00e0eb4f83"
+"_PlainRuntime.llm" = "e42c73a01e3b03e7148a19f6aedaa135fba61eabb788736c0943f717957e664f"
 
 "_PlainRuntime.tool" = "0ec23f2f0633913146841142a1ecfa31b2006d92b8301225a43832f42bcf8093"
 
@@ -56,6 +78,8 @@
 
 "_Served.asks" = "1cbb0c9f6c6323a88852868052decf41a9a43c17a3232f528cd621262905c575"
 
+"_Served.boundaries" = "73b910bc4d630075fbd43f329604103128f0ded8c7ad59677473430a2e118034"
+
 "_Served.from_step" = "382fc392fc20df6f3d11eba2de2624be1d91379cd23d8a3d1b7e9dbeade368f0"
 
 "_Served.step" = "599ca1469906f9271dbffa3525e47b1cf229e8bc2e86ffe9c7329436986c867f"
@@ -65,6 +89,8 @@
 "from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
 
 "from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
+
+"from contract.fence" = "0ad5e7e7cb90c7ba6265a7a8508b6023bedc036b4698f6fc9fa24149a65db603"
 
 "from contract.forks" = "7bfd3146e42fe173c7eb3e35e9f3c7b8917dc88a9e573de47281a921b8ea9d1c"
 
@@ -88,7 +114,7 @@
 
 "from contract.runs" = "471b38ed14bb29adaf41b8635d72f7661be699528a4d216a7b5f1dce8920ae59"
 
-"from dataclasses" = "07ac27eea41ef7e0d14eeb4cc65ebf0beaa2041ad913826ebdf97d56d6febd5f"
+"from dataclasses" = "10c0ced64ad2be8b72de55102169bfe7aace78d2e7f655f7c645f0c10f8865ad"
 
 "from kernel.agent" = "326e3bb8106810939acd9f3bee12c0c06f62e17f42996033ae9462ac3bd72047"
 
@@ -97,6 +123,8 @@
 "from kernel.charges" = "5c0c19c4c45425850e5ea89d46a085849a9644d7e84ed0a8c7b34baa757a2a72"
 
 "from kernel.context" = "a94d2e5abc872ec10925c3f84d9c0fd6167c45c323a61ff9a643ba2e075f195f"
+
+"from kernel.control" = "0a7bd810698d70c2bc7911803ba9d8c26590b840b888c7e05b7b28f37b664a0d"
 
 "from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
 
@@ -134,6 +162,8 @@
 
 "from kernel.ports import ModelResult" = "6ba0d209d68af1756d610d1f51bc0ebead7ec206bda94727ad2ad94b02d84375"
 
+"from kernel.ports import NoActiveRun" = "6f84c83dd4b54f5fa399e24f034426f11aaff81d503e73885d473995db3c45db"
+
 "from kernel.ports import RunStatus" = "43707bf8a7c61af0bad6c4ff59f157115f7a4dd6c540bd1bbcc70b46184cd5a4"
 
 "from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
@@ -148,8 +178,22 @@
 
 "from pydantic" = "76b14175274ac54deb0473eb4e0b94a648925ea530781124ec932582bd95815a"
 
-"from runtimes.wiring" = "b9440337b52f9522c59556e4d0733f024124969b40a775ee13dc9f556d137b82"
+"from runtimes.wiring" = "bc381f28afecf376867b0406d49700890a521ca37397f09f7625407180bacb6e"
+
+"from runtimes.wiring import AgentRuntime" = "f5e3e7e56cab2351097874d0147f0e2166f0a55eab31c18f9cf86916746d00f9"
+
+"from runtimes.wiring import Backend" = "5b72902b46382b61b7c38ed0c15d28b8277a493310d9ff68a4a8c80588a8f7bc"
+
+"from runtimes.wiring import ForkBoundaries" = "cc33a8018c5c21d5767c6729f17567429da2d82d0253cd2add9ce0fbf2bad08a"
+
+"from runtimes.wiring import HostBase" = "588b645503e74490ee2889b1ed014be602a8634cb9b007b5425481ba962f6104"
+
+"from runtimes.wiring import forked" = "1bc64ac1b503acea525469d349449cd50e1dbb445b05ddee5e20b90dedb7b4bb"
+
+"from runtimes.wiring import new_trace_id" = "3050a1572f13c321c984c71decc525134c35714afce9ce792efbcb278d81b175"
 
 "from uuid" = "bfc1294e2831a4708101009636bb0e78fbe437440b3a644d1e695b0e1b01cecb"
 
-"import time" = "3b8fc546d3c32c3813e264cb0e9fdfde3173ff10ee330297b2bbe12303dea8d3"
+"import asyncio" = "c6f605a05603b918a527f8b6df712d7bcf9d4df36ac1d3f8b97646cb8b1587ce"
+
+"import time" = "7b2ddb8a2e64c6166feedaf30ee50ac62165fe149fdd8b0d7b777ebee21ca34d"

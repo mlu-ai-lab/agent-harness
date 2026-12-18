@@ -22,7 +22,7 @@ from contextlib import (
     contextmanager,
 )
 from threading import Lock
-from typing import LiteralString
+from typing import LiteralString, cast
 
 import psycopg
 from psycopg import sql
@@ -36,7 +36,16 @@ from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, StaleFence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.forks import ForkLog, ForkSource
-from contract.inbox import InboxEntry, InboxStore
+from contract.inbox import (
+    ENTRIES,
+    READS,
+    RUNS,
+    UNREAD,
+    InboxTransactions,
+    Query,
+    read_boundaries,
+    record_boundary,
+)
 from contract.leases import Clock, Lease, LeaseStore, check_held
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.migrations import Migration, advisory_key, migrate, version
@@ -107,6 +116,7 @@ from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
+from kernel.control import Boundary
 from kernel.effects import AgentResult, Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.observer import EffectContext
@@ -454,6 +464,15 @@ class PostgresCallMarks(_Store, CallMarks):
         " path TEXT, calls INTEGER NOT NULL, PRIMARY KEY (thread_id, run_id, path))",
     )
 
+    def count(self, scope: RunScope) -> int:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT calls FROM model_call_marks WHERE thread_id = %s"
+                " AND run_id = %s AND path = %s",
+                scope_key(scope),
+            ).fetchone()
+        return 0 if row is None else row[0]
+
     def mark(self, scope: RunScope) -> int:
         with self._fenced() as db:
             row = db.execute(
@@ -575,6 +594,26 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         " PRIMARY KEY (thread_id, run_id, path, approval_id))",
         "CREATE INDEX IF NOT EXISTS recorded_asks_run ON recorded_asks (run_id, seq)",
     )
+
+    def keep_boundary(self, scope: RunScope, boundary: Boundary) -> None:
+        with self._fenced() as db:
+            record_boundary(
+                lambda sql, params: db.execute(
+                    cast(LiteralString, sql.replace("?", "%s")), params
+                ),
+                scope,
+                boundary.model_dump_json(),
+            )
+
+    def boundaries(self, thread_id: str, run_id: str):
+        with self._db() as db:
+            return read_boundaries(
+                lambda sql, params: db.execute(
+                    cast(LiteralString, sql.replace("?", "%s")), params
+                ),
+                thread_id,
+                run_id,
+            )
 
     def put(self, recording: Recording) -> None:
         ctx = EffectContext(
@@ -1141,20 +1180,17 @@ class PostgresRunFiles(_Store, RunFiles):
         return bytes(row[0])
 
 
-class PostgresInboxStore(_Store, InboxStore):
-    """A run's steers, follow-ups and cancel (K10): `take` is fenced like a write."""
+class PostgresInboxStore(_Store, InboxTransactions):
+    """Durable input and run control (K10)."""
 
-    def put(self, thread_id: str, run_id: str, kind: str, message: JsonValue) -> int:
-        raise NotImplementedError("#177: PostgresInboxStore.put (K10)")
+    lock_row = " FOR UPDATE"
 
-    def take(self, scope: RunScope, kinds: frozenset[str]) -> list[InboxEntry]:
-        raise NotImplementedError("#177: PostgresInboxStore.take (K10)")
-
-    def cancel(self, thread_id: str, run_id: str) -> None:
-        raise NotImplementedError("#177: PostgresInboxStore.cancel (K10)")
-
-    def cancelled(self, thread_id: str, run_id: str) -> bool:
-        raise NotImplementedError("#177: PostgresInboxStore.cancelled (K10)")
+    @contextmanager
+    def _inbox_db(self, *, write: bool) -> Generator[Query]:
+        with self._fenced() if write else self._db() as db:
+            yield lambda sql, params: db.execute(
+                cast(LiteralString, sql.replace("?", "%s")), params
+            )
 
 
 class PostgresAuditLog(_Store, AuditLog):
@@ -1469,6 +1505,11 @@ _LATER: tuple[LiteralString, ...] = (
     "ALTER TABLE agent_memory ADD COLUMN IF NOT EXISTS tenant_id TEXT",
     "ALTER TABLE agent_memory_operations ADD COLUMN IF NOT EXISTS tenant_id TEXT",
     "ALTER TABLE agent_memory_metadata ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    # K10 (#177): input, lifecycle and the durable boundary recording.
+    RUNS,
+    ENTRIES.format(identity="BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"),
+    UNREAD,
+    READS,
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

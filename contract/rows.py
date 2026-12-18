@@ -61,10 +61,10 @@ def approval_row(answer: Decision | SavedChoice) -> ApprovalRow:
     choice = answer.choice
     return (
         answer.question_hash,
-        True,
-        choice.answerer,
-        choice.note,
-        choice.model_dump_json(),
+        choice is not None,
+        choice.answerer if choice else "harness",
+        choice.note if choice else answer.stopped,
+        choice.model_dump_json() if choice else "null",
     )
 
 
@@ -72,6 +72,12 @@ def approval_answer(row: Sequence[Any]) -> Decision | SavedChoice:
     """An (args_hash, approved, approver, message, choice) row as its answer."""
     args_hash, approved, approver, message, choice = row
     if choice is not None:
+        if (
+            not approved
+            and approver == "harness"
+            and message in ("cancelled", "timeout")
+        ):
+            return SavedChoice(question_hash=args_hash, stopped=message)
         parsed = Choice.model_validate_json(choice)
         return SavedChoice(question_hash=args_hash, choice=parsed)
     return Decision(

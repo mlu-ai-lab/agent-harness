@@ -8,6 +8,7 @@ trace id, to observers that take them (P4, ADR 0061). `AgentRuntime` is the
 shared half of one agent's Runtime: its tool specs, step bodies and approval desk.
 """
 
+import asyncio
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -15,7 +16,7 @@ from contextlib import suppress
 from functools import cached_property, partial
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Protocol
 
 from pydantic import JsonValue, ValidationError
 
@@ -57,6 +58,7 @@ from contract.sqlite import schema_version as sqlite_version
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins, servers
 from kernel.context import CredentialResolver, RunContext
+from kernel.control import Boundary, StopReason
 from kernel.events import Events, Keep
 from kernel.ids import PIN, RunScope, child_scope, parent_scope
 from kernel.observer import AgentSpan, Observer, Observers
@@ -363,6 +365,7 @@ class HostBase:
         credentials: CredentialResolver | None = None,
         marks: Mark | None = None,
         spend: SpendGuard | None = None,
+        count_marks: Mark | None = None,
     ):
         if pinner is None and any(
             agent.brain.skills for agent in registry.agents.values()
@@ -385,6 +388,7 @@ class HostBase:
         self.attempts = attempts
         self.credentials = credentials  # what `ToolContext.secret` asks (K6)
         self.spend = spend
+        self.count_marks = count_marks
         self.marks = marks  # a durable host's capped model call marks (ADR 0062)
         self.observers = Observers([*observers, CacheObserver()])
         self.events = Events(sink, keep)
@@ -408,20 +412,25 @@ class HostBase:
         if validate is not None:
             validate(context)
 
-    async def send_input(
-        self,
-        thread_id: str,
-        message: JsonValue,
-        *,
-        kind: Literal["steer", "follow_up"],
-    ) -> None:
-        """Save `message` in the inbox for the thread's unfinished run (K10);
-        raises NoActiveRun when it has none."""
-        raise NotImplementedError("#177: Host.send_input (K10)")
+    replaying = False
 
-    async def cancel(self, thread_id: str) -> None:
-        """Stop the thread's run at its next step boundary, error "cancelled" (K10)."""
-        raise NotImplementedError("#177: Host.cancel (K10)")
+    def _boundary(
+        self, scope: RunScope, kinds: frozenset[str], finish: bool
+    ) -> Boundary:
+        raise NotImplementedError
+
+    def _stop_reason(self, scope: RunScope) -> StopReason | None:
+        raise NotImplementedError
+
+    def _save_stop(self, scope: RunScope, reason: StopReason) -> StopReason:
+        raise NotImplementedError
+
+    async def _wait_stop(self, scope: RunScope) -> StopReason:
+        while (reason := self._stop_reason(scope)) is None:
+            # A sender may be in another process. Read the committed request
+            # while the model is in flight, with no connection held across awaits.
+            await asyncio.sleep(0.025)
+        return reason
 
     def _desk(self, agent: Agent) -> ApprovalDesk:
         """The C2 rules `agent`'s ask step settles its questions by: its tools'
@@ -581,7 +590,9 @@ class AgentRuntime:
     def __init__(
         self, host: HostBase, agent: Agent, scope: RunScope, context: RunContext
     ):
-        self.scope, self.context = scope, context
+        self.control_host, self.scope, self.context = host, scope, context
+        self.fork_boundaries: ForkBoundaries | None = None
+        self.model_turns = 0
         self.specs = {tool.name: tool for tool in agent.tools}
         self.model = ModelStep(
             host.model,
@@ -590,6 +601,13 @@ class AgentRuntime:
             host.events,
             agent.brain,
             mark=host.marks,
+            count=host.count_marks,
+            read_stop=None if host.replaying else lambda: host._stop_reason(scope),
+            wait_stop=None if host.replaying else lambda: host._wait_stop(scope),
+            save_stop=None
+            if host.replaying
+            else lambda reason: host._save_stop(scope, reason),
+            replaying=host.replaying,
         )
         extensions = agent.extensions
         if memory_index(extensions) is not None and host.pinner is not None:
@@ -604,3 +622,34 @@ class AgentRuntime:
             mcp_servers=agent.mcp_servers,
         )
         self.desk = host._desk(agent)
+
+    def boundary(
+        self,
+        path: tuple[str, ...],
+        kinds: frozenset[str] = frozenset(),
+        *,
+        finish: bool = False,
+    ) -> Boundary:
+        scoped = self.scope.model_copy(update={"path": (*self.scope.path, *path)})
+        if (
+            self.fork_boundaries is not None
+            and not self.scope.path
+            and self.model_turns < self.fork_boundaries.from_step
+        ):
+            return self.fork_boundaries.reuse(scoped)
+        return self.control_host._boundary(scoped, kinds, finish)
+
+
+class ForkBoundaries:
+    """Input consumed by the source's reused turns, kept under the fork's keys."""
+
+    def __init__(self, backend: Backend, source: ForkSource):
+        self.from_step = source.from_step
+        self.store = backend.recordings
+        self.saved = self.store.boundaries(source.thread_id, source.run_id)
+
+    def reuse(self, scope: RunScope) -> Boundary:
+        saved = self.saved.get(scope.path, Boundary())
+        if saved.messages:
+            self.store.keep_boundary(scope, saved)
+        return saved

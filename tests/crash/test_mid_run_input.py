@@ -12,7 +12,7 @@ import pytest
 
 from kernel.agent import CANCELLED
 from tests.inbox_scenario import STEER
-from tests.support import ExecutionLog, backends, run_module, stub_xfail
+from tests.support import ExecutionLog, backends, run_module
 
 
 def x18(folder, case, mode, database, crash=None):
@@ -49,7 +49,6 @@ def finished(result):
     return status["result"]
 
 
-@stub_xfail("#177")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 @pytest.mark.parametrize("crash", ["x18.after_steer", "before_llm:/llm:1"])
 def test_X18_a_steer_reaches_the_model_exactly_once_across_a_kill(
@@ -66,7 +65,6 @@ def test_X18_a_steer_reaches_the_model_exactly_once_across_a_kill(
     assert set(lines(tmp_path, "llm ").values()) == {1}, "no model call ran twice"
 
 
-@stub_xfail("#177")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_X18_a_cancel_saved_mid_tool_settles_the_call_as_c1_does(tmp_path, tmp_stores):
     database = database_of(tmp_stores)
@@ -83,7 +81,6 @@ def test_X18_a_cancel_saved_mid_tool_settles_the_call_as_c1_does(tmp_path, tmp_s
     assert set(lines(tmp_path, "llm ").values()) == {1}
 
 
-@stub_xfail("#177")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_X18_a_cancel_saved_mid_idempotent_tool_retries_it_with_the_same_key(
     tmp_path, tmp_stores

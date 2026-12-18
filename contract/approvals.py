@@ -11,6 +11,7 @@ from kernel.approval import (
     question_hash,
     review,
 )
+from kernel.control import StopReason
 from kernel.effects import (
     ApprovalRequest,
     AskHuman,
@@ -50,7 +51,8 @@ class SavedChoice(BaseModel):
     the arguments it approved (F9)."""
 
     question_hash: str
-    choice: Choice
+    choice: Choice | None = None
+    stopped: StopReason | None = None
 
 
 class ApprovalStore(Protocol):
@@ -177,6 +179,41 @@ class ApprovalDesk:
         bound = decision.model_copy(update={"args_hash": args_hash(request.tool, own)})
         return _answered(effect, bound)
 
+    async def cancel(self, effect: AskHuman, reason: StopReason) -> EffectResult:
+        """Settle an open request without ever authorizing its tool."""
+        existing = await self.decide(effect, None, 0)
+        if existing is not None:
+            return existing
+        request = effect.request
+        if isinstance(request, Question):
+            if self.store is not None:
+                self.store.put(
+                    request.scope,
+                    SavedChoice(question_hash=question_hash(request), stopped=reason),
+                )
+            return EffectResult(
+                effect_id=effect.effect_id, error_kind="permanent", error=reason
+            )
+        denial = Decision(
+            approved=False,
+            args_hash=request.args_hash,
+            approver="harness",
+            message=reason,
+        )
+        settled = self._record(effect, denial, denial)
+        shown = self.shows.get(request.tool)
+        if shown is not None:
+            args = {
+                key: value
+                for key, value in request.args.items()
+                if key != shown.shows[request.tool]
+            }
+            bound = Decision.model_validate(settled.value).model_copy(
+                update={"args_hash": args_hash(request.tool, args)}
+            )
+            return _answered(effect, bound)
+        return settled
+
     def stamp(self, effect: AskHuman, now: float) -> AskHuman:
         """Set `expires_at` once, when the request is first emitted."""
         request = effect.request
@@ -201,6 +238,18 @@ class ApprovalDesk:
     ) -> EffectResult | None:
         """The ask's result, or `None` while the question stays open."""
         request = effect.request
+        if isinstance(request, Question) and self.store is not None:
+            saved = self.store.get(request.scope)
+            if (
+                isinstance(saved, SavedChoice)
+                and saved.stopped
+                and saved.question_hash == question_hash(request)
+            ):
+                return EffectResult(
+                    effect_id=effect.effect_id,
+                    error_kind="permanent",
+                    error=saved.stopped,
+                )
         recorded = self._recorded(effect)
         if recorded is not None:
             return _answered(effect, recorded)

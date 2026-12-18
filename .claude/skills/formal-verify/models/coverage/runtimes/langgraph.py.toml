@@ -8,9 +8,13 @@
 
 "LangGraphHost" = "4993ae2336183bbf2cdda269097629bd6ab1527b14856a8423207a01a0888cae"
 
-"LangGraphHost.__init__" = "db9e9ec0664bd1c870cd0328e11ffcd695538b8d86413e7a8edc3a940c503029"
+"LangGraphHost.__init__" = "200e7f78bf72bc866c02c1241e29a81c4875b1c4cfaaad0f23e3896a4d8582ef"
 
-"LangGraphHost._begin" = "15e3d853dcd8547d9eddfda46831cdc9395d7159b5e307cda4b45059c2bb9d88"
+"LangGraphHost._active_run" = "3e967e7d8bbd16ad776fe0826abb15287a91e3b76885d40ff84220a2e65c4c4f"
+
+"LangGraphHost._begin" = "10b0606727e33eba44b012ef618cbb3246177a0c818bda5c2eb4bd9b51fe4d26"
+
+"LangGraphHost._boundary" = "d8a18496cea4e8cc1c942c64196992735e942945f8e6228eded8b7d235b289fb"
 
 "LangGraphHost._check_resume_code" = "b6d7ba741a6ad6ff4220549e392f2cae1ba3935ba467b83578adb75d2be44c1a"
 
@@ -18,31 +22,47 @@
 
 "LangGraphHost._fenced" = "7a79a1cdac47ffc21855866e2096b96befd0faa392b1c6a19810ea0ddf4b804a"
 
-"LangGraphHost._fork" = "bf1e8b9d7fb6e881a751b27ca9752e16c0b6c9e329d34a3c0e48fe4d6b8c40b7"
+"LangGraphHost._fork" = "c85bfcff1db8f0c54455aed2df32d6b0deafc1a3ddfe784c120e193279c0c86d"
 
-"LangGraphHost._graph" = "10605e047ea70de77bf7cd709e6c377f458acb7ea370efb6bfd30b3745c07ace"
+"LangGraphHost._graph" = "0193758cd4a2473df0fc09f90f373260b317dc0d6cc1ddebaa844a3eb29feb6d"
 
-"LangGraphHost._invoke" = "8d7853b8e5c7b88221413cc6acd76248846a7f78759ff5de449f05293d93a4ce"
+"LangGraphHost._invoke" = "cc1e4a82d19261095afc3f2e4beb96ef15f63d7c1f3356377b1e26243c6e5d95"
 
-"LangGraphHost._report_raised" = "78bfa8db5f9ad715fc4831cefa9bcaffdcc2259ae4cc9228cd7310cf804daabb"
+"LangGraphHost._report_raised" = "f1e48b66671fabffa85b300e2891b6f2b4af8b622b73dd3a030bf565cb06fed6"
 
-"LangGraphHost._resume" = "98cd533eec6f5140739b12d19c0f22ea588f25fa8f3b3666b6385a3808610192"
+"LangGraphHost._resume" = "c3dcd334da72ae1fd2d7c9ac094678ca8f7f87897ef80064d4a425380fe1f430"
+
+"LangGraphHost._resume_locked" = "1df311055ad618b4b50261e9569b3cc5e28f54b911e1ac7cf77d649d5808502a"
 
 "LangGraphHost._runtime" = "47a14c243f70f09dcae2de62f0853bbb0f98ba4738a996169482bdec956c7373"
 
+"LangGraphHost._save_stop" = "5e5f5b8ee5e6bd1228642eee5d7209bc26c9a559a2c917d73a44c7a8b7a1bc2e"
+
 "LangGraphHost._saved" = "f4579391a29466803bcabfbe8f55ce02c377e579581af9c670bac3d6c544ec8b"
 
-"LangGraphHost._start" = "b0640ecac66176de3a825e3a1fc90d8465b714f9cc1e1c65302c65c3d5ffdca4"
+"LangGraphHost._schedule_deadline" = "e4a7726b6744d47a403c755cc9863e6527731a9da651e0ac9bd08c0d7052ee89"
+
+"LangGraphHost._start" = "e44b27775154aefe3209b79486ba9a0bc9c98297568cf1b3f1ed55d9dde148f8"
+
+"LangGraphHost._stop_reason" = "1820b55e38cd4937f6117564567a93e5c9c5b2a4734bfdc1dc89c768ad70504e"
+
+"LangGraphHost._stop_run" = "73bdb978ac1b1925f9b75854254cf9ad5f6616edca2866e10748499be4a2940b"
+
+"LangGraphHost.cancel" = "a0ebaf1677ae6e3faca6f1ffa53efd4405ef9dc6e7219e8975276ebbdb944cdf"
+
+"LangGraphHost.close" = "1eb1517527c01d32195d08e1bdc1cbc1f8fe308090267c9404b7538846f08800"
 
 "LangGraphHost.deliver" = "f9f7e23ceda226dc098a498acdc5871089f647f655e23644a0283c266b82f7e6"
 
 "LangGraphHost.fork" = "edf8b8e29c726c422d4a28fcea55f34acde02871ab7ea1b60d46839d781deee0"
 
-"LangGraphHost.queue" = "7d515dc89e8b95f9c99a193234fe0d1bb2451aedae87f79f539a94a1db77b7ec"
+"LangGraphHost.queue" = "6d0e6feea805579d6372c95ff987bf14776873c49f02ffc7e6b729cad39eb343"
 
-"LangGraphHost.resume" = "a0310200ec0255db06969c650fa8bc12fc49da35f22a94bd021f9a82bd164fe5"
+"LangGraphHost.resume" = "516d6c6c1f4a1f71c31d6d542627ad1447c176503248b6da79801f92f1b19cbd"
 
-"LangGraphHost.start" = "3215089ac68afc3a87d508b7a6f648283091ed5020e1b1691f5ba8a074e7584c"
+"LangGraphHost.send_input" = "95e3d8aacca5a1ea96fecd27f0d965aeb7a104d63b3ec22e18a0fa9ff92d76e6"
+
+"LangGraphHost.start" = "92b8aaccfb45d7570af75c515ad0f1a536bd3e62c79a38c092b027cf218a3c61"
 
 "LangGraphHost.step" = "dc970b102bec1556281cc6061f24e7fd1c91f75c06051d2489e5a88d181036ab"
 
@@ -67,6 +87,8 @@
 "_Execution.asked" = "5dc67384d47e455f4277a20fe207b81eb56cc27c90b1924318e51b081ee57319"
 
 "_Execution.asked_before" = "9b8fb9551c379ad86f8dcb25e27ce693b37061c04efff2d074291f5b5f836b50"
+
+"_Execution.legacy" = "93abac6db31520302caa117f4f26f67fdb258ac2b5d9269abc9d8e7d75773858"
 
 "_Execution.received" = "aeeddbec948af561e910ec12eedf47913900dddbe4c58af3111b9a25cfa2a4b4"
 
@@ -96,11 +118,13 @@
 
 "_Reuse.<doc>" = "e82cc93bfbacd4c31bfaec202a245acc041f460e7600709f4f1fc49c695332de"
 
+"_Reuse.boundaries" = "73b910bc4d630075fbd43f329604103128f0ded8c7ad59677473430a2e118034"
+
 "_Reuse.from_step" = "382fc392fc20df6f3d11eba2de2624be1d91379cd23d8a3d1b7e9dbeade368f0"
 
 "_Reuse.ids" = "f3ca2a5bd5b8a60e28770a2d1d76cb3b80f713329e33f6694588633a12274ae8"
 
-"_Reuse.read" = "4bf071e227cdadc0c5a72e82db7f64d181e0d1794a6659c154e662bee8f79568"
+"_Reuse.read" = "7c551660126cb7c22d344131d8ae0d0a706e0b2b366bd8fbe4368893104ee189"
 
 "_Reuse.saved" = "50b332314586e5f08abd545ada98c595d177d1b8d70ab4c6d8e3f05941455311"
 
@@ -118,21 +142,25 @@
 
 "_Runtime.<doc>" = "c335839c7707d29ee8e90959ca1132817d07242641959463f288077b86eeb4da"
 
-"_Runtime.__init__" = "126361a7c18a6b93b7ab727bf5a4932fe3127c99c5f859e13ead8d03d26bff0d"
+"_Runtime.__init__" = "0a0b2968ba47fa4b6d2a97ab852cb2ea3b2c989384a4832f2f4c7689d8b2b19f"
 
-"_Runtime._ask" = "f6b87e14429039f83e14e5d657e8ed5a9f674e36157da5fbb2f83871c9abbdd7"
+"_Runtime._ask" = "5fb62be3c7668ab2d6981086fa29f5b6e22f421fe3ea38755eb8e251a3442f19"
 
 "_Runtime._model_result" = "2214b6bb7f453a22a955f4765e0454afb418eee60b64739f6fcfa9f7ea665d4b"
 
-"_Runtime.agent" = "ad013666f7bd287c9b822d9dd6ca52226828ef4cefa311c72d237d30f9a8b311"
+"_Runtime._step" = "298c01e2720689763c51f3fc9ddbe10568995fdf50207cf8b2fd0bc8278137d0"
+
+"_Runtime.agent" = "dd7dc566c62c7a1c1e6cecad3ff9b8ebd9a0283a990df89bfe8ad897b28698cf"
 
 "_Runtime.ask" = "5959e1f84f7b48d1d30314cc17dbdb0becd45c5bc9383718637b8c15074156d4"
 
+"_Runtime.boundary" = "ed9354aa7667fb8cf34bc89ce09804f284b35f3f14badfe540364ee6a767419f"
+
 "_Runtime.is_control_flow" = "046ffd8da53a6785e9570195f10f9bb930b6d22af9b94c2a30012b5a86c3086c"
 
-"_Runtime.llm" = "5b9ce44a556ffd0ca93fd0f0f2f1d8020c5b9c079d8c9b249a2608ce7429b416"
+"_Runtime.llm" = "ef93e92e547b812ca5f27b4a83d35b6f4c3fdb0340ec22a42b4e5bd3b3bcbfcf"
 
-"_Runtime.tool" = "9838b7c85bad4a3e5f006df6fcb00eb59fc842e78529eea2ddfaed5123aca262"
+"_Runtime.tool" = "79a712420cc99d918d0949c517224b1224c70f06a9f72b9afb6e0b48a941631f"
 
 "_SQLiteSaver" = "6bc515e4fb37e811f0fc99b19fc6ea62ad862a138b0ca5e2af9e53ec52def439"
 
@@ -164,7 +192,7 @@
 
 "_delivery" = "bd5e1eaf17f92cbea11f67f0722775a3e5ac8030943f679d52c481b5ec476285"
 
-"_drained" = "d621c8235412f27e4e89e31a198b4b67922b39b2429bde8182b4fee2fa75f131"
+"_drained" = "58041811ffbef424b042071c5c5840b0fb0a03690b63399a3a23e2265e812c44"
 
 "_joined" = "bd98582515a63e67792fb4807296a1ebcb8a3787754d34d83274f44a6985fae6"
 
@@ -181,6 +209,8 @@
 "_postgres_saver" = "f8ce0362684408232c39f0375e98684918c323cb39df4d8f0f0cba0da274bb4f"
 
 "_raised" = "001e73e4ae39cd750d8b442bbda9677f1f2a627287f34d7c470d2aaccb04eb44"
+
+"_report_timer_failure" = "be3fcfebd68bb1ad6b61dc656fddeab8d212007559ace6c580a66b762a0cb55a"
 
 "_request" = "ce97dffebcc20333bf218e1a5cd79d8cafa2ff8958cf92bb4b4f76dbb862f46c"
 
@@ -213,6 +243,8 @@
 "from collections.abc import Sequence" = "03db766a6dba9bdae83f7d0242b194c313a627b1b2d49b12ad71c89d023183a2"
 
 "from contextlib" = "7a0252f284deb3ec286b9110e30f07f5b91511903bb431a8c53b9e46ccabd31b"
+
+"from contextvars" = "bfd5a0c6e469f8b9329813627ff4efcec2ae2c87db03b2275819f7ae5cbb1479"
 
 "from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
 
@@ -272,9 +304,11 @@
 
 "from kernel.approval" = "2343de383c843b5ec0f2f10976d345d6bc81bb36cf7c6095065e12cf892a0034"
 
-"from kernel.charges" = "4c28dc5ed8f03a0f12586d7cafc7ed5861ff7f239aa956103520d76ca4189caa"
+"from kernel.charges" = "d99de0b092b3993533fffd6bfac3743917b7542c7bbe49fde51750bc48e2e642"
 
 "from kernel.context" = "a94d2e5abc872ec10925c3f84d9c0fd6167c45c323a61ff9a643ba2e075f195f"
+
+"from kernel.control" = "0a7bd810698d70c2bc7911803ba9d8c26590b840b888c7e05b7b28f37b664a0d"
 
 "from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
 
@@ -319,6 +353,8 @@
 "from kernel.ports import ModelPort" = "9181ae13088f03acb7d916f886cd2ecfdd6625a5cdcb5768b2efe828505ee68f"
 
 "from kernel.ports import ModelResult" = "6ba0d209d68af1756d610d1f51bc0ebead7ec206bda94727ad2ad94b02d84375"
+
+"from kernel.ports import NoActiveRun" = "6f84c83dd4b54f5fa399e24f034426f11aaff81d503e73885d473995db3c45db"
 
 "from kernel.ports import Paused" = "44b672b63d94e8adf6e2c6f007f023b0ab82762d3f12cfbe83bd2692fdc6b382"
 
@@ -375,6 +411,8 @@
 "from runtimes.wiring import AgentRuntime" = "f5e3e7e56cab2351097874d0147f0e2166f0a55eab31c18f9cf86916746d00f9"
 
 "from runtimes.wiring import Backend" = "5b72902b46382b61b7c38ed0c15d28b8277a493310d9ff68a4a8c80588a8f7bc"
+
+"from runtimes.wiring import ForkBoundaries" = "cc33a8018c5c21d5767c6729f17567429da2d82d0253cd2add9ce0fbf2bad08a"
 
 "from runtimes.wiring import HostBase" = "588b645503e74490ee2889b1ed014be602a8634cb9b007b5425481ba962f6104"
 
