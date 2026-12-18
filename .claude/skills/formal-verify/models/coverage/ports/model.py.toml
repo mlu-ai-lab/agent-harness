@@ -98,6 +98,8 @@
 
 "_items" = "223b5fbb0288e55a985e8f0aab04a0b555eeafd9e7bc977372136afe737c44f2"
 
+"_kept_ids" = "e0b50eb76dbe327d0aef2edbef8c897345271aa863fe8f3a5b0d86f35a080888"
+
 "_part_fields" = "dbaaea9d7b786ea01d244f66369f7c153939cb81725dbc041a7645834e0b4c45"
 
 "_raw" = "8e730e40fd7936a1cc0b4ff960baef12001ef204193166d519d165a0a98a9192"
@@ -188,6 +190,8 @@
 
 "from pydantic_ai._instrumentation" = "6e0d56c970d7b38f33f9ea53cd82ce92dadb5091432437b2b326292583656aa5"
 
+"from pydantic_ai.capabilities" = "f548d2670edeb9bf0a61fcf78e4aa1586e7adc491ccacfc037274f962641db0c"
+
 "from pydantic_ai.direct" = "1202e826b8dea4ca4a506659f37bac4a3176b74d7d9fdef63ed9d9cdccbaf6b9"
 
 "from pydantic_ai.embeddings" = "828e74af4590881a1267d3adb493112702caae9af7074d56571fd40ef3f4ca99"
@@ -260,7 +264,7 @@
 
 "from typing" = "f7ef1c9cb75d35bad5270c9ed4cac27fe43cf50bcfbcd67a05d6d8ae72213885"
 
-"from_pydantic_ai" = "e10a0019694a9c4e63c25daf2dc1b6ceb00db913e08228fd7587409304c39456"
+"from_pydantic_ai" = "1dc4557799e678a60ab5a9281be7c16bd879157df2015c21936b07aa73b243be"
 
 "import inspect" = "f9d890026e08df6f82b26798d1c146edc27851b8dd94cae94f2e244b3fa92e67"
 
@@ -277,6 +281,10 @@
 "tool_refusal" = "7734b1141046eda886c51503de734bdaf28b674bbbbb3570c19ae7a707a78306"
 
 "tool_schema" = "6483f172e72b991fb3e2aff00d5607b704a7f0edc99200e599752935bead65a4"
+
+"trim_request" = "d8b099402b01adc52ba142a6874286946198ff75e3e92218449c8b9c5a09f2d0"
+
+"without_notes" = "c40205cf83582c6ce91a63735582e86e9dbbc6c780680d01d098a053d9b9d57c"
 
 "workspace" = "c57cd9e8b7797dbb090efeef4039a85b9ea13026e8a6c00a90c19c093a9c9ed8"
 
