@@ -381,7 +381,7 @@ class FakeBraintrust:
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
             def _body(self):

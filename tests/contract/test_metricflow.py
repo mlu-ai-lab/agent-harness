@@ -45,11 +45,14 @@ def test_MF1_the_data_agents_metric_files_validate_against_the_schema():
     load_metrics(DOCS_EXAMPLE)  # the loader exists before the files are checked
     files = sorted(AGENT_METRICS.glob("*.yml")) + sorted(AGENT_METRICS.glob("*.yaml"))
     assert files, "examples/data_agent/metrics/ holds the news site's metric files"
+    import importlib
+
     import yaml
-    from dbt_semantic_interfaces.parsing.schemas import (
-        metric_validator,
-        semantic_model_validator,
-    )
+
+    # A test-only dependency (#221), so imported only once the files exist.
+    schemas = importlib.import_module("dbt_semantic_interfaces.parsing.schemas")
+    metric_validator = schemas.metric_validator
+    semantic_model_validator = schemas.semantic_model_validator
 
     seen = set()
     for path in files:

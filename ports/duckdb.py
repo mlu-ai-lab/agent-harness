@@ -9,11 +9,16 @@ reads outside `folder`), so a parser gap can't write or reach out.
 """
 
 from pathlib import Path
+from typing import Any
 
 from contract.data import QueryEngine, QueryResult
 
 
 class DuckDBEngine(QueryEngine):
+    # The engine's configured DuckDB connection, read-only with external access
+    # off; DQ1 runs refused statements on it past the parser check (ADR 0117).
+    connection: Any
+
     def __init__(self, folder: Path):
         raise NotImplementedError("#219: DuckDBEngine (A4)")
 

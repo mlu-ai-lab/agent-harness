@@ -68,8 +68,9 @@ def test_the_cited_answers_hold_the_numbers_they_claim():
     assert set(cited.queries) == {Q_SOURCES, Q_TOTAL}
     sources = cited.queries[Q_SOURCES].rows
     assert sources[0][1:] == [12840, 3210, 0.7497]
-    assert round(sources[0][3] * 100) == 75 and round(sources[0][3] * 100, 1) == 75.0
-    assert round(sources[0][3] * 100, 1) != 74.9
+    drop = float(str(sources[0][3]))
+    assert round(drop * 100) == 75 and round(drop * 100, 1) == 75.0
+    assert round(drop * 100, 1) != 74.9
     assert 3210 / 12840 == 0.25  # the arithmetic answer's number, which no row holds
     assert all(f"[q:{Q_SOURCES}]" in a for a in (cited.good, cited.miscopied))
     assert "40%" in cited.task and "6 sections" in cited.task
