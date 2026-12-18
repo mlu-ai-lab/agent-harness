@@ -24,7 +24,7 @@ Preconditions:
 
 - **Plain.** Run `$V drive replay --variant plain`. Expect `PASS replay.plain`.
 - **LangGraph.** Run `$V drive replay --variant langgraph`. Expect `PASS replay.langgraph`.
-- **Proof.** `$VERIFY_ROOT/<run-id>/evidence/replay.<variant>/verdict.json`; `step-01-record.json` holds the recorded status and recordings, `step-02-public-record.json` holds the E1 record, and `step-03-replay.json` and `step-04-change.json` hold the replay reports. `scratch/.harness/harness.sqlite.json` holds the `recordings`, `recorded_runs` and `recorded_decisions` rows.
+- **Proof.** `$VERIFY_ROOT/<run-id>/evidence/replay.<variant>/verdict.json`; `step-01-record.json` holds the recorded status and recordings, `step-02-replay.json` holds the E1 record and the unchanged replay report, and `step-03-change.json` holds the changed replay report. `scratch/.harness/harness.sqlite.json` holds the `recordings`, `recorded_runs` and `recorded_decisions` rows.
 
 ## Gotchas
 
