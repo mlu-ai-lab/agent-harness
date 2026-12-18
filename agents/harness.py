@@ -30,6 +30,8 @@ these unless your own extensions for that agent already provide the capability:
   copy, and `apply_changes` writes an approved patch to the real files.
 - `GuardrailsExtension` when the agent file says `guardrails:` (F6): Harness's
   redactor and injection check on every tool result, inside the tool's step.
+- `CompactionExtension` when the agent file says `compaction:` (F4): its trims
+  on every model view, through Harness; the brain gets the summary triggers.
 
 An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
 (`FailClosed`, `DelegationError`) still fires for it. That, or building a host
