@@ -37,6 +37,12 @@ applies nothing.
 feedback's rating and labels reach the run's trace; a failed send is logged and
 never fails the request.
 
+Triggers (S5, `server.triggers`, ADR 0120): a start with an `Idempotency-Key`
+starts one run per key and tenant; `POST /webhooks/{source}` checks a Standard
+Webhooks signature (`ports.webhooks`), the one route authenticated by signature
+rather than by caller, and starts its source's run on a new thread, once per
+`webhook-id`. Schedules call the start route from outside (docs/triggers.md).
+
 `server/` sits outside the layer rule: it imports `agents/` and `runtimes/`,
 and nothing imports it.
 
