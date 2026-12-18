@@ -54,7 +54,7 @@ class Unauthorized(Exception):
 class Caller(BaseModel):
     user_id: str
     tenant_id: str
-    via: Literal["oidc", "api_key"]
+    via: Literal["oidc", "api_key", "webhook"]  # webhook: a signed delivery (S5)
 
 
 class OIDCConfig(BaseModel):

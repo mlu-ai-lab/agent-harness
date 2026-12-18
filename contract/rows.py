@@ -17,6 +17,7 @@ from contract.forks import ForkSource
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
 from contract.runs import Stamped, typed
+from contract.start_keys import StartKey
 from contract.tenancy import APIKey
 from contract.timeline import Fact
 from kernel.context import RunContext
@@ -245,3 +246,21 @@ def fork_source(row: Sequence[Any]) -> ForkSource:
     """A (source_thread, source_run, from_step) fork row."""
     thread_id, run_id, from_step = row
     return ForkSource(thread_id=thread_id, run_id=run_id, from_step=from_step)
+
+
+# The start_keys columns, in the order start_key reads them.
+START_KEY_COLUMNS = "tenant_id, key, request, thread_id, after_seq, run_id, claimed_at"
+
+
+def start_key(row: Sequence[Any]) -> StartKey:
+    """A row of START_KEY_COLUMNS."""
+    tenant_id, key, request, thread_id, after, run_id, claimed_at = row
+    return StartKey(
+        tenant_id=tenant_id,
+        key=key,
+        request=request,
+        thread_id=thread_id,
+        after=after,
+        run_id=run_id,
+        claimed_at=claimed_at,
+    )

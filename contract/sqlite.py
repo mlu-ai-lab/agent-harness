@@ -39,6 +39,7 @@ from contract.recording import (
 from contract.records import EffectRecord
 from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
+    START_KEY_COLUMNS,
     answer_rows,
     api_key,
     approval_answer,
@@ -55,6 +56,7 @@ from contract.rows import (
     scope_key,
     stamp_path,
     stamped,
+    start_key,
     still_open,
     timeline_fact,
 )
@@ -67,6 +69,7 @@ from contract.runs import (
 )
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import SpendEntry, SpendStore, Spent, spend_tenant
+from contract.start_keys import StartKey, StartKeys
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
@@ -1262,6 +1265,81 @@ class SQLiteSpendStore(_Store, SpendStore):
             return totals
 
 
+class SQLiteStartKeys(_Store, StartKeys):
+    """`start_keys(...)`: one row per tenant and key, claimed once (S5)."""
+
+    def claim(
+        self,
+        tenant_id: str,
+        key: str,
+        *,
+        request: str,
+        thread_id: str,
+        after: int,
+        claimed_at: float,
+    ) -> StartKey | None:
+        with self._db() as db:
+            inserted = db.execute(
+                "INSERT INTO start_keys (tenant_id, key, request, thread_id, after_seq,"
+                " claimed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                (tenant_id, key, request, thread_id, after, claimed_at),
+            ).rowcount
+            if inserted:
+                return None
+            row = db.execute(
+                f"SELECT {START_KEY_COLUMNS} FROM start_keys"
+                " WHERE tenant_id = ? AND key = ?",
+                (tenant_id, key),
+            ).fetchone()
+        assert row is not None  # keys are never deleted once settled
+        return start_key(row)
+
+    def get(self, tenant_id: str, key: str) -> StartKey | None:
+        with self._db() as db:
+            row = db.execute(
+                f"SELECT {START_KEY_COLUMNS} FROM start_keys"
+                " WHERE tenant_id = ? AND key = ?",
+                (tenant_id, key),
+            ).fetchone()
+        return None if row is None else start_key(row)
+
+    def settle(self, tenant_id: str, key: str, run_id: str) -> None:
+        with self._db() as db:
+            db.execute(
+                "UPDATE start_keys SET run_id = ?"
+                " WHERE tenant_id = ? AND key = ? AND run_id IS NULL",
+                (run_id, tenant_id, key),
+            )
+
+    def release(self, tenant_id: str, key: str, *, claimed_at: float) -> None:
+        with self._db() as db:
+            db.execute(
+                "DELETE FROM start_keys WHERE tenant_id = ? AND key = ?"
+                " AND run_id IS NULL AND claimed_at = ?",
+                (tenant_id, key, claimed_at),
+            )
+
+    def take_over(
+        self,
+        tenant_id: str,
+        key: str,
+        *,
+        stale_before: float,
+        claimed_at: float,
+        after: int,
+    ) -> bool:
+        with self._db() as db:
+            return (
+                db.execute(
+                    "UPDATE start_keys SET claimed_at = ?, after_seq = ?"
+                    " WHERE tenant_id = ? AND key = ? AND run_id IS NULL"
+                    " AND claimed_at < ?",
+                    (claimed_at, after, tenant_id, key, stale_before),
+                ).rowcount
+                == 1
+            )
+
+
 # Changes made after the first ones, oldest first: append, never edit or reorder.
 _LATER = (
     # ADR 0080: a run's context and an ask gone stale.
@@ -1308,6 +1386,11 @@ _LATER = (
     "ALTER TABLE recorded_runs ADD COLUMN trace_id TEXT",
     "ALTER TABLE recorded_runs ADD COLUMN finished TEXT",
     "ALTER TABLE recorded_runs ADD COLUMN redact INTEGER DEFAULT 0",
+    # S5 (#181, ADR 0120): the start keys behind Idempotency-Key and webhook ids.
+    "CREATE TABLE IF NOT EXISTS start_keys (tenant_id TEXT NOT NULL,"
+    " key TEXT NOT NULL, request TEXT NOT NULL, thread_id TEXT NOT NULL,"
+    " after_seq INTEGER NOT NULL, run_id TEXT, claimed_at REAL NOT NULL,"
+    " PRIMARY KEY (tenant_id, key))",
 )
 
 _CHANGES = [

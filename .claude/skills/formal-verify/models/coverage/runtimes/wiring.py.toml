@@ -64,6 +64,8 @@
 
 "Backend.stamps" = "3bebcc341c1dde5738cafe2e643e2d30dcc21bf26088430940f98318fcac8b29"
 
+"Backend.start_keys" = "a4b70e95c38528523fcf400f945bf228478ea2cdd563cb40f0419482b3ec1292"
+
 "Backend.threads" = "516f2698acbfc9ca9391543bfb24544783ac0537fa68c1a6617283946b46f1d2"
 
 "Backend.timeline" = "279b144830be9dc2a4dbb2d1f01febe9ded1e7f9bbc2b2a2027e21bdaf7640ef"
@@ -176,6 +178,8 @@
 
 "from contract.sqlite import SQLiteStampLog" = "ddcbb0e17744f68dd45bc755f5ed2a5cda0d41782fb99b34fabec13d5cdbaa1e"
 
+"from contract.sqlite import SQLiteStartKeys" = "3772381459838535cd5d08ce7006b5a4f40286383d9ddbfc152fabbf7cc2358b"
+
 "from contract.sqlite import SQLiteThreadLock" = "d91e73e8f2e4deddca34462a2de8178f18a0f116bc60c4560db0ff2aff217462"
 
 "from contract.sqlite import SQLiteThreadOwners" = "96abe235bbc392b25761a5cb04fcd78238dbf03cd549c9ab38d792c2664d85d6"
@@ -269,6 +273,8 @@
 "from ports.postgres import PostgresSegmentStore" = "41213b696944c9d5b2dd4ffeb65bdc99034d7d22f635515526211f1f3738dcb3"
 
 "from ports.postgres import PostgresStampLog" = "4939fd4ab73555c98b53fe547f8e9378d0b7c8fd1eb933862cdeb5eb59fb580b"
+
+"from ports.postgres import PostgresStartKeys" = "b5c916dc4372eaa606054b48e75ebd128a58ffcaab465a056f31c264571c8ad5"
 
 "from ports.postgres import PostgresThreadLock" = "e91b63de7b16902446d90ec2354ba0c2709ca551eb9b6077fe46075cea6c4d34"
 

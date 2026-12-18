@@ -12,12 +12,11 @@ import time
 
 import pytest
 
-from tests.support import ScriptedModel, backends, final, stub_xfail
+from tests.support import ScriptedModel, backends, final
 from tests.webhooks_kit import SECRET, headers
 
 pytestmark = [
     pytest.mark.parametrize("tmp_stores", backends(None), indirect=True),
-    stub_xfail("#181"),
 ]
 
 FILES = {"report": "---\ndescription: Reports\n---\nWrite the report.\n"}
