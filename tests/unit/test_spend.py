@@ -16,6 +16,7 @@ from tests.harness import approval_host
 from tests.support import (
     PRICE,
     ScriptedModel,
+    backends,
     final,
     postgres_schema,
     response,
@@ -26,6 +27,28 @@ from tests.support import (
 ACTOR = RunContext(user_id="alice", tenant_id="example")
 LIMIT = SpendLimit(scope="user", window="day", usd=PRICE)
 SCOPE = RunScope(thread_id="t", run_id="r", path=("llm:0",))
+
+
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
+async def test_spend_counters_and_tokens_keep_their_tenant(tmp_stores):
+    from features.spend import SpendLimits
+    from runtimes.wiring import Backend
+    from tests.server import rows
+
+    database = tmp_stores.database
+    guard = SpendLimits([LIMIT], Backend(database).spend)
+    for tenant in ("first", "second"):
+        actor = ACTOR.model_copy(update={"tenant_id": tenant})
+        scope = SCOPE.model_copy(update={"run_id": tenant})
+        await guard.charge(scope, actor, Usage(cost_usd=PRICE), attempt=1)
+        await guard.allow(tenant, actor, "user:day", PRICE)
+
+    markers = "spend_dedup" if tmp_stores.backend == "postgres" else "spend_tokens"
+    for table in ("spend_counters", markers):
+        assert {row[0] for row in rows(database, table, ["tenant_id"])} == {
+            "first",
+            "second",
+        }
 
 
 @pytest.mark.crash

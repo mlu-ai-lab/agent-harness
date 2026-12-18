@@ -2,12 +2,12 @@
 
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 
 from contract.leases import Clock
-from contract.spend import SpendEntry, SpendLimit, SpendStore
+from contract.spend import SpendEntry, SpendLimit, SpendStore, Spent, spend_tenant
 from kernel.agent import FailClosed
 from kernel.context import RunContext
 from kernel.ids import RunScope, idempotency_key
@@ -83,7 +83,11 @@ class SpendLimits:
     ) -> None:
         at = spend_at.get()
         token = f"{idempotency_key(scope)}:{attempt}"
-        now = await self._origin(f"call:{token}", self.clock()) if at is None else at
+        now = (
+            await self._origin(context, f"call:{token}", self.clock())
+            if at is None
+            else at
+        )
         # Track both periods and both available actors even if policy currently
         # checks a subset. Enabling another limit can use the spend already known.
         entries = [
@@ -99,7 +103,7 @@ class SpendLimits:
             if _actor(actor, context)
             for period in ("day", "month")
         ]
-        await self.store.add_many(entries)
+        await self._add(context, entries)
 
     async def allow(
         self, question_id: str, context: RunContext, window: str, usd: Decimal
@@ -107,26 +111,36 @@ class SpendLimits:
         at = spend_at.get()
         origin = json.dumps([window, context.tenant_id, context.user_id, question_id])
         now = await self._origin(
-            f"question:{origin}", self.clock() if at is None else at
+            context, f"question:{origin}", self.clock() if at is None else at
         )
-        await self.store.add_many(
+        await self._add(
+            context,
             [
                 SpendEntry(
                     key="allow:" + _key(window, context, now),
                     token=question_id,
                     usd=usd,
                 )
-            ]
+            ],
         )
 
-    async def _origin(self, token: str, at: float) -> float:
+    async def _origin(self, context: RunContext, token: str, at: float) -> float:
         # The public guard also accepts retries without a saved check. Bind
         # those writes to their first period, even when the retry crosses UTC.
         key = "spend-origin:" + token
-        found = await self.store.add_many(
-            [SpendEntry(key=key, tokens=int(at), token="first")]
+        found = await self._add(
+            context, [SpendEntry(key=key, tokens=int(at), token="first")]
         )
         return float(found[key].tokens)
+
+    async def _add(
+        self, context: RunContext, entries: Sequence[SpendEntry]
+    ) -> Mapping[str, Spent]:
+        tenant = spend_tenant.set(context.tenant_id)
+        try:
+            return await self.store.add_many(entries)
+        finally:
+            spend_tenant.reset(tenant)
 
     async def spent(self, context: RunContext, window: str) -> Decimal:
         key = _key(window, context, self.clock())

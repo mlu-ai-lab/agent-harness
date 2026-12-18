@@ -13,12 +13,17 @@ also holds the scope's id and the UTC period, as Harness's day and month keys do
 """
 
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from decimal import Decimal
 from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
 type Dollars = Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+
+# An accrual has one tenant, including its allowance and deduplication rows.
+# Keep that metadata out of the mirrored upstream batch store protocol.
+spend_tenant: ContextVar[str | None] = ContextVar("spend_tenant", default=None)
 
 
 class SpendLimit(BaseModel):

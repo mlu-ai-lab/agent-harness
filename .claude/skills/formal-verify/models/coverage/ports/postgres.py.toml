@@ -254,7 +254,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "41ebb958821a3e389c777325e6942876aaed14fb0210b9cd599965ddb8691ed5"
+"_LATER" = "3cce4ba349814b52c1f82a30234dbad8b4c5fff9004947d8f22e2059ff44d10a"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -272,7 +272,7 @@
 
 "_SpendConnection.fetchval" = "c9df13bdd32ee3da80fb1a1589f8e02873ad88f002553eaab21e621c916a4d14"
 
-"_SpendConnection.transaction" = "95a154c291a51d1499a5a8e8237b15cea38c59a98b870ee4d11a9d9f7ad2ea89"
+"_SpendConnection.transaction" = "1fbc8c7a118c2777f2c1b259dd2bfab734bf6a27740bc99316f2cd6d68d20226"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -395,6 +395,8 @@
 "from contract.runs" = "041fb6b11eb5fc47a1d11e0f6c0f18d207b55afb52234e316c97d325cd5d2433"
 
 "from contract.sandbox" = "c88e3932acceeef9d02e0c6aa5ece38d6e0b0d29d9613ab65f417038c857d330"
+
+"from contract.spend" = "7f1a5a8fdb7c01df58399fd4782466637a456ba3272cb41f29e750450cef338d"
 
 "from contract.tenancy" = "af1d9133674c799fab3ba62885b4f2e35757b0c0a94f13b7c4c105028bbe6de6"
 

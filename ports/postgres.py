@@ -69,6 +69,7 @@ from contract.rows import (
 )
 from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
 from contract.sandbox import SandboxIndex, SandboxLog
+from contract.spend import spend_tenant
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
@@ -220,6 +221,12 @@ class _SpendConnection:
         with self.db.transaction():
             self.db.execute(self._isolation)
             _check_fence(self.db)
+            # The pinned store omits our tenant column. Its column default
+            # observes this setting only for the lifetime of the transaction.
+            self.db.execute(
+                "SELECT set_config('agent_harness.spend_tenant', %s, true)",
+                (spend_tenant.get() or "",),
+            )
             yield
 
     async def execute(self, query: str, *args: object) -> None:
@@ -1206,11 +1213,13 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE TABLE IF NOT EXISTS spend_counters ("
     "key_sha256 TEXT PRIMARY KEY, key BYTEA NOT NULL, usd_nanos BIGINT NOT NULL,"
     " tokens BIGINT NOT NULL, requests BIGINT NOT NULL, unpriced BIGINT NOT NULL,"
-    " expires_at TIMESTAMPTZ)",
+    " expires_at TIMESTAMPTZ,"
+    " tenant_id TEXT DEFAULT NULLIF(current_setting('agent_harness.spend_tenant', true), ''))",
     "CREATE INDEX IF NOT EXISTS spend_counters_expiry ON spend_counters (expires_at)"
     " WHERE expires_at IS NOT NULL",
     "CREATE TABLE IF NOT EXISTS spend_dedup ("
-    "marker_sha256 TEXT PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL)",
+    "marker_sha256 TEXT PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL,"
+    " tenant_id TEXT DEFAULT NULLIF(current_setting('agent_harness.spend_tenant', true), ''))",
     "CREATE INDEX IF NOT EXISTS spend_dedup_expiry ON spend_dedup (expires_at)",
     "ALTER TABLE model_call_marks ADD COLUMN IF NOT EXISTS spend_calls TEXT",
 )

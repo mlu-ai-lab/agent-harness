@@ -200,7 +200,7 @@
 
 "SQLiteSpendStore._totals" = "dc0118b8d6da16655958208ff396a02582b85581569a3201f194f7d9f609d606"
 
-"SQLiteSpendStore.add_many" = "c629603aaef8e95debcf94ff2f3871c0b6fdb358e75341c359eba656f4e31163"
+"SQLiteSpendStore.add_many" = "bac12fc15f173d25f38c86460b5675d22124bbb9bc7554553ffd8acaeaf67aca"
 
 "SQLiteSpendStore.get_many" = "e18d9d5c9b04f3276bf94fdd36533d9b458939c33d29c3e3a620633afd7ae9de"
 
@@ -246,7 +246,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "56611d8b77a00928ecdc8d91e9f165124372b4f01de164cbcdc49068ce8db5c9"
+"_LATER" = "8bb1c88848ce8ce3cf7c6e3ab62eb063e3838bd428c2ee46b0b7a24583973e6a"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -362,7 +362,7 @@
 
 "from contract.sandbox" = "c88e3932acceeef9d02e0c6aa5ece38d6e0b0d29d9613ab65f417038c857d330"
 
-"from contract.spend" = "f6c1e5aac7a8f75ebb27d82849c8a96600012231ffd796ad9c854da9902d69c9"
+"from contract.spend" = "8419ba719e9ec4e5296057156daba9a62f689d71a87c6f4157a59798157ba6a5"
 
 "from contract.tenancy" = "af1d9133674c799fab3ba62885b4f2e35757b0c0a94f13b7c4c105028bbe6de6"
 

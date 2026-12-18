@@ -62,7 +62,7 @@ from contract.runs import (
     StampLog,
 )
 from contract.sandbox import SandboxIndex, SandboxLog
-from contract.spend import SpendEntry, SpendStore, Spent
+from contract.spend import SpendEntry, SpendStore, Spent, spend_tenant
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
@@ -1066,14 +1066,16 @@ class SQLiteSpendStore(_Store, SpendStore):
             keys = [entry.key for entry in entries]
             totals = self._totals(db, keys)
             now = time.time()
+            tenant = spend_tenant.get()
             for entry in entries:
                 expiry = None if entry.ttl_s is None else now + entry.ttl_s
                 if entry.token is not None:
                     claimed = db.execute(
-                        "INSERT INTO spend_tokens (key, token, expires_at) VALUES (?, ?, ?)"
+                        "INSERT INTO spend_tokens (key, token, expires_at, tenant_id)"
+                        " VALUES (?, ?, ?, ?)"
                         " ON CONFLICT (key, token) DO UPDATE SET expires_at = excluded.expires_at"
                         " WHERE spend_tokens.expires_at <= ? RETURNING 1",
-                        (entry.key, entry.token, expiry, now),
+                        (entry.key, entry.token, expiry, tenant, now),
                     ).fetchone()
                     if claimed is None:
                         continue
@@ -1085,7 +1087,12 @@ class SQLiteSpendStore(_Store, SpendStore):
                     unpriced_requests=old.unpriced_requests + entry.unpriced,
                 )
                 db.execute(
-                    "INSERT OR REPLACE INTO spend_counters VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO spend_counters"
+                    " (key, usd, tokens, requests, unpriced, expires_at, tenant_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)"
+                    " ON CONFLICT (key) DO UPDATE SET usd = excluded.usd,"
+                    " tokens = excluded.tokens, requests = excluded.requests,"
+                    " unpriced = excluded.unpriced, expires_at = excluded.expires_at",
                     (
                         entry.key,
                         str(total.usd),
@@ -1093,6 +1100,7 @@ class SQLiteSpendStore(_Store, SpendStore):
                         total.requests,
                         total.unpriced_requests,
                         expiry,
+                        tenant,
                     ),
                 )
                 totals[entry.key] = total
@@ -1127,11 +1135,11 @@ _LATER = (
     " sealed BLOB NOT NULL, updated_at REAL NOT NULL,"
     " PRIMARY KEY (server, user_id, tenant_id, kind))",
     # F8 (#223): batch counter and replay markers.
-    "CREATE TABLE spend_counters (key TEXT PRIMARY KEY, usd TEXT NOT NULL,"
+    "CREATE TABLE IF NOT EXISTS spend_counters (key TEXT PRIMARY KEY, usd TEXT NOT NULL,"
     " tokens INTEGER NOT NULL, requests INTEGER NOT NULL, unpriced INTEGER NOT NULL,"
-    " expires_at REAL)",
-    "CREATE TABLE spend_tokens (key TEXT NOT NULL, token TEXT NOT NULL,"
-    " expires_at REAL, PRIMARY KEY (key, token))",
+    " expires_at REAL, tenant_id TEXT)",
+    "CREATE TABLE IF NOT EXISTS spend_tokens (key TEXT NOT NULL, token TEXT NOT NULL,"
+    " expires_at REAL, tenant_id TEXT, PRIMARY KEY (key, token))",
     "ALTER TABLE model_call_marks ADD COLUMN spend_calls TEXT",
 )
 

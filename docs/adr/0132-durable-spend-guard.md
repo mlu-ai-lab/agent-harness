@@ -9,6 +9,7 @@ Status: proposed for Mi's review in #223, 2026-12-18
 - Apply each answer as a delta under the run-scoped question token. A question answered after rollover affects the period shown when it was asked.
 - Key user windows by tenant and user when both are supplied. The same identity string can occur in multiple tenants.
 - Use the pinned Harness batch stores via ports/harness.py. Let Postgres migrations install the pinned table layout and use the host's psycopg pool and fence. SQLite applies every delta and token in one fenced transaction.
+- Stamp counters and replay markers with the run context's tenant (S3). Postgres uses a transaction-local default so the pinned store can keep its existing inserts. SQLite passes the tenant explicitly.
 - Record whether the run started with a spend guard. Resuming a metered run requires a guard, while existing unmetered executions keep their saved step layout.
 - Replay through the recorded model outcomes with the spend guard absent. Completed runs can replay even when their live windows have since closed.
 - Stop admitting calls against a window with unpriced usage until rollover. Continuing on an unknown dollar total would make the hard ceiling unenforceable. An unanswered call with neither a provider ceiling nor an established K11 basis also fails the run.
