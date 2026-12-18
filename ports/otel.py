@@ -130,6 +130,13 @@ class OpenTelemetryObserver(
 ):
     """The harness's spans on `tracer_provider`; metadata only unless `content`."""
 
+    @classmethod
+    def configured(cls, provider: object | None = None) -> OpenTelemetryObserver | None:
+        """Use the model's SDK provider or the application's global provider."""
+        if provider is None:
+            provider = trace.get_tracer_provider()
+        return cls(provider) if isinstance(provider, TracerProvider) else None
+
     def __init__(
         self,
         tracer_provider: TracerProvider,
