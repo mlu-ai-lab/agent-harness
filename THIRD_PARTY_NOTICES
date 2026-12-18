@@ -43,19 +43,6 @@ The MIT License (MIT)
 
 Copyright (c) Pydantic Services Inc. 2024 to present
 
-Pi coding agent compaction
-
-features/compaction.py adapts, to this repository's messages, parts of Pi
-(https://github.com/badlogic/pi-mono, @earendil-works/pi coding-agent 1.10.0):
-from packages/coding-agent/src/core/compaction/compaction.ts (commit e73029b)
-the chars/4 token estimate, the cut point that keeps the most recent tokens
-verbatim and the summary and update prompts; from compaction/utils.ts (commit
-9e870f6) the summarisation system prompt, the conversation serialised as text
-and the cumulative read and modified file lists; from core/messages.ts (commit
-e73029b) the summary's framing. That code is available under the MIT licence:
-
-Copyright (c) 2026 Earendil Inc.
-
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -83,6 +70,37 @@ at commit faf7d73d3eef8e9a9859b720652c83002d86ed29 (pydantic/pydantic-ai).
 The MIT License (MIT)
 
 Copyright (c) 2026 Pydantic Services Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Pi coding agent compaction
+
+features/compaction.py adapts, to this repository's messages, parts of Pi
+(https://github.com/badlogic/pi-mono, @earendil-works/pi coding-agent 1.10.0):
+from packages/coding-agent/src/core/compaction/compaction.ts (commit e73029b)
+the chars/4 token estimate, the cut point that keeps the most recent tokens
+verbatim and the summary and update prompts; from compaction/utils.ts (commit
+9e870f6) the summarisation system prompt, the conversation serialised as text
+and the cumulative read and modified file lists; from core/messages.ts (commit
+e73029b) the summary's framing. That code is available under the MIT licence:
+
+Copyright (c) 2026 Earendil Inc.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

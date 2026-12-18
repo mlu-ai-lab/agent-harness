@@ -56,6 +56,7 @@ version = "pydantic-ai-harness 0.82.0"
 commit = "faf7d73d3eef8e9a9859b720652c83002d86ed29"
 licence = "MIT"
 
+[[file]]
 path = "features/compaction.py"
 mode = "adapted"
 source = "https://github.com/badlogic/pi-mono"
