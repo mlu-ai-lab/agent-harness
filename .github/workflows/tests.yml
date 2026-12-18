@@ -63,4 +63,16 @@ jobs:
           key: formal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.claude/skills/formal-verify/scripts/formal.py') }}
       - run: uv sync --locked
       - run: just formal
+  # mem0 is the optional extra agent-harness[mem0] (ADR 0108): it forces protobuf 6,
+  # so its tests run here, with the extra installed, where they fail rather than skip.
+  mem0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v3
+      - run: uv sync --locked --extra mem0 --no-group protobuf7
+      - run: just mem0
 # The nightly `just live` workflow is nightly.yml (CI1, ADR 0058); T5's Renovate and upstream-diff job wait until after M2 (ADR 0051).

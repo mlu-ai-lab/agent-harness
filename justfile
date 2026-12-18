@@ -45,6 +45,11 @@ layers:
 test *args:
     uv run pytest -m "not crash and not live" {{args}}
 
+# The mem0 tests, with the optional extra installed (ADR 0108): mem0ai needs protobuf 6,
+# the core install keeps 7, so they run apart from `just check`, and never skip here
+mem0 *args:
+    HARNESS_REQUIRE_MEM0=1 uv run --locked --extra mem0 --no-group protobuf7 pytest -m mem0 {{args}}
+
 # Crash suite (real process kills; required before any PR merges)
 crash *args:
     uv run pytest tests/crash tests/contract tests/unit -m crash {{args}}

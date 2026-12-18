@@ -48,6 +48,9 @@ aws-secrets = ["boto3==1.45.3"]
 braintrust = ["braintrust==0.58.0"]
 # Nightly GA4 download (ADR 0111), imported only by ports/bigquery.py.
 ga4 = ["google-cloud-bigquery==3.47.2"]
+# F3 (#164, ADR 0108): mem0 as an external memory provider, imported only in ports/mem0.py.
+# Optional because it forces protobuf down to 6.x: `uv sync --extra mem0 --no-group protobuf7`.
+mem0 = ["mem0ai==2.2.1"]
 
 [dependency-groups]
 dev = [
@@ -61,7 +64,6 @@ dev = [
     # M2a T0 (#174): the server tests' client (fake_oidc signs with the runtime pyjwt).
     "httpx==0.28.1",
     "uvicorn==0.56.0",  # tests/server_app.py: the server in its own process (J4)
-    "mem0ai==2.2.1",
     # S4 (#103): the secret managers' optional extras, so ty and SM1 see their SDKs.
     "google-cloud-secret-manager==2.34.0",
     "boto3==1.45.3",
@@ -72,6 +74,10 @@ dev = [
     "braintrust==0.58.0",  # BT1 drives the optional adapter against a local HTTP fake.
     "dbt-semantic-interfaces==0.9.0",  # MF1 validates the MetricFlow catalogue.
 ]
+# The core install's protobuf (7.x, for OpenTelemetry's exporter). mem0ai caps protobuf
+# below 7, so this group and the mem0 extra resolve apart (ADR 0108): a default group,
+# left out with `--no-group protobuf7` when installing `--extra mem0`.
+protobuf7 = ["protobuf>=7"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -85,6 +91,7 @@ markers = [
     "arch: protected dependency rules",
     "unit: agent-written tests per ticket",
     "live: real provider calls, nightly from M1",
+    "mem0: needs the optional mem0 extra (ADR 0108); `just mem0` runs them",
 ]
 
 # The layer rule (D1, ADR 0065): a package imports only those below it in this list;
@@ -100,6 +107,9 @@ layers = ["agents", "runtimes", "features | ports", "contract", "kernel"]
 
 [tool.uv]
 package = false
+default-groups = ["dev", "protobuf7"]
+# mem0ai needs protobuf<7; the core keeps 7.x. One lock, two resolutions (ADR 0108).
+conflicts = [[{ extra = "mem0" }, { group = "protobuf7" }]]
 
 [tool.uv.sources]
 # Local embedding tests only need CPU wheels.
