@@ -1,6 +1,6 @@
 ---
 name: verify-agent-harness
-description: Run the agent harness (mlu-ai/agent-harness) for real through its public Host API, one fresh process per step, and keep JSON evidence of what a run did (answer, tool calls, approvals, side effects, AG-UI events, crash recovery). Use to prove a kernel, contract, runtime or brain change works end to end, beyond its unit tests, or to check which M0 features work at this commit.
+description: Run the agent harness (mlu-ai-lab/agent-harness) for real through its public Host API, one fresh process per step, and keep JSON evidence of what a run did (answer, tool calls, approvals, side effects, AG-UI events, crash recovery). Use to prove a kernel, contract, runtime or brain change works end to end, beyond its unit tests, or to check which M0 features work at this commit.
 ---
 
 # Verify the agent harness

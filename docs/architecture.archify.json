@@ -7,7 +7,7 @@
     "locale": "en",
     "quality_profile": "showcase",
     "repository": {
-      "url": "https://github.com/mlu-ai/agent-harness.git",
+      "url": "https://github.com/mlu-ai-lab/agent-harness.git",
       "provider": "github",
       "revision": "d4637d36a002f9fa2a232fa0b089ad3bbeefd37f"
     },

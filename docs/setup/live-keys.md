@@ -13,7 +13,7 @@
 Run this yourself. `gh` prompts for the value, so it never lands in your shell history or in a file:
 
 ```sh
-gh secret set GEMINI_API_KEY -R mlu-ai/agent-harness
+gh secret set GEMINI_API_KEY -R mlu-ai-lab/agent-harness
 ```
 
 Use the same command for `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. A key with a spending limit set at the provider caps what a broken nightly can cost. Each nightly is expected to spend a few cents at most per provider; the run's summary prints what it spent.
@@ -27,8 +27,8 @@ Use the same command for `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. A key with a s
 ## Check it
 
 ```sh
-gh workflow run nightly.yml -R mlu-ai/agent-harness   # once the workflow is on main
-gh run watch -R mlu-ai/agent-harness
+gh workflow run nightly.yml -R mlu-ai-lab/agent-harness   # once the workflow is on main
+gh run watch -R mlu-ai-lab/agent-harness
 ```
 
 Each job's summary shows `live cost: $… over N answered model calls` and pytest's totals.
@@ -38,7 +38,7 @@ To run the same checks on your machine, put the key in the environment (`doppler
 ## Remove a key
 
 ```sh
-gh secret delete GEMINI_API_KEY -R mlu-ai/agent-harness
+gh secret delete GEMINI_API_KEY -R mlu-ai-lab/agent-harness
 ```
 
 From the next run, that provider's job is skipped.

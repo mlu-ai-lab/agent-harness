@@ -11,11 +11,13 @@ This path is optional: the nightly also runs on provider API keys, which need no
 | Thing | Name | Allows |
 |---|---|---|
 | Workload identity pool | `agent-harness-gh` | nothing on its own; holds the provider |
-| OIDC provider | `github` in that pool | only tokens GitHub issues to `mlu-ai/agent-harness` (checked by repository id and name) |
+| OIDC provider | `github` in that pool | only tokens GitHub issues to `mlu-ai-lab/agent-harness` (checked by repository id and name) |
 | Service account | `agent-harness-ci@<your-gcp-project>.iam.gserviceaccount.com` | `roles/aiplatform.user` on the project, nothing else |
-| Binding | `roles/iam.workloadIdentityUser` on that service account | workflows of `mlu-ai/agent-harness` may act as it |
+| Binding | `roles/iam.workloadIdentityUser` on that service account | workflows of `mlu-ai-lab/agent-harness` may act as it |
 
 If the project already has a pool named `github` used by others, this one is separate so its condition and its removal touch nobody else.
+
+If the provider and binding were set up before the repository transfer, update the provider's repository-name condition and the service account's repository binding to use `mlu-ai-lab/agent-harness`. The repository ID stayed the same.
 
 ## Commands
 
@@ -24,8 +26,8 @@ Run as a project IAM admin (`gcloud auth login` first). Each step fails harmless
 ```sh
 PROJECT_ID=<your-gcp-project>  # replace with your project id
 PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')  # prints <project-number>
-REPO=mlu-ai/agent-harness
-REPO_ID=1433925628  # gh api repos/mlu-ai/agent-harness --jq .id
+REPO=mlu-ai-lab/agent-harness
+REPO_ID=1433925628  # gh api repos/mlu-ai-lab/agent-harness --jq .id
 POOL=agent-harness-gh
 PROVIDER=github
 SA_EMAIL=agent-harness-ci@$PROJECT_ID.iam.gserviceaccount.com
@@ -42,7 +44,7 @@ gcloud iam workload-identity-pools create "$POOL" \
 # 3. The GitHub OIDC provider, accepting only this repository's tokens
 gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" \
   --project="$PROJECT_ID" --location=global --workload-identity-pool="$POOL" \
-  --display-name="mlu-ai/agent-harness" \
+  --display-name="mlu-ai-lab/agent-harness" \
   --issuer-uri="https://token.actions.githubusercontent.com" \
   --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id" \
   --attribute-condition="assertion.repository_id == '$REPO_ID' && assertion.repository == '$REPO'"
@@ -86,8 +88,8 @@ gh variable set GCP_PROJECT_ID -R "$REPO" --body "$PROJECT_ID"
 ## Check it
 
 ```sh
-gh workflow run nightly.yml -R mlu-ai/agent-harness   # once the workflow is on main
-gh run watch -R mlu-ai/agent-harness
+gh workflow run nightly.yml -R mlu-ai-lab/agent-harness   # once the workflow is on main
+gh run watch -R mlu-ai-lab/agent-harness
 ```
 
 The run's summary shows `live cost: $… over N answered model calls` and pytest's totals. A new IAM binding can take a few minutes to apply; a `Permission 'iam.serviceAccounts.getAccessToken' denied` right after step 6 usually clears on a rerun.
@@ -101,7 +103,7 @@ gcloud iam workload-identity-pools delete agent-harness-gh --project=<your-gcp-p
 gcloud projects remove-iam-policy-binding <your-gcp-project> \
   --member="serviceAccount:agent-harness-ci@<your-gcp-project>.iam.gserviceaccount.com" --role="roles/aiplatform.user" --condition=None
 gcloud iam service-accounts delete agent-harness-ci@<your-gcp-project>.iam.gserviceaccount.com --project=<your-gcp-project>
-gh variable delete GCP_WORKLOAD_IDENTITY_PROVIDER -R mlu-ai/agent-harness
-gh variable delete GCP_SERVICE_ACCOUNT -R mlu-ai/agent-harness
-gh variable delete GCP_PROJECT_ID -R mlu-ai/agent-harness
+gh variable delete GCP_WORKLOAD_IDENTITY_PROVIDER -R mlu-ai-lab/agent-harness
+gh variable delete GCP_SERVICE_ACCOUNT -R mlu-ai-lab/agent-harness
+gh variable delete GCP_PROJECT_ID -R mlu-ai-lab/agent-harness
 ```

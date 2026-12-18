@@ -1,5 +1,9 @@
 name: tests
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -37,4 +41,19 @@ jobs:
       - run: just check
         env:
           HF_HUB_OFFLINE: ${{ steps.embeddings-cache.outputs.cache-hit == 'true' && '1' || '0' }}
+  formal:
+    if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v3
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/agent-harness/formal
+          key: formal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.claude/skills/formal-verify/scripts/formal.py') }}
+      - run: uv sync --locked
+      - run: just formal
 # The nightly `just live` workflow is nightly.yml (CI1, ADR 0058); T5's Renovate and upstream-diff job wait until after M2 (ADR 0051).
