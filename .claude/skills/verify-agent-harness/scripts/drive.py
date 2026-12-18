@@ -1336,6 +1336,103 @@ async def workers(variant, scratch, step="run"):
         m1b_drop(scratch)
 
 
+# ---- J6: the data agent (M3, #229) ------------------------------------------------
+
+
+async def data_agent(variant, scratch, step="start"):
+    """The data agent from examples/, on LangGraph in its own folder, played by a
+    FunctionModel behind PydanticAIModel (tests/data_agent.py `Investigator`),
+    under a user day spend limit of $0.01 from HARNESS_SPEND, as `just run` and
+    `just resume` read it (ADR 0117). Steps: `start` (pauses at the limit),
+    `answer` (`just resume <thread> --answer <id> allow`, killed by
+    `CRASH_AT=model_call:<n>` mid-investigation), `resume` (a fresh process
+    resumes the thread, allowing any later spend question, to the end)."""
+    import csv
+    import shutil
+
+    from pydantic_ai.models.function import FunctionModel
+
+    from agents import cli
+    from agents.harness import Harness
+    from contract.spend import SpendLimit
+    from kernel.context import RunContext
+    from kernel.effects import Question
+    from kernel.ports import Paused
+    from ports.model import PydanticAIModel
+    from tests.blocks import reference_agent
+    from tests.data_agent import Investigator
+
+    scratch = scratch.resolve()
+    copy = scratch / "data_agent"
+    if not copy.exists():
+        shutil.copytree(reference_agent("data_agent"), copy)
+    os.chdir(copy)  # `just run` and `just resume` work on ./agents and ./.harness
+    limit = SpendLimit(scope="user", window="day", usd="0.01")
+    os.environ["HARNESS_SPEND"] = json.dumps([limit.model_dump(mode="json")])
+    truth = json.loads((copy / "data" / "truth.json").read_text())
+    people = next(
+        p.stem
+        for p in sorted((copy / "data").glob("*.csv"))
+        if any("email" in c for c in next(csv.reader(p.open())))
+    )
+    log = ExecutionLog(scratch / "executions.log")
+
+    def counted(n):
+        log.append("llm")
+        crash_at(f"model_call:{sum(log.counts().values())}")
+
+    script = Investigator(truth, people, on_call=counted)
+    model = PydanticAIModel(FunctionModel(script, model_name="claude-sonnet-4-5"))
+    thread = f"{THREAD}-data-agent"
+    saved = scratch / "status.json"
+    if step == "start":
+        harness = Harness.from_dir(
+            copy / "agents",
+            model=model,
+            runtime="langgraph",
+            home=copy / ".harness",
+            spend=[limit],
+        )
+        context = RunContext(user_id="verify-user", tenant_id="verify-tenant")
+        status = await harness.run(
+            "data_agent", "Why did sessions drop?", thread=thread, context=context
+        )
+        saved.write_text(status.model_dump_json())
+        return {"status": status.model_dump(mode="json")}
+    if step == "answer":
+        argv = [thread, "--json", "--runtime", "langgraph"]
+        paused = Paused.model_validate_json(saved.read_text())
+        for request in paused.requests:
+            if isinstance(request, Question):
+                argv += ["--answer", request.question_id, "allow"]
+        return {"exit": cli.resume(argv, model=model)}
+    # resume: a fresh process continues the killed run, allowing any later
+    # spend question, until it finishes
+    from kernel.effects import Choice
+
+    harness = Harness.from_dir(
+        copy / "agents",
+        model=model,
+        runtime="langgraph",
+        home=copy / ".harness",
+        spend=[limit],
+    )
+    status = await harness.resume(thread, {})
+    for _ in range(5):
+        if not isinstance(status, Paused):
+            break
+        allow = {
+            r.question_id: Choice(option_id="allow", answerer="verify")
+            for r in status.requests
+            if isinstance(r, Question)
+        }
+        status = await harness.resume(thread, allow)
+    return {
+        "status": status.model_dump(mode="json"),
+        "calls": sum(log.counts().values()),
+    }
+
+
 JOURNEYS = {
     "loop": loop,
     "human": human,
@@ -1354,6 +1451,7 @@ JOURNEYS = {
     "mcp": mcp,
     "probe": probe,
     "workers": workers,
+    "data_agent": data_agent,
     **{
         name: (
             lambda variant, scratch, step="turn-0", name=name: reference(

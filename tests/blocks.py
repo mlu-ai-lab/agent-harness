@@ -543,7 +543,12 @@ class LongRuns:
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 # Each reference agent and the ticket that builds it (ADR 0068).
-REFERENCE_AGENTS = {"coding": "#157", "recommender": "#158", "chat": "#159"}
+REFERENCE_AGENTS = {
+    "coding": "#157",
+    "recommender": "#158",
+    "chat": "#159",
+    "data_agent": "#228",
+}
 
 
 def reference_agent(name: str) -> Path:

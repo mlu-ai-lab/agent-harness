@@ -1,0 +1,85 @@
+# Adapted from the dbt Semantic Layer docs' example semantic model and metrics
+# ("orders", docs.getdbt.com/docs/build/semantic-models and /docs/build/metrics-overview),
+# dbt-labs/docs.getdbt.com, Apache-2.0. Trimmed to the fields MF1 reads, with
+# dbt-core's `model: ref(...)` written as MetricFlow's `node_relation`.
+semantic_models:
+  - name: orders
+    description: Order fact table. One row per order.
+    node_relation:
+      alias: orders
+      schema_name: main
+    defaults:
+      agg_time_dimension: ordered_at
+    entities:
+      - name: order_id
+        type: primary
+      - name: customer
+        type: foreign
+        expr: customer_id
+    dimensions:
+      - name: ordered_at
+        type: time
+        type_params:
+          time_granularity: day
+      - name: order_status
+        type: categorical
+    measures:
+      - name: order_total
+        description: The total amount for each order including taxes.
+        agg: sum
+      - name: order_count
+        expr: 1
+        agg: sum
+      - name: customers_with_orders
+        description: Distinct count of customers placing orders.
+        agg: count_distinct
+        expr: customer_id
+
+metrics:
+  - name: order_total
+    label: Order total
+    description: Sum of the total order amount.
+    type: simple
+    type_params:
+      measure: order_total
+  - name: order_count
+    label: Orders
+    description: Count of orders.
+    type: simple
+    type_params:
+      measure: order_count
+  - name: food_orders
+    label: Food orders
+    description: Count of orders that contain food.
+    type: simple
+    type_params:
+      measure: order_count
+  - name: food_order_pct
+    label: Food order percentage
+    description: The share of orders that contain food.
+    type: ratio
+    type_params:
+      numerator: food_orders
+      denominator: order_count
+  - name: order_value_per_customer
+    label: Order value per customer
+    description: Order total divided by customers with orders.
+    type: derived
+    type_params:
+      expr: order_total / customers
+      metrics:
+        - name: order_total
+        - name: customers_with_orders
+          alias: customers
+  - name: cumulative_order_total
+    label: Cumulative order total
+    description: The order total summed over all time.
+    type: cumulative
+    type_params:
+      measure: order_total
+  - name: customers_with_orders
+    label: Customers with orders
+    description: Distinct customers placing orders.
+    type: simple
+    type_params:
+      measure: customers_with_orders

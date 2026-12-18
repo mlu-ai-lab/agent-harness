@@ -79,6 +79,7 @@ from pydantic_ai.workspaces import (
 )
 from pydantic_core import to_jsonable_python
 
+from contract.embeddings import Embedder
 from contract.messages import (
     Citation,
     DocumentPart,
@@ -128,6 +129,12 @@ class PydanticAIModel(ModelPort, CallCeiling):
     Pydantic AI's instrumentation, metadata only unless `TRACE_CONTENT` names
     that provider. Without it, no call is instrumented, whatever Pydantic AI's
     global default says.
+
+    `cache` (P8, #222, ADR 0116) sends Pydantic AI's `cache` model setting on
+    every request to a provider that supports prompt caching, and nothing to one
+    that doesn't; `cache=False` turns it off. Each call's cache usage goes to
+    `ports.harness.cache_bust_check`, and a collapse it warns about is logged and
+    reported as a `harness.cache_bust` span event: it only watches.
     """
 
     def __init__(
@@ -139,7 +146,10 @@ class PydanticAIModel(ModelPort, CallCeiling):
         strict: bool = True,
         instrument: object
         | None = None,  # a TracerProvider for Pydantic AI's model spans
+        cache: bool = True,  # P8: Pydantic AI's `cache` setting where supported
     ):
+        if not cache:
+            raise NotImplementedError("#222: PydanticAIModel(cache=False) (P8)")
         self.instrument = instrument
         # One settings object per content choice, both on the given provider.
         self._traced = (
@@ -263,6 +273,23 @@ class PydanticAIModel(ModelPort, CallCeiling):
         if self._limiter is None:
             return chain
         return ConcurrencyLimitedModel(chain, limiter=self._limiter)
+
+
+class PydanticAIEmbedder(Embedder):
+    """Embeddings through `pydantic_ai.embeddings` (P7, #220, ADR 0116).
+
+    `model` is a Pydantic AI embedding model string, e.g.
+    "openai:text-embedding-3-small" or "sentence-transformers:all-MiniLM-L6-v2"
+    (the small local model tests and CI use, with no key). An unknown model is a
+    ValueError naming it.
+    """
+
+    def __init__(self, model: str):
+        self.model = model
+        raise NotImplementedError("#220: PydanticAIEmbedder (P7)")
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        raise NotImplementedError("#220: PydanticAIEmbedder.embed (P7)")
 
 
 def _ceiling(name: str, tokens: int, output: int | None) -> Decimal | None:

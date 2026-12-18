@@ -214,6 +214,8 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         mcp: Sequence[str] = (),
         compaction: Compaction | None = None,
         ask_user: bool | AskUser = False,
+        citations: bool = False,
+        citation_retries: int = 2,
     ):
         """`settings` go with every model call (`CallLLM.settings`, e.g. `model`);
         `description` describes this agent to a parent (its delegate tool, ADR 0018).
@@ -221,9 +223,14 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         how often an invalid answer and a text-only reply are sent back, in total
         per run (ADR 0024, ADR 0037). `compaction` turns on summaries (F4);
         `ask_user` adds the ask_user tool, which the brain handles itself (F9).
+        `citations` checks every number in the final answer against the run's
+        `sql` results before accepting it (F10), sending the problems back up to
+        `citation_retries` times before the run ends failed, "citations failed".
         """
         if compaction is not None:
             raise NotImplementedError("#162: ToolLoopBrain(compaction) (F4)")
+        if citations or citation_retries != 2:
+            raise NotImplementedError("#224: ToolLoopBrain(citations) (F10)")
         self.mcp = tuple(mcp)  # MCP server names, like `skills` (P3)
         limits = {"answer_retries": answer_retries, "text_nudges": text_nudges}
         for limit, value in limits.items():

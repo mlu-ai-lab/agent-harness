@@ -8,7 +8,7 @@
 
 "PlainHost" = "ba9dcdd7421b7d7614c1fe3c3251f4d5db8ab80d2f4fb9566740017d307b73c7"
 
-"PlainHost.__init__" = "43f44e3d45983d2a92ba8e576d4ab95ee8806abed595fa9ffbcc208e97c0e739"
+"PlainHost.__init__" = "a297f72e4f1a5e36ee3841708d8a2d566ac4c2ffa0222ea7bfa6ea3c0e989c0b"
 
 "PlainHost._previous" = "d24c43661b2e937ec2dab01c96961b4fa4aaf0068624aff2b52ddf8dda3f9074"
 
@@ -91,6 +91,8 @@
 "from kernel.ports import ModelResult" = "6ba0d209d68af1756d610d1f51bc0ebead7ec206bda94727ad2ad94b02d84375"
 
 "from kernel.ports import RunStatus" = "43707bf8a7c61af0bad6c4ff59f157115f7a4dd6c540bd1bbcc70b46184cd5a4"
+
+"from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
 
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 

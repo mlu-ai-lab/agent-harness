@@ -97,6 +97,12 @@ retention *args:
     @PYTHONPATH="{{justfile_directory()}}${PYTHONPATH:+:$PYTHONPATH}" \
         uv run --quiet --project "{{justfile_directory()}}" python -c 'import sys, agents.cli as cli; sys.exit(cli.retention())' "$@"
 
+# Evals (E3 #227, ADR 0112): an agent's cases in evals/<agent>/cases/ run by Pydantic Evals
+# with its scorers; `--braintrust` sends the run's records to Braintrust (#225). Needs a provider key.
+evals *args:
+    @PYTHONPATH="{{justfile_directory()}}${PYTHONPATH:+:$PYTHONPATH}" \
+        uv run --quiet --project "{{justfile_directory()}}" python -c 'import sys, agents.cli as cli; sys.exit(cli.evals())' "$@"
+
 # Live provider checks: L1, real calls per provider (tests/live/test_providers.py: Claude on
 # Vertex AI with Google ADC, ADR 0041; Claude, GPT and Gemini on API keys, each skipped while
 # its key is unset, ADR 0064), and L2, the pinned model on the Ollama `just ollama` starts

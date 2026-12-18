@@ -8,7 +8,7 @@
 
 "LangGraphHost" = "4993ae2336183bbf2cdda269097629bd6ab1527b14856a8423207a01a0888cae"
 
-"LangGraphHost.__init__" = "ae3ced8d16701ec3d0d8cfdb643322246d5cbdb018cfb169bd8084d381853833"
+"LangGraphHost.__init__" = "6bd50dddb63ec724e96329ff9f738383d9bb9f4ab446fc620859340d96f2b5a1"
 
 "LangGraphHost._execution" = "088f8f2d1ea12ddfd4b532a599231f7c76976330f0506630a8d484d6380a5b5f"
 
@@ -241,6 +241,8 @@
 "from kernel.ports import Paused" = "44b672b63d94e8adf6e2c6f007f023b0ab82762d3f12cfbe83bd2692fdc6b382"
 
 "from kernel.ports import RunStatus" = "43707bf8a7c61af0bad6c4ff59f157115f7a4dd6c540bd1bbcc70b46184cd5a4"
+
+"from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
 
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 

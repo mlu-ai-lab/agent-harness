@@ -23,6 +23,8 @@
     memory: {scope: user}
     guardrails: {redact: true, injection: warn}
     ask_user: true               # or {ttl_s: 604800}
+    data: {files: data, metrics: metrics, max_rows: 200, timeout_s: 30}   # A4 (M3)
+    citations: strict            # F10 (M3); needs data
     ---
     You count words.
 
@@ -100,6 +102,16 @@ class AskUser(_Block):
     ttl_s: int = Field(604800, gt=0)
 
 
+class Data(_Block):
+    """A4: the read tools sql and search_metrics over `files` (Parquet or CSV) and
+    `metrics` (MetricFlow YAML), both folders relative to the agent file."""
+
+    files: str
+    metrics: str | None = None
+    max_rows: int = Field(200, gt=0)
+    timeout_s: float = Field(30, gt=0)
+
+
 class Frontmatter(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -125,6 +137,9 @@ class Frontmatter(BaseModel):
     memory: Memory | None = None
     guardrails: Guardrails | None = None
     ask_user: bool | AskUser = False
+    # M3 (ADRs 0114, 0115)
+    data: Data | None = None
+    citations: Literal["strict"] | None = None  # needs data
 
 
 class AgentFile(Frontmatter):

@@ -27,8 +27,10 @@ def host(
     attempts=None,
     pinner=None,
     database=None,
+    spend=None,
 ):
-    """`database`: a SQLite file or a postgresql:// URL; None: `root`'s SQLite file."""
+    """`database`: a SQLite file or a postgresql:// URL; None: `root`'s SQLite file.
+    `spend`: a SpendGuard (F8, M3), passed only when given."""
     database = database or stores(root).database
     agents = []
     for brain in brains:
@@ -51,6 +53,7 @@ def host(
         database=database,
         pinner=pinner,
         attempts=attempts,
+        **({} if spend is None else {"spend": spend}),
     )
 
 

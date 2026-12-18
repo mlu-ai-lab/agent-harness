@@ -1412,6 +1412,40 @@ def workers(run_id, variant, opts):
     return r.finish()
 
 
+# ---- J6: the data agent (M3, #229) -----------------------------------------------
+
+
+def data_agent_journey(run_id, variant, opts):
+    """J6: the data agent in fresh processes on LangGraph: pauses at a day spend
+    limit, is answered with `just resume --answer <id> allow`, is killed
+    mid-investigation, resumed, and finishes with a cited answer."""
+    r = Run(run_id, f"data_agent.{variant}")
+    code, started = m1b_step(r, "data_agent", variant, "start")
+    if r.stub or not r.check("start exit 0", code == 0, code) or started is None:
+        return r.finish()
+    requests = (started.get("status") or {}).get("requests") or []
+    r.check(
+        "the run paused at the spend limit with one question",
+        [q.get("question_id", "").rsplit("/", 1)[-1] for q in requests] == ["spend:1"],
+        requests,
+    )
+    code, _ = m1b_step(r, "data_agent", variant, "answer", {"CRASH_AT": "model_call:6"})
+    if r.stub:
+        return r.finish()
+    r.check("just resume was killed mid-investigation", code == 9, code)
+    code, res = m1b_step(r, "data_agent", variant, "resume")
+    if r.stub or not r.check("resume exit 0", code == 0, code) or res is None:
+        return r.finish()
+    result = (res.get("status") or {}).get("result") or {}
+    r.check("the run is done", result.get("status") == "done", result)
+    r.check(
+        "the answer cites its numbers",
+        "[q:" in json.dumps(result.get("answer")),
+        result,
+    )
+    return r.finish()
+
+
 JOURNEYS = {
     "loop": (["done", "budget", "model-failure"], simple("loop", check_loop)),
     "human": (["approve", "deny"], simple("human", check_human)),
@@ -1437,6 +1471,7 @@ JOURNEYS = {
     "chat": (["langgraph"], reference_journey("chat")),
     "server": (["sqlite"], server_journey),
     "workers": (["postgres"], workers),
+    "data_agent": (["langgraph"], data_agent_journey),
 }
 
 

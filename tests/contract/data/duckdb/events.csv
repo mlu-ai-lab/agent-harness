@@ -1,0 +1,5 @@
+event_id,day,item_id,region,amount
+1,2026-11-01,a,north,10.5
+2,2026-11-15,b,,7.25
+3,2026-12-02,a,south,3
+4,2026-12-20,c,north,

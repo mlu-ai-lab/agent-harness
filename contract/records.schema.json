@@ -1,0 +1,374 @@
+{
+  "$defs": {
+    "Citation": {
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "tables": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Tables",
+          "type": "array"
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "title": "Citation",
+      "type": "object"
+    },
+    "EffectRecord": {
+      "properties": {
+        "arguments": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "attempts": {
+          "title": "Attempts",
+          "type": "integer"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Usd"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "arguments",
+        "result",
+        "attempts",
+        "cost_usd"
+      ],
+      "title": "EffectRecord",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "SideEffectRecord": {
+      "properties": {
+        "idempotency_key": {
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "done",
+            "unknown_outcome"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "tool",
+        "status",
+        "idempotency_key"
+      ],
+      "title": "SideEffectRecord",
+      "type": "object"
+    },
+    "ToolPolicy": {
+      "description": "What a tool's spec says about running it, beyond its schema (ADR 0043).",
+      "properties": {
+        "requires_approval": {
+          "title": "Requires Approval",
+          "type": "boolean"
+        },
+        "risk": {
+          "enum": [
+            "read",
+            "contained",
+            "write",
+            "irreversible"
+          ],
+          "title": "Risk",
+          "type": "string"
+        }
+      },
+      "required": [
+        "risk",
+        "requires_approval"
+      ],
+      "title": "ToolPolicy",
+      "type": "object"
+    },
+    "Usage": {
+      "description": "One model call's tokens and cost, or a sum of them (K11, P5).\n\n`input` counts every input token, cache reads and writes included, as Pydantic\nAI and genai-prices count them. `cost_usd` is None when the model has no price.\nIn a sum, one call with tokens and no price makes the cost unknown (None); the\nempty `Usage()`, the sum of no calls, adds nothing (ADR 0040).",
+      "properties": {
+        "cache_read": {
+          "default": 0,
+          "title": "Cache Read",
+          "type": "integer"
+        },
+        "cache_write": {
+          "default": 0,
+          "title": "Cache Write",
+          "type": "integer"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Usd"
+        },
+        "input": {
+          "default": 0,
+          "title": "Input",
+          "type": "integer"
+        },
+        "output": {
+          "default": 0,
+          "title": "Output",
+          "type": "integer"
+        }
+      },
+      "title": "Usage",
+      "type": "object"
+    },
+    "VersionStamp": {
+      "properties": {
+        "agent": {
+          "title": "Agent",
+          "type": "string"
+        },
+        "answer_schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answer Schema"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model"
+        },
+        "prompt_hash": {
+          "title": "Prompt Hash",
+          "type": "string"
+        },
+        "skills": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Skills",
+          "type": "object"
+        },
+        "state_version": {
+          "title": "State Version",
+          "type": "integer"
+        },
+        "tool_policies": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/ToolPolicy"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Policies"
+        },
+        "tool_schemas": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Tool Schemas",
+          "type": "object"
+        }
+      },
+      "required": [
+        "agent",
+        "prompt_hash",
+        "model",
+        "tool_schemas",
+        "skills",
+        "state_version"
+      ],
+      "title": "VersionStamp",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "answer": {
+      "$ref": "#/$defs/JsonValue"
+    },
+    "citations": {
+      "items": {
+        "$ref": "#/$defs/Citation"
+      },
+      "title": "Citations",
+      "type": "array"
+    },
+    "effects": {
+      "items": {
+        "$ref": "#/$defs/EffectRecord"
+      },
+      "title": "Effects",
+      "type": "array"
+    },
+    "input": {
+      "$ref": "#/$defs/JsonValue"
+    },
+    "outcome": {
+      "items": {
+        "$ref": "#/$defs/SideEffectRecord"
+      },
+      "title": "Outcome",
+      "type": "array"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "stamps": {
+      "items": {
+        "$ref": "#/$defs/VersionStamp"
+      },
+      "title": "Stamps",
+      "type": "array"
+    },
+    "status": {
+      "enum": [
+        "done",
+        "stopped",
+        "failed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "tenant_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Tenant Id"
+    },
+    "thread_id": {
+      "title": "Thread Id",
+      "type": "string"
+    },
+    "trace_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Trace Id"
+    },
+    "usage": {
+      "$ref": "#/$defs/Usage"
+    },
+    "user_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "User Id"
+    }
+  },
+  "required": [
+    "schema_version",
+    "thread_id",
+    "run_id",
+    "trace_id",
+    "user_id",
+    "tenant_id",
+    "input",
+    "answer",
+    "citations",
+    "effects",
+    "outcome",
+    "stamps",
+    "usage",
+    "status"
+  ],
+  "title": "RunRecord",
+  "type": "object"
+}

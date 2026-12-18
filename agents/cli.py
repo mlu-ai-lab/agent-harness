@@ -286,5 +286,18 @@ def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) ->
     raise NotImplementedError("#128: just retention (S9)")
 
 
+# ---- M3 evals (E3 #227, ADR 0112) ----------------------------------------------
+
+
+def evals(argv: Sequence[str] | None = None) -> int:
+    """`just evals [--agent <name>] [--split dev|held-out|all] [--trials N]
+    [--braintrust]`: the agent's cases in `evals/<agent>/cases/` with its scorers
+    (`evals/<agent>/scorers.py`), through `run_trials`; prints the report, pass@k
+    and pass^k per case and overall, and the cost. `--braintrust` sends the run's
+    records with their scores to Braintrust. Exit 0 when it ran, whatever the
+    scores; 64 on a usage error."""
+    raise NotImplementedError("#227: just evals (E3)")
+
+
 if __name__ == "__main__":
     sys.exit(main())

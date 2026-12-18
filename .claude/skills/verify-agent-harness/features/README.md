@@ -50,3 +50,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [The run API in a server process (J4)](./server.md) | `server` | — (added in #174; pending until #175–#179) | #179 |
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending (LangGraphHost lands in #8; the scenario still needs #9–#11) | #9–#12 |
 | [Workers: a killed worker's run finished by another](./workers.md) | `workers` | — (added in #180; pending until #53) | #53 |
+| [The data agent: a drop investigated with cited numbers (J6)](./data-agent.md) | `data_agent` | — (added in #216; pending until #229) | #229 |
