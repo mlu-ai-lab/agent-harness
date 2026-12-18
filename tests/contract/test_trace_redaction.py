@@ -20,7 +20,6 @@ from agents.tools import tool
 from kernel.ports import Finished
 from ports.model import PydanticAIModel
 from tests.blocks import SecretSentinels
-from tests.support import stub_xfail
 
 SENTINELS = SecretSentinels()
 LEAD = """---
@@ -91,7 +90,6 @@ async def traced(tmp_path, capture, redactor):
     return capture.spans()
 
 
-@stub_xfail("#165")
 async def test_O3_trace_content_is_redacted_before_export(tmp_path, span_exporter):
     from tests.support import span_capture
 

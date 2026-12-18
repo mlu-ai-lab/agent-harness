@@ -20,6 +20,7 @@ from pathlib import Path
 import e2b
 import pydantic_ai_harness  # noqa: F401  # the pinned library each block's adapter borrows from
 from pydantic import JsonValue
+from pydantic_ai_harness._unicode_fold import MAX_ADDED_CHARS
 from pydantic_ai_harness.docker_container import (
     DockerContainer,
     DockerContainerBackend,
@@ -27,6 +28,14 @@ from pydantic_ai_harness.docker_container import (
 from pydantic_ai_harness.e2b_sandbox import E2BSandbox as HarnessE2B
 from pydantic_ai_harness.e2b_sandbox import E2BSandboxBackend
 from pydantic_ai_harness.file_system import FileSystem, FileSystemToolset
+from pydantic_ai_harness.guardrails.detectors import (
+    DEFAULT_PII_PATTERNS,
+    DEFAULT_SECRET_PATTERNS,
+    _compile,
+    _redactor,
+)
+from pydantic_ai_harness.prompt_injection_defender import PromptInjectionDefender
+from pydantic_ai_harness.prompt_injection_defender._capability import _flagged
 from pydantic_ai_harness.tool_output_limits import Band, Spill
 from pydantic_ai_harness.tool_output_limits._capability import _select_action
 from pydantic_ai_harness.tool_output_limits._payload import measure
@@ -620,22 +629,67 @@ class HarnessMemory(MemoryProvider):
 
 # ---- Guardrails (F6, #165): guardrails.detectors and PromptInjectionDefender
 
+# Australian numbers beside Harness's personal-data shapes. A mobile: 04 or
+# +61 4, then eight digits, spaced as people write them. A tax file number: nine
+# digits (eight for an old one) in groups of three, kept only when its check
+# digit holds, as `credit_card` keeps only a Luhn match.
+AU_PATTERNS: Mapping[str, str] = {
+    "au_mobile": r"(?<![\d+])(?:\+61[ -]?|0)4\d{2}[ -]?\d{3}[ -]?\d{3}(?!\d)",
+    "au_tfn": r"(?<!\d)\d{3}[ -]?\d{3}[ -]?\d{2,3}(?!\d)",
+}
+_TFN_WEIGHTS = {9: (1, 4, 3, 7, 5, 8, 6, 9, 10), 8: (10, 7, 8, 4, 6, 3, 5, 1)}
+NOT_SCANNED = "[redacted: text not scanned]"
+
+
+def _tfn(candidate: str) -> bool:
+    digits = [int(c) for c in candidate if c.isdigit()]
+    weights = _TFN_WEIGHTS.get(len(digits))
+    if weights is None:
+        return False
+    return sum(d * w for d, w in zip(digits, weights, strict=True)) % 11 == 0
+
 
 class HarnessRedactor:
-    """Harness's secret and personal-data detectors plus Australian patterns."""
+    """Harness's secret and personal-data detectors plus Australian patterns,
+    as one pass: overlapping matches become one placeholder (`[redacted:<name>]`),
+    named for the earliest, secrets first on a tie. Text Harness won't scan
+    (NFKC would lengthen it too far) is replaced whole."""
 
     def __init__(self):
-        raise NotImplementedError("#165: HarnessRedactor (F6)")
+        # Harness's detector over the three pattern sets; `secret_data()` and
+        # `personal_data()` build the same detector over one set each, but take
+        # no validator for an extra pattern, which the TFN check needs.
+        au = tuple(
+            (name, re.compile(pattern), _tfn if name == "au_tfn" else None)
+            for name, pattern in AU_PATTERNS.items()
+        )
+        compiled = (
+            *_compile(DEFAULT_SECRET_PATTERNS, None, None),
+            *_compile(DEFAULT_PII_PATTERNS, None, None),
+            *au,
+        )
+        self._detect = _redactor(compiled, "[redacted:{name}]", MAX_ADDED_CHARS)
 
     def redact(self, text: str) -> str:
-        raise NotImplementedError("#165: HarnessRedactor.redact (F6)")
+        verdict = self._detect(text)
+        if verdict.action == "allow":
+            return text
+        if verdict.action == "replace" and isinstance(verdict.replacement, str):
+            return verdict.replacement
+        return NOT_SCANNED  # blocked: fail closed
 
 
 class HarnessInjectionCheck:
-    """Harness PromptInjectionDefender's detection, without its capability."""
+    """Harness PromptInjectionDefender's detection, without its capability: the
+    defender's pattern tier (no ML model) on the text as a bare-string tool
+    result, flagged as the defender reports a verdict to `on_detection`."""
 
     def __init__(self):
-        raise NotImplementedError("#165: HarnessInjectionCheck (F6)")
+        self._defense = PromptInjectionDefender()._defense
 
     def check(self, text: str) -> str | None:
-        raise NotImplementedError("#165: HarnessInjectionCheck.check (F6)")
+        verdict = self._defense.defend_tool_result({"content": text}, "tool")
+        if not _flagged(verdict):
+            return None
+        found = ", ".join(verdict.detections) or "no named pattern"
+        return f"possible prompt injection (risk {verdict.risk_level}: {found})"

@@ -169,7 +169,6 @@ SECRET_PARTS = {
 }
 
 
-@stub_xfail("#165")
 def test_H3_redactions_and_verdicts_on_fixed_texts_are_pinned():
     from ports.harness import HarnessInjectionCheck, HarnessRedactor
 
