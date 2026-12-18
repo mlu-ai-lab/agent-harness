@@ -29,6 +29,7 @@ from features.ask import ask_user_spec, question_of, render_choice, render_text
 from kernel.agent import build_registry, make_agent
 from kernel.approval import choice_problem, request_hash, request_id
 from kernel.brain import Pins
+from kernel.context import RunContext
 from kernel.effects import (
     ApprovalRequest,
     AskHuman,
@@ -471,7 +472,10 @@ async def test_the_chat_agent_asks_a_clarifying_question(tmp_path):
         runtime="langgraph",
         home=tmp_path / "home",
     )
-    paused = await harness.run("chat", "Where does my sister live?", thread="c")
+    sam = RunContext(user_id="sam", tenant_id="t")  # memory: {scope: user} needs both
+    paused = await harness.run(
+        "chat", "Where does my sister live?", thread="c", context=sam
+    )
     assert isinstance(paused, Paused)
     [question] = paused.requests
     assert isinstance(question, Question) and question.options == []

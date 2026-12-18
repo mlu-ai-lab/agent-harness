@@ -77,7 +77,7 @@ async def test_three_turns_on_one_thread_each_finish(tmp_path):
             home=tmp_path / "home",
         )
         status = await harness.run(
-            "chat", task, thread="chat", context=RunContext(user_id="u")
+            "chat", task, thread="chat", context=RunContext(user_id="u", tenant_id="t")
         )
         assert isinstance(status, Finished), status
         assert status.result.status == "done", status.result
@@ -163,3 +163,40 @@ def test_just_run_sends_three_turns_to_one_thread(tmp_path, monkeypatch, capsys)
         "Final answer accepted.",
         turns[2],
     ]
+
+
+async def test_a_preference_said_on_one_thread_is_recalled_on_another(tmp_path):
+    """F3 (#164): the chat agent's file turns memory on, scoped to the user."""
+    alice = RunContext(user_id="alice", tenant_id="t")
+    said = "Alice prefers aisle seats."
+    turns = [
+        ("thread-1", "I prefer aisle seats.", "remember", {"text": said}),
+        ("thread-2", "Book me a seat.", "recall", {"query": "seat"}),
+    ]
+    seen = []
+    for thread, task, name, args in turns:
+        model = ScriptedModel(
+            {
+                ("llm:0",): response(calls=[("c0", name, args)]),
+                ("llm:1",): final("Done.", "c1"),
+            }
+        )
+        harness = Harness.from_dir(
+            reference_agent("chat") / "agents",
+            model=model,
+            tools=reference_tools("chat"),
+            runtime="langgraph",
+            home=tmp_path / "home",
+        )
+        status = await harness.run("chat", task, thread=thread, context=alice)
+        assert isinstance(status, Finished) and status.result.status == "done"
+        seen.append(text(model.requests[-1].messages[-1]))
+    assert said in seen[1]  # a new thread, the same user
+
+
+def test_just_run_acts_for_the_shell_user_in_a_local_tenant():
+    from agents.cli import shell_context
+
+    context = shell_context()
+    assert context.tenant_id == "local"
+    assert context.user_id is not None and context.user_id.startswith("shell:")

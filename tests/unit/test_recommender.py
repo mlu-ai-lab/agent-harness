@@ -231,3 +231,37 @@ async def test_a_requested_report_reaches_the_reports_folder_once_approved(tmp_p
     assert isinstance(done, Finished) and done.result.status == "done"
     [(path, wanted)] = journey["files"].items()
     assert wanted in (copy / path).read_text()
+
+
+async def test_a_users_stated_tastes_guide_a_later_run(tmp_path):
+    """F3 (#164): the recommender's file turns memory on, scoped to the agent, so
+    it runs with no run context (L4) and keeps each tenant's tastes apart."""
+    from agents.harness import Harness
+    from kernel.ports import Finished
+
+    copy = tmp_path / "recommender"
+    shutil.copytree(FOLDER, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    user = CHECKS["user"]
+    taste = f"{user} loves hiking gear."
+    runs = [
+        (f"{user} says they love hiking gear.", "remember", {"text": taste}),
+        (f"Recommend 3 items for {user}.", "recall", {"query": user}),
+    ]
+    shown = []
+    for task, name, args in runs:
+        model = ScriptedModel(
+            {
+                ("llm:0",): response(calls=[("c0", name, args)]),
+                ("llm:1",): response(calls=[("c1", "final_answer", {"answer": "Ok."})]),
+            }
+        )
+        harness = Harness.from_dir(
+            copy / "agents",
+            model=model,
+            tools=reference_tools("recommender"),
+            home=tmp_path / "home",
+        )
+        status = await harness.run("recommender", task)  # no run context
+        assert isinstance(status, Finished) and status.result.status == "done"
+        shown.append(text(model.requests[-1].messages[-1]))
+    assert taste in shown[1]
