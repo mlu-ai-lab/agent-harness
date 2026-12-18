@@ -75,7 +75,7 @@ Run everything through `just` (recipes in `justfile`; each calls its tool via `u
 
 ### Issue tracker
 
-Issues live in GitHub Issues for `mlu-ai/agent-harness` (via `gh`). See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues for `mlu-ai-lab/agent-harness` (via `gh`). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

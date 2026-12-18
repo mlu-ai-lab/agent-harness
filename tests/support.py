@@ -1,6 +1,6 @@
 """Test doubles adapted from reference/prototype/step8 at 83fab9e.
 
-Source: mlu-ai/agent-harness, repository-owned reference (no third-party code).
+Source: mlu-ai-lab/agent-harness, repository-owned reference (no third-party code).
 Licence: not declared by the source repository (NOASSERTION).
 Rewritten for the M0 ports; reference modules are never imported.
 """
