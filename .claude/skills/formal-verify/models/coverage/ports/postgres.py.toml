@@ -24,7 +24,7 @@
 
 "PostgresAnswerStore.SCHEMA" = "7ea3677b18c6e7ac59cdbb5fbd491c572b59cade38572b340db93139f3d8a5ac"
 
-"PostgresAnswerStore.deliver" = "22b0e5fcfef4a80a81e42f720c54e4db165f571e74926e5b8679416d4e51b383"
+"PostgresAnswerStore.deliver" = "71e9b005125919d1bb12335fabcd9d0cbc5b97eb7503b17d67bc2de7f3fa57ab"
 
 "PostgresApprovalStore" = "dc99bced28bcf2be2188181d3b0bd3ec9a554085b586051053ed113c47d38c25"
 
@@ -88,13 +88,21 @@
 
 "PostgresLeaseStore.__init__" = "59877460f169c4c07b7110251fcdd9a54f01297b119c8478603725cb54c7f156"
 
+"PostgresLeaseStore._enqueue" = "6ba0e932119d08b9cef8d7cfe9125ea606fff9b5cf3672f08f281c09be63acca"
+
+"PostgresLeaseStore._lock_routing" = "81373f1da8ebb39397947089711d820f2f63df243f223b74747e6a24d36f2abf"
+
+"PostgresLeaseStore.answer" = "39b38f235b660c91bcacfd52db1ede334daa9ad766a5410b3cef0ddaf6f2c7b7"
+
 "PostgresLeaseStore.claim" = "65967a8e497760116bba36b9bc1e58d197a18392d9e5ef5036febdbab9be7fd6"
 
-"PostgresLeaseStore.enqueue" = "9cbf1caaa71ceb6cce0b543e43a6545e70d6aeda85756481a3d712a7e1f06482"
+"PostgresLeaseStore.enqueue" = "192b24e873cbf46a860f72557ad2c4dcf85fb7c1820241be105c608bf035846e"
 
 "PostgresLeaseStore.release" = "e2e3d81f647f6264c8a56a5294678c93756eefe6bddef8eedb0bd7d1da7f8068"
 
 "PostgresLeaseStore.renew" = "ac10995687bc7ffb8dce34a52aff75715b7c940534c2f39227661a31f556ea9c"
+
+"PostgresLeaseStore.worker_session" = "a547cb464a1212fcafd7686518310a9b28c361669c410ded6b969431249bc39b"
 
 "PostgresLedgerStore" = "fb55d029088a265c8d23c0194b8321ec05e8217ce5f47439b9dcb7169754c336"
 
@@ -178,7 +186,7 @@
 
 "PostgresRetentionStore.ended" = "b60b0be0928f6a154541090d984e9cec439a27b492bbfc36a88759508dbb01e6"
 
-"PostgresRetentionStore.forget" = "8224b79d276045ed9924cd2891e821a8e5bfe2aef80db15b0cd69e595f7b3c0b"
+"PostgresRetentionStore.forget" = "01bf822602fa924e29e533966b94b702d937e3486b29df9e3b9d4d78f9f52190"
 
 "PostgresRetentionStore.get" = "72dc3c2605cbb78afe581710d02094db416b2d23f8d44db18c8cbb4d87362a3d"
 
@@ -194,11 +202,11 @@
 
 "PostgresRunRequests" = "77b2f794a4ae317530a865e38ade9ffb2ca38f26927a5a282f2ce1b4edf2e992"
 
-"PostgresRunRequests.<doc>" = "ba7917dffdcbfa85015ee3825555d0f882f9cbc081a704a4e20a6f6131abbc05"
+"PostgresRunRequests.<doc>" = "2e874fcaccb7eec4324015a9534f2fdf795afc2d3e73b5b571364419d6aaf2e5"
 
 "PostgresRunRequests.get" = "f61c5b06f48e2702cb3d2278575f5fa0dd83a3b7871e2eb92ff258354b343576"
 
-"PostgresRunRequests.put" = "f72c4b451365701e05fd5a2e9a71b36444a3477f38d5175699547ca080d65a0c"
+"PostgresRunRequests.put" = "2f72b416a392e4581d2720c94d964f67b8f825bf633c2d5812f6884306c9f1ba"
 
 "PostgresSandboxLog" = "11bca442165552ea575b4f8bc484f1a7896edc9fb301b2854266ceaf37d835ee"
 
@@ -302,6 +310,22 @@
 
 "SpendPool.acquire" = "a68fd53b697846651cd3bbdd45a3893267afe5fba773e570015890f3ba2cd06d"
 
+"WorkerSession" = "6bbb599cf7912a09be4fedbf412f361663a3f08a17dca4140fa8765785c47c8c"
+
+"WorkerSession.<doc>" = "191c64713c20025938376f69b6757bf67793fd0f3ebb3c56ea9c736e68e7eed1"
+
+"WorkerSession.__init__" = "9fbc04f0467e2e46c6fa05e70dc59c612687649791a8bbe531856de6d7ec669b"
+
+"WorkerSession._lock_gate" = "afacb254be59ade960af14675c33cd1fa84ea305d31c8d61fe1884e7d066c049"
+
+"WorkerSession._unregister" = "bcac00e1903f197e7793769371f79e37499cd49c004263c161006e4cac82b29d"
+
+"WorkerSession.check" = "44d63b9ccb581e3ce93380f22c1f6a262f26c5b1889d88c226b2b52ab14a6fa9"
+
+"WorkerSession.close" = "448fb11f69a10c588208b340971731172ffc3467449053fa21e310d88a78dc54"
+
+"WorkerSession.stop_if_idle" = "30b399038534dd63fa5193d126f4bb43b7a332e836a239925ac1f34df6852e73"
+
 "_BUMP" = "1b02b8b2f7963863fe71bd8aec2a647f6c87989bdce170a85bdf9e97a769f56b"
 
 "_CHANGES" = "07059445fac88825b960004215718e411cdc65a7547512994b5ea8eaac05f0e6"
@@ -353,6 +377,8 @@
 "_locked" = "2ca5ff45e91dcda0d6f2b6ac58219d8a6efa4962055c05726e08c698fe09580e"
 
 "_put_stub" = "224263ea221179dceeeaca136e3766f97b1c02df9dc5e83114786a53404957d1"
+
+"_save_answers" = "00a92d760d6a73e0290c8ced66cd6d6e3cd12bae64e6022f4ebd45feaf353b24"
 
 "_schema" = "fc99324647b77e6124f6c87121620e5703382bcc45880beb230c90c4cf2fbea3"
 
@@ -421,8 +447,6 @@
 "from contract.retention" = "fc1e66eeeb17d40284c045a51b7bad54981a3c9e6a34555ab242a6f034f4d7ca"
 
 "from contract.retention import EndedRun" = "abb18bace7755ab1850f266ab70377c183cd39786a4e3861fceda0549a4c7382"
-
-"from contract.retention import POSTGRES_RUN_TABLES" = "ff1b07a0149dd0c05e7da968f8576eb6e1ad895568702bc0087332d64ce9e3d0"
 
 "from contract.retention import RUN_TABLES" = "3fe1bc33895361bbdc92e42d4582fe655b48c771902f413879c0553cd49f63be"
 
@@ -531,6 +555,8 @@
 "from psycopg_pool" = "5dbfa92315625105bd0d1964c3a02ec70978ddaa73f099a1afea01d9d780ddf8"
 
 "from pydantic" = "9c1c93aa36fa397ec9d8c2e7338f8c6ae70f71699dd00412c71e90c8f27d34bc"
+
+"from threading" = "86c8d3228db1ea63c2ac1896b431bfc8183665097c4b5b73c4cfb09b02d02410"
 
 "from typing" = "e9c2f27b71fc2d2b50b5f46f60e124d3cc1e0fd169ecb6a1b087e33267e48a41"
 

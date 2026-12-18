@@ -18,7 +18,6 @@ from contract.ledger import LedgerExtension
 from contract.retention import (
     KEPT_TABLES,
     KEYED_TABLES,
-    POSTGRES_RUN_TABLES,
     RUN_TABLES,
     THREAD_TABLES,
     due,
@@ -375,7 +374,7 @@ def test_every_table_is_deleted_or_kept(tmp_path, tmp_stores):
     stores.retention  # noqa: B018 - opening one store migrates every table
     stores.checkpoints.forget("nobody")  # and LangGraph's, made on first use
     found = tables(stores.database)
-    per_run = {*RUN_TABLES, *(POSTGRES_RUN_TABLES if database else ())}
+    per_run = set(RUN_TABLES)
     listed = per_run | set(THREAD_TABLES) | set(KEYED_TABLES) | set(KEPT_TABLES)
     assert set(found) - CHECKPOINTER <= listed, set(found) - CHECKPOINTER - listed
     with_run = {t for t, columns in found.items() if "run_id" in dict(columns)}

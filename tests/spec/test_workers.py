@@ -14,7 +14,7 @@ import json
 import pytest
 
 from server.worker import NoWorker
-from tests.support import ExecutionLog, stub_xfail
+from tests.support import ExecutionLog
 from tests.workers import approvals
 from tests.workers_scenario import (
     COUNTER_ANSWER,
@@ -28,7 +28,6 @@ def claimed(pool, worker):
     return [c["thread_id"] for c in pool.claims() if c["worker"] == worker]
 
 
-@stub_xfail("#56")
 async def test_U67_old_and_new_code_side_by_side(worker_pool, monkeypatch, capsys):
     from agents.cli import fork
 

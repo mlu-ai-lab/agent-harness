@@ -9,6 +9,7 @@ import pytest
 from agents.harness import Harness
 from contract.leases import leased
 from contract.migrations import advisory_key
+from kernel.effects import Decision
 from kernel.ports import Finished
 from ports.postgres import PostgresLeaseStore
 from server.worker import Worker, answer, submit
@@ -155,11 +156,145 @@ async def test_answer_needs_a_paused_run(tmp_path, tmp_stores, fake_clock):
     assert store.claim("probe", code_version="v1", ttl_s=TTL) is None
 
 
-async def test_draining_is_56s(tmp_path, tmp_stores, fake_clock):
+async def test_draining_waits_for_an_expired_lease_of_its_own_version(
+    tmp_path, tmp_stores, fake_clock
+):
     store = PostgresLeaseStore(tmp_stores.database, clock=fake_clock)
-    worker = Worker(greeter(tmp_path, tmp_stores.database), store, code_version="v1")
-    with pytest.raises(NotImplementedError, match="#56"):
-        await worker.serve(drain=True)
+    host = greeter(tmp_path, tmp_stores.database)
+    run_id = await submit(host, store, "old", "greeter", "Hi", code_version="v1")
+    other = await submit(host, store, "new", "greeter", "Hi", code_version="v2")
+    lost = store.claim("lost", code_version="v1", ttl_s=TTL)
+    assert lost is not None and lost.run_id == run_id
+
+    serving = asyncio.create_task(
+        Worker(host, store, code_version="v1").serve(drain=True)
+    )
+    try:
+        await asyncio.sleep(1.5)
+        assert not serving.done()
+        new_lease = store.claim("other", code_version="v2", ttl_s=TTL)
+        assert new_lease is not None and new_lease.run_id == other
+        fake_clock.advance(TTL + 1)
+        await asyncio.wait_for(serving, 10)
+        latest = host.backend.stamps.latest("old")
+        assert latest is not None and latest[0] == run_id
+    finally:
+        serving.cancel()
+        await asyncio.gather(serving, return_exceptions=True)
+
+
+async def test_answer_refused_without_matching_worker_changes_no_rows(
+    tmp_path, tmp_stores, fake_clock, monkeypatch
+):
+    from server.worker import NoWorker
+    from tests.contract.test_leases import gated_harness
+
+    url = tmp_stores.database
+    host = gated_harness(tmp_path, url).host
+    store = PostgresLeaseStore(url, clock=fake_clock)
+    await submit(host, store, "t", "gated", "Publish", code_version="v1")
+    lease, paused = await run_leased(host, store)
+    store.release(lease)
+    [request] = paused.requests
+    before = rows(url)
+    routed = []
+    admission = store.answer
+
+    def record_answer(thread_id, *args):
+        routed.append(thread_id)
+        return admission(thread_id, *args)
+
+    monkeypatch.setattr(store, "answer", record_answer)
+    with (
+        store.worker_session("v2"),
+        pytest.raises(NoWorker, match=r"just fork t --from 1"),
+    ):
+        await answer(
+            host,
+            store,
+            "t",
+            {
+                request.approval_id: Decision(
+                    approved=True, args_hash=request.args_hash, approver="operator"
+                )
+            },
+        )
+    assert rows(url) == before
+    assert routed == ["t"]
+
+
+def test_drain_and_answer_observe_one_order(tmp_stores, fake_clock):
+    from contract.runs import RunRequest
+
+    store = PostgresLeaseStore(tmp_stores.database, clock=fake_clock)
+    request = RunRequest(run_id="r", agent="lead", task="hi", code_version="v1")
+    with store.worker_session("v1") as drainer:
+        assert store.answer("t", request, {}, fake_clock())
+        assert not drainer.stop_if_idle()
+        lease = store.claim("w", code_version="v1", ttl_s=TTL)
+        assert lease is not None
+        store.release(lease)
+        assert drainer.stop_if_idle()
+        assert not store.answer("t", request, {}, fake_clock())
+    assert store.claim("w", code_version="v1", ttl_s=TTL) is None
+
+
+def test_late_answer_keeps_a_response_to_a_newer_pause(tmp_stores, fake_clock):
+    from contract.runs import RunRequest
+    from ports.postgres import PostgresAnswerStore
+
+    url = tmp_stores.database
+    store = PostgresLeaseStore(url, clock=fake_clock)
+    request = RunRequest(run_id="r", agent="lead", task="hi", code_version="v1")
+    decision = Decision(approved=True, args_hash="hash", approver="operator")
+    newer = {"r/newer": "interrupt-newer"}
+    with store.worker_session("v1"):
+        assert store.answer("t", request, {"r/newer": decision}, fake_clock())
+        assert store.answer("t", request, {"r/earlier": decision}, fake_clock())
+
+    # The serving worker prunes stale responses against the current checkpoint.
+    answers = PostgresAnswerStore(url).deliver("t", newer, {}, fake_clock())
+    assert set(answers) == {"r/newer"}
+
+
+def test_enqueue_cannot_retag_an_existing_run(tmp_stores, fake_clock):
+    store = PostgresLeaseStore(tmp_stores.database, clock=fake_clock)
+    store.enqueue("t", "r", code_version="v1")
+    with pytest.raises(RuntimeError):
+        store.enqueue("t", "r", code_version="v2")
+    assert store.claim("new", code_version="v2", ttl_s=TTL) is None
+    claimed = store.claim("old", code_version="v1", ttl_s=TTL)
+    assert claimed is not None and claimed.run_id == "r"
+
+
+async def test_cancelling_an_active_worker_leaves_same_version_takeover(
+    tmp_path, tmp_stores, fake_clock, monkeypatch
+):
+    store = PostgresLeaseStore(tmp_stores.database, clock=fake_clock)
+    host = greeter(tmp_path, tmp_stores.database)
+    entered = asyncio.Event()
+    blocked = asyncio.Event()
+
+    async def interrupted_resume(thread_id, answers):
+        entered.set()
+        await blocked.wait()
+
+    monkeypatch.setattr(host, "resume", interrupted_resume)
+    run_id = await submit(host, store, "t", "greeter", "Hi", code_version="v1")
+    serving = asyncio.create_task(
+        Worker(host, store, code_version="v1", ttl_s=TTL).serve()
+    )
+    try:
+        await asyncio.wait_for(entered.wait(), 30)
+    finally:
+        serving.cancel()
+        await asyncio.gather(serving, return_exceptions=True)
+
+    assert store.claim("replacement", code_version="v1", ttl_s=TTL) is None
+    fake_clock.advance(TTL + 1)
+    assert store.claim("new", code_version="v2", ttl_s=TTL) is None
+    replacement = store.claim("replacement", code_version="v1", ttl_s=TTL)
+    assert replacement is not None and replacement.run_id == run_id
 
 
 class Unrenewable:

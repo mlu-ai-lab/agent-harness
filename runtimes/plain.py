@@ -35,6 +35,7 @@ from contract.forks import (
     root_model_call,
     turns,
 )
+from contract.leases import deployment_version
 from contract.pinning import Pinner
 from contract.recording import RecordedDecision, Recording, RunRecords
 from contract.runs import Carried, previous_state
@@ -135,6 +136,7 @@ class PlainHost(HostBase, Host):
         self.carried: dict[str, Carried] = {}
         # The stores a fork reads its source from, and writes its record to.
         self.backend = None if database is None else Backend(database)
+        self.code_version = deployment_version()
         # What each running fork serves, by run id (S8).
         self.serving: dict[str, _Served] = {}
         super().__init__(
@@ -182,6 +184,10 @@ class PlainHost(HostBase, Host):
         previous: dict[str, JsonValue] | None,
     ) -> RunStatus:
         cost = run_cap(max_cost_usd, context)
+        if self.backend is not None:
+            self.backend.tag(
+                thread_id, run_id, agent, task, max_cost_usd, context, self.code_version
+            )
         configured = self.registry.agents[agent]
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
         run = RunInfo(thread_id=thread_id, run_id=run_id, agent=agent, context=context)

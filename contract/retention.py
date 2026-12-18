@@ -16,7 +16,7 @@ As built (ADR 0140):
   thread runs meanwhile; busy threads and Postgres threads with queued or
   leased runs are left for the next night.
 - One transaction per run deletes its rows from every table in `RUN_TABLES`, its
-  outbox events, its queued request on Postgres and its `ledger_scopes`,
+  outbox events and its `ledger_scopes`,
   rewrites its ledger results to a spent
   `unknown_outcome` that holds no content, and writes its stub. The thread's own
   state (`THREAD_TABLES` and the checkpointer's checkpoints and writes) goes with
@@ -53,8 +53,8 @@ RUN_TABLES = (
     "sandbox_log",
     "timeline",
     "forks",
+    "run_requests",
 )
-POSTGRES_RUN_TABLES = ("run_requests",)
 # A thread's own state, deleted by thread_id with the thread's latest run.
 THREAD_TABLES = ("langgraph_runs", "langgraph_segments", "langgraph_answers")
 # Deleted per run, but not by (thread_id, run_id) alone: the outbox by its key's

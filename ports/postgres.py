@@ -16,6 +16,7 @@ import json
 import time
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
+from threading import Lock
 from typing import LiteralString
 
 import psycopg
@@ -52,7 +53,6 @@ from contract.recording import (
 )
 from contract.records import EffectRecord
 from contract.retention import (
-    POSTGRES_RUN_TABLES,
     RUN_TABLES,
     THREAD_TABLES,
     EndedRun,
@@ -842,15 +842,8 @@ class PostgresAnswerStore(_Store, AnswerStore):
         given: Mapping[str, object],
         now: float,
     ) -> dict[str, tuple[JsonValue, float]]:
-        rows = answer_rows(thread_id, given, now)
         with self._fenced() as db, db.cursor() as cursor:
-            cursor.executemany(
-                "INSERT INTO langgraph_answers (thread_id, approval_id, answer,"
-                " received_at, tenant_id) VALUES (%s, %s, %s, %s, " + _TENANT + ")"
-                " ON CONFLICT (thread_id, approval_id) DO UPDATE SET"
-                " answer = excluded.answer, received_at = excluded.received_at",
-                [(*row, thread_id) for row in rows],
-            )
+            _save_answers(cursor, thread_id, given, now)
             saved = cursor.execute(
                 "SELECT approval_id, answer, received_at FROM langgraph_answers"
                 " WHERE thread_id = %s",
@@ -858,11 +851,23 @@ class PostgresAnswerStore(_Store, AnswerStore):
             ).fetchall()
             closed = [(thread_id, a) for a, _, _ in saved if a not in open_ids]
             cursor.executemany(
-                "DELETE FROM langgraph_answers"
-                " WHERE thread_id = %s AND approval_id = %s",
+                "DELETE FROM langgraph_answers WHERE thread_id = %s AND approval_id = %s",
                 closed,
             )
         return still_open(saved, open_ids)
+
+
+def _save_answers(
+    cursor: psycopg.Cursor, thread_id: str, given: Mapping[str, object], now: float
+) -> None:
+    rows = answer_rows(thread_id, given, now)
+    cursor.executemany(
+        "INSERT INTO langgraph_answers (thread_id, approval_id, answer,"
+        " received_at, tenant_id) VALUES (%s, %s, %s, %s, " + _TENANT + ")"
+        " ON CONFLICT (thread_id, approval_id) DO UPDATE SET"
+        " answer = excluded.answer, received_at = excluded.received_at",
+        [(*row, thread_id) for row in rows],
+    )
 
 
 def _schema(db: psycopg.Connection) -> object:
@@ -1598,7 +1603,7 @@ class PostgresRetentionStore(_Store, RetentionStore, RunContents):
                     "UPDATE ledger SET result = %s WHERE key = %s AND status = 'done'",
                     [(spent(path), key) for key, path in keys],
                 )
-            for table in (*RUN_TABLES, *POSTGRES_RUN_TABLES, "ledger_scopes"):
+            for table in (*RUN_TABLES, "ledger_scopes"):
                 db.execute(
                     sql.SQL(
                         "DELETE FROM {} WHERE thread_id = %s AND run_id = %s"
@@ -1649,10 +1654,10 @@ def _put_stub(
 
 
 class PostgresRunRequests(_Store, RunRequests):
-    """The requests `submit` queued (S7), one row per run, never rewritten."""
+    """Version-tagged run requests (S7), one row per run, never rewritten."""
 
     def put(self, thread_id: str, request: RunRequest) -> None:
-        with self._db() as db:
+        with self._fenced() as db:
             db.execute(
                 "INSERT INTO run_requests (thread_id, run_id, request, tenant_id)"
                 " VALUES (%s, %s, %s, " + _TENANT + ")",
@@ -1666,6 +1671,53 @@ class PostgresRunRequests(_Store, RunRequests):
                 (thread_id, run_id),
             ).fetchone()
         return None if row is None else RunRequest.model_validate_json(row[0])
+
+
+class WorkerSession:
+    """A live worker holds a shared advisory lock on its version's presence key."""
+
+    def __init__(self, db: psycopg.Connection, code_version: str):
+        self.db, self.code_version = db, code_version
+        self.lock = Lock()
+        self.gate = _lock_key(db, "worker routing", code_version)
+        self.presence = _lock_key(db, "worker presence", code_version)
+        with self.db.transaction():
+            self._lock_gate()
+            self.db.execute("SELECT pg_advisory_lock_shared(%s)", (self.presence,))
+        self.registered = True
+
+    def _lock_gate(self) -> None:
+        self.db.execute("SELECT pg_advisory_xact_lock(%s)", (self.gate,))
+
+    def check(self) -> None:
+        """A lost presence session must be replaced before the next claim."""
+        with self.lock:
+            if self.registered:
+                self.db.execute("SELECT 1")
+
+    def stop_if_idle(self) -> bool:
+        with self.lock, self.db.transaction():
+            self._lock_gate()
+            pending = self.db.execute(
+                "SELECT 1 FROM run_leases WHERE code_version = %s"
+                " AND (queued OR token IS NOT NULL) LIMIT 1",
+                (self.code_version,),
+            ).fetchone()
+            if pending is not None:
+                return False
+            self._unregister()
+            return True
+
+    def close(self) -> None:
+        with self.lock:
+            if self.registered and not self.db.closed:
+                with self.db.transaction():
+                    self._lock_gate()
+                    self._unregister()
+
+    def _unregister(self) -> None:
+        self.db.execute("SELECT pg_advisory_unlock_shared(%s)", (self.presence,))
+        self.registered = False
 
 
 class PostgresLeaseStore(_Store, LeaseStore):
@@ -1696,24 +1748,85 @@ class PostgresLeaseStore(_Store, LeaseStore):
     def enqueue(self, thread_id: str, run_id: str, *, code_version: str) -> None:
         """A held lease stays held: its row is claimed again once released.
         Another run of the thread queued or held is never replaced: RuntimeError."""
-        with self._db() as db:
-            queued = db.execute(
-                "INSERT INTO run_leases (thread_id, run_id, code_version, queued,"
-                " tenant_id) VALUES (%s, %s, %s, TRUE, " + _TENANT + ")"
-                " ON CONFLICT (thread_id) DO UPDATE SET"
-                " run_id = excluded.run_id, code_version = excluded.code_version,"
-                " queued = TRUE WHERE run_leases.run_id = excluded.run_id"
-                " OR (NOT run_leases.queued AND run_leases.token IS NULL)",
-                (thread_id, run_id, code_version, thread_id),
-            ).rowcount
-            if not queued:
-                row = db.execute(
-                    "SELECT run_id FROM run_leases WHERE thread_id = %s", (thread_id,)
-                ).fetchone()
+        with self._db() as db, db.transaction():
+            self._lock_routing(db, code_version)
+            row = db.execute(
+                "SELECT request FROM run_requests WHERE thread_id = %s AND run_id = %s",
+                (thread_id, run_id),
+            ).fetchone()
+            if (
+                row is not None
+                and RunRequest.model_validate_json(row[0]).code_version != code_version
+            ):
                 raise RuntimeError(
-                    f"Thread {thread_id!r} has run {row and row[0]!r} queued or"
-                    " running: resume it, or wait for it to end"
+                    f"Run {run_id!r} is stamped with a different code version"
                 )
+            self._enqueue(db, thread_id, run_id, code_version)
+
+    @contextmanager
+    def worker_session(self, code_version: str) -> Generator[WorkerSession]:
+        # A dedicated session keeps presence tied to this worker's lifetime.
+        with _connection(self.url, None) as db:
+            session = WorkerSession(db, code_version)
+            try:
+                yield session
+            finally:
+                session.close()
+
+    @staticmethod
+    def _lock_routing(db: psycopg.Connection, code_version: str) -> None:
+        gate = _lock_key(db, "worker routing", code_version)
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (gate,))
+
+    def answer(
+        self,
+        thread_id: str,
+        request: RunRequest,
+        given: Mapping[str, object],
+        now: float,
+    ) -> bool:
+        """Check for a matching worker, save answers and queue as one transaction."""
+        code_version = request.code_version
+        with self._db() as db, fenced_transaction(db):
+            self._lock_routing(db, code_version)
+            key = _lock_key(db, "worker presence", code_version)
+            if _fetched(db.execute("SELECT pg_try_advisory_xact_lock(%s)", (key,))):
+                return False  # the exclusive lock fit: no worker holds a shared one
+            self._enqueue(db, thread_id, request.run_id, code_version, resuming=True)
+            # The worker prunes closed responses against its current checkpoint.
+            with db.cursor() as cursor:
+                _save_answers(cursor, thread_id, given, now)
+            return True
+
+    @staticmethod
+    def _enqueue(
+        db: psycopg.Connection,
+        thread_id: str,
+        run_id: str,
+        code_version: str,
+        *,
+        resuming: bool = False,
+    ) -> None:
+        queued = db.execute(
+            "INSERT INTO run_leases (thread_id, run_id, code_version, queued,"
+            " tenant_id) VALUES (%s, %s, %s, TRUE, " + _TENANT + ")"
+            " ON CONFLICT (thread_id) DO UPDATE SET"
+            " run_id = excluded.run_id, code_version = excluded.code_version,"
+            " queued = TRUE WHERE (run_leases.run_id = excluded.run_id"
+            " AND run_leases.code_version = excluded.code_version)"
+            " OR (NOT %s AND run_leases.run_id <> excluded.run_id"
+            " AND NOT run_leases.queued AND run_leases.token IS NULL)",
+            (thread_id, run_id, code_version, thread_id, resuming),
+        ).rowcount
+        if not queued:
+            row = db.execute(
+                "SELECT run_id, code_version FROM run_leases WHERE thread_id = %s",
+                (thread_id,),
+            ).fetchone()
+            raise RuntimeError(
+                f"Thread {thread_id!r} already has lease row {row!r};"
+                f" cannot queue run {run_id!r} for code {code_version!r}"
+            )
 
     def claim(self, worker: str, *, code_version: str, ttl_s: float) -> Lease | None:
         now = self.clock()

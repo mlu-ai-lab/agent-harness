@@ -184,6 +184,14 @@
 
 "SQLiteRunFiles.read" = "659b520c08df99f7f2805adf2084c287d6f1030f35dcc69a99020a6138d28382"
 
+"SQLiteRunRequests" = "45bb79436a09a01858eac6219ff6ad46d35ca943e1550ae413a42f29f9175528"
+
+"SQLiteRunRequests.<doc>" = "7d44eff3d5494572f40dec7cbb1f6aa24261af22e9fdcf2841a3e8a3b5b93de3"
+
+"SQLiteRunRequests.get" = "bbb7bf692b77e27cbcbb188d7af708ce6197d67fb1bd6f3fbaf34b92fd7ad15b"
+
+"SQLiteRunRequests.put" = "3f4ea6c71ee649b7ce2b19c34c94527d4ab7e59a5228a3ba59d9f53eabe4f270"
+
 "SQLiteSandboxLog" = "ea8d29642c9ecb66a78678b2b70c6850e0366865661835408a57502cf16c002e"
 
 "SQLiteSandboxLog.<doc>" = "58a5cdc2fded372c8c223402ef4c229aa02bd5330d30b8a4b14f581d3c2c4851"
@@ -294,7 +302,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "a85533a4b6f4e08469750cd68e66124317dc1631ef3ac676f64a7be6e6596fbe"
+"_LATER" = "1a5c8a64268073b1a0ee6deea14454ab3f735f0e0964367d260294d75eb4e9cf"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -437,6 +445,10 @@
 "from contract.runs import AnswerStore" = "0e87fb051917b493cc7ab14d06af6db83942f48fdee216945b1e79d7cebae512"
 
 "from contract.runs import CallMarks" = "1061e0a0151e223d13ad91201c64ed06b53eff26b74d146d6dde5df8fdd10d24"
+
+"from contract.runs import RunRequest" = "d49acd21b110e04debd906fc4e34ff341946a069cd094bb6277f0981c709967b"
+
+"from contract.runs import RunRequests" = "e00d316b6b560cd0445a48098d88429a2f9cae21f393d51a49b7f1ccf22029ad"
 
 "from contract.runs import SegmentStore" = "22da0e571ba1299cfe79aef9b6f1c48c932ea665cdca2714156dd2412ffdbd7d"
 

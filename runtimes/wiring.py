@@ -24,7 +24,7 @@ from contract.attempts import AttemptStore
 from contract.forks import ForkSource, reusable
 from contract.pinning import Pinner, PinStore
 from contract.recording import RunRecords
-from contract.runs import Stamped, StampLog
+from contract.runs import RunRequest, RunRequests, Stamped, StampLog
 from contract.spend import SpendStore
 from contract.sqlite import (
     SQLiteAnswerStore,
@@ -42,6 +42,7 @@ from contract.sqlite import (
     SQLiteRecordingStore,
     SQLiteRetentionStore,
     SQLiteRunFiles,
+    SQLiteRunRequests,
     SQLiteSandboxLog,
     SQLiteSegmentStore,
     SQLiteSpendStore,
@@ -82,6 +83,7 @@ from ports.postgres import (
     PostgresCallMarks,
     PostgresForkLog,
     PostgresInboxStore,
+    PostgresLeaseStore,
     PostgresLedgerStore,
     PostgresMCPTokenRows,
     PostgresOutboxStore,
@@ -224,11 +226,37 @@ class Backend:
         return sqlite_version(database) >= len(sqlite_migrations())
 
     @cached_property
-    def requests(self) -> PostgresRunRequests:
-        """Queued runs' requests (S7): Postgres only, as the lease table is."""
+    def requests(self) -> RunRequests:
+        return self._open(SQLiteRunRequests, PostgresRunRequests)
+
+    @cached_property
+    def leases(self) -> PostgresLeaseStore:
         if not isinstance(self.database, str):
             raise ValueError("Workers need Postgres: SQLite runs in one process")
-        return PostgresRunRequests(self.database, pool=self.pool)
+        return PostgresLeaseStore(self.database, pool=self.pool)
+
+    def tag(
+        self,
+        thread_id: str,
+        run_id: str,
+        agent: str,
+        task: str,
+        max_cost_usd: float | None,
+        context: RunContext,
+        code_version: str | None,
+    ) -> None:
+        if code_version is not None:
+            self.requests.put(
+                thread_id,
+                RunRequest(
+                    run_id=run_id,
+                    agent=agent,
+                    task=task,
+                    max_cost_usd=max_cost_usd,
+                    context=context,
+                    code_version=code_version,
+                ),
+            )
 
     @cached_property
     def spend(self) -> SpendStore:

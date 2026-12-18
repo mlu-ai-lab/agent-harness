@@ -177,8 +177,8 @@ class RunRequest(BaseModel):
 
 
 class RunRequests(Protocol):
-    """The requests `submit` queued, kept after the run starts: `answer` reads
-    a paused run's code version from its request."""
+    """Versioned starts and forks, including requests `submit` queued.
+    An answer reads a paused run's code version from its immutable request."""
 
     def put(self, thread_id: str, request: RunRequest) -> None:
         raise NotImplementedError

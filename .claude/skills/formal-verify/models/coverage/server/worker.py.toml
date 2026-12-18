@@ -4,41 +4,47 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"<doc>" = "db41146c78a8af7d50aa3196f263aacca9bb19c9b7eb338bacad45ac2aa68068"
-
-"NoWorker" = "99ce404a8c38ebbce29c7cde4e864f3e3951c9b195d4fc5d16cd3b9afe1a5ee3"
-
-"NoWorker.<doc>" = "92dbfffb29e69b757af21622ac76b7ec401cffaf369c30ac313eeb1ac21ab1b1"
+"<doc>" = "5719f577420ff67ee8a3559a7fa48d25497f8af85620881c4256cd3da31c2cc6"
 
 "POLL_S" = "172b927be212d804d2efd50776e1ae1f06076f2f8f665b107c908d3e86425a13"
 
 "Worker" = "7d9f99eb45eb2868ccddad3403b9fe54499ff5cc81a76afdbb4af041905aa750"
 
-"Worker.__init__" = "8f4bba70cfe1030b845ff51bf199bce1e0fe9f3f8c1769bee5509919130bf34f"
+"Worker.__init__" = "6086d31d8dac5e25caccb4b42533f52db697aa4060c0ff767312e98ad3dd625f"
 
 "Worker._renew" = "5c385207f3b0f959e7fb081525f8f1a4004b12e8fc56685d37e62917a2373b4f"
 
-"Worker._run" = "8d584f6d7d5f72f34676aa0dd2cf5a14bef28c8bc29c46906d24abdca24f8ff7"
+"Worker._run" = "c9287b8820211ab4040e9273004c70f5f780285664b1407799e586e686004f47"
 
-"Worker.serve" = "c4a50be291a2e33aa7e5587e6f2adc49d2b924be17583dbd1d03cea9c0f2766e"
+"Worker._serve" = "942aa74537323b3a1f44564740dfeac7a4d2d927ce2a7efe7eb70f6d99d2926f"
+
+"Worker.drain" = "a8bda975d5c64b30724736b45fcfb5f7a961c10a75328f6f62570b6c2d475041"
+
+"Worker.serve" = "cf9ca547c58a3205fcdd6db02f1fd556c972572303b4c33baa03c56213a01dbb"
+
+"_DRAIN_QUIET_S" = "9985c8c0082a40c4b7f2892dfb5af7700d13b8624b4bd15a6d9c9c9a740337f2"
 
 "_Queue" = "793e9cb458b1a09532449b73742da28695ffdbda3cfdb8cc8374e6abdf5ce0c5"
 
 "_Queue.<doc>" = "0b99b4f5ab3b910f991394597d1ad3f4c07c20de81f86959ca7328aaa2d2c53a"
 
-"_Queue.deliver" = "fb9521d2849adeca616c01de72001b8ce80130c7c40015fd72157d2caf6586ea"
+"_Queue.deliver" = "bc89893f49dc782132c464f5e5932780c7be7a109757ca6541c1e52eb3fb237f"
 
 "_Queue.queue" = "7580d7a02b9bdbf671ce9012ada899d975fe120ae64a66e763eb759880d3197d"
 
 "_log" = "a4a8e96fd8bcd54d75f3bba7264e1f0b427d165f43753c64b7d252727d09359a"
 
-"answer" = "dc510cfa6a6937bf7973fe2a3be9c3c228b57cba5969926bc92395015b4b8d89"
+"answer" = "917bc08c49b18eb17ebe6da054b7b5c0b78ac42cf33c5c97e70f3b8c50df2235"
 
 "from collections.abc" = "428b14f88fc1279c312019be0072a7cd68ddb362ec1c0879381a761c2b941141"
+
+"from contextlib" = "4b1ca1fe3b24a9c6c6fd6bac64bec457f9b4eea99c8f703edbcc93bcbddaa3c0"
 
 "from contract.fence" = "b06fbdfb48191c96bb7ea0170095986106dde34c529795ae6f5ef63c7535b9e9"
 
 "from contract.leases" = "a2bd2f751d40a6ca24460148b9e6cfa90168642399153efed2eca05936ecf74f"
+
+"from contract.leases#2" = "9454b0cc4acbd6c03285d34a7769658bf4c45f2badfee87fb81f71ede72f35ac"
 
 "from contract.runs" = "0e159f74541c3a84a9fa4d86ee72f2ac9e07524a8e2d419a2645e4b1b45b83e7"
 
@@ -47,6 +53,10 @@
 "from kernel.effects" = "8aaaca801a398000f95eafb2a15bca0632a4746c72988aaeb8c97c9dec5f0c62"
 
 "from kernel.ports" = "6cf25f4bb0b1ce717a2003a8bda252e978f4bb0b54d8a36db6ad6a9beb5da7f1"
+
+"from ports.postgres" = "e55900e87911db2022ce28f53bedce972efb8171402f1c511b38d84b05480e34"
+
+"from runtimes.wiring" = "e8ce2d14f19c2444f450561173da36c173e0b2d2962275d75fbbdbbc9a185786"
 
 "from typing" = "7670fc7a1ef885e73a23d61364abff0e7a148953a88766770daeb77542c4a92e"
 
@@ -58,4 +68,4 @@
 
 "import time" = "7b2ddb8a2e64c6166feedaf30ee50ac62165fe149fdd8b0d7b777ebee21ca34d"
 
-"submit" = "c7a2ada3c513f3c6319690913d336a0c7bc5e2d5540266b5da41a0fae49744be"
+"submit" = "102ba0b33112642580a0b12a36206befe3ec363ba9791915984d0e235a4e0de0"
