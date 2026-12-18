@@ -4,16 +4,16 @@ The data agent (`examples/data_agent/`, B4) investigates a drop in the synthetic
 
 ## Sub-features
 
-- `data_agent.langgraph`: three steps, each a fresh process in the agent's own copied folder. `start` runs it on LangGraph with a $0.01 user day limit (`HARNESS_SPEND`), played by a FunctionModel behind `PydanticAIModel` (`tests/data_agent.py`'s `Investigator`), and pauses at the limit. `answer` runs `just resume <thread> --answer <id> allow`, killed by `CRASH_AT=model_call:6` mid-investigation. `resume` continues the thread in a fresh process to the end.
+- `data_agent.langgraph`: three steps, each a fresh process in the agent's own copied folder. `start` runs it on LangGraph with a $0.0075 user day limit (`HARNESS_SPEND`), played by a FunctionModel behind `PydanticAIModel` (`tests/data_agent.py`'s `Investigator`), and pauses before delegation. The allowance covers the remaining scripted investigation. `answer` runs `just resume <thread> --answer <id> allow`, killed by `CRASH_AT=model_call:6` mid-investigation. `resume` continues the thread in a fresh process to the end.
 - Checks: one spend question (`.../spend:1`) at the pause; the answer step was killed (exit 9); the resumed run is done and its answer carries `[q:<id>]` markers.
 
 ## How to get to it (user POV)
 
-- `cd examples/data_agent && just run data_agent 'Why did sessions drop?'`, with `HARNESS_SPEND` set to a JSON list of `SpendLimit` fields; `just resume <thread> --answer <id> allow` at the pause.
+- From `examples/data_agent`, set `HARNESS_SPEND` to a JSON list of `SpendLimit` fields and set `model` to your provider's model ID. Start with `just run data_agent 'Why did sessions drop?' --model "$model"`. At the pause, run `just resume <thread> --answer <id> allow --model "$model"` with the same model.
 
 ## Driving it with verify.py
 
-- Run `$V drive data_agent`. Expect `PASS data_agent.langgraph`; `PENDING` names the first stub (`#228`'s agent, then #219, #221, #223, #224, #147) until #229 lands.
+- Run `$V drive data_agent`. Expect `PASS data_agent.langgraph`. The verdict records the pause, crash exit code and cited result.
 - **Proof.** `evidence/data_agent.langgraph/step-0N-*.json` hold each step's status; the scratch snapshot holds the agent's `.harness/harness.sqlite` dumped as JSON (spend windows, recordings, the question).
 
 ## Gotchas

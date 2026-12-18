@@ -1496,11 +1496,21 @@ def data_agent_journey(run_id, variant, opts):
     code, res = m1b_step(r, "data_agent", variant, "resume")
     if r.stub or not r.check("resume exit 0", code == 0, code) or res is None:
         return r.finish()
-    result = (res.get("status") or {}).get("result") or {}
+    resumed = res.get("status") or {}
+    r.check(
+        "the same run resumed",
+        resumed.get("run_id") == (started.get("status") or {}).get("run_id"),
+        resumed.get("run_id"),
+    )
+    result = resumed.get("result") or {}
     r.check("the run is done", result.get("status") == "done", result)
+    answer = json.dumps(result.get("answer"))
+    r.check(
+        "the answer names the planted slice", res["planted_slice"] in answer, answer
+    )
     r.check(
         "the answer cites its numbers",
-        "[q:" in json.dumps(result.get("answer")),
+        "[q:" in answer,
         result,
     )
     return r.finish()

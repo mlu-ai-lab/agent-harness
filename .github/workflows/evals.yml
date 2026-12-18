@@ -1,0 +1,99 @@
+name: data agent evals
+on:
+  pull_request:
+    paths:
+      - .github/workflows/evals.yml
+      - examples/data_agent/**
+      - evals/**
+      - scripts/news_data.py
+      - features/data.py
+      - features/citations.py
+      - agents/cli.py
+      - agents/evals/**
+      - agents/eval_runtime.py
+      - contract/evals.py
+      - ports/evals.py
+      - ports/braintrust.py
+      - ports/otel.py
+  schedule:
+    - cron: "37 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dev:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - id: config
+        env:
+          CONFIGURED: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.OPENAI_API_KEY != '' }}
+        run: |
+          echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "Dev evals skipped. An OpenAI key is required and is unavailable to forks." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.config.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: steps.config.outputs.configured == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - if: steps.config.outputs.configured == 'true'
+        uses: extractions/setup-just@v3
+      - if: steps.config.outputs.configured == 'true'
+        run: uv sync --locked
+      - if: steps.config.outputs.configured == 'true'
+        name: Development pass@1 and investigation cost
+        shell: bash
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: just evals --split dev --trials 1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  nightly:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - id: config
+        env:
+          CONFIGURED: ${{ secrets.OPENAI_API_KEY != '' && secrets.BRAINTRUST_API_KEY != '' && secrets.LANGFUSE_PUBLIC_KEY != '' && secrets.LANGFUSE_SECRET_KEY != '' && vars.LANGFUSE_PROJECT_ID != '' }}
+        run: |
+          echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "Nightly evals skipped. OpenAI, Braintrust and Langfuse keys and LANGFUSE_PROJECT_ID are required." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.config.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: steps.config.outputs.configured == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - if: steps.config.outputs.configured == 'true'
+        uses: extractions/setup-just@v3
+      - if: steps.config.outputs.configured == 'true'
+        run: uv sync --locked --extra braintrust
+      - if: steps.config.outputs.configured == 'true'
+        name: All cases, pass@3, pass^3 and investigation cost
+        shell: bash
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_PROJECT_ID: ${{ vars.LANGFUSE_PROJECT_ID }}
+          LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL || 'https://cloud.langfuse.com' }}
+        run: |
+          auth=$(printf '%s:%s' "$LANGFUSE_PUBLIC_KEY" "$LANGFUSE_SECRET_KEY" | base64 -w0)
+          echo "::add-mask::$auth"
+          export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic%20$auth"
+          export OTEL_EXPORTER_OTLP_ENDPOINT="${LANGFUSE_BASE_URL%/}/api/public/otel"
+          just evals --split all --trials 3 --braintrust | tee -a "$GITHUB_STEP_SUMMARY"

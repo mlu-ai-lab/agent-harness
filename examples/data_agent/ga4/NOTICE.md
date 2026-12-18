@@ -3,9 +3,8 @@
 The source is Google's obfuscated merchandise-store dataset,
 `bigquery-public-data.ga4_obfuscated_sample_ecommerce`.
 
-[BigQuery public datasets](https://docs.cloud.google.com/bigquery/public-data)
-and the [GA4 sample guide](https://developers.google.com/analytics/bigquery/web-ecommerce-demo-dataset)
-describe access and querying. The guide's CC BY 4.0 and Apache 2.0 notices
+The [GA4 sample guide](https://developers.google.com/analytics/bigquery/web-ecommerce-demo-dataset)
+describes access and querying. The guide's CC BY 4.0 and Apache 2.0 notices
 cover its documentation and code samples. The
 [BigQuery listing](https://console.cloud.google.com/bigquery?d=ga4_obfuscated_sample_ecommerce&p=bigquery-public-data&page=table&t=events_20210131)
 requires sign-in. We could not verify a redistribution grant for the event

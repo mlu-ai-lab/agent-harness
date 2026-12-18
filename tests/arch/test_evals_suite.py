@@ -10,13 +10,10 @@ GA4 public sample's own identifiers.
 
 import re
 
-import pytest
 import yaml
 
 from contract.evals import HELD_OUT, Case
 from tests.m3 import ROOT
-
-pytestmark = pytest.mark.xfail(strict=True, reason="#229")
 
 SUITE = ROOT / "evals" / "data_agent"
 EMAIL = re.compile(r"[\w.+-]+@([\w-]+\.)+[a-z]{2,}", re.IGNORECASE)

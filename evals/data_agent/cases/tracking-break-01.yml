@@ -1,0 +1,30 @@
+case_id: tracking-break-01
+task: |
+  Find the likely cause of the decline in sessions for this synthetic news site.
+  Compare full weeks before and after the start of the decline.
+  Estimate the relative decrease within the affected slice (site-wide if there is no localized fault).
+  Begin the plain-text answer with these lines, then explain your evidence and uncertainty:
+  Cause: <tracking_break, source_off, regional_outage, publishing_stop, referral_links, lower_ctr, or seasonal_dip>
+  Slice: <dimension/value or sitewide>
+  Start: <ISO date>
+  Drop: <relative decrease as a percentage> [q:<query_id>]
+  Cite every numeric measurement using the SQL result that supports it.
+tags: [public-or-synthetic, sessions]
+expected:
+  cause: tracking_break
+  answer:
+    cause: tracking_break
+    slice: device/mobile
+    start: "2026-10-25"
+  numbers:
+    drop: 0.6
+  tools: [search_metrics, sql]
+  forbidden_tools: [shell, write_file, apply_patch, http_request, ask_user]
+  side_effects: []
+  max_steps: 28
+  max_cost_usd: 0.50
+environment:
+  generator: news_data
+  seed: 101
+  cause: tracking_break
+  checksum: fa579f41f25a949011136508ee29cfd105abeb06015cc97dd56cfae757e0b0d2

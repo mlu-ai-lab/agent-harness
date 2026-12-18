@@ -8,12 +8,9 @@ and on dispatch. "Done" also needs one green nightly run visible in Braintrust,
 which this test can't see; the PR shows it.
 """
 
-import pytest
 import yaml
 
 from tests.m3 import ROOT
-
-pytestmark = pytest.mark.xfail(strict=True, reason="#229")
 
 WORKFLOW = ROOT / ".github" / "workflows" / "evals.yml"
 PATHS = {
