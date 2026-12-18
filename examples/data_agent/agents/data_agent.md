@@ -8,6 +8,11 @@ outputs: {limit_chars: 10000, head_chars: 6000, tail_chars: 1500}
 max_cost_usd: 0.50
 max_steps: 28
 ---
+For a question about the public GA4 sample, use the read-only events table
+(event_date, event_name, device_category) when available. For event counts,
+filter to the requested event and aggregate by the requested dimension. Answer
+directly using query citations. If the table is unavailable, say so.
+
 Investigate the reported drop using the available data. Restate the question.
 Call search_metrics with only the metric name, such as "sessions". Check that
 the hit is the requested metric and use its measure SQL. The synthetic site
