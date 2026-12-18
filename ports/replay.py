@@ -24,6 +24,7 @@ from pydantic import BaseModel, JsonValue
 from contract.approvals import ApprovalDesk
 from contract.pinning import Pinner, PinStore, SkillCatalogue
 from contract.recording import (
+    RecordDetails,
     RecordedDecision,
     RecordedRun,
     Recording,
@@ -32,6 +33,7 @@ from contract.recording import (
     model_request_hash,
     tool_request_hash,
 )
+from contract.records import EffectRecord
 from kernel.approval import request_hash, request_id
 from kernel.brain import Pins
 from kernel.charges import model_failure, model_result
@@ -47,6 +49,7 @@ from kernel.effects import (
     Effect,
     EffectResult,
     Question,
+    RunAgent,
     ToolCall,
     ToolFailure,
     ToolSpec,
@@ -54,6 +57,7 @@ from kernel.effects import (
 )
 from kernel.ids import RunScope
 from kernel.observer import (
+    AgentSpan,
     ContinuedRuns,
     EffectContext,
     Observer,
@@ -62,6 +66,7 @@ from kernel.observer import (
 )
 from kernel.ports import (
     CallCeiling,
+    Finished,
     HumanPort,
     ModelPort,
     ModelRequest,
@@ -70,6 +75,7 @@ from kernel.ports import (
     ToolContext,
     ToolPort,
 )
+from kernel.version import VersionStamp
 
 # The paths at which the replay running in this context diverged, if any.
 _DIVERGED: ContextVar[list[tuple[str, ...]] | None] = ContextVar(
@@ -130,8 +136,16 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
     besides the results.
     """
 
-    def __init__(self, store: RecordingStore):
+    def __init__(
+        self,
+        store: RecordingStore,
+        *,
+        redact: bool = False,
+        completed: Callable[[str], None] | None = None,
+    ):
         self.store = store
+        self.redact = redact
+        self.completed = completed
         # The state each run continues, from `run_continues` to its `run_input`.
         self.continues: dict[str, dict[str, JsonValue]] = {}
 
@@ -153,6 +167,7 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
                     max_cost_usd=max_cost_usd,
                     context=run.context,
                     previous=previous,
+                    redact=self.redact,
                 )
             )
 
@@ -162,18 +177,39 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
     def effect_finished(
         self, ctx: EffectContext, effect: Effect, result: EffectResult, usage: Usage
     ) -> None:
+        wire = result.model_dump(mode="json", exclude={"status"})
         if isinstance(effect, CallLLM):
             kind = "model"
+            label = "llm"
+            arguments = effect.model_dump(mode="json", exclude={"kind", "effect_id"})
             request_hash = model_request_hash(
                 effect.messages, effect.tools, effect.settings
             )
         elif isinstance(effect, CallTool):
             kind = "tool"
+            label = f"tool:{effect.call.name}"
+            arguments = effect.call.args
             request_hash = tool_request_hash(effect.call.name, effect.call.args)
         elif isinstance(effect, AskHuman):
             self._settled(effect.request, result)
+            kind, label, request_hash = "human", "human", ""
+            arguments = effect.request.model_dump(mode="json")
+        elif isinstance(effect, RunAgent):
+            kind, label, request_hash = "agent", f"agent:{effect.agent}", ""
+            arguments = effect.task
+        else:
             return
-        else:  # a sub-agent is its effects
+        details = None
+        if isinstance(self.store, RecordDetails):
+            details = EffectRecord(
+                path="/".join(ctx.path),
+                kind=label,
+                arguments=arguments,
+                result=wire if result.error_kind is not None else result.value,
+                attempts=ctx.attempt,
+                cost_usd=usage.cost_usd,
+            )
+        elif kind in ("human", "agent"):
             return
         self.store.put(
             Recording(
@@ -183,12 +219,20 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
                 attempt=ctx.attempt,
                 kind=kind,
                 request_hash=request_hash,
-                result=result.model_dump(mode="json", exclude={"status"}),
+                result=wire if kind in ("model", "tool") else None,
+                effect=details,
             )
         )
 
+    def agent_span(self, scope: RunScope, span: AgentSpan, stamp: VersionStamp) -> None:
+        if not scope.path and isinstance(self.store, RecordDetails):
+            self.store.trace(scope.run_id, span.trace_id)
+
     def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
-        pass
+        if isinstance(outcome, Finished) and isinstance(self.store, RecordDetails):
+            first = self.store.finish(run.run_id, outcome.result)
+            if first and self.completed is not None:
+                self.completed(run.run_id)
 
     def human_requested(
         self, ctx: EffectContext, request: ApprovalRequest | Question

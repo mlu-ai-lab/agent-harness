@@ -21,9 +21,7 @@ from tests.m3 import (
     record_tools,
     recorded_run,
 )
-from tests.support import PRICE, stub_xfail
-
-pytestmark = stub_xfail("#225")
+from tests.support import PRICE
 
 
 async def test_U80_the_record_holds_what_the_run_did(tmp_path):
