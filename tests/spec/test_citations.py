@@ -21,8 +21,6 @@ from tests.blocks import requests_at
 from tests.m3 import AT, Q_SOURCES, Q_TOTAL, CitedAnswers, effect, run_record
 from tests.support import ScriptedModel, final, response, stub_xfail, text
 
-pytestmark = stub_xfail("#224")
-
 
 def problems(answer, cited, **options):
     found = check_citations(answer, cited.queries, task=cited.task, **options)
@@ -146,6 +144,7 @@ async def test_U79_a_replay_gives_the_same_verdicts_with_no_live_call(
     assert report.result.answer == c.good
 
 
+@stub_xfail("#225: Harness.record")
 async def test_U79_the_run_record_lists_each_cited_query(tmp_path, cited_answers):
     c = cited_answers
     h, _model = harness(tmp_path, c, queried(c.good))

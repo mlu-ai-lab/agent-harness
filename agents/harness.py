@@ -1046,6 +1046,12 @@ def _markdown_brain(
             raise ValueError(
                 f"{file.path}: {file.brain} is a Brain instance; it has its own {carried}"
             )
+        if file.citations and not (
+            isinstance(named, ToolLoopBrain) and named.citations
+        ):
+            raise ValueError(
+                f"{file.path}: citations: strict needs a brain with citations enabled"
+            )
         if file.data is not None and SQL not in named.tools:
             raise ValueError(
                 f"{file.path}: data needs the sql tool (features.data.SQL)"
@@ -1070,6 +1076,8 @@ def _markdown_brain(
             answers["mcp"] = file.mcp
         if file.ask_user:  # F9: the brain answers ask_user itself
             answers["ask_user"] = file.ask_user
+        if file.citations:
+            answers["citations"] = True
         brain = named(
             name=file.name,
             prompt=file.prompt,
@@ -1092,11 +1100,12 @@ _BLOCKS = {
     "compaction": "#162",
     "memory": "#164",
     "timeout_s": "#177",
-    "citations": "#224",
 }
 
 
 def _check_blocks(file: AgentFile) -> None:
+    if file.citations and file.data is None:
+        raise ValueError(f"{file.path}: citations: strict needs data:")
     if file.data is not None and file.data.metrics is not None:
         raise NotImplementedError("#221: the data block's metric definitions")
     for key, ticket in _BLOCKS.items():
