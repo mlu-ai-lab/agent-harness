@@ -2,7 +2,7 @@
   "sandbox": true,
   "turns": [
     {
-      "task": "Make the project's failing test pass.",
+      "task": "Make the project's failing test pass. Ask me before choosing how to handle even-length inputs.",
       "script": {
         "llm:0": {
           "text": "First I run the tests to see what fails.",
@@ -29,10 +29,37 @@
           ]
         },
         "llm:2": {
-          "text": "median returns the upper middle value; it should average the two middle values.",
           "calls": [
             [
               "call_2",
+              "ask_user",
+              {
+                "question": "How should median handle even-length inputs?",
+                "options": [
+                  {
+                    "id": "midpoint",
+                    "label": "Average the middle pair",
+                    "gets": "a conventional median",
+                    "gives_up": "always returning an input value",
+                    "recommended": true
+                  },
+                  {
+                    "id": "upper",
+                    "label": "Keep the upper middle value",
+                    "gets": "an answer drawn from the input",
+                    "gives_up": "the midpoint for even lengths",
+                    "current": true
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        "llm:3": {
+          "text": "median returns the upper middle value; it should average the two middle values.",
+          "calls": [
+            [
+              "call_3",
               "edit_file",
               {
                 "path": "stats.py",
@@ -42,11 +69,11 @@
             ]
           ]
         },
-        "llm:3": {
+        "llm:4": {
           "text": "I run the tests again.",
           "calls": [
             [
-              "call_3",
+              "call_4",
               "run_command",
               {
                 "command": "cd /workspace && python -m unittest -v"
@@ -54,20 +81,20 @@
             ]
           ]
         },
-        "llm:4": {
+        "llm:5": {
           "text": "Every test passes. I apply the fix.",
           "calls": [
             [
-              "call_4",
+              "call_5",
               "apply_changes",
               {}
             ]
           ]
         },
-        "llm:5": {
+        "llm:6": {
           "calls": [
             [
-              "call_5",
+              "call_6",
               "final_answer",
               {
                 "answer": "median returned the upper middle value for an even count; it now averages the two middle values, and every test passes."
@@ -75,11 +102,18 @@
             ]
           ]
         }
+      },
+      "choices": {
+        "How should median handle even-length inputs?": {
+          "option_id": "midpoint",
+          "note": "Support integer input without extra dependencies."
+        }
       }
     }
   ],
-  "crash": "after_llm:/llm:3",
+  "crash": "after_llm:/llm:4",
   "crash_turn": 0,
+  "crash_on_answer": true,
   "answer": "median returned the upper middle value for an even count; it now averages the two middle values, and every test passes.",
   "commands": [
     {

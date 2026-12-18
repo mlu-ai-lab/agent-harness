@@ -1078,14 +1078,16 @@ def reference_journey(name):
         for k, turn in enumerate(spec["turns"]):
             before = model_calls(r.scratch)
             crash = spec.get("crash") if k == spec.get("crash_turn", 0) else None
+            answer_crash = crash and spec.get("crash_on_answer", False)
+            start_crash = crash if not answer_crash else None
             argv = py(str(DRIVE), name, variant, str(r.scratch), f"turn-{k}")
             code, res = r.step(
-                f"turn-{k}", argv, {"CRASH_AT": crash} if crash else None
+                f"turn-{k}", argv, {"CRASH_AT": start_crash} if start_crash else None
             )
             if r.stub:
                 return r.finish()
             views = list((res or {}).get("seen", []))  # what each model call saw
-            if crash:
+            if start_crash:
                 r.check(f"turn {k} killed at {crash}", code == 9, code)
                 argv = py(str(DRIVE), name, variant, str(r.scratch), f"resume-{k}")
                 code, res = r.step(f"resume-{k}", argv)
@@ -1094,8 +1096,28 @@ def reference_journey(name):
                 if not (res and "requests" in res.get("status", {})):
                     break
                 argv = py(str(DRIVE), name, variant, str(r.scratch), f"approve-{k}")
-                code, res = r.step(f"approve-{k}", argv)
+                code, res = r.step(
+                    f"approve-{k}", argv, {"CRASH_AT": crash} if answer_crash else None
+                )
+                if answer_crash:
+                    answer_crash = False
+                    r.check(
+                        f"turn {k} killed at {crash} after answering", code == 9, code
+                    )
+                    argv = py(str(DRIVE), name, variant, str(r.scratch), f"resume-{k}")
+                    code, res = r.step(f"resume-{k}", argv)
                 views += (res or {}).get("seen", [])
+            for choice in turn.get("choices", {}).values():
+                for value in choice.values():
+                    r.check(
+                        f"turn {k}'s model saw the choice {value!r}",
+                        any(
+                            value in view
+                            and ("verify chose" in view or "verify answered" in view)
+                            for view in views
+                        ),
+                        views[-1:],
+                    )
             # An earlier turn on the thread reaches this turn's model (ADR 0095).
             for wanted in turn.get("sees", []):
                 r.check(

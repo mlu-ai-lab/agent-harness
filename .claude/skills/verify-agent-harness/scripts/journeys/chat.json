@@ -48,12 +48,23 @@
       ]
     },
     {
-      "task": "Which city should I ship my sister's gifts to? One word.",
+      "task": "Which city should I ship the gifts to? Ask me who they're for, then answer in one word.",
       "script": {
         "llm:0": {
           "calls": [
             [
               "call_0",
+              "ask_user",
+              {
+                "question": "Who are the gifts for?"
+              }
+            ]
+          ]
+        },
+        "llm:1": {
+          "calls": [
+            [
+              "call_1",
               "final_answer",
               {
                 "answer": "Hobart"
@@ -66,7 +77,12 @@
         "My sister Priya lives in Hobart.",
         "I want to buy her three gifts",
         "73.5"
-      ]
+      ],
+      "choices": {
+        "Who are the gifts for?": {
+          "text": "My sister Priya."
+        }
+      }
     }
   ],
   "crash": "before_tool:calculate",
