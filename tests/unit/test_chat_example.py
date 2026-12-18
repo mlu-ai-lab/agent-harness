@@ -85,6 +85,26 @@ async def test_three_turns_on_one_thread_each_finish(tmp_path):
     assert answers == ["84.", "On 3 March.", "You're welcome."]
 
 
+async def test_personal_data_in_a_note_is_redacted_through_the_agent_file(tmp_path):
+    model = ScriptedModel(
+        {
+            ("llm:0",): response(calls=[("c0", "lookup_note", {"query": "plumber"})]),
+            ("llm:1",): final("Call Sam.", "c1"),
+        }
+    )
+    harness = Harness.from_dir(
+        reference_agent("chat") / "agents",
+        model=model,
+        tools=reference_tools("chat"),
+        home=tmp_path / "home",
+    )
+    status = await harness.run("chat", "How do I reach the plumber?", thread="t")
+    assert isinstance(status, Finished)
+    shown = text(model.requests[-1].messages[-1])
+    assert shown.startswith("Plumber: Sam Lee, mobile ")
+    assert "0412 345 678" not in shown and "sam.lee@example.com" not in shown
+
+
 def test_the_chat_folder_keeps_G6():
     from tests.arch.test_examples import problems
 

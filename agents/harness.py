@@ -26,6 +26,8 @@ these unless your own extensions for that agent already provide the capability:
 - `WorkspaceExtension` and its copy stage when the agent file says `workspace:`
   (F2): the folder is copied into the run's sandbox, the file tools work on the
   copy, and `apply_changes` writes an approved patch to the real files.
+- `GuardrailsExtension` when the agent file says `guardrails:` (F6): Harness's
+  redactor and injection check on every tool result, inside the tool's step.
 
 An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
 (`FailClosed`, `DelegationError`) still fires for it. That, or building a host
@@ -60,6 +62,7 @@ from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
 from contract.sandbox import SandboxBackend
+from features.guardrails import GuardrailsExtension
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
 from features.sandbox import (
     RUN_COMMAND,
@@ -115,7 +118,13 @@ from kernel.ports import (
 )
 from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
-from ports.harness import HarnessFileSystem, file_tool_specs, harness_limits
+from ports.harness import (
+    HarnessFileSystem,
+    HarnessInjectionCheck,
+    HarnessRedactor,
+    file_tool_specs,
+    harness_limits,
+)
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
 from ports.postgres import Pool, open_pool
@@ -573,6 +582,19 @@ class Harness:
                 approvals=self._approvals.store,
             )
             added += [workspace, workspace.copy_in]
+        if file is not None and file.guardrails and "guardrails" not in have:
+            # Last, so it wraps closer to the tool than `outputs`: an output is
+            # redacted before it is cut and saved (ADR 0109).
+            config = file.guardrails
+            added.append(
+                GuardrailsExtension(
+                    redactor=HarnessRedactor() if config.redact else None,
+                    injection=None
+                    if config.injection == "off"
+                    else HarnessInjectionCheck(),
+                    on_injection="replace" if config.injection == "replace" else "warn",
+                )
+            )
         return added
 
     def _sandbox(self, config: SandboxConfig) -> SandboxExtension:
@@ -931,7 +953,6 @@ def _markdown_brain(
 _BLOCKS = {
     "compaction": "#162",
     "memory": "#164",
-    "guardrails": "#165",
     "ask_user": "#132",
     "timeout_s": "#177",
 }

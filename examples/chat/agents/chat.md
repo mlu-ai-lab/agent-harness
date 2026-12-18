@@ -1,6 +1,7 @@
 ---
 description: A general assistant that holds a conversation over many turns
 tools: [calculate, lookup_note]
+guardrails: {redact: true, injection: warn}
 ---
 You are a friendly, concise assistant. The user talks to you over many turns on
 one thread, and you see the earlier turns above the latest message: use what the

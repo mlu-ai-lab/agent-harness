@@ -104,6 +104,8 @@ from ports.prices import price, window
 # The tracer providers whose spans may carry the content (prompts, responses, tool
 # arguments and results) of the model call running in this context; set only by
 # the tracing adapter, for the calls an observer with content=True watches (O2).
+# An entry may be a stand-in for a provider, naming it as `stands_for`: the
+# call's spans then go through the stand-in, which redacts their content (F6).
 TRACE_CONTENT: ContextVar[tuple[object, ...]] = ContextVar(
     "harness_trace_content", default=()
 )
@@ -152,6 +154,7 @@ class PydanticAIModel(ModelPort, CallCeiling):
                 for content in (False, True)
             }
         )
+        self._stand_ins: dict[int, tuple[object, InstrumentationSettings]] = {}
         self.strict = strict
         self.strict_off = strict_off()
         self._fallback = [_Named(f, self.strict_off) for f in fallback]
@@ -223,8 +226,25 @@ class PydanticAIModel(ModelPort, CallCeiling):
         only when the tracing adapter asked for it on this provider."""
         if not self._traced:
             return False
-        content = any(p is self.instrument for p in TRACE_CONTENT.get())
-        return self._traced[content]
+        for entry in TRACE_CONTENT.get():
+            if entry is self.instrument:
+                return self._traced[True]
+            if getattr(entry, "stands_for", None) is self.instrument:
+                return self._through(entry)
+        return self._traced[False]
+
+    def _through(self, stand_in: object) -> InstrumentationSettings:
+        """Content on, with the spans going through `stand_in`; one settings
+        object per stand-in."""
+        known = self._stand_ins.get(id(stand_in))
+        if known is None or known[0] is not stand_in:
+            settings = InstrumentationSettings(
+                tracer_provider=cast(Any, stand_in),
+                include_content=True,
+                include_binary_content=True,
+            )
+            known = self._stand_ins[id(stand_in)] = (stand_in, settings)
+        return known[1]
 
     def _pick(self, name: JsonValue) -> Model:
         if name is None:

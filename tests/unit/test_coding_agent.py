@@ -93,6 +93,7 @@ def test_the_agent_uses_the_workspace_and_sandbox_through_its_file():
     file = load_agent_file(reference_agent("coding") / "agents" / "coding.md")
     assert file.sandbox is not None and file.workspace == "../project"
     assert file.tools == ["check_python"]
+    assert file.guardrails is not None and file.guardrails.redact
 
 
 def test_check_python_reads_syntax_without_running_it():
