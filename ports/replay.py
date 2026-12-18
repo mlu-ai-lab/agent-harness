@@ -32,7 +32,7 @@ from contract.recording import (
     model_request_hash,
     tool_request_hash,
 )
-from kernel.approval import approval_of
+from kernel.approval import request_hash, request_id
 from kernel.brain import Pins
 from kernel.charges import model_failure, model_result
 from kernel.context import RunContext
@@ -171,7 +171,7 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
             kind = "tool"
             request_hash = tool_request_hash(effect.call.name, effect.call.args)
         elif isinstance(effect, AskHuman):
-            self._settled(approval_of(effect.request), result)
+            self._settled(effect.request, result)
             return
         else:  # a sub-agent is its effects
             return
@@ -190,16 +190,24 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
     def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
         pass
 
-    def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None:
-        pass
-
-    def human_resolved(
-        self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
+    def human_requested(
+        self, ctx: EffectContext, request: ApprovalRequest | Question
     ) -> None:
         pass
 
-    def _settled(self, request: ApprovalRequest, result: EffectResult) -> None:
-        """How one ask settled: its decision, or stale when the result is an error."""
+    def human_resolved(
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
+    ) -> None:
+        pass
+
+    def _settled(
+        self, request: ApprovalRequest | Question, result: EffectResult
+    ) -> None:
+        """How one ask settled: its decision or a question's choice (F9), or
+        stale when the result is an error."""
         if not isinstance(self.store, RunRecords):
             return
         scope = request.scope
@@ -208,10 +216,12 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
                 thread_id=scope.thread_id,
                 run_id=scope.run_id,
                 path=scope.path,
-                approval_id=request.approval_id,
-                args_hash=request.args_hash,
+                approval_id=request_id(request),
+                args_hash=request_hash(request),
                 decision=None
                 if result.error_kind is not None
+                else Choice.model_validate(result.value)
+                if isinstance(request, Question)
                 else Decision.model_validate(result.value),
                 stale=result.error if result.error_kind is not None else None,
             )
@@ -286,7 +296,7 @@ class RecordedDesk(ApprovalDesk):
     did, found by its scope and approval id, and no human is asked (ADR 0080).
 
     A recorded decision answers it again, a denial with the same approver and
-    message. A recorded stale ask goes stale with the same error, so the kernel
+    message; a recorded choice answers a question again (F9). A recorded stale ask goes stale with the same error, so the kernel
     asks a gated call again under the next id, and a brain that asked the
     question itself folds the text it folded on the run. An ask with no
     recording, or for other arguments, is a divergence at its path.
@@ -299,12 +309,12 @@ class RecordedDesk(ApprovalDesk):
     def settle(
         self, effect: AskHuman, answer: object | None, now: float
     ) -> EffectResult:
-        request = approval_of(effect.request)
-        path = request.scope.path
-        recorded = self.asks.get((path, request.approval_id))
+        request = effect.request
+        path, asked = request.scope.path, request_id(request)
+        recorded = self.asks.get((path, asked))
         if recorded is None:
-            raise _diverged(path, f"no recorded answer to {request.approval_id}")
-        if recorded.args_hash != request.args_hash:
+            raise _diverged(path, f"no recorded answer to {asked}")
+        if recorded.args_hash != request_hash(request):
             raise _diverged(path, "the question was recorded for other arguments")
         if recorded.decision is not None:
             value = recorded.decision.model_dump(mode="json")
