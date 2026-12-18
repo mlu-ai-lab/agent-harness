@@ -65,6 +65,7 @@ dev = [
     "sentence-transformers==6.3.0",
     "torch==2.16.0",
     "braintrust==0.58.0",  # BT1 drives the optional adapter against a local HTTP fake.
+    "dbt-semantic-interfaces==0.9.0",  # MF1 validates the MetricFlow catalogue.
 ]
 
 [tool.pytest.ini_options]

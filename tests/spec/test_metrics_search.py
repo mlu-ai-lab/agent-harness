@@ -22,9 +22,7 @@ from tests.data_agent import (
     tool_results,
 )
 from tests.m3 import CountingEmbedder
-from tests.support import ScriptedModel, final, response, stub_xfail
-
-pytestmark = stub_xfail("#221")
+from tests.support import ScriptedModel, final, response
 
 NAMES = {
     "sessions": "simple",

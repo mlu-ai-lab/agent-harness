@@ -68,7 +68,7 @@ from contract.records import RecordSink, RunRecord
 from contract.sandbox import SandboxBackend
 from contract.spend import SpendLimit
 from contract.timeline import TimelineObserver
-from features.data import SQL, DataExtension
+from features.data import SEARCH_METRICS, SQL, DataExtension, load_metrics
 from features.guardrails import GuardrailsExtension
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
 from features.sandbox import (
@@ -684,9 +684,15 @@ class Harness:
         added: list[Any] = []
         if file is not None and file.data is not None and "data" not in have:
             config = file.data
+            metrics = (
+                load_metrics(file.path.parent / config.metrics)
+                if config.metrics is not None
+                else ()
+            )
             added.append(
                 DataExtension(
                     DuckDBEngine(file.path.parent / config.files),
+                    metrics,
                     max_rows=config.max_rows,
                     timeout_s=config.timeout_s,
                 )
@@ -1020,6 +1026,8 @@ def _markdown_brain(
         specs.append(spec)
     if file.data is not None:
         specs.append(SQL)
+        if file.data.metrics is not None:
+            specs.append(SEARCH_METRICS)
     if file.outputs:
         specs.append(READ_OUTPUT)  # answered by LargeOutputsExtension (F5)
     if file.sandbox:  # answered by SandboxExtension (F7)
@@ -1056,6 +1064,8 @@ def _markdown_brain(
             raise ValueError(
                 f"{file.path}: data needs the sql tool (features.data.SQL)"
             )
+        if SEARCH_METRICS in specs and SEARCH_METRICS not in named.tools:
+            raise ValueError(f"{file.path}: data needs the search_metrics tool")
         if file.outputs and READ_OUTPUT not in named.tools:
             raise ValueError(
                 f"{file.path}: outputs needs the read_output tool, which"
@@ -1106,8 +1116,6 @@ _BLOCKS = {
 def _check_blocks(file: AgentFile) -> None:
     if file.citations and file.data is None:
         raise ValueError(f"{file.path}: citations: strict needs data:")
-    if file.data is not None and file.data.metrics is not None:
-        raise NotImplementedError("#221: the data block's metric definitions")
     for key, ticket in _BLOCKS.items():
         if getattr(file, key):
             raise NotImplementedError(f"{ticket}: the agent-file key {key!r}")
@@ -1169,7 +1177,7 @@ def _check_bindings(
     for spec in brain.tools:
         if spec.name in brain.delegates or (brain.skills and spec == READ_SKILL):
             continue
-        if spec == SQL and "data" in provides:
+        if spec in (SQL, SEARCH_METRICS) and "data" in provides:
             continue
         if spec == READ_OUTPUT and "outputs" in provides:
             continue

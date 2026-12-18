@@ -1,0 +1,73 @@
+# Synthetic data from scripts/news_data.py. Each row is a daily traffic slice.
+semantic_models:
+  - name: news_traffic
+    description: Daily traffic broken down by section, device, region and marketing source.
+    node_relation:
+      alias: traffic
+      schema_name: main
+    defaults:
+      agg_time_dimension: date
+    entities:
+      - name: traffic_slice
+        type: primary
+        expr: "concat_ws('|', date, section, device, region, source)"
+    dimensions:
+      - name: date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: section
+        type: categorical
+      - name: device
+        type: categorical
+      - name: region
+        type: categorical
+      - name: source
+        type: categorical
+    measures:
+      - {name: sessions, agg: sum}
+      - {name: page_views, agg: sum}
+      - {name: users, agg: sum}
+      - {name: impressions, agg: sum}
+      - {name: clicks, agg: sum}
+
+metrics:
+  - name: sessions
+    type: simple
+    label: Sessions
+    description: Visits to the site, with breakdowns by date, section, device, region and marketing source.
+    type_params: {measure: sessions}
+  - name: page_views
+    type: simple
+    label: Page views
+    description: Article pages viewed, with the same traffic breakdowns as sessions.
+    type_params: {measure: page_views}
+  - name: users
+    type: simple
+    label: Users
+    description: Sum of synthetic reader counts across the selected traffic slices.
+    type_params: {measure: users}
+  - name: impressions
+    type: simple
+    label: Link impressions
+    description: Article links shown to visitors.
+    type_params: {measure: impressions}
+  - name: clicks
+    type: simple
+    label: Link clicks
+    description: Clicks on article links.
+    type_params: {measure: clicks}
+  - name: click_through_rate
+    type: ratio
+    label: Click-through rate
+    description: Fraction of link impressions that resulted in a click, using totals for each slice or group.
+    type_params: {numerator: clicks, denominator: impressions}
+  - name: pages_per_session
+    type: derived
+    label: Pages per session
+    description: Article views per visit, computed from the totals for each slice or group.
+    type_params:
+      expr: page_views / NULLIF(sessions, 0)
+      metrics:
+        - {name: page_views}
+        - {name: sessions}
