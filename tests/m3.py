@@ -29,6 +29,7 @@ DIMENSIONS = ("section", "device", "region", "source")
 MEASURES = ("sessions", "page_views", "users", "impressions", "clicks")
 # P7's local model for tests and CI (ADR 0116): small, no key, cached in CI.
 LOCAL_EMBEDDING_MODEL = "sentence-transformers:all-MiniLM-L6-v2"
+LOCAL_EMBEDDING_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 LOCAL_EMBEDDING_DIMENSION = 384
 
 # ---- news_data ----------------------------------------------------------------

@@ -50,6 +50,7 @@ from pydantic_ai import messages as pai
 from pydantic_ai._cache_health import _cache_retention, _compaction_state
 from pydantic_ai._instrumentation import include_content_ctx
 from pydantic_ai.direct import model_request
+from pydantic_ai.embeddings import Embedder as AIEmbedder
 from pydantic_ai.exceptions import (
     AgentRunError,
     FallbackExceptionGroup,
@@ -311,10 +312,17 @@ class PydanticAIEmbedder(Embedder):
 
     def __init__(self, model: str):
         self.model = model
-        raise NotImplementedError("#220: PydanticAIEmbedder (P7)")
+        # Defer provider setup and local model loading until the tool calls embed.
+        self._embedder = AIEmbedder(model)
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        raise NotImplementedError("#220: PydanticAIEmbedder.embed (P7)")
+        if not texts:
+            return []
+        try:
+            result = await self._embedder.embed_documents(texts)
+        except (UserError, ValueError) as error:
+            raise ValueError(f"embedding model {self.model!r}: {error}") from error
+        return [list(vector) for vector in result.embeddings]
 
 
 def _ceiling(name: str, tokens: int, output: int | None) -> Decimal | None:

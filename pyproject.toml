@@ -57,6 +57,10 @@ dev = [
     # S4 (#103): the secret managers' optional extras, so ty and SM1 see their SDKs.
     "google-cloud-secret-manager==2.34.0",
     "boto3==1.45.3",
+    "pydantic-ai-slim[sentence-transformers]==2.82.0",
+    # The upstream extra excludes Python 3.14. Install its backend explicitly on 3.14.
+    "sentence-transformers==6.3.0",
+    "torch==2.16.0",
 ]
 
 [tool.pytest.ini_options]
@@ -85,6 +89,15 @@ layers = ["agents", "runtimes", "features | ports", "contract", "kernel"]
 
 [tool.uv]
 package = false
+
+[tool.uv.sources]
+# Local embedding tests only need CPU wheels.
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.ruff]
 target-version = "py314"

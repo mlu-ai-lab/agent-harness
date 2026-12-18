@@ -17,6 +17,7 @@ from tests.blocks import (
 )
 from tests.m3 import (
     LOCAL_EMBEDDING_MODEL,
+    LOCAL_EMBEDDING_REVISION,
     CitedAnswers,
     FakeBraintrust,
     make_news_data,
@@ -304,13 +305,44 @@ def spend_store(request, tmp_path):
         yield harness_spend_store(url)
 
 
-@pytest.fixture
-def local_embedder():
+@pytest.fixture(scope="session")
+def local_embedder(tmp_path_factory):
     """(M3) `PydanticAIEmbedder` on the small pinned sentence-transformers model:
     no key, and no network once CI has cached it (ADR 0116)."""
+    from huggingface_hub import hf_hub_download
+
     from ports.model import PydanticAIEmbedder
 
-    return PydanticAIEmbedder(LOCAL_EMBEDDING_MODEL)
+    provider, name = LOCAL_EMBEDDING_MODEL.split(":", 1)
+    # Downloads by commit use the local cache directly when the file is present.
+    for filename in (
+        "1_Pooling/config.json",
+        "config.json",
+        "config_sentence_transformers.json",
+        "model.safetensors",
+        "sentence_bert_config.json",
+        "special_tokens_map.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "vocab.txt",
+    ):
+        hf_hub_download(
+            f"{provider}/{name}",
+            filename,
+            revision=LOCAL_EMBEDDING_REVISION,
+            token=False,
+        )
+    modules = hf_hub_download(
+        f"{provider}/{name}",
+        "modules.json",
+        revision=LOCAL_EMBEDDING_REVISION,
+        token=False,
+    )
+    # Pydantic AI accepts local model directories. Keep the model name in the
+    # path while pointing at the immutable snapshot directory.
+    model_dir = tmp_path_factory.mktemp("embeddings") / name
+    model_dir.symlink_to(Path(modules).parent, target_is_directory=True)
+    return PydanticAIEmbedder(f"{provider}:{model_dir}")
 
 
 @pytest.fixture(scope="session")

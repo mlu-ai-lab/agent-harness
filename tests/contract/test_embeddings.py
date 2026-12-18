@@ -12,9 +12,6 @@ import pytest
 
 from ports.model import PydanticAIEmbedder
 from tests.m3 import LOCAL_EMBEDDING_DIMENSION
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#220")
 
 TEXTS = [
     "The share of article links that readers clicked.",
