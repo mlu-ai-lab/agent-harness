@@ -48,6 +48,7 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
+from contract.records import EffectRecord
 from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
     answer_rows,
@@ -73,6 +74,7 @@ from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from kernel.brain import Pins
 from kernel.effects import AgentResult, Decision, EffectResult
 from kernel.ids import RunScope
+from kernel.observer import EffectContext
 from kernel.version import VersionStamp
 
 # The shared pool's type, for modules that may not import psycopg_pool (invariant 1).
@@ -443,41 +445,68 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
     )
 
     def put(self, recording: Recording) -> None:
-        scope = RunScope(
+        ctx = EffectContext(
             thread_id=recording.thread_id,
             run_id=recording.run_id,
             path=recording.path,
+            attempt=recording.attempt,
         )
+        self._put(ctx, None, recording)
+
+    def put_effect(
+        self, ctx: EffectContext, effect: EffectRecord, recording: Recording | None
+    ) -> None:
+        self._put(ctx, effect, recording)
+
+    def _put(
+        self,
+        ctx: EffectContext,
+        effect: EffectRecord | None,
+        recording: Recording | None,
+    ) -> None:
+        if recording is None:
+            assert effect is not None
+            kind = effect.kind.partition(":")[0]
+        else:
+            kind = recording.kind
+        scope = RunScope(thread_id=ctx.thread_id, run_id=ctx.run_id, path=ctx.path)
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO recordings (thread_id, run_id, path, attempt, kind,"
-                " request_hash, result, effect, tenant_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
-                " ON CONFLICT DO NOTHING",
+                "INSERT INTO recordings (thread_id, run_id, path, attempt,"
+                " kind, request_hash, result, effect, tenant_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, "
+                + _TENANT
+                + ")"
+                + " ON CONFLICT DO NOTHING",
                 (
                     *scope_key(scope),
-                    recording.attempt,
-                    recording.kind,
-                    recording.request_hash,
-                    json_text(recording.result),
-                    None
-                    if recording.effect is None
-                    else recording.effect.model_dump_json(),
-                    recording.thread_id,
+                    ctx.attempt,
+                    kind,
+                    "" if recording is None else recording.request_hash,
+                    json_text(None if recording is None else recording.result),
+                    None if effect is None else effect.model_dump_json(),
+                    ctx.thread_id,
                 ),
             )
 
     def run(self, run_id: str) -> list[Recording]:
-        return [row for row in self.effects(run_id) if row.kind in ("model", "tool")]
-
-    def effects(self, run_id: str) -> list[Recording]:
         with self._db() as db:
             rows = db.execute(
-                "SELECT thread_id, path, attempt, kind, request_hash, result, effect"
-                " FROM recordings WHERE run_id=%s ORDER BY thread_id, path, attempt",
+                "SELECT thread_id, path, attempt, kind, request_hash, result"
+                " FROM recordings WHERE run_id=%s AND kind IN ('model', 'tool')"
+                " ORDER BY thread_id, path, attempt",
                 (run_id,),
             ).fetchall()
         return [recording(run_id, row) for row in rows]
+
+    def effects(self, run_id: str) -> list[EffectRecord]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT effect FROM recordings WHERE run_id=%s AND effect IS NOT NULL"
+                " ORDER BY path, attempt",
+                (run_id,),
+            ).fetchall()
+        return [EffectRecord.model_validate_json(row[0]) for row in rows]
 
     def begin(self, run: RecordedRun) -> None:
         with self._fenced() as db:

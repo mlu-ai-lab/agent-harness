@@ -18,6 +18,7 @@ from pydantic import BaseModel, JsonValue
 from contract.records import EffectRecord
 from kernel.context import RunContext
 from kernel.effects import AgentResult, Choice, Decision, ToolSpec
+from kernel.observer import EffectContext
 
 
 class Recording(BaseModel):
@@ -25,10 +26,9 @@ class Recording(BaseModel):
     run_id: str
     path: tuple[str, ...]
     attempt: int
-    kind: Literal["model", "tool", "human", "agent"]
+    kind: Literal["model", "tool"]
     request_hash: str  # model: messages, tools, settings; tool: name and arguments
     result: JsonValue
-    effect: EffectRecord | None = None
 
 
 class RecordingStore(Protocol):
@@ -105,7 +105,11 @@ class RunRecords(Protocol):
 class RecordDetails(Protocol):
     """Public record data kept alongside the E2 replay inputs."""
 
-    def effects(self, run_id: str) -> list[Recording]: ...
+    def put_effect(
+        self, ctx: EffectContext, effect: EffectRecord, recording: Recording | None
+    ) -> None: ...
+
+    def effects(self, run_id: str) -> list[EffectRecord]: ...
 
     def trace(self, run_id: str, trace_id: str) -> None: ...
 

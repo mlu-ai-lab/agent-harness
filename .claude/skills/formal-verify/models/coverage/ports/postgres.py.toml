@@ -132,19 +132,23 @@
 
 "PostgresRecordingStore.SCHEMA" = "7129da5e90c024185ce3defae245c2d4ea56a86ad8bb66cbb5e8cd3d344b0f48"
 
+"PostgresRecordingStore._put" = "701840401526d7d76eb8213f963615af9fec749cbad8eec0b92108dc86cfc9d6"
+
 "PostgresRecordingStore.begin" = "36efa6b9258794d30e8fda37e979948f3df3f40b56861dd45f847eab4f941832"
 
 "PostgresRecordingStore.decide" = "dc8fc96b9bbb773cb726657b8842627616e7c977e836c330e15155c94b4665d8"
 
 "PostgresRecordingStore.decisions" = "b0114844d253038b0d7779500826996287af7ac8240dfe9ecf5044d4e54e0f01"
 
-"PostgresRecordingStore.effects" = "727b5b0081626b4c74b64d5edc2d20bcf71aa2077cc3723fcf40bf8eca46cf50"
+"PostgresRecordingStore.effects" = "9866659b81a4853b61fd0fda70ec4ca27cfc4e313319803e263c64f073af744c"
 
 "PostgresRecordingStore.finish" = "7cd808d81f1d7229d2b5ab0275bc84e75e9378fb9a51f133f814fd39e72086c3"
 
-"PostgresRecordingStore.put" = "c86bd44e88c55a1df8f6aeb4210b8d8b79b17196fb33b41eec3740d0ba2a7270"
+"PostgresRecordingStore.put" = "6042e7867fa7cf7f1cb0314ce8e21b8ce781479ce18ca4b6bee13f9630f36138"
 
-"PostgresRecordingStore.run" = "7a0ec2536e0cf67dc3bc85eb2bd18497cd48414bfb93bd4fa57f76863623aaaf"
+"PostgresRecordingStore.put_effect" = "a102832a62e6c0aa5516552030aa23a5b9d93ba5c8536765f10998983cfe6d2f"
+
+"PostgresRecordingStore.run" = "bbdc0d6ec4d8579c70149756f236b30ecc00ebb497db66bf66bf5d8e36cd5ccc"
 
 "PostgresRecordingStore.started" = "db0a21b354062a9f14efb34a038b195cec82f7fdb870d473940a0369ec13e2b6"
 
@@ -330,6 +334,8 @@
 
 "from contract.recording import RunRecords" = "0247dffd06b049671e7575125e358ab09967870acac3f804bfea84c561e8cd1e"
 
+"from contract.records" = "d49e8151668632a5434fe32c0d79623e6b99adc4200f62fd6191fa4865f3c280"
+
 "from contract.retention" = "5fe3f5b43c822d38df8b792c57d6316bb88fb9a6f2e6896e0251d14b46ad7108"
 
 "from contract.rows" = "3f8c2f99c2002320ed1ca5fc3059025357c5587d27f4326bfaae9307f5c8d9d6"
@@ -377,6 +383,8 @@
 "from kernel.effects" = "67687d6dd6359c98b628d62528e193ef325bf8c4615df369216e112d92df5a69"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.observer" = "460d49df21cf2710d3cfc086a83a92c96bd8f4ca6d51444d291fdb4bbef6726e"
 
 "from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
 

@@ -8,7 +8,7 @@ from pydantic import JsonValue, ValidationError
 
 from contract.data import Citation, QueryResult
 from contract.guardrails import Redactor
-from contract.recording import RecordedRun, Recording
+from contract.recording import RecordedRun
 from contract.records import SCHEMA_VERSION, EffectRecord, RunRecord, SideEffectRecord
 from kernel.effects import AgentResult, SideEffect
 from kernel.ids import RunScope, idempotency_key
@@ -20,15 +20,13 @@ _MARKER = re.compile(r"\[(q:[\w-]+|metric:[\w.-]+)\]")
 def build_record(
     run: RecordedRun,
     finished: AgentResult,
-    recordings: Sequence[Recording],
+    recordings: Sequence[EffectRecord],
     side_effects: Sequence[SideEffect],
     stamps: list[VersionStamp],
     redactors: Sequence[Redactor],
 ) -> RunRecord:
-    effects: dict[tuple[str, ...], EffectRecord] = {}
-    for row in recordings:  # stores return attempts in ascending order per path
-        if row.effect is not None:
-            effects[row.path] = row.effect
+    # Stores return attempts in ascending order per path, so the last one wins.
+    effects = {effect.path: effect for effect in recordings}
     record = RunRecord(
         schema_version=SCHEMA_VERSION,
         thread_id=run.thread_id,
