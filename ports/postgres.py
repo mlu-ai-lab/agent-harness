@@ -74,8 +74,8 @@ from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLo
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import spend_tenant
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
-from contract.tokens import MCPTokenRows, TokenKind
 from contract.timeline import Fact, Kind, Timeline
+from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope

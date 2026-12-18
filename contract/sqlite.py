@@ -67,8 +67,8 @@ from contract.runs import (
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import SpendEntry, SpendStore, Spent, spend_tenant
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
-from contract.tokens import MCPTokenRows, TokenKind
 from contract.timeline import Fact, Kind, Timeline
+from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -1048,6 +1048,7 @@ class SQLiteMCPTokenRows(_Store, MCPTokenRows):
                 " updated_at = excluded.updated_at",
                 (server, user_id, tenant_id, kind, sealed, time.time()),
             )
+
 
 class SQLiteTimeline(_Store, Timeline):
     """`timeline(seq, thread_id, run_id, path, kind, fact)`: one row per fact,
