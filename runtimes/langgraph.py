@@ -88,6 +88,7 @@ from collections.abc import (
 )
 from contextlib import AbstractContextManager, closing, contextmanager, suppress
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Protocol, cast
 from uuid import uuid4
@@ -181,7 +182,7 @@ from runtimes.wiring import (
     new_trace_id,
 )
 
-__all__ = ["LangGraphHost", "ThreadBusy"]
+__all__ = ["LangGraphHost", "LangGraphStores", "ThreadBusy"]
 
 _log = logging.getLogger(__name__)
 
@@ -1053,6 +1054,29 @@ class _Reuse:
         if root_model_call(path):
             raise ForkDiverged(f"/{'/'.join(path)}: the source run has no such turn")
         return _LIVE
+
+
+class LangGraphStores(Backend):
+    """Every store of a LangGraph host's database, and its checkpointer: what the
+    retention job deletes from (S9, `contract.retention.retain`)."""
+
+    @cached_property
+    def checkpoints(self) -> _Checkpoints:
+        return _Checkpoints(self.database, self.pool)
+
+
+class _Checkpoints:
+    """A thread's checkpoints and writes, deleted through LangGraph's own
+    `delete_thread`, which runs as a fenced save (C6): the retention job holds the
+    thread's fence while it deletes."""
+
+    def __init__(self, database: Path | str, pool: Pool | None = None):
+        self.database, self.pool = database, pool
+        _checkpoints(database, pool)
+
+    def forget(self, thread_id: str) -> None:
+        with _saver(self.database, self.pool) as saver:
+            saver.delete_thread(thread_id)
 
 
 def _checkpoints(database: Path | str, pool: Pool | None = None) -> None:

@@ -48,6 +48,7 @@ from agents.tools import FunctionTool
 from contract.audit import AuditLine
 from contract.leases import Clock
 from contract.outbox import Outbox, StoredEvent
+from contract.retention import RETENTION_DAYS, due, parse_windows, retain
 from contract.runs import PauseAnswers, PauseChanged
 from contract.spend import SpendLimit
 from kernel.agent import COST_SPENT, DelegationError, FailClosed
@@ -58,6 +59,7 @@ from kernel.ports import ModelPort, Paused, RunStatus
 from kernel.version import VersionChanged
 from ports.agui import REASON
 from ports.model import PydanticAIModel
+from runtimes.langgraph import LangGraphStores
 from runtimes.wiring import Backend
 
 AGENTS = Path("agents")
@@ -722,10 +724,60 @@ def _harness_stores(where: Path | str) -> tuple[Path | None, str | None]:
     return where.parent, None
 
 
+retention_app = App(
+    name="just retention",
+    help="Run the retention job once (S9).",
+    result_action="return_value",
+    exit_on_error=False,
+    version_flags=(),
+)
+
+
+@retention_app.default
+def retention_options(
+    *, dry_run: Annotated[bool, Parameter(negative=())] = False
+) -> bool:
+    """Delete the contents of every run past its tenant's window, keeping a stub.
+
+    Parameters
+    ----------
+    dry_run
+        List the runs past their window and delete nothing.
+    """
+    return dry_run
+
+
 def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) -> int:
     """`just retention [--dry-run]`: the retention job once (S9). Windows in days
-    per tenant come from HARNESS_RETENTION_DAYS, a JSON object; 30 otherwise."""
-    raise NotImplementedError("#128: just retention (S9)")
+    per tenant come from HARNESS_RETENTION_DAYS, a JSON object; 30 otherwise.
+
+    Prints one line per run past its window with `--dry-run`, then a count; a bad
+    HARNESS_RETENTION_DAYS is a usage error (64)."""
+    try:
+        dry_run = retention_app(argv)
+    except CycloptsError:
+        return USAGE_ERROR
+    if dry_run is None:  # --help
+        return 0
+    try:
+        windows = parse_windows(os.environ.get(RETENTION_DAYS))
+    except ValueError as error:
+        print(f"just retention: {error}", file=sys.stderr)
+        return USAGE_ERROR
+    stores = LangGraphStores(database())
+    now = clock()
+    if dry_run:
+        runs = due(stores, now=now, windows=windows)
+        for run in runs:
+            print(
+                f"{run.thread_id} {run.run_id} tenant={run.tenant_id}"
+                f" ended_at={run.ended_at:.0f}"
+            )
+        print(f"just retention: {len(runs)} run(s) past their window; nothing deleted")
+        return 0
+    deleted = retain(stores, now=now, windows=windows)
+    print(f"just retention: deleted {deleted} run(s), keeping a stub each")
+    return 0
 
 
 # ---- M3 evals (E3 #227, ADR 0112) ----------------------------------------------
