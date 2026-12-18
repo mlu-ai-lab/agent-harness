@@ -44,8 +44,6 @@ from `harness.registry` yourself, is the escape hatch.
 
 import asyncio
 import contextlib
-import hashlib
-import json
 import logging
 import tempfile
 import time
@@ -118,12 +116,12 @@ from kernel.effects import (
     ApprovalRequest,
     Choice,
     Decision,
-    EffectResult,
     ToolCall,
     ToolFailure,
     ToolSpec,
 )
 from kernel.ids import RunScope
+from kernel.ids import idempotency_key as kernel_idempotency_key
 from kernel.observer import Observer
 from kernel.pipeline import Extension
 from kernel.ports import (
@@ -675,23 +673,24 @@ class Harness:
     ) -> None:
         """Delete the memory `key` from the scope `agent` reads under `context`
         (F3). The model has no forget tool: a host or the run API calls this.
-        It goes through the ledger under `idempotency_key` (invariant 6): the
-        same key again deletes nothing more, and a delete a kill interrupted
-        is sent again, which the provider makes harmless."""
+        It goes through the ledger as a write (invariant 6), keyed by the scope,
+        the memory and the caller's `idempotency_key`: the same request again
+        deletes nothing more, and one a kill interrupted is sent again, which
+        the provider makes harmless."""
         block = self._memory_block(agent)
         scope = block.scope_for(context, agent)
-        ledger = self._stores.ledger
-        claim = hashlib.sha256(
-            json.dumps(["forget", scope, idempotency_key]).encode()
-        ).hexdigest()
-        entry = ledger.get(claim)
-        if entry is not None and entry.status == "done":
-            return
-        if entry is None:
-            with contextlib.suppress(KeyError):  # a racing forget claimed it
-                ledger.start(claim)
-        await block.provider.forget(scope, key, idempotency_key=idempotency_key)
-        ledger.finish(claim, EffectResult(effect_id="forget", value=key))
+        where = RunScope(
+            thread_id=f"memory:{scope}", run_id=idempotency_key, path=(f"forget:{key}",)
+        )
+        ctx = ToolContext(
+            scope=where,
+            idempotency_key=kernel_idempotency_key(where),
+            attempt=1,
+            spec=_FORGET,
+            run_context=context,
+        )
+        call = ToolCall(id=where.path[-1], name=_FORGET.name, args={"key": key})
+        await self._ledger.wrap_tools(_Forget(block.provider, scope)).run(call, ctx)
 
     def _memory_block(self, agent: str) -> MemoryExtension:
         found = self.registry.agents.get(agent)
@@ -1344,3 +1343,28 @@ def _description(item: Brain | Agent | AgentFile) -> str | None:
 
 def _qualname(obj: object) -> str:
     return f"{getattr(obj, '__module__', '?')}.{getattr(obj, '__qualname__', obj)}"
+
+
+# The host's delete (F3): a ledgered write no brain ever lists (ADR 0108).
+_FORGET = ToolSpec(
+    name="forget",
+    description="Delete one memory from a scope (host only; never a model tool).",
+    input_schema={
+        "type": "object",
+        "properties": {"key": {"type": "string"}},
+        "required": ["key"],
+        "additionalProperties": False,
+    },
+    risk="write",
+    idempotent=True,
+)
+
+
+class _Forget(ToolPort):
+    def __init__(self, provider: MemoryProvider, scope: str):
+        self.provider, self.scope = provider, scope
+
+    async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
+        key = str(call.args["key"])
+        await self.provider.forget(self.scope, key, idempotency_key=ctx.idempotency_key)
+        return key

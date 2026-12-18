@@ -94,7 +94,8 @@ async def test_forget_goes_through_the_ledger_once_per_key(tmp_path):
     h.memory.forget = counted
     for _ in range(2):
         await h.forget("keeper", hit.key, context=ALICE, idempotency_key="api-1")
-    assert calls == ["api-1"]  # the second is answered by the ledger
+    assert len(calls) == 1  # the second is answered by the ledger
+    assert calls[0] != "api-1"  # the provider gets the ledger's key, as remember does
     assert await h.memory.recall(scope, "tea") == []
     with pytest.raises(ValueError, match="no memory block"):
         await h.forget("lead", hit.key, context=ALICE, idempotency_key="api-2")
