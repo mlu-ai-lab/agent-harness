@@ -13,10 +13,12 @@ from pydantic import JsonValue, TypeAdapter
 
 from contract.approvals import SavedChoice
 from contract.audit import AuditLine
+from contract.forks import ForkSource
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
 from contract.runs import Stamped, typed
 from contract.tenancy import APIKey
+from contract.timeline import Fact
 from kernel.context import RunContext
 from kernel.effects import Choice, Decision, EffectResult
 from kernel.ids import RunScope
@@ -220,3 +222,21 @@ def api_key(row: Sequence[Any]) -> APIKey:
         created_at=created_at,
         revoked_at=revoked_at,
     )
+
+
+def timeline_fact(row: Sequence[Any]) -> Fact:
+    """A (seq, run_id, path, kind, fact) timeline row."""
+    seq, run_id, path, kind, fact = row
+    return Fact(
+        seq=seq,
+        run_id=run_id,
+        path=tuple(json.loads(path)),
+        kind=kind,
+        fact=json.loads(fact),
+    )
+
+
+def fork_source(row: Sequence[Any]) -> ForkSource:
+    """A (source_thread, source_run, from_step) fork row."""
+    thread_id, run_id, from_step = row
+    return ForkSource(thread_id=thread_id, run_id=run_id, from_step=from_step)
