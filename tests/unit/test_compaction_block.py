@@ -396,3 +396,12 @@ def test_a_clamped_reply_loses_its_provider_item_id():
     assert len(text(big)) < 50_000
     assert big.provider_raw["parts"] == [{"kind": "text"}]
     assert small == messages[3]
+
+
+def test_a_compact_call_beside_a_final_answer_keeps_the_answer():
+    turn = response(
+        calls=[("c1", "compact", {}), ("c2", "final_answer", {"answer": "done"})]
+    )
+    _, calls, done = drive(brain(compact_tool=True), "Fix it.", [turn])
+    assert done.answer == "done"
+    assert ids(calls) == ["llm:0"]

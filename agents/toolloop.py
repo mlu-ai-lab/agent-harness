@@ -668,9 +668,11 @@ class ToolLoopBrain(Brain[ToolLoopState]):
                 "invalid_answers": state.invalid_answers + 1,
                 "answer_error": invalid[-1],
             }
-        asked = [p.call for p in plan if p.call.name == COMPACT and self.compact_tool]
-        if asked:  # the next decision is a summary step (F4)
-            focus = asked[-1].args.get("focus")
+        compacts = [
+            p.call for p in plan if p.call.name == COMPACT and self.compact_tool
+        ]
+        if compacts:  # the next decision is a summary step (F4)
+            focus = compacts[-1].args.get("focus")
             counted["compact"] = focus if isinstance(focus, str) else ""
         return state.model_copy(
             update={
