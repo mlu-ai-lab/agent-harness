@@ -140,17 +140,23 @@
 
 "PostgresRecordingStore.SCHEMA" = "7129da5e90c024185ce3defae245c2d4ea56a86ad8bb66cbb5e8cd3d344b0f48"
 
-"PostgresRecordingStore.begin" = "3dcd13f9586fbfe3b1fd2955474c6af727779ff7dcd2f76a0fffbd4b21fe4d93"
+"PostgresRecordingStore.begin" = "36efa6b9258794d30e8fda37e979948f3df3f40b56861dd45f847eab4f941832"
 
 "PostgresRecordingStore.decide" = "dc8fc96b9bbb773cb726657b8842627616e7c977e836c330e15155c94b4665d8"
 
 "PostgresRecordingStore.decisions" = "b0114844d253038b0d7779500826996287af7ac8240dfe9ecf5044d4e54e0f01"
 
-"PostgresRecordingStore.put" = "e4b918dc11bd753d00261a4502ab234b45f8a3879e52a4d92b69621bdaa2a701"
+"PostgresRecordingStore.effects" = "727b5b0081626b4c74b64d5edc2d20bcf71aa2077cc3723fcf40bf8eca46cf50"
 
-"PostgresRecordingStore.run" = "92cef29fd2287bc79b32ac78ceaa6e7155deec860b842d78986a1c084a9823f1"
+"PostgresRecordingStore.finish" = "7cd808d81f1d7229d2b5ab0275bc84e75e9378fb9a51f133f814fd39e72086c3"
 
-"PostgresRecordingStore.started" = "01582d341939df32ccdd97defd9008c1ef71f2561e5d75852c614944f94a20c5"
+"PostgresRecordingStore.put" = "c86bd44e88c55a1df8f6aeb4210b8d8b79b17196fb33b41eec3740d0ba2a7270"
+
+"PostgresRecordingStore.run" = "7a0ec2536e0cf67dc3bc85eb2bd18497cd48414bfb93bd4fa57f76863623aaaf"
+
+"PostgresRecordingStore.started" = "db0a21b354062a9f14efb34a038b195cec82f7fdb870d473940a0369ec13e2b6"
+
+"PostgresRecordingStore.trace" = "b615363c679d1cb46ed1b7b06587ebbbd729e730cb7b43b7b4286e3d16734429"
 
 "PostgresRetentionStore" = "774dea91c71d5056693f59ea6efa7d30ce076ed5c0acd1f09b6fd3a9c94216af"
 
@@ -212,6 +218,8 @@
 
 "PostgresStampLog.begin" = "e84f7a26f70f77eedb1b422c6ae9e1c851a80be115f6492d528a297b5b605cb7"
 
+"PostgresStampLog.for_run" = "ff2f6c03d93aede7ecc307860dc2bc6806ba5db1d5c0dd9b3ed0c990e1166ebe"
+
 "PostgresStampLog.latest" = "9c092db2d55b2d45dd9a277aadd4ea3bc1ef35efaac38c54dcb18fcb90407dde"
 
 "PostgresStampLog.paused" = "a9c85957bb738b66bf191a4b118c79198c27b246333021fe41db23a3d570a062"
@@ -246,7 +254,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "2cac372a9d8a0c2a5cf41deb83d0004c47ae069b8e96a9ccd452d7a5bc1fb3cb"
+"_LATER" = "75f67333d978c37b3807dc9b204d9b74e97a4efad55bd10f897790e2eb7de358"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -376,7 +384,7 @@
 
 "from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
 
-"from kernel.effects" = "5f00628a7babc40b57c0e6a40dfedb8f827c3460a8d780cd7687fa17ad62fdb6"
+"from kernel.effects" = "67687d6dd6359c98b628d62528e193ef325bf8c4615df369216e112d92df5a69"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
 
