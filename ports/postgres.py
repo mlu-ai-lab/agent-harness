@@ -28,10 +28,11 @@ from contract.attempts import AttemptStore
 from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
+from contract.forks import ForkLog, ForkSource
 from contract.inbox import InboxEntry, InboxStore
 from contract.leases import Clock, Lease, LeaseStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
-from contract.migrations import Migration, advisory_key, migrate
+from contract.migrations import Migration, advisory_key, migrate, version
 from contract.outbox import (
     OutboxStore,
     StoredEvent,
@@ -56,6 +57,7 @@ from contract.rows import (
     approval_row,
     audit_line,
     audit_row,
+    fork_source,
     json_text,
     ledger_entry,
     ledger_records,
@@ -66,11 +68,13 @@ from contract.rows import (
     stamp_path,
     stamped,
     still_open,
+    timeline_fact,
 )
 from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import spend_tenant
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
+from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
@@ -1222,6 +1226,14 @@ _LATER: tuple[LiteralString, ...] = (
     " tenant_id TEXT DEFAULT NULLIF(current_setting('agent_harness.spend_tenant', true), ''))",
     "CREATE INDEX IF NOT EXISTS spend_dedup_expiry ON spend_dedup (expires_at)",
     "ALTER TABLE model_call_marks ADD COLUMN IF NOT EXISTS spend_calls TEXT",
+    # S8 (#51, ADR 0122): the run timeline and each fork's source.
+    "CREATE TABLE IF NOT EXISTS timeline (seq BIGINT GENERATED ALWAYS AS IDENTITY"
+    " PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
+    " path TEXT NOT NULL, kind TEXT NOT NULL, fact TEXT NOT NULL, tenant_id TEXT,"
+    " UNIQUE (thread_id, run_id, path, kind))",
+    "CREATE TABLE IF NOT EXISTS forks (run_id TEXT PRIMARY KEY,"
+    " thread_id TEXT NOT NULL, source_thread TEXT NOT NULL,"
+    " source_run TEXT NOT NULL, from_step INTEGER NOT NULL, tenant_id TEXT)",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1248,9 +1260,74 @@ _CHANGES = [
 ]
 
 
+def schema_version(url: str, *, pool: ConnectionPool | None = None) -> int:
+    """The version the database at `url` is at, only read (the inspector, #51)."""
+    with _connection(url, pool) as db:
+        return version(db)
+
+
 def migrations() -> list[Migration]:
     """Every Postgres store's schema as numbered changes, oldest first (#92)."""
     return list(_CHANGES)
+
+
+class PostgresTimeline(_Store, Timeline):
+    """The run timeline, as SQLiteTimeline keeps it (S8)."""
+
+    def note(
+        self, scope: RunScope, kind: Kind, fact: dict[str, JsonValue], *, first: bool
+    ) -> None:
+        conflict: LiteralString = (
+            " ON CONFLICT DO NOTHING"
+            if first
+            else " ON CONFLICT (thread_id, run_id, path, kind)"
+            " DO UPDATE SET fact = excluded.fact"
+        )
+        with self._fenced() as db:
+            db.execute(
+                "INSERT INTO timeline (thread_id, run_id, path, kind, fact, tenant_id)"
+                " VALUES (%s, %s, %s, %s, %s, " + _TENANT + ")" + conflict,
+                (*scope_key(scope), kind, json_text(fact), scope.thread_id),
+            )
+
+    def facts(self, thread_id: str, *, tenant_id: str | None = None) -> list[Fact]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT seq, run_id, path, kind, fact FROM timeline"
+                " WHERE thread_id = %s AND (%s::text IS NULL OR tenant_id = %s)"
+                " ORDER BY seq",
+                (thread_id, tenant_id, tenant_id),
+            ).fetchall()
+        return [timeline_fact(row) for row in rows]
+
+
+class PostgresForkLog(_Store, ForkLog):
+    """Each fork's source, as SQLiteForkLog keeps it (S8)."""
+
+    def put(self, thread_id: str, run_id: str, source: ForkSource) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "INSERT INTO forks (run_id, thread_id, source_thread, source_run,"
+                " from_step, tenant_id) VALUES (%s, %s, %s, %s, %s, " + _TENANT + ")"
+                " ON CONFLICT DO NOTHING",
+                (
+                    run_id,
+                    thread_id,
+                    source.thread_id,
+                    source.run_id,
+                    source.from_step,
+                    thread_id,
+                ),
+            )
+
+    def source(self, run_id: str) -> ForkSource | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT source_thread, source_run, from_step FROM forks"
+                " WHERE run_id = %s",
+                (run_id,),
+            ).fetchone()
+        return None if row is None else fork_source(row)
 
 
 class PostgresRetentionStore(RetentionStore):

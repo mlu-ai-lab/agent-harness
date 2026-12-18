@@ -62,6 +62,11 @@ def migrate(connection: object, migrations: Sequence[Migration]) -> int:
     return current
 
 
+def version(connection: object) -> int:
+    """The version the database is at, only read: 0 with no version table."""
+    return _version(connection, isinstance(connection, sqlite3.Connection))
+
+
 def _version(db: Any, sqlite: bool) -> int:
     """The highest version recorded; 0 with no version table yet."""
     found = (

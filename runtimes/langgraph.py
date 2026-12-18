@@ -40,6 +40,25 @@ Three things LangGraph doesn't give on its own, and how this module adds them:
   drops if that connection drops while the holder runs on; the next acquire
   bumps the token, and the stale holder's next write raises `StaleFence`.
 
+A fork (S8, ADR 0122) is LangGraph time travel into a new thread. A run's
+steps are tasks of its entrypoint, so every one is saved as a pending write of
+the one checkpoint that holds the run's input, keyed by a task id LangGraph
+derives from that checkpoint's id, the task's name (its effect path) and its
+position among its caller's calls, never from the thread. The fork's first
+checkpoint takes the source's checkpoint id, with the fork's own input (a new
+thread and run id, a new trace id, the source's agent, task, cap, run context
+and continued state, and where it came from), so the fork's tasks get the
+source's task ids position for position. A task of a reused step (a model call,
+tool call, sub-agent or question of turns 1 to k, at any depth) returns the
+source's saved result for its own task id, which LangGraph saves in the fork:
+nothing is called again, whatever the current code would now send. Only the
+ids saved when the fork began are served, read from the source on every
+execution, so a later resume of the source changes no fork. Every other task
+runs live on the current code in the fork's run scope: the pin and version
+steps (a new pin and stamp), turns after k, and in a turn whose batch paused,
+its open questions (asked again) and the calls waiting on them. A root model
+call of a reused turn the source never saved raises `ForkDiverged`.
+
 UI events (C5): each `start`/`resume` call is one segment, one AG-UI run
 `<run_id>.<segment>`. The entrypoint writes RUN_STARTED once the run id is saved
 (it is the saved input), and RUN_FINISHED with the result, or with every open
@@ -77,6 +96,7 @@ from langgraph.checkpoint.base import (
 )
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.config import get_config
 from langgraph.constants import START
 from langgraph.errors import GraphBubbleUp, GraphInterrupt, is_invalid_resume
 from langgraph.func import entrypoint, task
@@ -86,6 +106,14 @@ from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from contract.attempts import AttemptStore
 from contract.fence import ThreadBusy, fenced
+from contract.forks import (
+    ForkDiverged,
+    ForkSource,
+    check_step,
+    reusable,
+    root_model_call,
+    turns,
+)
 from contract.migrations import SCHEMA_SETUP
 from contract.pinning import Pinner
 from contract.runs import (
@@ -142,12 +170,19 @@ from runtimes.wiring import (
     Backend,
     HostBase,
     derived_trace_id,
+    forked,
     new_trace_id,
 )
 
 __all__ = ["LangGraphHost", "ThreadBusy"]
 
 _log = logging.getLogger(__name__)
+
+# The channel a functional-API task's result is saved under, and the one the
+# entrypoint's input is read from (LangGraph's own names).
+_RETURN = "__return__"
+_START = "__start__"
+_LIVE = object()  # a fork's task that runs live
 
 
 class LangGraphHost(HostBase, Host):
@@ -218,9 +253,20 @@ class LangGraphHost(HostBase, Host):
             self._start(thread_id, agent, task, max_cost_usd, context)
         )
 
-    async def fork(self, thread_id: str, *, from_step: int) -> RunStatus:
-        """A new run on a new thread from the first `from_step` turns (LangGraph time travel: the checkpoint after turn `from_step`, copied into the new thread)."""
-        raise NotImplementedError("#51: Host.fork (S8)")
+    async def fork(
+        self, thread_id: str, *, from_step: int, into: str | None = None
+    ) -> RunStatus:
+        """A new run on a new thread (`into`, or a new id) from the first
+        `from_step` turns of the thread's latest run: its saved steps copied
+        into the new thread by LangGraph time travel, the rest live (S8, ADR
+        0122). The source thread is only read.
+
+        Raises ValueError, before anything is written, for a thread with no
+        run, a step its recording never reached, or a thread that already has
+        runs; KeyError for an agent the current code doesn't have.
+        """
+        k = check_step(from_step)
+        return await _drained(self._fork(thread_id, k, into or str(uuid4())))
 
     async def resume(
         self,
@@ -294,6 +340,66 @@ class LangGraphHost(HostBase, Host):
                 thread_id,
                 run,
                 _Execution(segment=self.backend.segments.first(thread_id)),
+            )
+
+    async def _fork(self, thread_id: str, k: int, target: str) -> RunStatus:
+        with _saver(self.backend.database, self.backend.pool) as saver:
+            source = _run_checkpoint(saver, thread_id)
+        if source is None:
+            raise ValueError(f"Thread {thread_id!r} has no run to fork")
+        start = source.checkpoint["channel_values"][_START]
+        self.registry.agents[start["agent"]]  # an unknown agent fails first
+        recorded = [r.path for r in self.backend.recordings.run(start["run_id"])]
+        if recorded and k > (made := turns(recorded)):
+            raise ValueError(f"Run {start['run_id']!r} made {made} turn(s), not {k}")
+        context = RunContext.model_validate(start.get("context", {}))
+        self._validate_spend(context)  # the fork spends under this host's limits
+        origin = ForkSource(thread_id=thread_id, run_id=start["run_id"], from_step=k)
+        run = {
+            **start,
+            "thread_id": target,
+            "run_id": str(uuid4()),
+            "trace_id": new_trace_id(),
+            "spend_enabled": self.spend is not None,
+            # Read back by the entrypoint on every execution (`_Reuse`).
+            "fork": {
+                **origin.model_dump(mode="json"),
+                "checkpoint_id": source.checkpoint["id"],
+                "reuse": sorted(
+                    {
+                        task
+                        for task, channel, _ in source.pending_writes or ()
+                        if channel == _RETURN
+                    }
+                ),
+            },
+        }
+        with self._execution(target) as graph:
+            saver = cast(BaseCheckpointSaver, graph.checkpointer)
+            if saver.get_tuple(_config(target)) is not None:
+                raise ValueError(
+                    f"Thread {target!r} already has runs: fork into a new one"
+                )
+            forked(self.backend, origin, target, run["run_id"], context)
+            version = source.checkpoint["channel_versions"][_START]
+            first = Checkpoint(
+                **{
+                    **source.checkpoint,
+                    "channel_values": {_START: run},
+                    "channel_versions": {_START: version},
+                    "versions_seen": {"__input__": {}},
+                    "updated_channels": [_START],
+                }
+            )
+            metadata = CheckpointMetadata(source="input", step=-1, parents={})
+            root = {"configurable": {"thread_id": target, "checkpoint_ns": ""}}
+            saver.put(cast(Any, root), first, metadata, {_START: version})
+            self.versions.begin(target, run["run_id"])
+            return await self._invoke(
+                graph,
+                target,
+                None,  # the saved input: the entrypoint runs from it, as on a resume
+                _Execution(segment=self.backend.segments.first(target)),
             )
 
     async def _resume(
@@ -455,6 +561,8 @@ class LangGraphHost(HostBase, Host):
                 scope.run_id
             )
             continued = start.get("previous")  # None before #184 (ADR 0095)
+            if start.get("fork") is not None:  # what this fork reuses (S8)
+                execution.reuse = _Reuse.read(start["fork"], saver)
             self.observers.run_started(run)  # once per segment, as RUN_STARTED
             if continued is not None:
                 self.observers.run_continues(run, continued)
@@ -514,6 +622,11 @@ class LangGraphHost(HostBase, Host):
         """One durable step at `scope`; its first action counts its attempt."""
 
         async def counted() -> JsonValue:
+            reuse = self.executions[scope.thread_id].reuse
+            if reuse is not None:  # a fork: a reused step returns the source's
+                saved = reuse.served(scope.path)
+                if saved is not _LIVE:
+                    return cast(JsonValue, saved)
             attempt = 1 if self.attempts is None else self.attempts.increment(scope)
             return await body(attempt)
 
@@ -787,6 +900,58 @@ class _Execution:
     # What the run has spent, counted from zero as this invocation replays it:
     # a pause reports it (ADR 0065).
     tally: Tally = field(default_factory=Tally)
+    # A fork's source steps, as its entrypoint read them (S8).
+    reuse: _Reuse | None = None
+
+
+@dataclass
+class _Reuse:
+    """The saved steps a fork takes from its source (ADR 0122): each task id
+    saved when the fork began, with its result as the source saved it."""
+
+    from_step: int
+    saved: dict[str, Any]
+    ids: frozenset[str]
+
+    @classmethod
+    def read(cls, fork: Mapping[str, Any], saver: BaseCheckpointSaver) -> _Reuse:
+        """The fork's source steps, read from the source thread's checkpoint."""
+        config: Any = {
+            "configurable": {
+                "thread_id": fork["thread_id"],
+                "checkpoint_ns": "",
+                "checkpoint_id": fork["checkpoint_id"],
+            }
+        }
+        ids = frozenset(fork["reuse"])
+        found = saver.get_tuple(config)
+        saved = (
+            {}
+            if found is None
+            else {
+                task: value
+                for task, channel, value in found.pending_writes or ()
+                if channel == _RETURN and task in ids
+            }
+        )
+        return cls(from_step=fork["from_step"], saved=saved, ids=ids)
+
+    def served(self, path: tuple[str, ...]) -> object:
+        """The source's result for the task running now at `path`, or `_LIVE`.
+
+        Called first thing in a task, where LangGraph's config names the task:
+        its checkpoint namespace ends in `:<task id>`.
+        """
+        if not reusable(path, self.from_step):
+            return _LIVE
+        task = str(get_config()["configurable"]["checkpoint_ns"]).rsplit(":", 1)[-1]
+        if task in self.ids:
+            if task not in self.saved:
+                raise ForkDiverged(f"/{'/'.join(path)}: the source's step is gone")
+            return self.saved[task]
+        if root_model_call(path):
+            raise ForkDiverged(f"/{'/'.join(path)}: the source run has no such turn")
+        return _LIVE
 
 
 def _checkpoints(database: Path | str, pool: Pool | None = None) -> None:
@@ -895,6 +1060,17 @@ async def _joined(pending: list[Awaitable[EffectResult]]) -> list[EffectResult]:
 
 def _config(thread_id: str) -> Any:
     return {"configurable": {"thread_id": thread_id}}
+
+
+def _run_checkpoint(
+    saver: BaseCheckpointSaver, thread_id: str
+) -> CheckpointTuple | None:
+    """The checkpoint holding the thread's latest run: its input, the one every
+    step of the run is saved against; None before any run."""
+    for found in saver.list(_config(thread_id)):
+        if found.metadata.get("source") == "input":
+            return found
+    return None
 
 
 def _raised(state: StateSnapshot) -> bool:

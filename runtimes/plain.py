@@ -7,20 +7,40 @@ A thread's runs continue one transcript (ADR 0095), in this host's memory: a
 run that ends done leaves its root's final state for the thread, and the next
 run of the same agent for the same actor starts from it. Any other end, a raise
 included, leaves nothing to go on from.
+
+A fork (S8, E2's replay from step k, ADR 0122) needs the host's `database`,
+which holds the thread's runs (the outbox) and their recordings. The thread's
+latest run is the source; the fork runs on the current agents, and every model
+call, tool call and question of the source's first k turns is served from its
+recording at its effect path, without its pipeline, observers or events, as a
+durable host hands back a saved step. The request may differ (a changed prompt):
+the path is what matches. A sub-agent of those turns runs again, its own steps
+served the same way. Everything after turn k runs live in the fork's run scope.
 """
 
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
 from pydantic import JsonValue
 
 from contract.attempts import AttemptStore
+from contract.forks import (
+    ForkDiverged,
+    ForkSource,
+    check_step,
+    reusable,
+    root_model_call,
+    turns,
+)
 from contract.pinning import Pinner
+from contract.recording import RecordedDecision, Recording, RunRecords
 from contract.runs import Carried, previous_state
 from kernel.agent import Agent, FailClosed, Registry, run_cap
-from kernel.approval import request_id
+from kernel.approval import request_hash, request_id
+from kernel.charges import model_failure, model_result
 from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
     AskHuman,
@@ -31,7 +51,7 @@ from kernel.effects import (
     EffectResult,
     RunAgent,
 )
-from kernel.ids import RunScope, child_scope
+from kernel.ids import RunScope, child_path, child_scope
 from kernel.observer import EffectContext, Observer, RunInfo
 from kernel.ports import (
     ArgsValidator,
@@ -47,7 +67,50 @@ from kernel.ports import (
 )
 from kernel.spend import SpendStep
 from kernel.steps import report_settled
-from runtimes.wiring import AgentRuntime, HostBase, new_trace_id
+from runtimes.wiring import AgentRuntime, Backend, HostBase, forked, new_trace_id
+
+
+@dataclass
+class _Served:
+    """What a fork serves from its source's recording (ADR 0122): the last
+    attempt of each step it reuses, and how each reused question settled."""
+
+    from_step: int
+    steps: dict[tuple[str, ...], Recording]
+    asks: dict[tuple[tuple[str, ...], str], RecordedDecision]
+
+    def step(self, path: tuple[str, ...], kind: str) -> Recording | None:
+        """The recorded step at `path`, if the fork reuses it; a root model
+        call of a reused turn must be recorded."""
+        if not reusable(path, self.from_step):
+            return None
+        recorded = self.steps.get(path)
+        if recorded is not None and recorded.kind == kind:
+            return recorded
+        if root_model_call(path):
+            raise ForkDiverged(f"/{'/'.join(path)}: the source run has no such turn")
+        return None
+
+    def ask(self, path: tuple[str, ...], effect: AskHuman) -> EffectResult | None:
+        """The recorded settlement of a reused question, as the source's ask
+        step returned it; None to ask it live."""
+        request = effect.request  # an approval, or a question (F9)
+        if not reusable(path, self.from_step):
+            return None
+        asked = request_id(request)
+        recorded = self.asks.get((request.scope.path, asked))
+        if recorded is None:
+            return None
+        if recorded.args_hash != request_hash(request):
+            raise ForkDiverged(f"{asked}: asked about other arguments")
+        if recorded.decision is not None:
+            value = recorded.decision.model_dump(mode="json")
+            return EffectResult(effect_id=effect.effect_id, value=value)
+        return EffectResult(
+            effect_id=effect.effect_id,
+            error_kind="retryable",
+            error=recorded.stale or "Stale: the decision was for other arguments",
+        )
 
 
 class PlainHost(HostBase, Host):
@@ -63,13 +126,17 @@ class PlainHost(HostBase, Host):
         pinner: Pinner | None = None,
         attempts: AttemptStore | None = None,
         observers: Sequence[Observer] = (),
-        database: Path | str | None = None,  # unused: nothing is saved
+        database: Path | str | None = None,  # read and written only by a fork
         credentials: CredentialResolver | None = None,
         spend: SpendGuard | None = None,
     ):
         self.human = human
         # Each thread's carried state, in this process only (ADR 0095).
         self.carried: dict[str, Carried] = {}
+        # The stores a fork reads its source from, and writes its record to.
+        self.backend = None if database is None else Backend(database)
+        # What each running fork serves, by run id (S8).
+        self.serving: dict[str, _Served] = {}
         super().__init__(
             registry,
             model=model,
@@ -97,12 +164,27 @@ class PlainHost(HostBase, Host):
             raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
         context = context or RunContext()
         self._validate_spend(context)
+        run_cap(max_cost_usd, context)
+        self.registry.agents[agent]
+        previous = self._previous(thread_id, agent, context)
+        return await self._run(
+            thread_id, str(uuid4()), agent, task, max_cost_usd, context, previous
+        )
+
+    async def _run(
+        self,
+        thread_id: str,
+        run_id: str,
+        agent: str,
+        task: str,
+        max_cost_usd: float | None,
+        context: RunContext,
+        previous: dict[str, JsonValue] | None,
+    ) -> RunStatus:
         cost = run_cap(max_cost_usd, context)
         configured = self.registry.agents[agent]
-        run_id = str(uuid4())
         scope = RunScope(thread_id=thread_id, run_id=run_id, path=())
         run = RunInfo(thread_id=thread_id, run_id=run_id, agent=agent, context=context)
-        previous = self._previous(thread_id, agent, context)
         self.versions.begin(thread_id, run_id)
         self.traces[thread_id] = new_trace_id()  # nothing is saved (R2)
         self.observers.run_started(run)
@@ -153,9 +235,71 @@ class PlainHost(HostBase, Host):
         """Run once, in process, like the pin step: nothing is saved (R2)."""
         return await body()
 
-    async def fork(self, thread_id: str, *, from_step: int) -> RunStatus:
-        """A new run on a new thread from the first `from_step` turns (PlainHost saves no steps: E2's replay from step `from_step` of the run's recording)."""
-        raise NotImplementedError("#51: Host.fork (S8)")
+    async def fork(
+        self, thread_id: str, *, from_step: int, into: str | None = None
+    ) -> RunStatus:
+        """A new run on a new thread (`into`, or a new id) from the first
+        `from_step` turns of the thread's latest run: E2's replay from step
+        `from_step` of its recording, the rest live (S8, ADR 0122).
+
+        Raises ValueError, before anything is written, for a thread with no
+        recorded run, a step it never reached, or a thread that already has
+        runs; KeyError for an agent the current code doesn't have.
+        """
+        k = check_step(from_step)
+        if self.backend is None:
+            raise ValueError("A fork reads its source from the host's database")
+        backend = self.backend
+        events = backend.outbox.thread(thread_id)
+        if not events:
+            raise ValueError(f"Thread {thread_id!r} has no run to fork")
+        source_run = events[-1].run_id
+        recordings = backend.recordings
+        started = recordings.started(source_run)
+        if started is None:
+            raise ValueError(f"Run {source_run!r} has no recording to fork from")
+        steps: dict[tuple[str, ...], Recording] = {}
+        for recording in recordings.run(source_run):
+            known = steps.get(recording.path)
+            if recording.thread_id == thread_id and (
+                known is None or recording.attempt > known.attempt
+            ):
+                steps[recording.path] = recording
+        made = turns(list(steps))
+        if k > made:
+            raise ValueError(f"Run {source_run!r} made {made} turn(s), not {k}")
+        self.registry.agents[started.agent]
+        self._validate_spend(started.context)
+        run_cap(started.max_cost_usd, started.context)
+        target = into or str(uuid4())
+        if backend.outbox.thread(target):
+            raise ValueError(f"Thread {target!r} already has runs: fork into a new one")
+        decided = (
+            recordings.decisions(source_run)
+            if isinstance(recordings, RunRecords)
+            else []
+        )
+        served = _Served(
+            from_step=k,
+            steps={p: r for p, r in steps.items() if reusable(p, k)},
+            asks={(d.path, d.approval_id): d for d in decided if reusable(d.path, k)},
+        )
+        run_id = str(uuid4())
+        source = ForkSource(thread_id=thread_id, run_id=source_run, from_step=k)
+        forked(backend, source, target, run_id, started.context)
+        self.serving[run_id] = served
+        try:
+            return await self._run(
+                target,
+                run_id,
+                started.agent,
+                started.task,
+                started.max_cost_usd,
+                started.context,
+                started.previous,
+            )
+        finally:
+            del self.serving[run_id]
 
     async def resume(
         self,
@@ -188,6 +332,7 @@ class _PlainRuntime(AgentRuntime):
             else SpendStep(host.spend, context, save=host._saved, ask=self._ask_spend)
         )
         self.window_metered = self.spend_step is not None
+        self.served = host.serving.get(scope.run_id)  # a fork's source (S8)
 
     async def _ask_spend(self, effect: AskHuman) -> EffectResult:
         [answer] = await self.ask([effect])
@@ -199,11 +344,27 @@ class _PlainRuntime(AgentRuntime):
         attempt = 1 if self.attempts is None else self.attempts.increment(scope)
         return scope, attempt
 
+    def _recorded(self, effect_id: str, kind: str) -> Recording | None:
+        """The source's recorded step a fork reuses at this effect, if any."""
+        if self.served is None:
+            return None
+        return self.served.step(child_path(self.scope.path, effect_id), kind)
+
     async def llm(self, effect: CallLLM) -> ModelResult:
+        recorded = self._recorded(effect.effect_id, "model")
+        if recorded is not None:  # the source's answer, with any lost-call charge
+            result = EffectResult.model_validate(recorded.result)
+            if result.error_kind is not None:
+                kind = "retryable" if result.error_kind == "retryable" else "permanent"
+                raise model_failure(kind, result.error or "", result.value)
+            return model_result(result.value)
         scope, attempt = self._begin(effect.effect_id)
         return await self.model.run(effect, scope, attempt, spend=self.spend_step)
 
     async def tool(self, effect: CallTool) -> EffectResult:
+        recorded = self._recorded(effect.effect_id, "tool")
+        if recorded is not None:  # the result after the source's whole pipeline
+            return EffectResult.model_validate(recorded.result)
         scope, attempt = self._begin(effect.effect_id)
         spec = self.specs[effect.call.name]
         return await self.tools.run(effect, scope, spec, attempt)
@@ -213,6 +374,21 @@ class _PlainRuntime(AgentRuntime):
         return await self.agents.run(effect, scope, attempt, context=self.context)
 
     async def ask(self, effects: list[AskHuman]) -> list[EffectResult]:
+        """Questions a fork reuses settle as the source's did; the rest are
+        answered inline (`_ask`)."""
+        settled: dict[str, EffectResult] = {}
+        if self.served is not None:
+            for effect in effects:
+                path = child_path(self.scope.path, effect.effect_id)
+                result = self.served.ask(path, effect)
+                if result is not None:
+                    settled[effect.effect_id] = result
+        live = [effect for effect in effects if effect.effect_id not in settled]
+        if live:
+            settled |= {r.effect_id: r for r in await self._ask(live)}
+        return [settled[effect.effect_id] for effect in effects]
+
+    async def _ask(self, effects: list[AskHuman]) -> list[EffectResult]:
         """Questions answered inline, never a pause (R2); C2 rules via the desk.
 
         A question the human leaves unanswered (or answers with something that

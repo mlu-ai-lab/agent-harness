@@ -16,9 +16,10 @@ from contract.attempts import AttemptStore
 from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFile, RunFiles, check_window, file_path
+from contract.forks import ForkLog, ForkSource
 from contract.inbox import InboxEntry, InboxStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
-from contract.migrations import Migration, migrate
+from contract.migrations import Migration, migrate, version
 from contract.outbox import (
     OutboxStore,
     StoredEvent,
@@ -43,6 +44,7 @@ from contract.rows import (
     approval_row,
     audit_line,
     audit_row,
+    fork_source,
     json_text,
     ledger_entry,
     ledger_records,
@@ -53,6 +55,7 @@ from contract.rows import (
     stamp_path,
     stamped,
     still_open,
+    timeline_fact,
 )
 from contract.runs import (
     AnswerStore,
@@ -64,6 +67,7 @@ from contract.runs import (
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import SpendEntry, SpendStore, Spent, spend_tenant
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
+from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
@@ -120,6 +124,17 @@ TENANCY = (
     " thread_id TEXT, run_id TEXT, outcome TEXT NOT NULL, detail TEXT NOT NULL)",
     "CREATE INDEX IF NOT EXISTS audit_tenant ON audit (tenant_id, seq)",
     *(f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT" for table in TENANT_TABLES),
+)
+
+# S8 (#51, ADR 0122): the run timeline the inspector reads, and each fork's source.
+INSPECTION = (
+    "CREATE TABLE IF NOT EXISTS timeline (seq INTEGER PRIMARY KEY,"
+    " thread_id TEXT NOT NULL, run_id TEXT NOT NULL, path TEXT NOT NULL,"
+    " kind TEXT NOT NULL, fact TEXT NOT NULL, tenant_id TEXT,"
+    " UNIQUE (thread_id, run_id, path, kind))",
+    "CREATE TABLE IF NOT EXISTS forks (run_id TEXT PRIMARY KEY,"
+    " thread_id TEXT NOT NULL, source_thread TEXT NOT NULL,"
+    " source_run TEXT NOT NULL, from_step INTEGER NOT NULL, tenant_id TEXT)",
 )
 
 
@@ -269,15 +284,33 @@ class SQLitePinStore(_Store, PinStore):
             )
 
 
+# The outbox without AUTOINCREMENT (#51, ADR 0122), one statement per change: a
+# kill between two is finished by the next open, which migrates before any use.
+OUTBOX_NUMBERING = (
+    "ALTER TABLE outbox RENAME TO outbox_autoincrement",
+    "CREATE TABLE outbox (seq INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE,"
+    " event TEXT NOT NULL, tenant_id TEXT)",
+    # An outbox from before tenancy has no tenant column: the join gives a NULL one.
+    "INSERT INTO outbox (seq, key, event, tenant_id)"
+    " SELECT seq, key, event, tenant_id FROM outbox_autoincrement"
+    " NATURAL LEFT JOIN (SELECT NULL AS tenant_id)",
+    "CREATE TABLE IF NOT EXISTS outbox_floor (seq INTEGER PRIMARY KEY, tenant_id TEXT)",
+    "INSERT OR IGNORE INTO outbox_floor (seq) SELECT seq FROM sqlite_sequence"
+    " WHERE name = 'outbox_autoincrement'",
+    "DROP TABLE outbox_autoincrement",
+)
+
+
 class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
     """`outbox(seq, key, event)`: one row per key, numbered densely in commit order.
 
-    `append` looks the key up and inserts it in one write transaction, so a
-    duplicate never reaches the insert: SQLite's AUTOINCREMENT would consume a
-    number on a conflicting insert, leaving a gap a tailing reader would wait on.
-    AUTOINCREMENT still keeps a number from ever being reused. SQLite has one
-    writer at a time, so numbers commit in order and a reader never sees n + 1
-    before n.
+    `append` looks the key up and inserts it in one write transaction, taking
+    the next number after the highest row and the `outbox_floor` (the counter
+    AUTOINCREMENT kept before #51, and whatever a job that deletes the newest
+    rows must record), so a number is never reused and no other row changes:
+    appending to one thread leaves every other thread's rows as they were
+    (ADR 0122). SQLite has one writer at a time, so numbers commit in order and
+    a reader never sees n + 1 before n.
     """
 
     SCHEMA = (
@@ -294,8 +327,10 @@ class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
             row = db.execute("SELECT seq FROM outbox WHERE key=?", (key,)).fetchone()
             if row is None:
                 row = db.execute(
-                    "INSERT INTO outbox (key, event, tenant_id)"
-                    " VALUES (?, ?, " + TENANT + ") RETURNING seq",
+                    "INSERT INTO outbox (seq, key, event, tenant_id) VALUES (1 + max("
+                    "coalesce((SELECT max(seq) FROM outbox), 0),"
+                    " coalesce((SELECT max(seq) FROM outbox_floor), 0)),"
+                    " ?, ?, " + TENANT + ") RETURNING seq",
                     (key, encoded, key_thread(key)),
                 ).fetchone()
         return row[0]
@@ -1015,6 +1050,67 @@ class SQLiteMCPTokenRows(_Store, MCPTokenRows):
             )
 
 
+class SQLiteTimeline(_Store, Timeline):
+    """`timeline(seq, thread_id, run_id, path, kind, fact)`: one row per fact,
+    numbered in the order first noted; a replacing note keeps its number."""
+
+    def note(
+        self, scope: RunScope, kind: Kind, fact: dict[str, JsonValue], *, first: bool
+    ) -> None:
+        conflict = (
+            " ON CONFLICT DO NOTHING"
+            if first
+            else " ON CONFLICT (thread_id, run_id, path, kind)"
+            " DO UPDATE SET fact = excluded.fact"
+        )
+        with self._fenced() as db:
+            db.execute(
+                "INSERT INTO timeline (thread_id, run_id, path, kind, fact, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, " + TENANT + ")" + conflict,
+                (*scope_key(scope), kind, json_text(fact), scope.thread_id),
+            )
+
+    def facts(self, thread_id: str, *, tenant_id: str | None = None) -> list[Fact]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT seq, run_id, path, kind, fact FROM timeline"
+                " WHERE thread_id = ? AND (? IS NULL OR tenant_id = ?) ORDER BY seq",
+                (thread_id, tenant_id, tenant_id),
+            ).fetchall()
+        return [timeline_fact(row) for row in rows]
+
+
+class SQLiteForkLog(_Store, ForkLog):
+    """`forks(run_id, thread_id, source_thread, source_run, from_step)`: each
+    fork's source, the first record per run kept (S8)."""
+
+    def put(self, thread_id: str, run_id: str, source: ForkSource) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO forks (run_id, thread_id, source_thread,"
+                " source_run, from_step, tenant_id) VALUES (?, ?, ?, ?, ?, "
+                + TENANT
+                + ")",
+                (
+                    run_id,
+                    thread_id,
+                    source.thread_id,
+                    source.run_id,
+                    source.from_step,
+                    thread_id,
+                ),
+            )
+
+    def source(self, run_id: str) -> ForkSource | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT source_thread, source_run, from_step FROM forks"
+                " WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+        return None if row is None else fork_source(row)
+
+
 class SQLiteRetentionStore(RetentionStore):
     """The retention job's stubs, one per retained run (S9)."""
 
@@ -1141,6 +1237,12 @@ _LATER = (
     "CREATE TABLE IF NOT EXISTS spend_tokens (key TEXT NOT NULL, token TEXT NOT NULL,"
     " expires_at REAL, tenant_id TEXT, PRIMARY KEY (key, token))",
     "ALTER TABLE model_call_marks ADD COLUMN spend_calls TEXT",
+    # S8 (#51, ADR 0122): the run timeline and each fork's source.
+    *INSPECTION,
+    # S8 (#51, ADR 0122): the outbox numbers its rows without AUTOINCREMENT, so
+    # appending to one thread changes no row another thread's history reads
+    # (`sqlite_sequence`); `outbox_floor` keeps the old counter, never reused.
+    *OUTBOX_NUMBERING,
 )
 
 _CHANGES = [
@@ -1164,6 +1266,13 @@ _CHANGES = [
         start=1,
     )
 ]
+
+
+def schema_version(path: Path) -> int:
+    """The version the SQLite file at `path` is at, read on a read-only
+    connection, so nothing is created or migrated (the inspector, #51)."""
+    with closing(sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)) as db:
+        return version(db)
 
 
 def migrations() -> list[Migration]:

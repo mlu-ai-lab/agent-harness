@@ -30,6 +30,7 @@ import os
 import sys
 import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
@@ -41,10 +42,11 @@ from pydantic import JsonValue, TypeAdapter
 
 from agents.agentfile import load_agent_file
 from agents.harness import Harness
+from agents.inspector import inspect_thread, render
 from agents.tools import FunctionTool
 from contract.audit import AuditLine
 from contract.leases import Clock
-from contract.outbox import StoredEvent
+from contract.outbox import Outbox, StoredEvent
 from contract.runs import PauseAnswers, PauseChanged
 from contract.spend import SpendLimit
 from kernel.agent import COST_SPENT, DelegationError, FailClosed
@@ -187,9 +189,17 @@ def _spend_limits() -> list[SpendLimit]:
 
 
 def build(
-    given: Options, model: ModelPort | None, *, spend: Sequence[SpendLimit] = ()
+    given: Options,
+    model: ModelPort | None,
+    *,
+    spend: Sequence[SpendLimit] = (),
+    stores: tuple[Path | None, str | None] = (None, None),
 ) -> Harness:
-    """The harness over ./agents, with `given`'s tools, model and runtime."""
+    """The harness over ./agents, with `given`'s tools, model and runtime;
+    `stores` (a `home`, or a Postgres `database`) where its stores live,
+    `.harness` by default."""
+    home, url = stores
+    where: dict[str, Path | str] = {} if home is None else {"home": home}
     files = {p.stem: load_agent_file(p) for p in sorted(AGENTS.glob("*.md"))}
     if given.agent not in files:
         raise ValueError(f"no agent file {AGENTS / given.agent}.md")
@@ -214,6 +224,8 @@ def build(
         runtime=given.runtime
         or ("langgraph" if spend or given.thread is not None else "plain"),
         spend=spend,
+        database=url,
+        **where,
     )
 
 
@@ -508,17 +520,205 @@ def resume(argv: Sequence[str] | None = None, *, model: ModelPort | None = None)
 # or ./.harness/harness.sqlite when it is unset, as `just run` writes them (ADR 0099).
 
 
+DEFAULT_DATABASE = Path(".harness") / "harness.sqlite"
+
+
+def database() -> Path | str:
+    """The stores the operator commands read: HARNESS_DATABASE, a postgresql://
+    URL or a SQLite file, or ./.harness/harness.sqlite (ADR 0099)."""
+    named = os.environ.get("HARNESS_DATABASE")
+    if not named:
+        return DEFAULT_DATABASE
+    return named if named.startswith("postgresql://") else Path(named)
+
+
+def _stores(where: Path | str) -> Backend:
+    """`where`'s stores, refusing a SQLite file that isn't there (opening one
+    would create it) and a database behind this code's migrations."""
+    if isinstance(where, Path) and not where.is_file():
+        raise ValueError(f"no database at {where}")
+    stores = Backend(where)
+    shown = "HARNESS_DATABASE" if isinstance(where, str) else where  # no password
+    if not stores.current():  # opening a store would migrate it: a write
+        raise ValueError(
+            f"the database at {shown} is behind this code: open it with the"
+            " harness (just run) first; inspecting never migrates"
+        )
+    return stores
+
+
+inspector = App(
+    name="just inspect",
+    help="Show a thread's runs as a timeline; changes nothing.",
+    result_action="return_value",
+    exit_on_error=False,
+    version_flags=(),
+)
+
+
+@inspector.default
+def inspect_options(
+    thread: str, /, *, json: Annotated[bool, Parameter(negative=())] = False
+) -> tuple[str, bool]:
+    """Show THREAD's runs: steps, tool calls, costs, approvals, stamps, trace id
+    and every unknown_outcome side effect.
+
+    Parameters
+    ----------
+    thread
+        The thread to inspect.
+    json
+        Print the inspector's JSON instead of the timeline.
+    """
+    return thread, json
+
+
 def inspect(argv: Sequence[str] | None = None) -> int:
-    """`just inspect <thread> [--json]`: the thread's timeline; changes nothing."""
-    raise NotImplementedError("#51: just inspect (S8)")
+    """`just inspect <thread> [--json]` (S8): the thread's timeline from the
+    stores at HARNESS_DATABASE; changes nothing. 1 for a database that isn't
+    there or a thread with no runs; 64 for a usage error."""
+    try:
+        given = inspector(argv)
+    except CycloptsError:
+        return USAGE_ERROR
+    if given is None:  # --help
+        return 0
+    thread, as_json = given
+    try:
+        report = inspect_thread(_stores(database()), thread)
+    except ValueError as error:
+        print(f"just inspect: {error}", file=sys.stderr)
+        return EXIT["failed"]
+    if not report["runs"]:
+        print(f"just inspect: thread {thread!r} has no runs", file=sys.stderr)
+        return EXIT["failed"]
+    print(json.dumps(report) if as_json else render(report))
+    return 0
+
+
+@dataclass(frozen=True)
+class ForkOptions:
+    thread: str
+    from_step: int
+    json: bool
+    tools: tuple[str, ...]
+    runtime: Literal["plain", "langgraph"] | None  # None: the source's
+    model: str | None
+
+
+forker = App(
+    name="just fork",
+    help="Fork a thread's latest run from step k onto a new thread.",
+    result_action="return_value",
+    exit_on_error=False,
+    version_flags=(),
+)
+
+
+@forker.default
+def fork_options(
+    thread: str,
+    /,
+    *,
+    from_: Annotated[int, Parameter(name="--from")],
+    json: Annotated[bool, Parameter(negative=())] = False,
+    tools: Annotated[tuple[str, ...], Parameter(negative=())] = (),
+    runtime: Literal["plain", "langgraph"] | None = None,
+    model: str | None = None,
+) -> ForkOptions:
+    """Start a new run on a new thread from THREAD's first k turns.
+
+    Parameters
+    ----------
+    thread
+        The thread whose latest run to fork.
+    from_
+        k: the root agent's turns to reuse, counted from 1. A paused run's last
+        turn moves it to the current code.
+    json
+        Print one JSON result object instead of the answer.
+    tools
+        A module whose @tool functions the agents may use; once per module.
+    runtime
+        The runtime the source ran on: langgraph forks its saved steps, plain
+        its recording. Default: the one the thread's latest run used.
+    model
+        The model every agent calls, replacing its file's.
+    """
+    return ForkOptions(thread, from_, json, tools, runtime, model)
 
 
 def fork(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -> int:
     """`just fork <thread> --from <k> [--json]`, with `just run`'s --tools, --runtime
     and --model: a new run on a new thread from the root agent's first k turns,
-    the rest live on the agents in ./agents. The fork is stamped with
-    HARNESS_CODE_VERSION when it is set (#56). Exit codes as `just run`'s."""
-    raise NotImplementedError("#51: just fork (S8)")
+    the rest live on the agents in ./agents. Stamping the fork with
+    HARNESS_CODE_VERSION waits for version-tagged workers (#56). Exit codes as
+    `just run`'s."""
+    try:
+        given = forker(argv)
+    except CycloptsError:
+        return USAGE_ERROR
+    if given is None:  # --help
+        return 0
+    where = database()
+    try:
+        stores = _stores(where)
+        agent = _forked_agent(stores, given.thread)
+        runtime = given.runtime or _ran_on(stores, given.thread)
+        options = Options(agent, "", given.json, given.tools, runtime, given.model)
+        harness = build(
+            options, model, spend=_spend_limits(), stores=_harness_stores(where)
+        )
+    except SETUP_ERRORS as error:
+        print(f"just fork: {error}", file=sys.stderr)
+        return EXIT["failed"]
+    into = str(uuid4())
+    try:
+        # A command owns its loop, as `main` does; called from a running loop
+        # (a caller in async code), it runs the fork on a loop of its own.
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            fork = harness.fork(given.thread, from_step=given.from_step, into=into)
+            status = worker.submit(asyncio.run, fork).result()
+    except (ValueError, KeyError) as error:
+        print(f"just fork: {error}", file=sys.stderr)
+        return EXIT["failed"]
+    finally:
+        harness.close()
+    outcome = result(status, into)
+    if given.json:
+        print(json.dumps(outcome))
+    elif (answer := outcome["answer"]) is not None:
+        print(answer if isinstance(answer, str) else json.dumps(answer))
+    if note := why(status, into):
+        print(note, file=sys.stderr)
+    return EXIT[str(outcome["status"])]
+
+
+def _forked_agent(stores: Backend, thread: str) -> str:
+    """The root agent of the thread's latest run, as recorded."""
+    events = Outbox(stores.outbox).thread(thread)
+    started = stores.recordings.started(events[-1].run_id) if events else None
+    if started is None:
+        raise ValueError(f"thread {thread!r} has no recorded run to fork")
+    return started.agent
+
+
+def _ran_on(stores: Backend, thread: str) -> Literal["plain", "langgraph"]:
+    """The runtime the thread's latest run used: only LangGraphHost keeps a
+    stamp log (PlainHost's stamps live in its memory)."""
+    return "plain" if stores.stamps.latest(thread) is None else "langgraph"
+
+
+def _harness_stores(where: Path | str) -> tuple[Path | None, str | None]:
+    """The Harness's `home` or `database` for the stores at `where`."""
+    if isinstance(where, str):
+        return None, where
+    if where.name != DEFAULT_DATABASE.name:
+        raise ValueError(
+            f"HARNESS_DATABASE: a postgresql:// URL or a file named"
+            f" {DEFAULT_DATABASE.name}, not {where}"
+        )
+    return where.parent, None
 
 
 def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) -> int:

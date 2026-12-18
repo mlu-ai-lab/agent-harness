@@ -47,7 +47,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -66,6 +66,7 @@ from contract.pinning import Pinner
 from contract.records import RecordSink, RunRecord
 from contract.sandbox import SandboxBackend
 from contract.spend import SpendLimit
+from contract.timeline import TimelineObserver
 from features.data import SQL, DataExtension
 from features.guardrails import GuardrailsExtension
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
@@ -151,7 +152,7 @@ from ports.replay import (
     live_calls,
 )
 from runtimes.plain import PlainHost
-from runtimes.wiring import Backend, HostBase
+from runtimes.wiring import Backend, Forks, HostBase
 
 type AgentSource = Path | str | AgentFile | Brain | Agent
 
@@ -330,7 +331,8 @@ class Harness:
         self._check_mcp_names()
         self.outbox = Outbox(outbox)
         # Every run is recorded (E2). The live ports are metered so a replay can
-        # count any call that reaches them (ADR 0039).
+        # count any call that reaches them (ADR 0039). Every run's timeline is
+        # noted for the inspector (S8, ADR 0122).
         self._recorder = Recorder(
             self._recordings,
             model_cache=model.recording_cache
@@ -342,7 +344,7 @@ class Harness:
             model=MeteredModel(model),
             tools=MeteredTools(self.tool_port),
             human=None if human is None else MeteredHuman(human),
-            observers=[*observers, self._recorder],
+            observers=[*observers, self._recorder, TimelineObserver(stores.timeline)],
         )
 
     def configure_spend(self, limits: Sequence[SpendLimit]) -> None:
@@ -482,6 +484,26 @@ class Harness:
             thread, answers, accept_new_version=accept_new_version
         )
         await self._release(thread, status)
+        return status
+
+    async def fork(
+        self, thread: str, *, from_step: int, into: str | None = None
+    ) -> RunStatus:
+        """A new run on thread `into` (a fresh one when None) from the first
+        `from_step` turns of `thread`'s latest run, the rest live on this
+        harness's agents (S8, ADR 0088): `Host.fork`.
+
+        The fork acts for the source run's context, reuses the source's saved
+        steps or recording up to the root agent's turn `from_step` without
+        calling anything again, and records its source for the inspector. A
+        paused run forked from its last step asks its open questions again in
+        the fork. `thread` is left as it was.
+        """
+        into = into or str(uuid4())
+        await self._sweep()
+        host = cast(Forks, self.host)
+        status = await host.fork(thread, from_step=from_step, into=into)
+        await self._release(into, status)
         return status
 
     async def replay(

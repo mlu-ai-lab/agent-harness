@@ -37,7 +37,6 @@ from tests.support import (
     backends,
     final,
     response,
-    stub_xfail,
 )
 
 ALICE = RunContext(user_id="alice", tenant_id="acme")
@@ -133,7 +132,6 @@ INSPECTED_SCRIPT = {
 }
 
 
-@stub_xfail("#51")
 async def test_U69_the_inspector_shows_a_threads_timeline_and_changes_nothing(
     tmp_path, monkeypatch, capsys, span_exporter
 ):
@@ -247,7 +245,6 @@ def fork_script(answer):
     }
 
 
-@stub_xfail("#51")
 @pytest.mark.parametrize("runtime", ["plain", "langgraph"])
 async def test_U70_a_fork_reuses_the_first_k_steps_and_runs_the_rest_live(
     tmp_path, monkeypatch, capsys, runtime
@@ -314,7 +311,6 @@ async def test_U70_a_fork_reuses_the_first_k_steps_and_runs_the_rest_live(
 ROUTED = {"lead": "---\ndescription: Looks up\ntools: [lookup]\n---\nLook it up.\n"}
 
 
-@stub_xfail("#51")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 async def test_U69_the_inspect_route_gives_the_same_json(
     api_client, monkeypatch, capsys

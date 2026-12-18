@@ -61,6 +61,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, JsonValue
 
 from agents.harness import Harness
+from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
 from contract.spend import SpendLimit
 from contract.tenancy import ThreadOwners
@@ -372,14 +373,29 @@ def create_app(
 
     @app.get("/threads/{thread_id}/inspect", dependencies=OWNED)
     async def inspect(thread_id: str, who: Who) -> dict[str, JsonValue]:
-        """The inspector's JSON, as `just inspect <thread> --json` prints it (S8)."""
-        raise NotImplementedError("#51: GET /threads/{thread_id}/inspect (S8)")
+        """The inspector's JSON, as `just inspect <thread> --json` prints it (S8);
+        only the caller's tenant's rows are read."""
+        return await asyncio.to_thread(
+            inspect_thread, stores, thread_id, tenant_id=who.tenant_id
+        )
 
     @app.post("/threads/{thread_id}/fork", dependencies=OWNED)
-    async def fork(thread_id: str, body: Fork, who: Who) -> dict[str, JsonValue]:
+    async def fork(
+        thread_id: str, body: Fork, who: Who, request: Request
+    ) -> dict[str, JsonValue]:
         """Host.fork -> {thread_id, run_id, status}; the new thread is the caller's
         tenant's, and the fork's source goes in the audit trail (S8)."""
-        raise NotImplementedError("#51: POST /threads/{thread_id}/fork (S8)")
+        # The host claims the new thread for the source's tenant (the caller's,
+        # by OWNED) only once the fork is valid, so a refused fork leaves no row.
+        into = str(uuid4())
+        request.state.audit_detail = {
+            "fork": {"thread_id": into, "from_step": body.from_step}
+        }
+        forked = await runs.fork(
+            thread_id, body.from_step, into=into, tenant_id=who.tenant_id
+        )
+        request.state.audit_detail["fork"] |= {"run_id": forked["run_id"]}
+        return forked
 
     @app.post("/mcp/{server}/authorize")
     async def authorize_mcp(
