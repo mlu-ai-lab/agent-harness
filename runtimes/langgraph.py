@@ -298,8 +298,13 @@ class LangGraphHost(HostBase, Host):
             # A killed segment leaves its answered questions in the saved state,
             # so only a pause this host saw end its segment names who waits.
             self._resumed(thread_id, self.backend.stamps.waiting(thread_id), accept)
-            ids = {request_id(_request(i)): i.id for i in state.interrupts}
-            given = {key: value for key, value in answers.items() if key in ids}
+            pending = [(_request(i), i.id) for i in state.interrupts]
+            ids = {_delivery(request): pause for request, pause in pending}
+            given = {
+                _delivery(request): answers[request_id(request)]
+                for request, _ in pending
+                if request_id(request) in answers
+            }
             saved = self.backend.answers.deliver(thread_id, ids, given, time.time())
             resume = {ids[key]: _wire(value) for key, value in given.items()}
             resume |= {ids[key]: answer for key, (answer, _) in saved.items()}
@@ -310,7 +315,7 @@ class LangGraphHost(HostBase, Host):
                 _Execution(
                     segment=self.backend.segments.next(thread_id),
                     received={key: at for key, (_, at) in saved.items()},
-                    asked_before=frozenset(ids),
+                    asked_before=frozenset(request_id(r) for r, _ in pending),
                 ),
             )
 
@@ -574,7 +579,7 @@ class _Runtime(AgentRuntime):
             schema = ChoiceAnswer if isinstance(asking, Question) else Answer
             answer: Decision | Choice | None = None
             # The store answers first; an untyped answer leaves the question open.
-            arrived = received.get(request_id(asking))
+            arrived = received.get(_delivery(asking))
             while (
                 result := await self.desk.decide(
                     emitted, answer, arrived or time.time()
@@ -835,6 +840,15 @@ def _request(pause: Interrupt) -> ApprovalRequest | Question:
 _REQUEST: TypeAdapter[ApprovalRequest | Question] = TypeAdapter(
     ApprovalRequest | Question
 )
+
+
+def _delivery(request: ApprovalRequest | Question) -> str:
+    """The key a delivered answer is kept under: the run's id and the request's.
+
+    A thread's later run asks at the same ids, so an answer kept for one run
+    must never settle another's (invariant 7: thread, run and effect path).
+    """
+    return f"{request.scope.run_id}/{request_id(request)}"
 
 
 def _wire(answer: object) -> object:

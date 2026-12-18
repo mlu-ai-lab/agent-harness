@@ -13,6 +13,7 @@ from pydantic import BaseModel, JsonValue
 
 from agents.agentfile import AskUser
 from agents.harness import Harness
+from agents.tools import tool
 from agents.toolloop import ToolLoopBrain
 from contract.approvals import (
     ASK_USER,
@@ -481,3 +482,41 @@ async def test_the_chat_agent_asks_a_clarifying_question(tmp_path):
     assert "Priya" in text(requests_at(model, ("llm:1",))[0].messages[-1])
     report = await harness.replay(done.run_id)  # the saved answer, with no pause
     assert report.first_divergence is None and report.live_calls == 0
+
+
+@tool(risk="write", approval=True)
+def publish(text: str) -> str:
+    """Publish a text."""
+    return "published"
+
+
+@pytest.mark.parametrize("kind", ["question", "approval"])
+async def test_an_answer_delivered_in_one_run_never_answers_the_next(tmp_path, kind):
+    """A thread's next run asks at the same ids; the earlier run's delivered
+    answers must not settle them (LangGraph keeps deliveries per thread)."""
+    if kind == "question":
+        call = (ASK_USER, {"question": "Name?"})
+        files = lead()
+    else:
+        call = ("publish", {"text": "plan"})
+        files = {"lead": "---\ndescription: Asks\ntools: [publish]\n---\nYou ask.\n"}
+    script = {
+        ("llm:0",): response(calls=[("c0", *call)]),
+        ("llm:1",): final("done"),
+    }
+    h = blocks_harness(tmp_path, files, ScriptedModel(script), tools=[publish])
+
+    def answer(paused):
+        [request] = paused.requests
+        if isinstance(request, Question):
+            return {request.question_id: Choice(text="Q4", answerer="M")}
+        return {request.approval_id: Harness.approve(request, "M")}
+
+    first = await h.run("lead", "Go.", thread="t")
+    assert isinstance(first, Paused)
+    assert isinstance(await h.resume(first, answer(first)), Finished)
+    second = await h.run("lead", "Again.", thread="t")
+    assert isinstance(second, Paused)
+    assert request_id(second.requests[0]) == request_id(first.requests[0])
+    still = await h.resume(second, {})  # nothing answered in this run
+    assert isinstance(still, Paused)
