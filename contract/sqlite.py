@@ -1231,8 +1231,10 @@ class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
         prefix = run_prefix(*ids)
         events = "FROM outbox WHERE substr(key, 1, ?) = ?"
         with self._fenced() as db:
-            found = db.execute(f"SELECT 1 {events} LIMIT 1", (len(prefix), prefix))
-            if found.fetchone() is None:
+            (last_seq,) = db.execute(
+                f"SELECT max(seq) {events}", (len(prefix), prefix)
+            ).fetchone()
+            if last_seq is None:
                 return False  # another job forgot it first
             keys = db.execute(
                 "SELECT s.key, s.path FROM ledger_scopes s JOIN ledger l"
@@ -1252,7 +1254,7 @@ class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
             if run.latest:
                 for table in THREAD_TABLES:
                     db.execute(f"DELETE FROM {table} WHERE thread_id = ?", ids[:1])
-            _put_stub(db, _stub(run, [key for key, _ in keys]))
+            _put_stub(db, _stub(run, [key for key, _ in keys]), last_seq)
         return True
 
 
@@ -1267,10 +1269,12 @@ def _stub(run: EndedRun, keys: list[str]) -> RetentionStub:
     )
 
 
-def _put_stub(db: sqlite3.Connection, stub: RetentionStub) -> None:
+def _put_stub(
+    db: sqlite3.Connection, stub: RetentionStub, last_seq: int | None = None
+) -> None:
     db.execute(
         "INSERT OR IGNORE INTO retention_stubs (thread_id, run_id, tenant_id,"
-        " ledger_keys, cost_usd, ended_at) VALUES (?, ?, ?, ?, ?, ?)",
+        " ledger_keys, cost_usd, ended_at, last_seq) VALUES (?, ?, ?, ?, ?, ?, ?)",
         (
             stub.thread_id,
             stub.run_id,
@@ -1278,6 +1282,7 @@ def _put_stub(db: sqlite3.Connection, stub: RetentionStub) -> None:
             json.dumps(stub.ledger_keys),
             stub.cost_usd,
             stub.ended_at,
+            last_seq,
         ),
     )
 
@@ -1488,12 +1493,14 @@ _LATER = (
     " after_seq INTEGER NOT NULL, run_id TEXT, claimed_at REAL NOT NULL,"
     " PRIMARY KEY (tenant_id, key))",
     # S9 (#128, ADR 0121): when each event was stored, so a run's end has a time;
-    # events stored before count as stored when this change ran. Then the stubs.
+    # events stored before count as stored when this change ran. Then the stubs,
+    # each with its run's last outbox number (Postgres numbers new events above it).
     "ALTER TABLE outbox ADD COLUMN at REAL",
     "UPDATE outbox SET at = (julianday('now') - 2440587.5) * 86400.0 WHERE at IS NULL",
     "CREATE TABLE IF NOT EXISTS retention_stubs (thread_id TEXT NOT NULL,"
     " run_id TEXT NOT NULL, tenant_id TEXT, ledger_keys TEXT NOT NULL,"
-    " cost_usd REAL, ended_at REAL NOT NULL, PRIMARY KEY (thread_id, run_id))",
+    " cost_usd REAL, ended_at REAL NOT NULL, last_seq INTEGER,"
+    " PRIMARY KEY (thread_id, run_id))",
 )
 
 _CHANGES = [

@@ -57,7 +57,7 @@ THREAD_TABLES = ("langgraph_runs", "langgraph_segments", "langgraph_answers")
 KEYED_TABLES = ("outbox", "ledger_scopes")
 # Kept: no run content, or the stub itself. `ledger` is kept with its results
 # rewritten (`spent`); thread_fences must keep growing (C6); `sandboxes` is the
-# sandbox sweeper's index; `outbox_floor` keeps Postgres outbox numbers unique.
+# sandbox sweeper's index.
 KEPT_TABLES = (
     "ledger",
     "retention_stubs",
@@ -67,7 +67,6 @@ KEPT_TABLES = (
     "thread_fences",
     "sandboxes",
     "harness_migrations",
-    "outbox_floor",
 )
 
 SPENT = (
