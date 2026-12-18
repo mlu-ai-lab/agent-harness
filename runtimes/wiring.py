@@ -53,7 +53,7 @@ from kernel.observer import AgentSpan, Observer, Observers
 from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
 from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
 from kernel.version import Started, VersionChanged, VersionStamp, resumed
-from ports.harness import harness_spend_store
+from ports.harness import CacheObserver, harness_spend_store
 from ports.postgres import (
     Pool,
     PostgresAnswerStore,
@@ -235,7 +235,7 @@ class HostBase:
         self.attempts = attempts
         self.credentials = credentials  # what `ToolContext.secret` asks (K6)
         self.marks = marks  # a durable host's capped model call marks (ADR 0062)
-        self.observers = Observers(observers)
+        self.observers = Observers([*observers, CacheObserver()])
         self.events = Events(sink, keep)
         self.versions = versions or MemoryStamps()
         # The trace id of the run each thread's execution is running (P4).

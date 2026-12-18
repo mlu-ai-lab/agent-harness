@@ -188,3 +188,24 @@ async def test_strict_false_turns_strict_off_whatever_HARNESS_STRICT_OFF_says(
         ask_with_tool()
     )
     assert seen == [[False]]
+
+
+async def test_cache_setting_is_resolved_for_the_fallback_candidate():
+    from pydantic_ai.profiles import ModelProfile
+
+    seen = []
+
+    def respond(messages, info):
+        seen.append(info.model_request_parameters.cache)
+        return OK
+
+    primary = FunctionModel(
+        failing(ModelConnectionError("primary", "offline", phase="read"))
+    )
+    fallback = FunctionModel(respond, profile=ModelProfile(supports_cache=True))
+    port = PydanticAIModel(primary, fallback=[fallback])
+
+    assert (await port.complete(ask())).message == (
+        await PydanticAIModel(fallback, cache=False).complete(ask())
+    ).message
+    assert seen == [True, None]

@@ -131,6 +131,7 @@ from ports.harness import (
 )
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
+from ports.model import PydanticAIModel
 from ports.postgres import Pool, open_pool
 from ports.replay import (
     Diverged,
@@ -319,7 +320,12 @@ class Harness:
         self.outbox = Outbox(outbox)
         # Every run is recorded (E2). The live ports are metered so a replay can
         # count any call that reaches them (ADR 0039).
-        self._recorder = Recorder(self._recordings)
+        self._recorder = Recorder(
+            self._recordings,
+            model_cache=model.recording_cache
+            if isinstance(model, PydanticAIModel)
+            else None,
+        )
         self.host: Host = self._host(
             runtime,
             model=MeteredModel(model),

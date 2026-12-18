@@ -372,3 +372,25 @@ async def test_live_calls_count_calls_reaching_a_live_port_inside_the_replay():
     with live_calls() as other:
         pass
     assert (count(), other()) == (2, 0)
+
+
+async def test_recorded_cache_policy_participates_in_the_model_request_hash(tmp_path):
+    answer = response("hello")
+    result = EffectResult(effect_id="llm:0", value=answer.model_dump(mode="json"))
+    effect = llm()
+    hashes = []
+    for enabled in (True, False):
+        store = SQLiteRecordingStore(tmp_path / f"cache-{enabled}.sqlite")
+        recorder = Recorder(
+            store, model_cache=lambda settings, enabled=enabled: [["model-a", enabled]]
+        )
+        recorder.effect_finished(ctx(("llm:0",)), effect, result, answer.usage)
+        [recording] = store.run("r")
+        hashes.append(recording.request_hash)
+
+        replay = ReplayModel(store, "r")
+        assert await replay.complete(request(effect)) == answer
+        with pytest.raises(Diverged):
+            await replay.complete(request(llm(settings={"cache": not enabled})))
+
+    assert hashes[0] != hashes[1]

@@ -13,11 +13,13 @@ below it could run. `RecordedDesk` settles each ask as the recorded run did.
 `MeteredModel`, `MeteredTools` and `MeteredHuman` are the live ports' counters.
 """
 
+import json
 import re
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import Decimal
+from hashlib import sha256
 
 from pydantic import BaseModel, JsonValue
 
@@ -130,8 +132,14 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
     besides the results.
     """
 
-    def __init__(self, store: RecordingStore):
+    def __init__(
+        self,
+        store: RecordingStore,
+        *,
+        model_cache: Callable[[dict[str, JsonValue]], JsonValue] | None = None,
+    ):
         self.store = store
+        self.model_cache = model_cache
         # The state each run continues, from `run_continues` to its `run_input`.
         self.continues: dict[str, dict[str, JsonValue]] = {}
 
@@ -162,11 +170,16 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
     def effect_finished(
         self, ctx: EffectContext, effect: Effect, result: EffectResult, usage: Usage
     ) -> None:
+        cache = None
         if isinstance(effect, CallLLM):
             kind = "model"
             request_hash = model_request_hash(
                 effect.messages, effect.tools, effect.settings
             )
+            if self.model_cache is not None:
+                cache = self.model_cache(effect.settings)
+                if cache is not None:
+                    request_hash = _with_cache(request_hash, cache)
         elif isinstance(effect, CallTool):
             kind = "tool"
             request_hash = tool_request_hash(effect.call.name, effect.call.args)
@@ -175,6 +188,9 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
             return
         else:  # a sub-agent is its effects
             return
+        saved = result.model_dump(mode="json", exclude={"status"})
+        if cache is not None:
+            saved["request_cache"] = cache
         self.store.put(
             Recording(
                 thread_id=ctx.thread_id,
@@ -183,7 +199,7 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
                 attempt=ctx.attempt,
                 kind=kind,
                 request_hash=request_hash,
-                result=result.model_dump(mode="json", exclude={"status"}),
+                result=saved,
             )
         )
 
@@ -228,6 +244,12 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
         )
 
 
+def _with_cache(request_hash: str, cache: JsonValue) -> str:
+    return sha256(
+        json.dumps([request_hash, cache], sort_keys=True).encode()
+    ).hexdigest()
+
+
 class _Served:
     """One run's recordings, the last attempt of each path, checked on every request."""
 
@@ -244,6 +266,12 @@ class _Served:
         recording = self.last.get(path)
         if recording is None or recording.kind != kind:
             raise _diverged(path, f"no recorded {kind} call")
+        # New model recordings keep the provider settings chosen during the
+        # original run. Legacy recordings still use the unchanged E2 hash.
+        if kind == "model" and isinstance(recording.result, dict):
+            cache = recording.result.get("request_cache")
+            if cache is not None:
+                request_hash = _with_cache(request_hash, cache)
         if recording.request_hash != request_hash:
             raise _diverged(path, f"the {kind} request differs from the recording")
         return EffectResult.model_validate(recording.result)
