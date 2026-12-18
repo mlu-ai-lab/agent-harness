@@ -34,11 +34,11 @@ Section 7 changes for the owner's next spec batch:
 - `ports/postgres.py`: `AsyncPool`, `migrated`. `pyproject.toml`: the `mem0` extra and the `protobuf7` group.
 
 Open edges:
-1. A scope over `PIN_LIMIT` memories pins an arbitrary 1,000 of them (Harness lists by path, which is a hash): an eviction or summarising policy needs a decision.
-2. mem0's look-then-add is safe only under the thread lock: two hosts without one could both add. A deterministic id needs mem0 support.
-3. An agent without `guardrails: {redact: true}` stores memory text as written; a provider given to `Harness(memory=...)` is used with the agent file's redactor only.
-4. Deleting a tenant's or a user's memory on request (prd open question 7), and the run API's route for `forget` (S1).
-5. One provider per Harness: `Harness(memory=...)` replaces the built-in one for every agent file, so an external provider can't yet run beside it (F3 allows one beside).
-6. Ranking is lexical only; embeddings wait for P7 (M3).
-7. A thread `just run` continued before this change starts fresh once: its carried state acted for no user (ADR 0095).
-8. mem0: a remember whose write landed but whose ledger entry wasn't finished, then a host `forget` of that memory, then the step's resume, writes the memory again (the built-in store's receipt survives a delete; mem0 keeps none).
+1. A scope over `PIN_LIMIT` memories pins an arbitrary 1,000 of them (Harness lists by path, which is a hash): an eviction or summarising policy needs a decision. (#259)
+2. mem0's look-then-add is safe only under the thread lock: two hosts without one could both add. A deterministic id needs mem0 support. (#260)
+3. An agent without `guardrails: {redact: true}` stores memory text as written; a provider given to `Harness(memory=...)` is used with the agent file's redactor only. (#261)
+4. Deleting a tenant's or a user's memory on request (prd open question 7), and the run API's route for `forget` (S1). (#262)
+5. One provider per Harness: `Harness(memory=...)` replaces the built-in one for every agent file, so an external provider can't yet run beside it (F3 allows one beside). (#263)
+6. Ranking is lexical only; embeddings wait for P7 (M3). (#264)
+7. A thread `just run` continued before this change starts fresh once: its carried state acted for no user (ADR 0095). (#265)
+8. mem0: a remember whose write landed but whose ledger entry wasn't finished, then a host `forget` of that memory, then the step's resume, writes the memory again (the built-in store's receipt survives a delete; mem0 keeps none). (#266)
