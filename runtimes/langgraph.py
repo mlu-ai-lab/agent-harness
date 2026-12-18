@@ -260,7 +260,7 @@ class LangGraphHost(HostBase, Host):
             self._start(thread_id, agent, task, max_cost_usd, context)
         )
 
-    def queue(
+    async def queue(
         self,
         thread_id: str,
         agent: str,
@@ -279,6 +279,12 @@ class LangGraphHost(HostBase, Host):
         self._validate_spend(context)
         run_cap(max_cost_usd, context)
         self.registry.agents[agent]
+        with _saver(self.backend.database, self.backend.pool) as saver:
+            state = await self._graph(saver).aget_state(_config(thread_id))
+        if state.interrupts:
+            raise RuntimeError(f"Thread {thread_id!r} has a paused run: answer it")
+        if state.next and not _raised(state):
+            raise RuntimeError(f"Thread {thread_id!r} has an unfinished run")
         request = RunRequest(
             run_id=str(uuid4()),
             agent=agent,

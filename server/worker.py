@@ -70,11 +70,20 @@ class Worker:
         version is queued or running."""
         if drain:
             raise NotImplementedError("#56: Worker.serve(drain=True) (S7)")
+        if not (self.ttl_s > 0 and self.renew_s > 0):
+            raise ValueError("a worker's ttl_s and renew_s are seconds above 0")
         name = f"worker-{uuid4().hex[:12]}"
         while True:
-            lease = self.leases.claim(
-                name, code_version=self.code_version, ttl_s=self.ttl_s
-            )
+            try:
+                lease = await asyncio.to_thread(
+                    self.leases.claim,
+                    name,
+                    code_version=self.code_version,
+                    ttl_s=self.ttl_s,
+                )
+            except Exception:
+                _log.warning("can't claim a run", exc_info=True)
+                lease = None
             if lease is None:
                 await asyncio.sleep(POLL_S)
             else:
@@ -91,13 +100,16 @@ class Worker:
             _log.exception("run %s of thread %s raised", lease.run_id, lease.thread_id)
         finally:
             renewing.cancel()
-        self.leases.release(lease)
+            await asyncio.gather(renewing, return_exceptions=True)
+        await asyncio.to_thread(self.leases.release, lease)
 
     async def _renew(self, lease: Lease) -> None:
         while True:
             await asyncio.sleep(self.renew_s)
             try:
-                lease = self.leases.renew(lease, ttl_s=self.ttl_s)
+                lease = await asyncio.to_thread(
+                    self.leases.renew, lease, ttl_s=self.ttl_s
+                )
             except StaleFence:
                 return  # taken over: the run's next write raises StaleFence
             except Exception:
@@ -110,7 +122,7 @@ class _Queue(Protocol):
     """What a worker's host adds to `Host` (LangGraphHost on Postgres): the
     queued runs' side of `start` and `resume` (ADR 0106)."""
 
-    def queue(
+    async def queue(
         self,
         thread_id: str,
         agent: str,
@@ -143,7 +155,7 @@ async def submit(
 ) -> str:
     """Queue a start of `agent` on `task` in `thread_id`, stamped `code_version`,
     for a worker of that version to run; returns the run id."""
-    run_id = cast(_Queue, host).queue(
+    run_id = await cast(_Queue, host).queue(
         thread_id,
         agent,
         task,

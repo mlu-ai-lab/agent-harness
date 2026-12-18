@@ -124,9 +124,9 @@ async def test_a_queued_start_on_a_thread_with_a_paused_run_is_refused(
     store = PostgresLeaseStore(url, clock=fake_clock)
     host = gated_harness(tmp_path, url).host
     paused = await host.start("t", "gated", "Publish")
-    await submit(host, store, "t", "gated", "Publish again", code_version="v1")
     with pytest.raises(RuntimeError, match="paused run"):
-        await run_leased(host, store)
+        await submit(host, store, "t", "gated", "Publish again", code_version="v1")
+    assert store.claim("probe", code_version="v1", ttl_s=TTL) is None
     assert (await host.resume("t", {})).run_id == paused.run_id  # still paused
 
 

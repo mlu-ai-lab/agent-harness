@@ -112,3 +112,22 @@ def test_the_lease_table_takes_its_connections_from_a_shared_pool(
         assert pool.get_stats()["connections_num"] <= 2
     finally:
         pool.close()
+
+
+def test_another_run_is_not_queued_over_one_queued_or_held(tmp_stores, fake_clock):
+    store = PostgresLeaseStore(tmp_stores.database, clock=fake_clock)
+    store.enqueue("t", "r1", code_version="v1")
+    with pytest.raises(RuntimeError, match="r1"):
+        store.enqueue("t", "r2", code_version="v1")  # r1 waits for a worker
+    held = store.claim("w1", code_version="v1", ttl_s=TTL)
+    assert held is not None and held.run_id == "r1"
+    with pytest.raises(RuntimeError, match="r1"):
+        store.enqueue("t", "r2", code_version="v1")  # r1 runs
+    store.enqueue("t", "r1", code_version="v1")  # r1 itself: queued again
+    store.release(held)
+    again = store.claim("w1", code_version="v1", ttl_s=TTL)
+    assert again is not None and again.run_id == "r1"
+    store.release(again)
+    store.enqueue("t", "r2", code_version="v1")  # r1 is released: r2 may follow
+    nxt = store.claim("w1", code_version="v1", ttl_s=TTL)
+    assert nxt is not None and nxt.run_id == "r2"

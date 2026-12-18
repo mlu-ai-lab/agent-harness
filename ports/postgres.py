@@ -1470,15 +1470,25 @@ class PostgresLeaseStore(_Store, LeaseStore):
         self.clock = clock
 
     def enqueue(self, thread_id: str, run_id: str, *, code_version: str) -> None:
-        """A held lease stays held: its row is claimed again once released."""
+        """A held lease stays held: its row is claimed again once released.
+        Another run of the thread queued or held is never replaced: RuntimeError."""
         with self._db() as db:
-            db.execute(
+            queued = db.execute(
                 "INSERT INTO run_leases (thread_id, run_id, code_version, queued)"
                 " VALUES (%s, %s, %s, TRUE) ON CONFLICT (thread_id) DO UPDATE SET"
                 " run_id = excluded.run_id, code_version = excluded.code_version,"
-                " queued = TRUE",
+                " queued = TRUE WHERE run_leases.run_id = excluded.run_id"
+                " OR (NOT run_leases.queued AND run_leases.token IS NULL)",
                 (thread_id, run_id, code_version),
-            )
+            ).rowcount
+            if not queued:
+                row = db.execute(
+                    "SELECT run_id FROM run_leases WHERE thread_id = %s", (thread_id,)
+                ).fetchone()
+                raise RuntimeError(
+                    f"Thread {thread_id!r} has run {row and row[0]!r} queued or"
+                    " running: resume it, or wait for it to end"
+                )
 
     def claim(self, worker: str, *, code_version: str, ttl_s: float) -> Lease | None:
         now = self.clock()
