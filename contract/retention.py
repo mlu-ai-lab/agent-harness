@@ -57,7 +57,8 @@ THREAD_TABLES = ("langgraph_runs", "langgraph_segments", "langgraph_answers")
 KEYED_TABLES = ("outbox", "ledger_scopes")
 # Kept: no run content, or the stub itself. `ledger` is kept with its results
 # rewritten (`spent`); thread_fences must keep growing (C6); `sandboxes` is the
-# sandbox sweeper's index.
+# sandbox sweeper's index; `mcp_tokens` are a user's sealed MCP OAuth tokens (S4),
+# not a run's.
 KEPT_TABLES = (
     "ledger",
     "retention_stubs",
@@ -67,6 +68,7 @@ KEPT_TABLES = (
     "thread_fences",
     "sandboxes",
     "harness_migrations",
+    "mcp_tokens",
 )
 
 SPENT = (
