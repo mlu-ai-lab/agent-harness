@@ -27,5 +27,5 @@ Status: proposed for Mi's review in the #162 PR, 2026-12-18. Builds on ADR 0072 
 - E2's `Harness.replay` stops at the first divergence and never calls out, so the bake-off served the recorded runs itself and called the model live only for the summaries and one probe turn. Reason: a summary step is a divergence from a run recorded without compaction.
 
 Open edges:
-- The threshold estimate counts messages, not tool schemas or the extension's trims, so a summary comes a little early.
-- A replay with a change can't compare prompts live past its first divergence; a bake-off mode for `Harness.replay` would make the next prompt comparison one call.
+- The threshold estimate counts messages, not tool schemas or the extension's trims, so a summary comes a little early (#251).
+- A replay with a change can't compare prompts live past its first divergence; a bake-off mode for `Harness.replay` would make the next prompt comparison one call (#252).
