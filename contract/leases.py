@@ -9,12 +9,23 @@ worker claims only runs of its own version (#56). Paused runs hold no lease; an
 answer, new input or a start queues the run again.
 
 SQLite runs in one process, so only Postgres has a lease store.
+
+A worker runs its leased run inside `leased(lease)`, as the host runs an
+execution inside `fenced(fence)`: the host then runs it under the run id the run
+was queued with, and with the lease's token as its fence instead of taking the
+thread's lock (ADR 0106).
 """
 
-from collections.abc import Callable
+import math
+import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Protocol
 
 from pydantic import BaseModel
+
+from contract.fence import Fence, StaleFence
 
 # What the lease table, the worker and the retention job read the time from:
 # seconds since the epoch, as time.time gives them. Tests pass a fake one.
@@ -44,3 +55,50 @@ class LeaseStore(Protocol):
 
     def release(self, lease: Lease) -> None:
         raise NotImplementedError
+
+
+class Hold:
+    """A worker's hold on its leased run: the lease, and until when (by
+    `time.monotonic`) the worker last knew it held it: its last claim or renewal
+    sent, plus `ttl_s`. The worker moves `until` on at each renewal."""
+
+    def __init__(self, lease: Lease, until: float = math.inf):
+        self.lease, self.until = lease, until
+
+
+# The hold the current task's execution runs under, as `fenced` keeps a fence.
+_hold: ContextVar[Hold | None] = ContextVar("hold", default=None)
+
+
+@contextmanager
+def leased(lease: Lease, *, until: float = math.inf) -> Generator[Hold]:
+    """The host runs the block's execution of `lease.thread_id` as a worker's:
+    under the lease's run id, fenced by its token, taking no thread lock."""
+    hold = Hold(lease, until)
+    token = _hold.set(hold)
+    try:
+        yield hold
+    finally:
+        _hold.reset(token)
+
+
+def held() -> Lease | None:
+    hold = _hold.get()
+    return None if hold is None else hold.lease
+
+
+def check_held(fence: Fence) -> None:
+    """Raise StaleFence when `fence` is a worker's lease that it couldn't renew
+    before it ended: a worker that lost track of its lease stops writing, and so
+    starts no new step, even before another worker takes the run over (S7)."""
+    hold = _hold.get()
+    if (
+        hold is not None
+        and hold.lease.thread_id == fence.thread_id
+        and hold.lease.token == fence.token
+        and time.monotonic() >= hold.until
+    ):
+        raise StaleFence(
+            f"The lease on thread {fence.thread_id!r} ended before it was renewed;"
+            " nothing was written"
+        )

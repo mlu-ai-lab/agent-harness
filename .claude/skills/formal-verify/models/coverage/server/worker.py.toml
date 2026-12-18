@@ -1,0 +1,61 @@
+# sha256 of each part of server/worker.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "db41146c78a8af7d50aa3196f263aacca9bb19c9b7eb338bacad45ac2aa68068"
+
+"NoWorker" = "99ce404a8c38ebbce29c7cde4e864f3e3951c9b195d4fc5d16cd3b9afe1a5ee3"
+
+"NoWorker.<doc>" = "92dbfffb29e69b757af21622ac76b7ec401cffaf369c30ac313eeb1ac21ab1b1"
+
+"POLL_S" = "172b927be212d804d2efd50776e1ae1f06076f2f8f665b107c908d3e86425a13"
+
+"Worker" = "7d9f99eb45eb2868ccddad3403b9fe54499ff5cc81a76afdbb4af041905aa750"
+
+"Worker.__init__" = "8f4bba70cfe1030b845ff51bf199bce1e0fe9f3f8c1769bee5509919130bf34f"
+
+"Worker._renew" = "5c385207f3b0f959e7fb081525f8f1a4004b12e8fc56685d37e62917a2373b4f"
+
+"Worker._run" = "8d584f6d7d5f72f34676aa0dd2cf5a14bef28c8bc29c46906d24abdca24f8ff7"
+
+"Worker.serve" = "c4a50be291a2e33aa7e5587e6f2adc49d2b924be17583dbd1d03cea9c0f2766e"
+
+"_Queue" = "793e9cb458b1a09532449b73742da28695ffdbda3cfdb8cc8374e6abdf5ce0c5"
+
+"_Queue.<doc>" = "0b99b4f5ab3b910f991394597d1ad3f4c07c20de81f86959ca7328aaa2d2c53a"
+
+"_Queue.deliver" = "fb9521d2849adeca616c01de72001b8ce80130c7c40015fd72157d2caf6586ea"
+
+"_Queue.queue" = "7580d7a02b9bdbf671ce9012ada899d975fe120ae64a66e763eb759880d3197d"
+
+"_log" = "a4a8e96fd8bcd54d75f3bba7264e1f0b427d165f43753c64b7d252727d09359a"
+
+"answer" = "dc510cfa6a6937bf7973fe2a3be9c3c228b57cba5969926bc92395015b4b8d89"
+
+"from collections.abc" = "428b14f88fc1279c312019be0072a7cd68ddb362ec1c0879381a761c2b941141"
+
+"from contract.fence" = "b06fbdfb48191c96bb7ea0170095986106dde34c529795ae6f5ef63c7535b9e9"
+
+"from contract.leases" = "a2bd2f751d40a6ca24460148b9e6cfa90168642399153efed2eca05936ecf74f"
+
+"from contract.runs" = "0e159f74541c3a84a9fa4d86ee72f2ac9e07524a8e2d419a2645e4b1b45b83e7"
+
+"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+
+"from kernel.effects" = "8aaaca801a398000f95eafb2a15bca0632a4746c72988aaeb8c97c9dec5f0c62"
+
+"from kernel.ports" = "6cf25f4bb0b1ce717a2003a8bda252e978f4bb0b54d8a36db6ad6a9beb5da7f1"
+
+"from typing" = "7670fc7a1ef885e73a23d61364abff0e7a148953a88766770daeb77542c4a92e"
+
+"from uuid" = "bfc1294e2831a4708101009636bb0e78fbe437440b3a644d1e695b0e1b01cecb"
+
+"import asyncio" = "c6f605a05603b918a527f8b6df712d7bcf9d4df36ac1d3f8b97646cb8b1587ce"
+
+"import logging" = "c03077efc85657ff1627da1b315658097fb9277b30042c8e14b5257057aa9652"
+
+"import time" = "7b2ddb8a2e64c6166feedaf30ee50ac62165fe149fdd8b0d7b777ebee21ca34d"
+
+"submit" = "c7a2ada3c513f3c6319690913d336a0c7bc5e2d5540266b5da41a0fae49744be"

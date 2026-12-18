@@ -4,13 +4,17 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"<doc>" = "e702e981f97acd2fea34f120057253125a0962ceb3ceb0a22bd50c26139103d3"
+"<doc>" = "ec865128ade9059590eda7dee6fc228fd25614e675edefd08e1e86cfce926c52"
 
 "LangGraphHost" = "4993ae2336183bbf2cdda269097629bd6ab1527b14856a8423207a01a0888cae"
 
 "LangGraphHost.__init__" = "9e6f8c17b7395851682293cd76dd97dd3460254c472cd2d1e424af5b37e3472f"
 
-"LangGraphHost._execution" = "088f8f2d1ea12ddfd4b532a599231f7c76976330f0506630a8d484d6380a5b5f"
+"LangGraphHost._begin" = "c21e5cdedbfa3f06407b401951f90d83f63979c32c4f9711a8763ae5487656cd"
+
+"LangGraphHost._execution" = "3ab7d45f83d90455602086edd248ea804241634c663e82a40bd64f66445ade81"
+
+"LangGraphHost._fenced" = "7a79a1cdac47ffc21855866e2096b96befd0faa392b1c6a19810ea0ddf4b804a"
 
 "LangGraphHost._fork" = "ce55eab9a850b3d2c74e401175e256a394c1d5eaf215c1114fead426475f394f"
 
@@ -20,15 +24,19 @@
 
 "LangGraphHost._report_raised" = "78bfa8db5f9ad715fc4831cefa9bcaffdcc2259ae4cc9228cd7310cf804daabb"
 
-"LangGraphHost._resume" = "0bf3714450bbf19ff569616b2fb43c4038a08cba96c90ab5f2751967ada29212"
+"LangGraphHost._resume" = "46e1f782aa144788ab675664b0f1a67f601d9e23c64a7d6ea21802030a2cf1a1"
 
 "LangGraphHost._runtime" = "47a14c243f70f09dcae2de62f0853bbb0f98ba4738a996169482bdec956c7373"
 
 "LangGraphHost._saved" = "f4579391a29466803bcabfbe8f55ce02c377e579581af9c670bac3d6c544ec8b"
 
-"LangGraphHost._start" = "025b536162085a8a277751dd2ba6e272300a9be74a504983580568ba0e780a8a"
+"LangGraphHost._start" = "b0640ecac66176de3a825e3a1fc90d8465b714f9cc1e1c65302c65c3d5ffdca4"
+
+"LangGraphHost.deliver" = "b11b56e1cb7ee11e02eb89673ebbb43e2a74575a5382a38816dc097d45a66ba5"
 
 "LangGraphHost.fork" = "edf8b8e29c726c422d4a28fcea55f34acde02871ab7ea1b60d46839d781deee0"
+
+"LangGraphHost.queue" = "7d515dc89e8b95f9c99a193234fe0d1bb2451aedae87f79f539a94a1db77b7ec"
 
 "LangGraphHost.resume" = "a0310200ec0255db06969c650fa8bc12fc49da35f22a94bd021f9a82bd164fe5"
 
@@ -162,6 +170,8 @@
 
 "_run_checkpoint" = "d035dd32a964e9b11781fbdbfd23f852193d0a70d8d417a5202a68961ecf9191"
 
+"_saved_run" = "8db9e2b2e23ebc8ae1f47a8774631c5ae9b42f838202166b32110aedce791a7e"
+
 "_saver" = "8bdf77318078522cafa13f592626883cb992cac1f6cff37f0dd67c5fd50d7bca"
 
 "_sqlite_saver" = "27b447b138e1a3969f9c3755e8006971771bd92e2889a0b1625170003dd89057"
@@ -190,7 +200,7 @@
 
 "from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
 
-"from contract.fence" = "4571d3b10e2a35838b57f42cf6b8590129f65d9ce45cfea94bcae5d5f5f00ad2"
+"from contract.fence" = "3b7f661afaac61bee7bcf61501276b6353e13bffcae429d84f127380cd165737"
 
 "from contract.forks" = "7bfd3146e42fe173c7eb3e35e9f3c7b8917dc88a9e573de47281a921b8ea9d1c"
 
@@ -205,6 +215,8 @@
 "from contract.forks import root_model_call" = "c0a2eb8d013d3b46ba44f7c169c6f88283c9dce04f2efc21c9002d6035bee0b0"
 
 "from contract.forks import turns" = "d583631093aec7942f9a9fef7d895f5cf631f7143df4973cfa92bbad23642466"
+
+"from contract.leases" = "3ddf07d9220ef028827f19b0b3593433c0d5250c031a7b96ef62b411269f6a6e"
 
 "from contract.migrations" = "cb431229f505e0e9725cbc05ffad72f839c28a70dc460012686ec66c10e0e79f"
 
@@ -221,6 +233,8 @@
 "from contract.runs import PauseAnswers" = "587e9f902f9f818c36c1b77a9182f69d320564da132eaa5fdc2d37f0acf0593a"
 
 "from contract.runs import PauseChanged" = "c7bf89993f846e6686183bf501847f02d1c82adb794712140e3ae10a690a6ea8"
+
+"from contract.runs import RunRequest" = "d49acd21b110e04debd906fc4e34ff341946a069cd094bb6277f0981c709967b"
 
 "from contract.runs import StampLog" = "df7116ffe64d5089bf1800e79271d788b6e386f76ecdb60e0d8172c5b40dc233"
 
