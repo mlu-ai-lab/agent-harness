@@ -1,4 +1,4 @@
-"""Feedback scores in Langfuse (E4, #178, ADR 0082, ADR 0141): the one module that
+"""Feedback scores in Langfuse (E4, #178, ADR 0082, ADR 0144): the one module that
 imports langfuse.
 
 A rating reaches the run's trace as a score named "rating", and each label as a

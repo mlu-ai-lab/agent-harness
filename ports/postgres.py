@@ -1535,7 +1535,7 @@ _LATER: tuple[LiteralString, ...] = (
     ENTRIES.format(identity="BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"),
     UNREAD,
     READS,
-    # E4 (#178, ADR 0141): feedback on runs, per tenant.
+    # E4 (#178, ADR 0144): feedback on runs, per tenant.
     "CREATE TABLE IF NOT EXISTS feedback (seq BIGINT GENERATED ALWAYS AS IDENTITY"
     " PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
     " tenant_id TEXT NOT NULL, user_id TEXT NOT NULL,"

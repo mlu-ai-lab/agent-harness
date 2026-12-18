@@ -1592,7 +1592,7 @@ _LATER = (
     ENTRIES.format(identity="INTEGER PRIMARY KEY AUTOINCREMENT"),
     UNREAD,
     READS,
-    # E4 (#178, ADR 0141): feedback on runs, per tenant.
+    # E4 (#178, ADR 0144): feedback on runs, per tenant.
     "CREATE TABLE IF NOT EXISTS feedback (seq INTEGER PRIMARY KEY AUTOINCREMENT,"
     " thread_id TEXT NOT NULL, run_id TEXT NOT NULL, tenant_id TEXT NOT NULL,"
     " user_id TEXT NOT NULL, rating REAL NOT NULL, labels TEXT NOT NULL,"

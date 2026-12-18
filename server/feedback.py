@@ -1,4 +1,4 @@
-"""Feedback on runs over HTTP (E4, #178, ADR 0082, ADR 0141).
+"""Feedback on runs over HTTP (E4, #178, ADR 0082, ADR 0144).
 
 A POST on a run stores one feedback, then, when the app has `scores` (tracing
 is on: `ports.langfuse.send_score` in production), sends it to the run's trace

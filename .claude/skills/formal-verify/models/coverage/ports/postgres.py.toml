@@ -76,6 +76,14 @@
 
 "PostgresCallMarks.spend_calls" = "6c47ea1ca3c5686091f7e6a76c5568d5641f34f93104fcf5f58c0cac9497073f"
 
+"PostgresFeedbackStore" = "7e42a18d6991cf87e902dbf15164e441b7fd14cea02d5f9bc13ab509b7309f4a"
+
+"PostgresFeedbackStore.<doc>" = "5f12555a65dea90338bfab0eea4676ce10eab5bc106b84815e869abf15389b39"
+
+"PostgresFeedbackStore.add" = "89637f93194ff4b2c24e7956a27f8b6227244fc3f4215b1e04c24ce386073e2c"
+
+"PostgresFeedbackStore.run" = "38dab4a560aa92f5c57abc9a4257e90a5bc6a7e759b5f7fa926d34da8ecde011"
+
 "PostgresForkLog" = "a19ca84cf6daa5bed9a656e4c011d3a3971bf772359e3dcc6a944c2533c805bd"
 
 "PostgresForkLog.<doc>" = "52b0abc5e834ecd4ee9ff1bdebddaaa4def04c61096ee88c1dcff628c0d45363"
@@ -346,7 +354,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "a9986fe9747218ff9cf83df5331a37c4c6cc51d7e37fe3f0d0db5ac91454a6ba"
+"_LATER" = "8fb9c373c1f61d97e1c56d66e5f2b26bca3851ad77efe9e29cb888d86c8d384e"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -435,6 +443,8 @@
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
 "from contract.audit" = "03b5837d370657cb7ab8c5e6b49b8c0370dfdcc8dc23dede02efe39b0311427d"
+
+"from contract.feedback" = "5aa863696414d682056dfccb08671983024d2ebc92ac32f2026a906496ccef68"
 
 "from contract.fence" = "f5ce88902291fcebf9cd8ed7fcbed8436fb180c69f733228803033f6a4db0f14"
 
@@ -533,6 +543,10 @@
 "from contract.rows import audit_line" = "5f5a19debe94d61e4bf93040b6618443dd4f5a5c58ee2b3e88895dfbf149a325"
 
 "from contract.rows import audit_row" = "6582d063e5a7ebd402a41748b1343f653dca45d8441d71c83480c78fc7dd2a74"
+
+"from contract.rows import feedback_entry" = "396110da8956b994c7038580ecb31a69087abf30bb8dccb2ad49bfb97b971694"
+
+"from contract.rows import feedback_row" = "e156a96013497c622940b775cb074b9441414a7f29f96db4a04ca0f34f1ce25a"
 
 "from contract.rows import fork_source" = "7381f0e9fe05c00a363131f0af73dea4d71b8da16fd67642685faabd0a1caf89"
 
