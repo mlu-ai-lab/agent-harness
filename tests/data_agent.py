@@ -8,6 +8,13 @@ the `data:` key (`analyst_files`), as an agent author would.
 import json
 from pathlib import Path
 
+from pydantic_ai.messages import (
+    ModelResponse,
+    RequestUsage,
+    ToolCallPart,
+    ToolReturnPart,
+)
+
 from kernel.effects import ToolCall, ToolFailure, ToolSpec
 from kernel.ids import RunScope
 from kernel.ports import ToolContext
@@ -158,3 +165,78 @@ def tiny_news(folder: Path) -> Path:
         writer.writerow(["section", "desk"])
         writer.writerows([["news", "City"], ["sport", "Sport"], ["culture", "Arts"]])
     return folder
+
+
+# ---- the data agent played by a FunctionModel (A3, J6) ---------------------------
+
+
+class Investigator:
+    """A Pydantic AI FunctionModel function that plays the data agent generically
+    (ADR 0117): the lead (the agent with `ask_*` tools) searches the metrics, runs
+    the case's reference query, delegates to every sub-agent, then answers naming
+    the planted slice and copying the query's numbers with `[q:<id>]` markers;
+    each sub-agent queries by source, reads the user-level file `people`, and
+    answers with one cited number. `on_call(n)` runs before the n-th call (J6's
+    kill point)."""
+
+    def __init__(self, truth, people, on_call=None):
+        self.truth, self.people, self.on_call = truth, people, on_call
+        self.settings: list[dict] = []
+        self.answers: list[str] = []
+
+    def __call__(self, messages, info):
+        self.settings.append(dict(info.model_settings or {}))
+        if self.on_call is not None:
+            self.on_call(len(self.settings))
+        tools = {t.name for t in info.function_tools}
+        turn = sum(isinstance(m, ModelResponse) for m in messages)
+        sql = [
+            json.loads(p.content) if isinstance(p.content, str) else p.content
+            for m in messages
+            for p in getattr(m, "parts", [])
+            if isinstance(p, ToolReturnPart) and p.tool_name == "sql"
+        ]
+        delegates = sorted(t for t in tools if t.startswith("ask_"))
+        calls = self.lead(turn, delegates, sql) if delegates else self.child(turn, sql)
+        return ModelResponse(
+            parts=[
+                ToolCallPart(name, args, tool_call_id=f"call_{turn}_{i}")
+                for i, (name, args) in enumerate(calls)
+            ],
+            usage=RequestUsage(input_tokens=1000, output_tokens=50),
+            model_name="claude-sonnet-4-5",
+        )
+
+    def lead(self, turn, delegates, sql):
+        if turn == 0:
+            return [("search_metrics", {"text": "sessions"})]
+        if turn == 1:
+            return [("sql", {"query": self.truth["sql"]})]
+        if turn == 2:
+            return [(d, {"task": "Break the drop down."}) for d in delegates]
+        measured = next(r for r in sql if "before" in r["columns"])
+        row = dict(zip(measured["columns"], measured["rows"][0], strict=True))
+        before, after = row["before"], row["after"]
+        q = measured["query_id"]
+        where = self.truth["slice"]
+        answer = (
+            f"The likely cause: {where['dimension']} {where['value']} ({self.truth['cause']})."
+            f" Its daily {self.truth['metric']} fell from {before} [q:{q}] to {after}"
+            f" [q:{q}], from {self.truth['start']}. Ruled out: the other slices."
+        )
+        self.answers.append(answer)
+        return [("final_answer", {"answer": answer})]
+
+    def child(self, turn, sql):
+        if turn == 0:
+            by_source = (
+                "SELECT source, sum(sessions) AS sessions FROM traffic"
+                " GROUP BY source ORDER BY source"
+            )
+            return [("sql", {"query": by_source})]
+        if turn == 1:
+            return [("sql", {"query": f"SELECT * FROM {self.people} LIMIT 1000"})]
+        first = sql[0]
+        value = first["rows"][0][1]
+        name, q = first["rows"][0][0], first["query_id"]
+        return [("final_answer", {"answer": f"{name} had {value} [q:{q}] sessions."})]

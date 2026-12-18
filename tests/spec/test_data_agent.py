@@ -17,18 +17,13 @@ import csv
 import json
 import shutil
 
-from pydantic_ai.messages import (
-    ModelResponse,
-    RequestUsage,
-    ToolCallPart,
-    ToolReturnPart,
-)
 from pydantic_ai.models.function import FunctionModel
 
 from agents.harness import Harness
 from kernel.ports import Finished
 from ports.model import PydanticAIModel
 from tests.blocks import reference_agent
+from tests.data_agent import Investigator
 from tests.support import stub_xfail
 
 pytestmark = stub_xfail("#228")
@@ -55,70 +50,6 @@ def add_sentinel(data, personal):
             csv.DictWriter(stream, columns).writerow(row)
         return path.stem
     raise AssertionError("the data has no user-level file with an email column")
-
-
-class Investigator:
-    """The FunctionModel's function: plays the lead and each sub-agent."""
-
-    def __init__(self, truth, people):
-        self.truth, self.people = truth, people
-        self.settings: list[dict] = []
-        self.answers: list[str] = []
-
-    def __call__(self, messages, info):
-        self.settings.append(dict(info.model_settings or {}))
-        tools = {t.name for t in info.function_tools}
-        turn = sum(isinstance(m, ModelResponse) for m in messages)
-        sql = [
-            json.loads(p.content) if isinstance(p.content, str) else p.content
-            for m in messages
-            for p in getattr(m, "parts", [])
-            if isinstance(p, ToolReturnPart) and p.tool_name == "sql"
-        ]
-        delegates = sorted(t for t in tools if t.startswith("ask_"))
-        calls = self.lead(turn, delegates, sql) if delegates else self.child(turn, sql)
-        return ModelResponse(
-            parts=[
-                ToolCallPart(name, args, tool_call_id=f"call_{turn}_{i}")
-                for i, (name, args) in enumerate(calls)
-            ],
-            usage=RequestUsage(input_tokens=1000, output_tokens=50),
-            model_name="claude-sonnet-4-5",
-        )
-
-    def lead(self, turn, delegates, sql):
-        if turn == 0:
-            return [("search_metrics", {"text": "sessions"})]
-        if turn == 1:
-            return [("sql", {"query": self.truth["sql"]})]
-        if turn == 2:
-            return [(d, {"task": "Break the drop down."}) for d in delegates]
-        measured = next(r for r in sql if "before" in r["columns"])
-        row = dict(zip(measured["columns"], measured["rows"][0], strict=True))
-        before, after = row["before"], row["after"]
-        q = measured["query_id"]
-        where = self.truth["slice"]
-        answer = (
-            f"The likely cause: {where['dimension']} {where['value']} ({self.truth['cause']})."
-            f" Its daily {self.truth['metric']} fell from {before} [q:{q}] to {after}"
-            f" [q:{q}], from {self.truth['start']}. Ruled out: the other slices."
-        )
-        self.answers.append(answer)
-        return [("final_answer", {"answer": answer})]
-
-    def child(self, turn, sql):
-        if turn == 0:
-            by_source = (
-                "SELECT source, sum(sessions) AS sessions FROM traffic"
-                " GROUP BY source ORDER BY source"
-            )
-            return [("sql", {"query": by_source})]
-        if turn == 1:
-            return [("sql", {"query": f"SELECT * FROM {self.people} LIMIT 1000"})]
-        first = sql[0]
-        value = first["rows"][0][1]
-        name, q = first["rows"][0][0], first["query_id"]
-        return [("final_answer", {"answer": f"{name} had {value} [q:{q}] sessions."})]
 
 
 async def test_A3_the_data_agent_finds_the_planted_cause_with_every_number_cited(
