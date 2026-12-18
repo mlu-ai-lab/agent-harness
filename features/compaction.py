@@ -24,6 +24,7 @@ See vendor.toml and THIRD_PARTY_NOTICES.
 
 import json
 from collections.abc import Callable, Sequence
+from decimal import Decimal
 from math import ceil
 from typing import Literal
 
@@ -38,7 +39,7 @@ from contract.messages import (
     ToolCallPart,
     ToolResultPart,
 )
-from kernel.effects import ModelFailure, ToolSpec
+from kernel.effects import ModelFailure, ToolSpec, Usage
 from kernel.pipeline import Stage
 from kernel.ports import ModelPort, ModelRequest, ModelResult
 
@@ -399,4 +400,6 @@ class _SummaryFallback(ModelPort):
                 raise
             failed = {"summary_failed": failure.kind, "error": str(failure)}
             empty = Msg(role="assistant", parts=[], provider_raw=failed)
-            return ModelResult(message=empty.model_dump(mode="json"))
+            # Priced at nothing, as a failed call is: a capped run goes on (K11).
+            free = Usage(cost_usd=Decimal(0))
+            return ModelResult(message=empty.model_dump(mode="json"), usage=free)

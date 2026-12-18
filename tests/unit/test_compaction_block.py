@@ -123,6 +123,7 @@ async def test_a_failed_summary_call_answers_with_no_summary():
     result = await model.complete(request(("agent:0.0", "summary:3")))
     reply = Msg.model_validate(ModelResult.model_validate(result).message)
     assert text(reply) == ""
+    assert result.usage.cost_usd == 0  # priced, so a cost-capped run goes on
 
 
 async def test_a_failed_conversation_call_still_fails():
@@ -290,6 +291,18 @@ def test_the_compact_tool_asks_for_a_summary_with_its_focus():
     assert [t.name for t in calls[0].tools if t.name == "compact"] == ["compact"]
     assert "the failing assert" in text(calls[2].messages[0])
     assert SUMMARY in views(calls)[3]
+
+
+def test_the_compact_tool_keeps_the_last_keep_tokens_verbatim():
+    coder = brain(compact_tool=True, keep_tokens=2500)
+    turns = reads([f"m{k}.py" for k in range(6)])[:-1]
+    turns += [response(calls=[("call_c", "compact", {})]), final("done")]
+    _, calls, _ = drive(coder, "Fix it.", turns)
+    first = ids(calls).index("summary:0")
+    after = views(calls)[first + 1]
+    newest = text(calls[first].messages[-3])  # m5.py's result, before compact's turn
+    assert newest in after
+    assert text(calls[first].messages[3]) not in after  # m0.py's result
 
 
 def test_a_tool_called_compact_clashes_with_the_compact_tool():

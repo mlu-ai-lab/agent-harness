@@ -504,8 +504,8 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             return None
         start = max(state.summary.upto if state.summary else 0, state.cleared)
         cut = cut_point(state.messages, start, compaction.keep_tokens)
-        if state.compact is not None:  # asked for: compact even what would fit
-            return max(cut, last_turn(state.messages, start))
+        if state.compact is not None:  # asked for: even when every message fits
+            return cut if cut > start else last_turn(state.messages, start)
         threshold = compaction.threshold_tokens
         if threshold is None or cut <= start:
             return None
