@@ -465,17 +465,15 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         effect: EffectRecord | None,
         recording: Recording | None,
     ) -> None:
-        if recording is None:
-            assert effect is not None
-            kind = effect.kind.partition(":")[0]
-        else:
-            kind = recording.kind
+        # The legacy discriminator is used only by replay. E1-only rows
+        # carry their actual kind in the effect and never enter the replay view.
+        kind = recording.kind if recording is not None else "tool"
         scope = RunScope(thread_id=ctx.thread_id, run_id=ctx.run_id, path=ctx.path)
         with self._fenced() as db:
             db.execute(
                 "INSERT INTO recordings (thread_id, run_id, path, attempt,"
-                " kind, request_hash, result, effect, tenant_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, "
+                " kind, request_hash, result, effect, replayable, tenant_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, "
                 + _TENANT
                 + ")"
                 + " ON CONFLICT DO NOTHING",
@@ -486,6 +484,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                     "" if recording is None else recording.request_hash,
                     json_text(None if recording is None else recording.result),
                     None if effect is None else effect.model_dump_json(),
+                    recording is not None,
                     ctx.thread_id,
                 ),
             )
@@ -494,7 +493,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         with self._db() as db:
             rows = db.execute(
                 "SELECT thread_id, path, attempt, kind, request_hash, result"
-                " FROM recordings WHERE run_id=%s AND kind IN ('model', 'tool')"
+                " FROM recordings WHERE run_id=%s AND replayable"
                 " ORDER BY thread_id, path, attempt",
                 (run_id,),
             ).fetchall()
@@ -1182,11 +1181,9 @@ _LATER: tuple[LiteralString, ...] = (
     " user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, kind TEXT NOT NULL,"
     " sealed BYTEA NOT NULL, updated_at DOUBLE PRECISION NOT NULL,"
     " PRIMARY KEY (server, user_id, tenant_id, kind))",
-    # E1 (ADR 0135): extend the existing recordings and run rows.
-    "ALTER TABLE recordings DROP CONSTRAINT IF EXISTS recordings_kind_check",
-    "ALTER TABLE recordings ADD CONSTRAINT recordings_kind_check"
-    " CHECK (kind IN ('model', 'tool', 'human', 'agent'))",
+    # E1 (ADR 0135): add public effect data without rewriting existing rows.
     "ALTER TABLE recordings ADD COLUMN IF NOT EXISTS effect TEXT",
+    "ALTER TABLE recordings ADD COLUMN IF NOT EXISTS replayable BOOLEAN NOT NULL DEFAULT TRUE",
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS trace_id TEXT",
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS finished TEXT",
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS redact BOOLEAN DEFAULT FALSE",
