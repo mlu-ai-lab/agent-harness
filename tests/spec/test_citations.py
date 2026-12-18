@@ -19,7 +19,7 @@ from features.citations import CitationGrader, check_citations
 from kernel.ports import Finished
 from tests.blocks import requests_at
 from tests.m3 import AT, Q_SOURCES, Q_TOTAL, CitedAnswers, effect, run_record
-from tests.support import ScriptedModel, final, response, stub_xfail, text
+from tests.support import ScriptedModel, final, response, text
 
 
 def problems(answer, cited, **options):
