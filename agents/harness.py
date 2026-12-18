@@ -32,6 +32,10 @@ these unless your own extensions for that agent already provide the capability:
   redactor and injection check on every tool result, inside the tool's step.
 - `CompactionExtension` when the agent file says `compaction:` (F4): its trims
   on every model view, through Harness; the brain gets the summary triggers.
+- `MemoryExtension` and its tools `remember` and `recall` when the agent file
+  says `memory:` (F3), over `Harness(memory=...)` or the built-in provider on
+  the Harness's database. A run whose memory scope lacks its ids fails closed
+  before anything runs.
 
 An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
 (`FailClosed`, `DelegationError`) still fires for it. That, or building a host
@@ -40,6 +44,8 @@ from `harness.registry` yourself, is the escape hatch.
 
 import asyncio
 import contextlib
+import hashlib
+import json
 import logging
 import tempfile
 import time
@@ -73,6 +79,7 @@ from contract.timeline import TimelineObserver
 from features.compaction import CompactionExtension
 from features.data import SEARCH_METRICS, SQL, DataExtension, load_metrics
 from features.guardrails import GuardrailsExtension
+from features.memory import MEMORY_TOOLS, MemoryExtension
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
 from features.sandbox import (
     RUN_COMMAND,
@@ -111,6 +118,7 @@ from kernel.effects import (
     ApprovalRequest,
     Choice,
     Decision,
+    EffectResult,
     ToolCall,
     ToolFailure,
     ToolSpec,
@@ -164,6 +172,7 @@ from runtimes.wiring import Backend, Forks, HostBase
 type AgentSource = Path | str | AgentFile | Brain | Agent
 
 WORKSPACE_TOOLS = FILE_TOOLS | {APPLY_CHANGES}  # answered by WorkspaceExtension
+MEMORY_TOOL_NAMES = frozenset(t.name for t in MEMORY_TOOLS)  # by MemoryExtension
 
 _log = logging.getLogger(__name__)
 
@@ -214,8 +223,9 @@ class Harness:
         credentials the build may use to list the servers that need them, for
         explain() and the name checks; it is not kept (ADR 0080). `sandbox` runs
         agents' sandboxes: None is DockerSandbox(), or E2BSandbox() for an agent
-        whose file says `backend: e2b` (F7). `memory` is the memory provider:
-        None is the built-in one on the Harness's database (F3). `spend`: limits
+        whose file says `backend: e2b` (F7). `memory` is the memory provider
+        agent files with `memory:` use: None is the built-in one on the
+        Harness's database (F3). `spend`: limits
         per user and tenant, per UTC day and month, counted on this database's
         spend store and enforced before every model call (F8, #223). `record_sinks`
         get each finished run's record, redacted when an agent has `guardrails:
@@ -223,8 +233,6 @@ class Harness:
         `mcp_redirect_uri`: where an MCP server's authorization server sends a
         user back when they connect a server with OAuth (`mcp.authorize`, S4).
         """
-        if memory is not None:
-            raise NotImplementedError("#164: Harness(memory) (F3)")
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.credentials = runtime, credentials
@@ -249,6 +257,7 @@ class Harness:
         self._spend = SpendLimits(spend, stores.spend) if spend else None
         # One SandboxExtension per agent-file `sandbox:` setting (F7).
         self._sandbox_backend = sandbox
+        self._memory = memory  # None: the built-in provider, opened when used (F3)
         self._sandboxes: dict[str, SandboxExtension] = {}
         ledger, approvals, outbox = stores.ledger, stores.approvals, stores.outbox
         self._pins, self._attempts = stores.pins, stores.attempts
@@ -480,9 +489,12 @@ class Harness:
         never re-supplied on resume; None is RunContext(). Its `budget_usd` is a
         third cap: the tightest of the three applies. `timeout_s` stops the run
         like a cancel, error "timeout"; the agent file's own, if tighter, wins (K10).
+        A memory scope the context lacks the ids for raises FailClosed before
+        anything runs (F3).
         """
         if timeout_s is not None:
             raise NotImplementedError("#177: Harness.run(timeout_s) (K10)")
+        self._check_memory(agent, context or RunContext())
         thread = thread or str(uuid4())
         if self._spend is not None:
             self._spend.validate_context(context or RunContext())
@@ -648,6 +660,67 @@ class Harness:
                     "Run record sink failed for %s (%s)", run_id, type(error).__name__
                 )
 
+    @property
+    def memory(self) -> MemoryProvider:
+        """The memory provider agent files with `memory:` use (F3): the one
+        given, or the built-in one on this Harness's database."""
+        if self._memory is None:
+            from ports.harness import HarnessMemory
+
+            self._memory = HarnessMemory(self.database)
+        return self._memory
+
+    async def forget(
+        self, agent: str, key: str, *, context: RunContext, idempotency_key: str
+    ) -> None:
+        """Delete the memory `key` from the scope `agent` reads under `context`
+        (F3). The model has no forget tool: a host or the run API calls this.
+        It goes through the ledger under `idempotency_key` (invariant 6): the
+        same key again deletes nothing more, and a delete a kill interrupted
+        is sent again, which the provider makes harmless."""
+        block = self._memory_block(agent)
+        scope = block.scope_for(context, agent)
+        ledger = self._stores.ledger
+        claim = hashlib.sha256(
+            json.dumps(["forget", scope, idempotency_key]).encode()
+        ).hexdigest()
+        entry = ledger.get(claim)
+        if entry is not None and entry.status == "done":
+            return
+        if entry is None:
+            with contextlib.suppress(KeyError):  # a racing forget claimed it
+                ledger.start(claim)
+        await block.provider.forget(scope, key, idempotency_key=idempotency_key)
+        ledger.finish(claim, EffectResult(effect_id="forget", value=key))
+
+    def _memory_block(self, agent: str) -> MemoryExtension:
+        found = self.registry.agents.get(agent)
+        blocks = [
+            e
+            for e in (found.extensions if found else ())
+            if isinstance(e, MemoryExtension)
+        ]
+        if not blocks:
+            raise ValueError(f"{agent!r} has no memory block")
+        return blocks[0]
+
+    def _check_memory(self, agent: str, context: RunContext) -> None:
+        """Fail closed before any effect when the run's context lacks the ids
+        a memory scope of the agent, or of an agent it can delegate to, needs
+        (invariant 9, ADR 0077)."""
+        seen: set[str] = set()
+        todo = [agent]
+        while todo:
+            name = todo.pop()
+            found = self.registry.agents.get(name)
+            if found is None or name in seen:
+                continue
+            seen.add(name)
+            for extension in found.extensions:
+                if isinstance(extension, MemoryExtension):
+                    extension.scope_for(context, name)
+            todo.extend(found.brain.delegates.values())
+
     @staticmethod
     def approve(
         request: ApprovalRequest,
@@ -739,6 +812,8 @@ class Harness:
                 approvals=self._approvals.store,
             )
             added += [workspace, workspace.copy_in]
+        if file is not None and file.memory is not None and "memory" not in have:
+            added.append(MemoryExtension(self.memory, scope=file.memory.scope))
         if file is not None and file.guardrails and "guardrails" not in have:
             # Last, so it wraps closer to the tool than `outputs`: an output is
             # redacted before it is cut and saved (ADR 0109).
@@ -1060,6 +1135,8 @@ def _markdown_brain(
         specs.append(run_command_spec(network=file.sandbox.network))
     if file.workspace:  # answered by WorkspaceExtension (F2)
         specs += workspace_specs(file_tool_specs())
+    if file.memory:  # answered by MemoryExtension (F3)
+        specs += MEMORY_TOOLS
     for target in file.delegates:
         if target not in described:
             raise DelegationError(
@@ -1104,6 +1181,11 @@ def _markdown_brain(
             raise ValueError(
                 f"{file.path}: compaction summaries are the brain's own, and"
                 f" {file.brain} was built without these settings"
+            )
+        if file.memory and not all(t in named.tools for t in MEMORY_TOOLS):
+            raise ValueError(
+                f"{file.path}: memory needs the remember and recall tools, which"
+                f" {file.brain} doesn't list (features.memory.MEMORY_TOOLS)"
             )
         brain = named
     else:  # a class or factory taking ToolLoopBrain's keywords
@@ -1152,7 +1234,6 @@ def _compaction(file: AgentFile | None, brain: Any) -> Compaction | None:
 
 # Each building block's agent-file key, and the ticket that builds it (#155).
 _BLOCKS = {
-    "memory": "#164",
     "timeout_s": "#177",
 }
 
@@ -1209,8 +1290,8 @@ def _check_bindings(
     """Every tool the brain lists runs a function whose spec matches its own.
 
     A plain ToolSpec may stand for a FunctionTool of its name when the two differ
-    at most in description; delegate tools, `read_skill`, `read_output` and
-    `run_command` run no function.
+    at most in description; delegate tools, `read_skill`, `read_output`,
+    `run_command`, the workspace's tools, `remember` and `recall` run no function.
     """
     names = [spec.name for spec in brain.tools]
     twice = {n for n in names if names.count(n) > 1} | (
@@ -1228,6 +1309,8 @@ def _check_bindings(
         if spec.name == RUN_COMMAND and "sandbox" in provides:
             continue
         if spec.name in WORKSPACE_TOOLS and "workspace" in provides:
+            continue
+        if spec.name in MEMORY_TOOL_NAMES and "memory" in provides:
             continue
         function = port.tools.get(spec.name)
         if function is None or _binding(function) != _binding(spec):
