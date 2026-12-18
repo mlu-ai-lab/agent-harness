@@ -10,7 +10,7 @@ import pytest
 
 from ports.otel import OpenTelemetryObserver
 from tests.server import LANGGRAPH_TABLES, rows, tables
-from tests.support import ScriptedModel, backends, final, response, stub_xfail
+from tests.support import ScriptedModel, backends, final, response
 
 LEAD = """---
 description: Answers questions
@@ -53,7 +53,6 @@ def run_rows(database):
     }
 
 
-@stub_xfail("#178")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 async def test_U66_feedback_is_stored_per_tenant_and_listed(api_client):
     api = await api_client(FILES, model())
@@ -86,7 +85,6 @@ async def test_U66_feedback_is_stored_per_tenant_and_listed(api_client):
     assert run_rows(api.database) == before, "feedback changes nothing in the run"
 
 
-@stub_xfail("#178")
 async def test_U66_feedback_reaches_langfuse_as_scores_on_the_runs_trace(
     api_client, span_exporter
 ):
@@ -112,7 +110,6 @@ async def test_U66_feedback_reaches_langfuse_as_scores_on_the_runs_trace(
     assert rating["comment"] == "good"
 
 
-@stub_xfail("#178")
 async def test_U66_a_failing_langfuse_never_fails_the_request(
     api_client, span_exporter
 ):
@@ -132,7 +129,6 @@ async def test_U66_a_failing_langfuse_never_fails_the_request(
     assert listed["rating"] == 1
 
 
-@stub_xfail("#178")
 async def test_U66_without_tracing_feedback_is_only_stored(api_client):
     api = await api_client(FILES, model())  # no scores: tracing is off
     client, thread, run = await finished_run(api)

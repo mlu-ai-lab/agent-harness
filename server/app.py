@@ -70,7 +70,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, Header, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, JsonValue, model_validator
@@ -88,6 +88,7 @@ from ports.webhooks import WebhookRejected, verify_webhook
 from runtimes.langgraph import LangGraphStores
 from runtimes.wiring import Backend
 from server.auth import Auth, Caller, Unauthorized
+from server.feedback import GiveFeedback, send_scores, shown
 from server.runs import Conflict, Invalid, NotFound, RunError, Runs
 from server.triggers import Started, idempotent_start, request_hash
 
@@ -109,12 +110,6 @@ class Resume(BaseModel):
 class Input(BaseModel):
     message: JsonValue
     kind: Literal["steer", "follow_up"]
-
-
-class Feedback(BaseModel):
-    rating: float
-    labels: list[str] = []
-    comment: str | None = None
 
 
 class Fork(BaseModel):
@@ -434,18 +429,39 @@ def create_app(
     async def cancel(thread_id: str, run_id: str, who: Who) -> dict[str, JsonValue]:
         raise NotImplementedError("#179: POST .../cancel (K10)")
 
-    @app.post("/threads/{thread_id}/runs/{run_id}/feedback", dependencies=OWNED)
+    @app.post(
+        "/threads/{thread_id}/runs/{run_id}/feedback",
+        dependencies=[*OWNED, Depends(known_run)],
+    )
     async def give_feedback(
-        thread_id: str, run_id: str, body: Feedback, who: Who
+        thread_id: str,
+        run_id: str,
+        body: GiveFeedback,
+        who: Who,
+        background: BackgroundTasks,
     ) -> dict[str, JsonValue]:
-        raise NotImplementedError("#178: POST .../feedback (E4)")
+        """Store one feedback -> it, as listed; with `scores`, send it to the
+        run's trace after the response (server/feedback.py)."""
+        given = body.given(
+            thread_id, run_id, user_id=who.user_id, tenant_id=who.tenant_id
+        )
+        await asyncio.to_thread(stores.feedback.add, given)
+        if scores is not None:
+            background.add_task(send_scores, scores, harness, given)
+        return shown(given)
 
-    @app.get("/threads/{thread_id}/runs/{run_id}/feedback", dependencies=OWNED)
+    @app.get(
+        "/threads/{thread_id}/runs/{run_id}/feedback",
+        dependencies=[*OWNED, Depends(known_run)],
+    )
     async def list_feedback(
         thread_id: str, run_id: str, who: Who
     ) -> list[dict[str, JsonValue]]:
         """The run's feedback, oldest first: each {rating, labels, comment, user_id, at}."""
-        raise NotImplementedError("#178: GET .../feedback (E4)")
+        listed = await asyncio.to_thread(
+            stores.feedback.run, thread_id, run_id, tenant_id=who.tenant_id
+        )
+        return [shown(feedback) for feedback in listed]
 
     @app.get("/threads/{thread_id}/inspect", dependencies=OWNED)
     async def inspect(thread_id: str, who: Who) -> dict[str, JsonValue]:
