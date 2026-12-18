@@ -24,7 +24,7 @@ from ports.secrets import SecretManagerCredentials
 from runtimes.wiring import Backend
 from tests.blocks import SecretSentinels, seen
 from tests.server import leaks, service_harness
-from tests.support import ScriptedModel, final, mcp_tool, response, stub_xfail
+from tests.support import ScriptedModel, final, mcp_tool, response
 
 TEMPLATE = "{kind}-{id}-{name}"
 HANDLE = CredentialsHandle(ref="user:42")
@@ -74,7 +74,6 @@ def fresh():
     USED.clear()
 
 
-@stub_xfail("#103")
 async def test_U64_a_tool_secret_resolves_through_the_template_in_its_step(
     tmp_path, fake_secret_manager, span_exporter
 ):
@@ -126,7 +125,6 @@ async def test_U64_a_tool_secret_resolves_through_the_template_in_its_step(
         assert sentinel not in json.dumps(line.model_dump(mode="json"))
 
 
-@stub_xfail("#103")
 async def test_U64_a_missing_secret_raises_credential_missing(
     tmp_path, fake_secret_manager
 ):
@@ -152,7 +150,6 @@ async def test_U64_a_missing_secret_raises_credential_missing(
     )
 
 
-@stub_xfail("#103")
 @pytest.mark.parametrize("database", ["sqlite", "postgres"])
 async def test_U64_mcp_tokens_are_encrypted_per_user_and_tenant(
     tmp_path, database, request
@@ -199,7 +196,6 @@ async def test_U64_mcp_tokens_are_encrypted_per_user_and_tenant(
     assert (await again.get_tokens()).access_token == access
 
 
-@stub_xfail("#103")
 async def test_U64_expired_mcp_tokens_are_refreshed_through_the_sdk(
     tmp_path, fake_secret_manager, fake_mcp_server
 ):

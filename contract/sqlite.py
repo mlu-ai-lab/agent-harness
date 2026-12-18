@@ -64,6 +64,7 @@ from contract.runs import (
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import SpendEntry, SpendStore, Spent
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
+from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -951,6 +952,40 @@ class SQLiteAPIKeys(_Store, APIKeyRows):
             )
 
 
+class SQLiteMCPTokenRows(_Store, MCPTokenRows):
+    """`mcp_tokens(server, user_id, tenant_id, kind, sealed, updated_at)`: sealed
+    MCP OAuth blobs (S4); the store never sees them in plain text."""
+
+    def get(
+        self, *, server: str, user_id: str, tenant_id: str, kind: TokenKind
+    ) -> bytes | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT sealed FROM mcp_tokens WHERE server = ? AND user_id = ?"
+                " AND tenant_id = ? AND kind = ?",
+                (server, user_id, tenant_id, kind),
+            ).fetchone()
+        return None if row is None else bytes(row[0])
+
+    def put(
+        self,
+        *,
+        server: str,
+        user_id: str,
+        tenant_id: str,
+        kind: TokenKind,
+        sealed: bytes,
+    ) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO mcp_tokens (server, user_id, tenant_id, kind, sealed,"
+                " updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (server, user_id,"
+                " tenant_id, kind) DO UPDATE SET sealed = excluded.sealed,"
+                " updated_at = excluded.updated_at",
+                (server, user_id, tenant_id, kind, sealed, time.time()),
+            )
+
+
 class SQLiteRetentionStore(RetentionStore):
     """The retention job's stubs, one per retained run (S9)."""
 
@@ -1000,6 +1035,11 @@ _LATER = (
     *TENANCY,
     # F9 (#132, ADR 0110): a question's answer, beside the decisions.
     "ALTER TABLE approvals ADD COLUMN choice TEXT",
+    # S4 (#103, ADR 0119): MCP OAuth tokens and client records, sealed per tenant.
+    "CREATE TABLE IF NOT EXISTS mcp_tokens (server TEXT NOT NULL,"
+    " user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, kind TEXT NOT NULL,"
+    " sealed BLOB NOT NULL, updated_at REAL NOT NULL,"
+    " PRIMARY KEY (server, user_id, tenant_id, kind))",
 )
 
 _CHANGES = [
