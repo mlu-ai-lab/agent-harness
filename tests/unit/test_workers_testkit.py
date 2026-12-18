@@ -54,22 +54,55 @@ def test_pool_reads_claims_and_statuses_from_its_log(tmp_path):
         "event": "status",
         "worker": "w1",
         "thread_id": "t",
+        "token": 3,
         "status": {"requests": [{}]},
     }
     done = {
         "event": "status",
         "worker": "w2",
         "thread_id": "t",
+        "token": 4,
         "status": {"run_id": "r", "result": {"status": "done"}},
     }
+    second_claim = claim | {"worker": "w2", "token": 4}
     pool = pool_with(
-        tmp_path, claim, paused, claim | {"worker": "w2", "token": 4}, done
+        tmp_path,
+        claim,
+        claim | {"event": "released"},
+        paused,
+        second_claim,
+        done,
+        second_claim | {"event": "released"},
     )
     assert [c["worker"] for c in pool.claims("t")] == ["w1", "w2"]
     assert pool.claims("other") == []
     assert pool.claim_counts() == {("r", "w1"): 1, ("r", "w2"): 1}
     assert pool.wait_status("t", "paused") == paused["status"]
     assert pool.wait_status("t", "done") == done["status"]
+
+
+def test_pool_waits_for_the_release_of_the_lease_that_produced_the_status(tmp_path):
+    done = {
+        "event": "status",
+        "worker": "w1",
+        "thread_id": "t",
+        "token": 4,
+        "status": {"run_id": "r", "result": {"status": "done"}},
+    }
+    release = {
+        "event": "released",
+        "worker": "w1",
+        "thread_id": "t",
+        "run_id": "r",
+        "token": 4,
+    }
+    pool = pool_with(tmp_path, release | {"token": 3}, done)
+    with pytest.raises(TimeoutError, match="t done"):
+        pool.wait_status("t", "done", timeout=0)
+
+    with (pool.root / "pool.jsonl").open("a") as log:
+        log.write(json.dumps(release) + "\n")
+    assert pool.wait_status("t", "done", timeout=0) == done["status"]
 
 
 def test_pool_raises_a_workers_stub_and_times_out_otherwise(tmp_path):

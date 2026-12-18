@@ -29,6 +29,7 @@ from pathlib import Path
 
 from agents.tools import tool
 from contract.fence import StaleFence
+from contract.leases import held
 from tests.support import ExecutionLog, ScriptedModel, crash_at, final, response
 
 ROOT_ENV = "WORKERS_ROOT"  # the pool's folder, for the versions scenario's tools
@@ -259,10 +260,13 @@ class LoggedHost:
                 message=str(error),
             )
             raise
+        lease = held()
+        assert lease is not None
         self.log.write(
             "status",
             method=method,
             thread_id=thread_id,
+            token=lease.token,
             status=status.model_dump(mode="json"),
         )
         return status
