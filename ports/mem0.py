@@ -1,4 +1,4 @@
-"""mem0 as an external memory provider (F3, ADR 0074, ADR 0141): the one module
+"""mem0 as an external memory provider (F3, ADR 0074, ADR 0142): the one module
 that imports `mem0` (G2), installed with the optional extra `agent-harness[mem0]`.
 
 Its reads can't be pinned, so each `recall` the model makes is a saved step,

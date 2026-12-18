@@ -63,7 +63,7 @@ jobs:
           key: formal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.claude/skills/formal-verify/scripts/formal.py') }}
       - run: uv sync --locked
       - run: just formal
-  # mem0 is the optional extra agent-harness[mem0] (ADR 0141): it forces protobuf 6,
+  # mem0 is the optional extra agent-harness[mem0] (ADR 0142): it forces protobuf 6,
   # so its tests run here, with the extra installed, where they fail rather than skip.
   mem0:
     runs-on: ubuntu-latest

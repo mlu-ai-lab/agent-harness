@@ -803,7 +803,7 @@ _MEMORY_KEY = re.compile(r"[0-9a-f]{32}")
 
 class HarnessMemory(MemoryProvider):
     """The built-in provider on the stores' database: a SQLite path or a
-    postgresql:// URL. Its reads are pinned per run (ADR 0141).
+    postgresql:// URL. Its reads are pinned per run (ADR 0142).
 
     Harness's store keeps files by path, so each scope is one folder, named by
     the scope's hash (a scope's characters aren't all valid in a path), and each

@@ -48,7 +48,7 @@ aws-secrets = ["boto3==1.45.3"]
 braintrust = ["braintrust==0.58.0"]
 # Nightly GA4 download (ADR 0111), imported only by ports/bigquery.py.
 ga4 = ["google-cloud-bigquery==3.47.2"]
-# F3 (#164, ADR 0141): mem0 as an external memory provider, imported only in ports/mem0.py.
+# F3 (#164, ADR 0142): mem0 as an external memory provider, imported only in ports/mem0.py.
 # Optional because it forces protobuf down to 6.x: `uv sync --extra mem0 --no-group protobuf7`.
 mem0 = ["mem0ai==2.2.1"]
 
@@ -75,7 +75,7 @@ dev = [
     "dbt-semantic-interfaces==0.9.0",  # MF1 validates the MetricFlow catalogue.
 ]
 # The core install's protobuf (7.x, for OpenTelemetry's exporter). mem0ai caps protobuf
-# below 7, so this group and the mem0 extra resolve apart (ADR 0141): a default group,
+# below 7, so this group and the mem0 extra resolve apart (ADR 0142): a default group,
 # left out with `--no-group protobuf7` when installing `--extra mem0`.
 protobuf7 = ["protobuf>=7"]
 
@@ -91,7 +91,7 @@ markers = [
     "arch: protected dependency rules",
     "unit: agent-written tests per ticket",
     "live: real provider calls, nightly from M1",
-    "mem0: needs the optional mem0 extra (ADR 0141); `just mem0` runs them",
+    "mem0: needs the optional mem0 extra (ADR 0142); `just mem0` runs them",
 ]
 
 # The layer rule (D1, ADR 0065): a package imports only those below it in this list;
@@ -108,7 +108,7 @@ layers = ["agents", "runtimes", "features | ports", "contract", "kernel"]
 [tool.uv]
 package = false
 default-groups = ["dev", "protobuf7"]
-# mem0ai needs protobuf<7; the core keeps 7.x. One lock, two resolutions (ADR 0141).
+# mem0ai needs protobuf<7; the core keeps 7.x. One lock, two resolutions (ADR 0142).
 conflicts = [[{ extra = "mem0" }, { group = "protobuf7" }]]
 
 [tool.uv.sources]
@@ -136,7 +136,7 @@ allowed-confusables = ["–"]
 exclude = ["reference"]
 
 [tool.ty.analysis]
-# mem0 is the optional extra (ADR 0141): `just check` runs without it installed.
+# mem0 is the optional extra (ADR 0142): `just check` runs without it installed.
 allowed-unresolved-imports = ["mem0", "mem0.**"]
 
 # Test doubles implement Protocols partially and patch attributes, T0 stubs are still

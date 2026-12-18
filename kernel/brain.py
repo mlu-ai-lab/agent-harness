@@ -15,7 +15,7 @@ class SkillPin(BaseModel):
 
 
 class MemoryPin(BaseModel):
-    """An agent's memory at run start (F3, ADR 0141): the scope its run reads and
+    """An agent's memory at run start (F3, ADR 0142): the scope its run reads and
     writes, and for a built-in provider what that scope held, key -> text. None
     for an external provider, whose reads are saved steps instead (invariant 10)."""
 

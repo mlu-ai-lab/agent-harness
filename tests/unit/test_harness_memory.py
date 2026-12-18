@@ -1,5 +1,5 @@
 """F3 (#164): the built-in provider, Harness's memory stores on the stores'
-database (ADR 0141). M1 covers the port's promises; these cover what is ours."""
+database (ADR 0142). M1 covers the port's promises; these cover what is ours."""
 
 import sqlite3
 
@@ -111,7 +111,7 @@ async def test_text_with_placeholders_and_percent_signs_round_trips(memory):
 @BOTH
 async def test_a_memory_and_its_receipt_carry_the_scopes_tenant(memory, tmp_stores):
     """U63: every row a run writes carries its tenant. The library writes the
-    rows; the provider tags them with the tenant its scope names (ADR 0141)."""
+    rows; the provider tags them with the tenant its scope names (ADR 0142)."""
     from tests.server import rows, tables
 
     await memory.remember(ALICE, "Alice likes tea", idempotency_key="k1")

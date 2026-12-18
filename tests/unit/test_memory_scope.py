@@ -1,4 +1,4 @@
-"""F3 (#164): the memory port's pure parts, `scope_key` and `ranked` (ADR 0141)."""
+"""F3 (#164): the memory port's pure parts, `scope_key` and `ranked` (ADR 0142)."""
 
 import pytest
 
@@ -70,7 +70,7 @@ def test_ranked_keeps_the_limit():
 
 
 def test_an_empty_query_lists_every_memory_in_key_order():
-    """The pin step's snapshot: recall with an empty query lists (ADR 0141)."""
+    """The pin step's snapshot: recall with an empty query lists (ADR 0142)."""
     assert [h.key for h in ranked(MEMORIES, "  ", limit=5)] == ["k1", "k2", "k3"]
     assert [h.key for h in ranked(MEMORIES, "", limit=2)] == ["k1", "k2"]
     assert all(h.score is None for h in ranked(MEMORIES, "", limit=5))

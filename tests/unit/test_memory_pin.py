@@ -1,4 +1,4 @@
-"""F3 (#164): the pin step snapshots an agent's memory (C3, invariant 10, ADR 0141).
+"""F3 (#164): the pin step snapshots an agent's memory (C3, invariant 10, ADR 0142).
 
 `Pins.memory` holds the scope the run reads and writes and, for a built-in
 provider, what that scope held at run start. The host attaches its pin store to

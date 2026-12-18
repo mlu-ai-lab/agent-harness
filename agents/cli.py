@@ -185,7 +185,7 @@ def print_result(status: RunStatus, thread: str, *, as_json: bool) -> int:
 
 def shell_context() -> RunContext:
     """Who a run from the shell acts for: the OS user, in the tenant `local`
-    (ADR 0141). Memory scopes (F3) and spend limits (F8) need these ids."""
+    (ADR 0142). Memory scopes (F3) and spend limits (F8) need these ids."""
     try:
         user = getpass.getuser()
     except OSError:  # no login name in this environment

@@ -1,4 +1,4 @@
-"""The memory port (F3, ADR 0074, ADR 0141).
+"""The memory port (F3, ADR 0074, ADR 0142).
 
 A built-in provider (`pinned`) has its reads pinned per run (invariant 10): the
 agent's pin step snapshots its scope's memories, and the run's recalls rank
@@ -19,7 +19,7 @@ from kernel.agent import FailClosed
 from kernel.context import RunContext
 
 # The most memories one pin holds of a scope, and the longest text one memory
-# keeps (ADR 0141): a pin is saved with the run, so both are bounded.
+# keeps (ADR 0142): a pin is saved with the run, so both are bounded.
 PIN_LIMIT = 1000
 MAX_TEXT = 4000
 
@@ -88,7 +88,7 @@ def ranked(memories: Mapping[str, str], query: str, *, limit: int) -> list[Memor
     finds nothing.
 
     Pure, so a pinned recall answers from the pin exactly as the built-in
-    provider answers from its store (ADR 0141).
+    provider answers from its store (ADR 0142).
     """
     if not query.strip():
         return [MemoryHit(key=k, text=memories[k]) for k in sorted(memories)][:limit]
