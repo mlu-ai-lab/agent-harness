@@ -84,3 +84,12 @@ async def test_large_sql_results_go_through_outputs_and_replay_without_files(tmp
     folder.rmdir()
     report = await harness.replay(done.run_id)
     assert report.first_divergence is None and report.live_calls == 0
+
+
+def test_duckdb_read_only_transaction_protects_the_in_memory_catalog(tmp_path):
+    engine = DuckDBEngine(tmp_path)
+    connection = engine.connection
+    with pytest.raises(Exception, match="read-only mode"):
+        connection.execute("CREATE TABLE unexpected (id INTEGER)")
+    result = engine.query("SELECT 1", max_rows=1, timeout_s=5)
+    assert result.rows == [[1]]

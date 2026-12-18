@@ -4,7 +4,7 @@ import json
 import math
 import re
 from base64 import b64encode
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from hashlib import file_digest, sha256
 from pathlib import Path
@@ -14,7 +14,6 @@ from typing import Any
 
 import duckdb
 from pydantic import JsonValue
-from pydantic_core import to_jsonable_python
 
 from contract.data import QueryEngine, QueryResult
 
@@ -42,7 +41,11 @@ def _json_cell(value: Any) -> JsonValue:
         return [_json_cell(item) for item in value]
     if isinstance(value, dict):
         return {str(key): _json_cell(item) for key, item in value.items()}
-    return to_jsonable_python(value)
+    if isinstance(value, (date, time)):
+        return value.isoformat()
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    return str(value)
 
 
 class DuckDBEngine(QueryEngine):
@@ -60,6 +63,10 @@ class DuckDBEngine(QueryEngine):
         with self._lock:
             if self._connection is None:
                 self._connection = self._open()
+            else:
+                # A failed or interrupted statement can abort the transaction.
+                self._connection.rollback()
+            self._connection.execute("BEGIN TRANSACTION READ ONLY")
             return self._connection
 
     def _open(self) -> duckdb.DuckDBPyConnection:
@@ -113,7 +120,8 @@ class DuckDBEngine(QueryEngine):
 
     def tables(self) -> list[str]:
         with self._lock:
-            _ = self.connection
+            if self._connection is None:
+                _ = self.connection
             return list(self._views_by_table.values())
 
     def query(self, sql: str, *, max_rows: int, timeout_s: float) -> QueryResult:
