@@ -17,6 +17,7 @@ import pytest
 
 from agents.harness import Harness
 from kernel.context import RunContext
+from kernel.effects import Choice, Decision, Question
 from kernel.ports import Finished, Paused
 from ports.model import PydanticAIModel
 from tests.blocks import docker_missing, reference_agent, reference_tools
@@ -45,15 +46,22 @@ def copy_of(name, tmp_path):
     return target
 
 
-async def finished(harness, status, *, approvals=5):
-    """Approve what the run asks, up to `approvals` pauses, until it finishes."""
-    for _ in range(approvals):
+async def finished(harness, status, *, pauses=5):
+    """Answer the run's approvals and questions for up to `pauses` pauses."""
+    for _ in range(pauses):
         if not isinstance(status, Paused):
             break
-        status = await harness.resume(
-            status,
-            {r.approval_id: Harness.approve(r, "live") for r in status.requests},
-        )
+        answers: dict[str, Decision | Choice] = {}
+        for request in status.requests:
+            if isinstance(request, Question):
+                answers[request.question_id] = (
+                    Choice(option_id=request.recommended, answerer="live")
+                    if request.recommended is not None
+                    else Choice(text="Please use your best judgment.", answerer="live")
+                )
+            else:
+                answers[request.approval_id] = Harness.approve(request, "live")
+        status = await harness.resume(status, answers)
     assert isinstance(status, Finished), status
     assert status.result.status == "done", status.result
     return status.result
