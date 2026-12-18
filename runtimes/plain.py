@@ -334,7 +334,8 @@ class PlainHost(HostBase, Host):
 
         Raises ValueError, before anything is written, for a thread with no
         recorded run, a step it never reached, or a thread that already has
-        runs; KeyError for an agent the current code doesn't have.
+        runs; ThreadBusy for an active target; KeyError for an agent the
+        current code doesn't have.
         """
         k = check_step(from_step)
         if self.backend is None:
@@ -362,6 +363,8 @@ class PlainHost(HostBase, Host):
         self._validate_spend(started.context)
         run_cap(started.max_cost_usd, started.context)
         target = into or str(uuid4())
+        if target in self.running:
+            raise ThreadBusy(f"Thread {target!r} is already running")
         if backend.outbox.thread(target):
             raise ValueError(f"Thread {target!r} already has runs: fork into a new one")
         decided = (
