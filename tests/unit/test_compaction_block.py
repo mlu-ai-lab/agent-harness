@@ -414,3 +414,25 @@ async def test_a_resume_after_the_summary_reuses_it(tmp_path, long_runs):
     assert not {tuple(r.path) for r in second.requests} & summarised
     last = seen(requests_at(second, ("llm:7",))[0])
     assert any(summary in last for summary in summaries.values())
+
+
+def test_a_clamped_reply_loses_its_provider_item_id():
+    """A provider that resolves an item id to its stored copy would ignore the
+    clamped text (OpenAI Responses), so the clamp drops the id, and the view
+    keeps it so; an untouched reply keeps its id."""
+    from ports.harness import harness_trims
+
+    def reply(text, item):
+        raw = {"parts": [{"kind": "text", "id": item}]}
+        return Msg(role="assistant", parts=[TextPart(text=text)], provider_raw=raw)
+
+    messages = [
+        Msg(role="user", parts=[TextPart(text="Go.")]),
+        reply("x" * 50_000, "msg_big"),
+        Msg(role="user", parts=[TextPart(text="Again.")]),
+        reply("short", "msg_small"),
+    ]
+    big, small = harness_trims(["clamp_oversized_messages"])(messages)[1::2]
+    assert len(text(big)) < 50_000
+    assert big.provider_raw["parts"] == [{"kind": "text"}]
+    assert small == messages[3]

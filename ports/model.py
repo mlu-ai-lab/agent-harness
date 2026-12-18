@@ -572,7 +572,9 @@ def from_pydantic_ai(messages: Sequence[ModelMessage]) -> list[Msg]:
     for message in messages:
         metadata = message.metadata or {}
         if isinstance(message, pai.ModelResponse):
-            raw = metadata[RAW] if RAW in metadata else _raw(message)
+            raw = (
+                _kept_ids(metadata[RAW], message) if RAW in metadata else _raw(message)
+            )
             parts = [_response_part_back(p) for p in message.parts]
             transcript.append(Msg(role="assistant", parts=parts, provider_raw=raw))
             continue
@@ -583,6 +585,25 @@ def from_pydantic_ai(messages: Sequence[ModelMessage]) -> list[Msg]:
             transcript.append(Msg(role=role, parts=parts, provider_raw=raw))
             raw = None
     return transcript
+
+
+def _kept_ids(raw: JsonValue, message: pai.ModelResponse) -> JsonValue:
+    """`raw` without the item id of a part that lost its id after `to_pydantic_ai`:
+    a trim that edits a part drops its id (Harness ClampOversizedMessages), since
+    a provider that resolves an id to its stored copy ignores the edited text."""
+    extras = raw.get("parts") if isinstance(raw, dict) else None
+    if not isinstance(extras, list) or len(extras) != len(message.parts):
+        return raw
+    kept = [
+        {k: v for k, v in extra.items() if k != "id"}
+        if isinstance(extra, dict)
+        and extra.get("kind") == part.part_kind
+        and isinstance(extra.get("id"), str)  # one `_response` set on the part
+        and getattr(part, "id", "") is None
+        else extra
+        for extra, part in zip(extras, message.parts, strict=True)
+    ]
+    return raw if kept == extras else {**raw, "parts": kept}
 
 
 def _response(message: Msg, metadata: dict[str, Any]) -> pai.ModelResponse:
