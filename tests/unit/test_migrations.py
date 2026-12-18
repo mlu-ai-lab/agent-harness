@@ -78,7 +78,8 @@ def test_a_database_from_before_adr_0080_gains_its_columns(tmp_path):
     db = connect(path)
     try:
         for change in sqlite_stores.migrations():
-            if "ADD COLUMN" not in change.sql:
+            # Every table without its later columns, nor the backfills that fill them.
+            if "ADD COLUMN" not in change.sql and not change.sql.startswith("UPDATE"):
                 db.execute(change.sql)
     finally:
         db.close()

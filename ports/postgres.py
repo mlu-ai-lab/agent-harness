@@ -19,6 +19,7 @@ from contextlib import AbstractContextManager, asynccontextmanager, contextmanag
 from typing import LiteralString
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import tuple_row
 from psycopg_pool import ConnectionPool
 from pydantic import JsonValue
@@ -50,7 +51,18 @@ from contract.recording import (
     RunRecords,
 )
 from contract.records import EffectRecord
-from contract.retention import RetentionStore, RetentionStub
+from contract.retention import (
+    RUN_TABLES,
+    THREAD_TABLES,
+    EndedRun,
+    RetentionStore,
+    RetentionStub,
+    RunContents,
+    ended_run,
+    latest_runs,
+    run_prefix,
+    spent,
+)
 from contract.rows import (
     START_KEY_COLUMNS,
     answer_rows,
@@ -486,6 +498,9 @@ class PostgresOutboxStore(_Store, OutboxStore, ThreadEvents):
     looks the key up, numbers a new row MAX(seq) + 1 and commits, all in one
     transaction: the write lock SQLite's BEGIN IMMEDIATE gives. One writer at a
     time, so n + 1 never commits before n, and a duplicate takes no number.
+    The retention job raises `outbox_floor` to the highest number before it
+    deletes events (S9), and new numbers start above it, so a deleted number is
+    never handed out again, as SQLite's AUTOINCREMENT never does.
     """
 
     SCHEMA = (
@@ -499,11 +514,11 @@ class PostgresOutboxStore(_Store, OutboxStore, ThreadEvents):
             row = db.execute("SELECT seq FROM outbox WHERE key=%s", (key,)).fetchone()
             if row is None:
                 row = db.execute(
-                    "INSERT INTO outbox (seq, key, event, tenant_id)"
-                    " SELECT COALESCE(MAX(seq), 0) + 1, %s, %s, "
-                    + _TENANT
-                    + " FROM outbox RETURNING seq",
-                    (key, json_text(event), key_thread(key)),
+                    "INSERT INTO outbox (seq, key, event, at, tenant_id)"
+                    " SELECT GREATEST(COALESCE(MAX(seq), 0),"
+                    " (SELECT COALESCE(MAX(seq), 0) FROM outbox_floor)) + 1,"
+                    " %s, %s, %s, " + _TENANT + " FROM outbox RETURNING seq",
+                    (key, json_text(event), time.time(), key_thread(key)),
                 ).fetchone()
         assert row is not None  # found, or inserted and returned
         return row[0]
@@ -1401,6 +1416,17 @@ _LATER: tuple[LiteralString, ...] = (
     " key TEXT NOT NULL, request TEXT NOT NULL, thread_id TEXT NOT NULL,"
     " after_seq BIGINT NOT NULL, run_id TEXT, claimed_at DOUBLE PRECISION NOT NULL,"
     " PRIMARY KEY (tenant_id, key))",
+    # S9 (#128, ADR 0121): when each event was stored, so a run's end has a time;
+    # events stored before count as stored when this change ran. Then the stubs,
+    # and the floor new outbox numbers start above once events are deleted.
+    "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS at DOUBLE PRECISION",
+    "UPDATE outbox SET at = extract(epoch FROM now()) WHERE at IS NULL",
+    "CREATE TABLE IF NOT EXISTS retention_stubs (thread_id TEXT NOT NULL,"
+    " run_id TEXT NOT NULL, tenant_id TEXT, ledger_keys TEXT NOT NULL,"
+    " cost_usd DOUBLE PRECISION, ended_at DOUBLE PRECISION NOT NULL,"
+    " PRIMARY KEY (thread_id, run_id))",
+    "CREATE TABLE IF NOT EXISTS outbox_floor (one BOOLEAN PRIMARY KEY"
+    " DEFAULT TRUE CHECK (one), seq BIGINT NOT NULL)",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1497,17 +1523,116 @@ class PostgresForkLog(_Store, ForkLog):
         return None if row is None else fork_source(row)
 
 
-class PostgresRetentionStore(RetentionStore):
-    """The retention job's stubs, one per retained run (S9)."""
-
-    def __init__(self, url: str, *, pool: ConnectionPool | None = None):
-        self.url, self.pool = url, pool
+class PostgresRetentionStore(_Store, RetentionStore, RunContents):
+    """The retention job's stubs and deletes, as SQLiteRetentionStore makes them
+    (S9, ADR 0121). `forget` locks the outbox as `append` does and raises
+    `outbox_floor` before deleting events, so no number is handed out twice."""
 
     def put(self, stub: RetentionStub) -> None:
-        raise NotImplementedError("#128: PostgresRetentionStore.put (S9)")
+        with self._fenced() as db:
+            _put_stub(db, stub)
 
     def get(self, thread_id: str, run_id: str) -> RetentionStub | None:
-        raise NotImplementedError("#128: PostgresRetentionStore.get (S9)")
+        with self._db() as db:
+            row = db.execute(
+                "SELECT tenant_id, ledger_keys, cost_usd, ended_at FROM"
+                " retention_stubs WHERE thread_id = %s AND run_id = %s",
+                (thread_id, run_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return RetentionStub(
+            thread_id=thread_id,
+            run_id=run_id,
+            tenant_id=row[0],
+            ledger_keys=json.loads(row[1]),
+            cost_usd=row[2],
+            ended_at=row[3],
+        )
+
+    def ended(self, thread_id: str | None = None) -> list[EndedRun]:
+        """Each run's last outbox row, grouped by the key's thread and run."""
+        prefix = '["' if thread_id is None else thread_prefix(thread_id)
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT o.key, o.event, o.at, o.tenant_id FROM outbox o JOIN"
+                " (SELECT max(seq) AS seq FROM outbox WHERE starts_with(key, %s)"
+                " GROUP BY (key::jsonb)->>0, (key::jsonb)->>1)"
+                " last ON last.seq = o.seq ORDER BY o.seq",
+                (prefix,),
+            ).fetchall()
+        return latest_runs([ended_run(*row) for row in rows])
+
+    def forget(self, run: EndedRun) -> bool:
+        ids = (run.thread_id, run.run_id)
+        prefix = run_prefix(*ids)
+        with self._fenced() as db:
+            db.execute("LOCK TABLE outbox IN EXCLUSIVE MODE")
+            found = db.execute(
+                "SELECT 1 FROM outbox WHERE starts_with(key, %s) LIMIT 1", (prefix,)
+            )
+            if found.fetchone() is None:
+                return False  # another job forgot it first
+            keys = db.execute(
+                "SELECT s.key, s.path FROM ledger_scopes s JOIN ledger l"
+                " ON l.key = s.key WHERE s.thread_id = %s AND s.run_id = %s"
+                ' ORDER BY s.path COLLATE "C", s.key COLLATE "C"',
+                ids,
+            ).fetchall()
+            with db.cursor() as cursor:
+                cursor.executemany(
+                    "UPDATE ledger SET result = %s WHERE key = %s AND status = 'done'",
+                    [(spent(path), key) for key, path in keys],
+                )
+            for table in (*RUN_TABLES, "ledger_scopes"):
+                db.execute(
+                    sql.SQL(
+                        "DELETE FROM {} WHERE thread_id = %s AND run_id = %s"
+                    ).format(sql.Identifier(table)),
+                    ids,
+                )
+            db.execute(
+                "INSERT INTO outbox_floor (one, seq) SELECT TRUE, MAX(seq) FROM outbox"
+                " ON CONFLICT (one) DO UPDATE SET"
+                " seq = GREATEST(outbox_floor.seq, excluded.seq)"
+            )
+            db.execute("DELETE FROM outbox WHERE starts_with(key, %s)", (prefix,))
+            if run.latest:
+                for table in THREAD_TABLES:
+                    db.execute(
+                        sql.SQL("DELETE FROM {} WHERE thread_id = %s").format(
+                            sql.Identifier(table)
+                        ),
+                        ids[:1],
+                    )
+            _put_stub(db, _stub(run, [key for key, _ in keys]))
+        return True
+
+
+def _stub(run: EndedRun, keys: list[str]) -> RetentionStub:
+    return RetentionStub(
+        thread_id=run.thread_id,
+        run_id=run.run_id,
+        tenant_id=run.tenant_id,
+        ledger_keys=keys,
+        cost_usd=run.cost_usd,
+        ended_at=run.ended_at,
+    )
+
+
+def _put_stub(db: psycopg.Connection, stub: RetentionStub) -> None:
+    db.execute(
+        "INSERT INTO retention_stubs (thread_id, run_id, tenant_id, ledger_keys,"
+        " cost_usd, ended_at) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+        (
+            stub.thread_id,
+            stub.run_id,
+            stub.tenant_id,
+            json.dumps(stub.ledger_keys),
+            stub.cost_usd,
+            stub.ended_at,
+        ),
+    )
 
 
 class PostgresRunRequests(_Store, RunRequests):
