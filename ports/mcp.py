@@ -374,6 +374,15 @@ class MCPTools(ToolPort):
             task.cancel()
             raise AuthorizationFailed(f"{name!r}'s authorization URL has no state")
         assert context.user_id is not None and context.tenant_id is not None
+        # One flow per server, user and tenant: a new start replaces the old one.
+        for old, pending in list(self._pending.items()):
+            if (pending.server, pending.user_id, pending.tenant_id) == (
+                name,
+                context.user_id,
+                context.tenant_id,
+            ):
+                pending.task.cancel()
+                del self._pending[old]
         self._pending[state] = _Pending(
             server=name,
             user_id=context.user_id,
@@ -418,6 +427,8 @@ class MCPTools(ToolPort):
         for state, pending in list(self._pending.items()):
             if pending.expires < now or pending.task.done():
                 pending.task.cancel()
+                if pending.task.done() and not pending.task.cancelled():
+                    pending.task.exception()  # retrieved: it failed unasked
                 del self._pending[state]
 
     async def _connect(

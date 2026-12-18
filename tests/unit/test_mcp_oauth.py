@@ -268,3 +268,14 @@ async def test_only_oauth_servers_with_a_redirect_can_be_connected(
     tools = MCPTools([oauth], credentials, tokens=tmp_path / "t.sqlite")
     with pytest.raises(UnknownAuthorization, match="redirect"):
         await tools.authorize("docs", CONTEXT)
+
+
+async def test_a_new_start_replaces_the_users_open_flow(connectable):
+    tools, _, _ = connectable
+    first = await tools.authorize("docs", CONTEXT)
+    second = await tools.authorize("docs", CONTEXT)
+    old, new = (parse_qs(urlparse(u).query)["state"][0] for u in (first, second))
+    assert old != new and list(tools._pending) == [new]
+    with pytest.raises(UnknownAuthorization):
+        await tools.complete(old, "CODE-1", CONTEXT)
+    assert await tools.complete(new, "CODE-1", CONTEXT) == "docs"
