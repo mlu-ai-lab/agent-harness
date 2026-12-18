@@ -93,7 +93,7 @@ Terminal: `scripts/prompt.sh milestone-start 1 M=M0 | pbcopy` → paste into Cla
 Answer its questions one at a time (each comes with a suggested answer). It ends with the public interfaces fixed.
 
 **B4. Review and merge the spec PR**
-The grilling ends with one spec PR (ADR 0028): `prd.md`, `docs/test-plan.md`, ADRs and `GLOSSARY.md`, with a plain-English line per decision on top. Read it, add notes in Orca's diff view if needed, then Terminal: `gh pr merge <pr-number> --squash --delete-branch`. Spec PRs are never auto-merged.
+The grilling ends with one spec PR (ADR 0028): `prd.md`, `docs/test-plan.md`, ADRs and glossary terms (`docs/glossary/`), with a plain-English line per decision on top. Read it, add notes in Orca's diff view if needed, then Terminal: `gh pr merge <pr-number> --squash --delete-branch`. Spec PRs are never auto-merged.
 
 **B5. Create the tickets**
 Terminal: `scripts/prompt.sh milestone-start 2 M=M0 | pbcopy` → paste into Claude Code.

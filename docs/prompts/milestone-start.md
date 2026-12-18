@@ -4,7 +4,7 @@
 ```
 /grill-with-docs  Scope: milestone <M> in prd.md (section 9). The spec is prd.md; reference/prototype/step8 shows how the prototype solved it. Challenge gaps and edge cases in the <M> components and their tests in docs/test-plan.md. End with the public interfaces fixed and a numbered list of decisions.
 ```
-2. Write the spec PR from the grilling (ADR 0028): one PR that changes `prd.md`, `docs/test-plan.md`, `GLOSSARY.md` and `docs/adr/` (one ADR per decision, one line of reason each), with a plain-English line per decision on top and the file-by-file detail below. Mi reviews and merges it; it is never auto-merged.
+2. Write the spec PR from the grilling (ADR 0028): one PR that changes `prd.md`, `docs/test-plan.md`, the glossary (`docs/glossary/`, ADR 0123) and `docs/adr/` (one ADR per decision, one line of reason each), with a plain-English line per decision on top and the file-by-file detail below. Mi reviews and merges it; it is never auto-merged.
 3. Break it into tickets:
 ```
 /to-tickets  From prd.md, milestone <M> only. First ticket: T0 · acceptance tests for <M> (docs/test-plan.md), which blocks every other <M> ticket. Then one ticket per independently testable slice. Each ticket lists the spec IDs it implements, the test IDs it must turn green, and which tickets block it. Label them <M>.
