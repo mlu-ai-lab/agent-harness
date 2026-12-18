@@ -1278,13 +1278,16 @@ def server_journey(run_id, variant, opts):
         )
         deadline = time.time() + 60
         while time.time() < deadline:
+            if server["proc"].poll() is not None:
+                break
             try:
-                socket.create_connection(("127.0.0.1", port), 0.1).close()
-                return True
-            except OSError:
-                if server["proc"].poll() is not None:
-                    break
-                time.sleep(0.05)
+                # After SIGKILL, the old socket can briefly accept a TCP
+                # connection. Wait for an HTTP response from the new server.
+                if httpx.get(f"{url}/openapi.json", timeout=1).is_success:
+                    return True
+            except httpx.TransportError:
+                pass
+            time.sleep(0.1)
         return r.check(
             "the server starts", False, (folder / "server.log").read_text()[-2000:]
         )
@@ -1298,7 +1301,7 @@ def server_journey(run_id, variant, opts):
 
     def restart(label):
         down()
-        r.check(f"{label}: the server restarts", up())
+        return r.check(f"{label}: the server restarts", up())
 
     def step(label, op, *args):
         _, res = r.step(
@@ -1345,16 +1348,25 @@ def server_journey(run_id, variant, opts):
         if not r.check("a run starts", started.get("code") == 200 and run, started):
             return r.finish()
         until("the run reaches its tool", lambda: log_count("tool hold:draft") == 1)
+        dropped = step("stream-drop", "drop", thread, run)
+        if not r.check(
+            "the live stream opens with RUN_STARTED",
+            dropped.get("event") == "RUN_STARTED" and "id" in dropped,
+            dropped,
+        ):
+            return r.finish()
         steered = step("steer", "steer", thread, run)
         r.check("the steer is accepted", steered.get("code") == 200, steered)
         if r.stub:
             return r.finish()
+        message = steered.get("message")
         (folder / "open").touch()
         until("the run goes on", lambda: log_count("llm /llm:2") == 1)
         (folder / "open").unlink()
         until("the run pauses", lambda: status_of(thread, run) == "paused")
 
-        restart("paused")
+        if not restart("paused"):
+            return r.finish()
         first = step("stream-paused", "stream", thread, run).get("events", [])
         ids = [e["id"] for e in first]
         r.check(
@@ -1366,22 +1378,15 @@ def server_journey(run_id, variant, opts):
             last.get("outcome", {}).get("type") == "interrupt",
             last,
         )
-        kept = first[: len(first) // 2]
-        rest = step(
-            "stream-reconnect",
-            "stream",
-            thread,
-            run,
-            str(kept[-1]["id"]) if kept else "0",
-        )
-        r.check(
-            "a reconnect gets the rest once", kept + rest.get("events", []) == first
-        )
         approved = step("approve", "approve", thread, run)
         r.check("the approval is accepted", approved.get("code") == 200, approved)
         until("the run finishes", lambda: status_of(thread, run) == "done")
+        r.check(
+            "the approved write ran once", log_count("tool publish:signups +4%") == 1
+        )
 
-        restart("done")
+        if not restart("done"):
+            return r.finish()
         whole = step("stream-done", "stream", thread, run).get("events", [])
         r.check(
             "the whole stream starts with the first segment",
@@ -1390,13 +1395,18 @@ def server_journey(run_id, variant, opts):
         r.check(
             "every event once", len({e["id"] for e in whole}) == len(whole), len(whole)
         )
+        rest = step("stream-reconnect", "stream", thread, run, str(dropped["id"]))
+        r.check(
+            "a reconnect gets all remaining events across both segments",
+            rest.get("code") == 200 and [dropped, *rest.get("events", [])] == whole,
+        )
         views = {tuple(x["path"]): x["text"] for x in seen()}
-        from tests.server_app import STEER
-
         r.check(
             "the steer reached the next model call, once",
-            STEER not in views.get(("llm:1",), "")
-            and views.get(("llm:2",), "").count(STEER) == 1,
+            bool(message)
+            and message not in views.get(("llm:0",), "")
+            and message not in views.get(("llm:1",), "")
+            and views.get(("llm:2",), "").count(message) == 1,
         )
 
         other = step("start-second", "start", "Publish again")
@@ -1412,7 +1422,8 @@ def server_journey(run_id, variant, opts):
             lambda: status_of(second_thread, second) == "stopped",
         )
 
-        restart("stopped")
+        if not restart("stopped"):
+            return r.finish()
         listed = step("runs-second", "runs", second_thread, second).get("runs", [])
         r.check(
             "the second run is listed stopped",
@@ -1429,6 +1440,10 @@ def server_journey(run_id, variant, opts):
             e["data"]["toolCallId"] for e in events if e["event"] == "TOOL_CALL_RESULT"
         }
         r.check("the held tool finished", starts == results and bool(starts))
+        result = events[-1]["data"].get("result", {}) if events else {}
+        r.check(
+            "the run ended as cancelled", result.get("error") == "cancelled", result
+        )
         counts = {
             p: log_count(f"llm /{p}") for p in ("llm:0", "llm:1", "llm:2", "llm:3")
         }
@@ -1439,6 +1454,7 @@ def server_journey(run_id, variant, opts):
         )
     finally:
         down()
+    return r.finish()
 
 
 # ---- J5: workers (M2b, #53) ---------------------------------------------------

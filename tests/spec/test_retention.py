@@ -23,12 +23,9 @@ from kernel.ids import RunScope, idempotency_key
 from kernel.ports import ToolContext
 from runtimes.wiring import Backend
 from tests.server import database_text
-from tests.support import PRICE, backends, final, response, stub_xfail
+from tests.support import PRICE, backends, final, response
 
-pytestmark = [
-    pytest.mark.parametrize("tmp_stores", backends(None), indirect=True),
-    stub_xfail("#128"),
-]
+pytestmark = pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 
 FILES = {"lead": "---\ndescription: Notes\ntools: [note]\n---\nNote the task.\n"}
 SENTINEL = re.compile(r"SENT-[a-z]+")
