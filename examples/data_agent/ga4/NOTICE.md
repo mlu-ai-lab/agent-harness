@@ -12,6 +12,6 @@ requires sign-in. We could not verify a redistribution grant for the event
 rows, so ADR 0111 uses a nightly download and Git tracks only the manifest.
 
 The date range is inclusive. The manifest's row count is the required sample
-size. A null checksum means the first credentialed fetch is pending. That run
+size. A null checksum means the first credentialed fetch is pending. The GA4 nightly workflow
 reports the observed row count and checksum in the job summary for review.
 Verified downloads remain on the runner for the duration of the job.

@@ -1,0 +1,40 @@
+name: GA4 nightly
+on:
+  schedule:
+    - cron: "47 18 * * *"
+  workflow_dispatch:
+
+jobs:
+  ga4:
+    # ADR 0111 (#218). Use only the personal project in the GA4 repository secret.
+    name: GA4 public sample
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - id: config
+        env:
+          CONFIGURED: ${{ secrets.GA4_BIGQUERY_CREDENTIALS != '' }}
+        run: |
+          echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "GA4 fetch skipped. Configure the GA4_BIGQUERY_CREDENTIALS repository secret from a personal BigQuery project." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.config.outputs.configured == 'true'
+        uses: actions/checkout@v4
+      - if: steps.config.outputs.configured == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - if: steps.config.outputs.configured == 'true'
+        uses: extractions/setup-just@v3
+      - if: steps.config.outputs.configured == 'true'
+        name: Fetch and verify the public slice
+        shell: bash
+        env:
+          GA4_BIGQUERY_CREDENTIALS: ${{ secrets.GA4_BIGQUERY_CREDENTIALS }}
+        run: just ga4-slice | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.config.outputs.configured == 'true' && hashFiles('examples/data_agent/ga4/events.csv') != ''
+        name: Verify the slice through the data tool
+        run: just test tests/spec/test_ga4_slice.py
