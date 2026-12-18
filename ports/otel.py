@@ -36,11 +36,12 @@ as generations.
 
 import json
 import logging
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import copy
 from dataclasses import dataclass
+from typing import Any
 
 from opentelemetry import context as otel_context
 from opentelemetry import trace
@@ -134,10 +135,16 @@ class OpenTelemetryObserver(
         content: bool = False,
         redactor: Redactor | None = None,  # runs over content before export (F6)
     ):
-        if redactor is not None:
-            raise NotImplementedError("#165: OpenTelemetryObserver(redactor) (F6)")
         self.provider = tracer_provider
         self.content = content
+        self.redactor = redactor
+        # What model spans go through while content is on: the provider, or a
+        # stand-in that redacts their content first (`TRACE_CONTENT`).
+        self._content_provider: object = (
+            tracer_provider
+            if redactor is None
+            else _RedactedContent(tracer_provider, redactor)
+        )
         self.tracer = _pinnable(tracer_provider.get_tracer(SCOPE))
         self.agents: dict[_Key, _Agent] = {}  # each running agent's span and stamp
         self.tasks: dict[_Key, str] = {}  # with content: each agent's task
@@ -198,7 +205,7 @@ class OpenTelemetryObserver(
                 "harness.attempt": ctx.attempt,
             }
             if self.content:
-                attributes["gen_ai.tool.call.arguments"] = _json(call.args)
+                attributes["gen_ai.tool.call.arguments"] = self._shown(_json(call.args))
             self.tools[(key, ctx.attempt)] = self.tracer.start_span(
                 f"execute_tool {call.name}",
                 context=self._parent(key),
@@ -228,7 +235,7 @@ class OpenTelemetryObserver(
             return
         attached = otel_context.attach(current)
         content = (
-            TRACE_CONTENT.set((*TRACE_CONTENT.get(), self.provider))
+            TRACE_CONTENT.set((*TRACE_CONTENT.get(), self._content_provider))
             if self.content and isinstance(effect, CallLLM)
             else None
         )
@@ -258,10 +265,11 @@ class OpenTelemetryObserver(
     def _tool_ended(self, span: trace.Span, result: EffectResult) -> None:
         if result.error_kind is None:
             if self.content:
-                span.set_attribute("gen_ai.tool.call.result", _json(result.value))
+                shown = self._shown(_json(result.value))
+                span.set_attribute("gen_ai.tool.call.result", shown)
         else:
             span.set_attribute("error.type", result.error_kind)
-            shown = result.error if self.content else None
+            shown = self._shown(result.error) if self.content else None
             span.set_status(Status(StatusCode.ERROR, shown or result.error_kind))
         span.end()
 
@@ -280,7 +288,7 @@ class OpenTelemetryObserver(
     ) -> None:
         attributes = self._approval(ctx, request)
         if self.content:
-            attributes["gen_ai.tool.call.arguments"] = _json(request.args)
+            attributes["gen_ai.tool.call.arguments"] = self._shown(_json(request.args))
         self._point("approval.requested", _key(ctx), attributes, at)
 
     def human_answered(
@@ -327,10 +335,12 @@ class OpenTelemetryObserver(
             attributes["error.type"] = ended.error_type
         if self.content:
             if task is not None:
-                attributes["gen_ai.input.messages"] = _messages("user", task)
+                attributes["gen_ai.input.messages"] = self._shown(
+                    _messages("user", task)
+                )
             if ended.error_type is None:
                 answer = _messages("assistant", ended.answer)
-                attributes["gen_ai.output.messages"] = answer
+                attributes["gen_ai.output.messages"] = self._shown(answer)
         parent = self._parent(key) if key[2] else Context()
         if agent is None:
             if not key[2]:
@@ -347,11 +357,17 @@ class OpenTelemetryObserver(
                     start_time=agent.span.started_at,
                 )
         if ended.error_type is not None:  # the message may quote arguments
-            shown = ended.message if self.content else None
+            shown = self._shown(ended.message) if self.content else None
             span.set_status(Status(StatusCode.ERROR, shown or ended.error_type))
         elif ended.status != "done":
             span.set_status(Status(StatusCode.ERROR, f"agent {ended.status}"))
         span.end()
+
+    def _shown(self, text: str | None) -> str | None:
+        """Content as it may be exported: through the redactor, if any (F6)."""
+        if text is None or self.redactor is None:
+            return text
+        return self.redactor.redact(text)
 
     def _parent(self, key: _Key) -> Context:
         """A context whose current span is the saved span of the agent that
@@ -403,6 +419,150 @@ def otlp_tracer_provider() -> TracerProvider:
     provider.add_span_processor(HarnessSpanProcessor())
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
     return provider
+
+
+class _RedactedContent(trace.TracerProvider):
+    """A stand-in for `stands_for` whose spans pass every string they are given
+    (attributes, events, status descriptions, exception messages) through
+    `redactor` first. The observer names it in `TRACE_CONTENT`, so the model
+    spans of the calls it watches carry their content redacted (F6, P4)."""
+
+    def __init__(self, stands_for: TracerProvider, redactor: Redactor):
+        self.stands_for, self.redactor = stands_for, redactor
+
+    def get_tracer(self, *args: Any, **kwargs: Any) -> trace.Tracer:
+        return _RedactingTracer(
+            self.stands_for.get_tracer(*args, **kwargs), self.redactor
+        )
+
+
+class _RedactingTracer(trace.Tracer):
+    def __init__(self, inner: trace.Tracer, redactor: Redactor):
+        self.inner, self.redactor = inner, redactor
+
+    def start_span(  # the OpenTelemetry signature
+        self,
+        name: str,
+        context: Context | None = None,
+        kind: SpanKind = SpanKind.INTERNAL,
+        attributes: Attributes | None = None,
+        links: Any = None,
+        start_time: int | None = None,
+        record_exception: bool = True,
+        set_status_on_exception: bool = True,
+    ) -> trace.Span:
+        span = self.inner.start_span(
+            name,
+            context,
+            kind,
+            _redacted(attributes, self.redactor),
+            links,
+            start_time,
+            record_exception,
+            set_status_on_exception,
+        )
+        return _RedactingSpan(span, self.redactor)
+
+    @contextmanager
+    def start_as_current_span(  # the OpenTelemetry signature
+        self,
+        name: str,
+        context: Context | None = None,
+        kind: SpanKind = SpanKind.INTERNAL,
+        attributes: Attributes | None = None,
+        links: Any = None,
+        start_time: int | None = None,
+        record_exception: bool = True,
+        set_status_on_exception: bool = True,
+        end_on_exit: bool = True,
+    ) -> Generator[trace.Span]:
+        span = self.start_span(
+            name,
+            context,
+            kind,
+            attributes,
+            links,
+            start_time,
+            record_exception,
+            set_status_on_exception,
+        )
+        with trace.use_span(
+            span,
+            end_on_exit=end_on_exit,
+            record_exception=record_exception,
+            set_status_on_exception=set_status_on_exception,
+        ) as current:
+            yield current
+
+
+class _RedactingSpan(trace.Span):
+    def __init__(self, inner: trace.Span, redactor: Redactor):
+        self.inner, self.redactor = inner, redactor
+
+    def __getattr__(self, name: str) -> Any:  # the SDK span's other readers
+        return getattr(self.inner, name)
+
+    def end(self, end_time: int | None = None) -> None:
+        self.inner.end(end_time)
+
+    def get_span_context(self) -> SpanContext:
+        return self.inner.get_span_context()
+
+    def is_recording(self) -> bool:
+        return self.inner.is_recording()
+
+    def update_name(self, name: str) -> None:
+        self.inner.update_name(name)
+
+    def set_attributes(self, attributes: Any) -> None:
+        self.inner.set_attributes(_redacted(attributes, self.redactor))
+
+    def set_attribute(self, key: str, value: Any) -> None:
+        self.inner.set_attribute(key, _redacted(value, self.redactor))
+
+    def add_event(
+        self, name: str, attributes: Any = None, timestamp: int | None = None
+    ) -> None:
+        self.inner.add_event(name, _redacted(attributes, self.redactor), timestamp)
+
+    def add_link(self, context: SpanContext, attributes: Any = None) -> None:
+        self.inner.add_link(context, attributes)
+
+    def set_status(
+        self, status: Status | StatusCode, description: str | None = None
+    ) -> None:
+        if isinstance(status, Status):
+            text = status.description
+            status = Status(status.status_code, _redacted(text, self.redactor))
+        self.inner.set_status(status, _redacted(description, self.redactor))
+
+    def record_exception(
+        self,
+        exception: BaseException,
+        attributes: Any = None,
+        timestamp: int | None = None,
+        escaped: bool = False,
+    ) -> None:
+        """The exception's type and message, redacted; no stack trace, whose
+        frames could quote what it held."""
+        event = {
+            "exception.type": type(exception).__qualname__,
+            "exception.message": str(exception),
+            "exception.escaped": str(escaped),
+            **(attributes or {}),
+        }
+        self.add_event("exception", event, timestamp)
+
+
+def _redacted(value: Any, redactor: Redactor) -> Any:
+    """Each string in an attribute value, a mapping or a sequence redacted."""
+    if isinstance(value, str):
+        return redactor.redact(value)
+    if isinstance(value, Mapping):
+        return {key: _redacted(item, redactor) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redacted(item, redactor) for item in value]
+    return value
 
 
 class _PinnedIds(IdGenerator):
