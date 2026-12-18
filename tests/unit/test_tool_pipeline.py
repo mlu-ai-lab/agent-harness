@@ -192,3 +192,142 @@ async def test_model_view_and_model_wrappers_apply_to_model_calls():
     await plain(brain, model=model, extensions=[View()]).start("t", "test", "task")
     assert model.requests[0].messages == ["hi"]
     assert brain.folded[0][0].value["finish_reason"] == "wrapped"
+
+
+# ---- #205: a result a tool-stage extension answers itself still passes through
+# the stages after it (REDACT, EVENTS), as every other tool result does.
+
+
+class Answers:
+    """A tool-stage extension that answers `name` itself, as the sandbox,
+    workspace and skills blocks do; it passes every other call on."""
+
+    stage, provides = Stage.TOOL, frozenset()
+
+    def __init__(self, name, result=None, failure=None, log=None):
+        self.name, self.result, self.failure = name, result, failure
+        self.log = log if log is not None else []
+
+    def wrap_tools(self, tools):
+        extension = self
+
+        class Answering:
+            async def run(self, call, ctx):
+                extension.log.append(("tool-stage", call.name))
+                if call.name != extension.name:
+                    return await tools.run(call, ctx)
+                if extension.failure is not None:
+                    raise extension.failure
+                return extension.result
+
+        return Answering()
+
+
+class Marks:
+    """A later-stage wrapper that tags each result (and failure message) it sees."""
+
+    provides = frozenset()
+
+    def __init__(self, stage, log):
+        self.stage, self.log = stage, log
+
+    def wrap_tools(self, tools):
+        extension = self
+
+        class Marked:
+            async def run(self, call, ctx):
+                extension.log.append((extension.stage.name, call.name))
+                try:
+                    value = await tools.run(call, ctx)
+                except ToolFailure as failure:
+                    raise ToolFailure(
+                        failure.kind,
+                        f"{failure} [{extension.stage.name}]",
+                        nothing_sent=failure.nothing_sent,
+                    ) from None
+                return f"{value} [{extension.stage.name}]"
+
+        return Marked()
+
+
+async def test_a_result_answered_at_the_tool_stage_passes_the_later_stages():
+    log = []
+    extensions = [Marks(Stage.EVENTS, log), Marks(Stage.REDACT, log)]
+    extensions.append(Answers("run_command", "secret output", log=log))
+    for registered in (extensions, list(reversed(extensions))):
+        log.clear()
+        port = compose(registered).wrap_tools(Tools())
+        value = await port.run(call("run_command").call, object())
+        # Wrapped as if the extension were the tool: EVENTS inside REDACT.
+        assert value == "secret output [EVENTS] [REDACT]"
+        assert log == [
+            ("tool-stage", "run_command"),
+            ("REDACT", "run_command"),
+            ("EVENTS", "run_command"),
+        ]
+
+
+async def test_a_call_passed_on_is_marked_once_in_stage_order():
+    log = []
+    tools = Tools(result="plain")
+    port = compose(
+        [Answers("run_command", "x", log=log), Marks(Stage.REDACT, log)]
+    ).wrap_tools(tools)
+    assert await port.run(call("lookup").call, object()) == "plain [REDACT]"
+    assert log == [("tool-stage", "lookup"), ("REDACT", "lookup")]
+    assert len(tools.calls) == 1
+
+
+async def test_a_failure_answered_at_the_tool_stage_passes_the_later_stages():
+    failure = ToolFailure("permanent", "token sk-1 refused", nothing_sent=True)
+    port = compose(
+        [Answers("read_skill", failure=failure), Marks(Stage.REDACT, [])]
+    ).wrap_tools(Tools())
+    with pytest.raises(ToolFailure) as raised:
+        await port.run(call("read_skill").call, object())
+    assert str(raised.value) == "token sk-1 refused [REDACT]"
+    assert raised.value.kind == "permanent" and raised.value.nothing_sent
+
+
+async def test_other_errors_from_the_tool_stage_are_raised_as_they_are():
+    class Crash(Exception):
+        pass
+
+    log = []
+    port = compose(
+        [Answers("run_command", failure=Crash("killed")), Marks(Stage.REDACT, log)]
+    ).wrap_tools(Tools())
+    with pytest.raises(Crash):
+        await port.run(call("run_command").call, object())
+    assert log == []
+
+
+async def test_nested_tool_stage_extensions_pass_the_later_stages_once():
+    log = []
+    outer, inner = Answers("a", "A", log=log), Answers("b", "B", log=log)
+    port = compose([outer, inner, Marks(Stage.REDACT, log)]).wrap_tools(Tools())
+    assert await port.run(call("b").call, object()) == "B [REDACT]"
+    assert await port.run(call("a").call, object()) == "A [REDACT]"
+
+
+async def test_concurrent_calls_keep_their_own_answers():
+    import asyncio
+
+    class Slow:
+        stage, provides = Stage.TOOL, frozenset()
+
+        def wrap_tools(self, tools):
+            class Answering:
+                async def run(self, call, ctx):
+                    if call.name == "slow":
+                        await asyncio.sleep(0.01)
+                        return "slow"
+                    return await tools.run(call, ctx)
+
+            return Answering()
+
+    port = compose([Slow(), Marks(Stage.REDACT, [])]).wrap_tools(Tools(result="fast"))
+    slow, fast = await asyncio.gather(
+        port.run(call("slow").call, object()), port.run(call("fast").call, object())
+    )
+    assert (slow, fast) == ("slow [REDACT]", "fast [REDACT]")

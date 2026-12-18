@@ -1,11 +1,12 @@
+from contextvars import ContextVar
 from enum import IntEnum
 from typing import Protocol
 
 from pydantic import BaseModel, JsonValue
 
-from kernel.effects import CallTool, SideEffect, ToolSpec
+from kernel.effects import CallTool, SideEffect, ToolCall, ToolFailure, ToolSpec
 from kernel.ids import RunScope
-from kernel.ports import ModelPort, ToolPort
+from kernel.ports import ModelPort, ToolContext, ToolPort
 from kernel.subagents import merge
 
 
@@ -92,15 +93,94 @@ class Pipeline:
         return messages
 
     # Wrap from the last stage inwards so the earliest stage sees each call first.
+    # A tool-stage wrapper that answers a call itself (run_command, the workspace's
+    # file tools, read_skill) never passes it to the later stages' wrappers inside
+    # it, so its result, or its ToolFailure, goes through them on its own, as the
+    # base port's would: every tool result is redacted, and cut and saved when
+    # long (#205, ADR 0124). A call it passes on goes through them once, inside.
     def wrap_tools(self, tools: ToolPort) -> ToolPort:
-        for wrap in reversed(self._hooks("wrap_tools")):
-            tools = wrap(tools)
+        staged = [
+            (e.stage, e.wrap_tools) for e in self.extensions if hasattr(e, "wrap_tools")
+        ]
+        later = [wrap for stage, wrap in staged if stage > Stage.TOOL]
+        after: ToolPort = _Held()
+        for wrap in reversed(later):
+            after = wrap(after)
+        for stage, wrap in reversed(staged):
+            if stage == Stage.TOOL and later:
+                tools = _Answered(wrap, tools, after)
+            else:
+                tools = wrap(tools)
         return tools
 
     def wrap_model(self, model: ModelPort) -> ModelPort:
         for wrap in reversed(self._hooks("wrap_model")):
             model = wrap(model)
         return model
+
+
+class _Passed:
+    """Whether a tool-stage wrapper passed this call on to the port under it."""
+
+    on = False
+
+
+_PASSED: ContextVar[_Passed] = ContextVar("tool_stage_passed")
+_HELD: ContextVar[JsonValue | ToolFailure] = ContextVar("tool_stage_answer")
+
+
+class _PassedOn(ToolPort):
+    """The port under a tool-stage wrapper: notes that the call went on."""
+
+    def __init__(self, inner: ToolPort):
+        self.inner = inner
+
+    async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
+        passed = _PASSED.get(None)
+        if passed is not None:
+            passed.on = True
+        return await self.inner.run(call, ctx)
+
+
+class _Held(ToolPort):
+    """The bottom of the later stages' wrappers for an answered call: returns
+    the answer, or raises its ToolFailure."""
+
+    async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
+        held = _HELD.get()
+        if isinstance(held, ToolFailure):
+            raise held
+        return held
+
+
+class _Answered(ToolPort):
+    """A tool-stage wrapper whose own answers pass through `after`: the later
+    stages' wrappers over `_Held`. Context variables keep concurrent calls apart."""
+
+    def __init__(self, wrap, inner: ToolPort, after: ToolPort):
+        self.port, self.after = wrap(_PassedOn(inner)), after
+
+    async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
+        passed = _Passed()
+        token = _PASSED.set(passed)
+        held: JsonValue | ToolFailure
+        try:
+            value = await self.port.run(call, ctx)
+        except ToolFailure as failure:
+            if passed.on:
+                raise
+            held = failure
+        else:
+            if passed.on:
+                return value
+            held = value
+        finally:
+            _PASSED.reset(token)
+        answer = _HELD.set(held)
+        try:
+            return await self.after.run(call, ctx)
+        finally:
+            _HELD.reset(answer)
 
 
 def compose(extensions: list[Extension]) -> Extension:
