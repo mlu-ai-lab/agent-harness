@@ -1,15 +1,26 @@
-"""The memory port (F3, ADR 0074).
+"""The memory port (F3, ADR 0074, ADR 0108).
 
-A built-in provider (`pinned`) has its reads pinned per run (invariant 10); an
+A built-in provider (`pinned`) has its reads pinned per run (invariant 10): the
+agent's pin step snapshots its scope's memories, and the run's recalls rank
+that snapshot with `ranked`, as the built-in provider ranks its own. An
 external one has each read saved as a step and recorded for replay. Every write
 goes through the ledger with its idempotency key, whichever provider runs.
+Memory text is untrusted input (invariant 12).
 """
 
+from collections.abc import Mapping
 from typing import Protocol
+from urllib.parse import quote
 
 from pydantic import BaseModel
 
+from kernel.agent import FailClosed
 from kernel.context import RunContext
+
+# The most memories one pin holds of a scope, and the longest text one memory
+# keeps (ADR 0108): a pin is saved with the run, so both are bounded.
+PIN_LIMIT = 1000
+MAX_TEXT = 4000
 
 
 class MemoryHit(BaseModel):
@@ -24,19 +35,70 @@ class MemoryProvider(Protocol):
     async def recall(
         self, scope: str, query: str, *, limit: int = 5
     ) -> list[MemoryHit]:
+        """The scope's memories that best match `query`, at most `limit`. An
+        empty query lists the scope's memories: the pin step's snapshot."""
         raise NotImplementedError
 
     async def remember(self, scope: str, text: str, *, idempotency_key: str) -> str:
-        """Returns the memory's key."""
+        """Returns the memory's key. The same idempotency key again writes
+        nothing new and returns the same key."""
         raise NotImplementedError
 
     async def forget(self, scope: str, key: str, *, idempotency_key: str) -> None:
+        """Deletes the memory; one already gone, or in another scope, is no error."""
         raise NotImplementedError
 
 
 def scope_key(context: RunContext, agent: str) -> str:
     """The memory scope `context.memory_scope` names, for `agent`.
 
+    `user` is the tenant's user, `tenant` the tenant, `agent` the agent within
+    the tenant. A user id is only unique within its tenant, so `user` needs
+    both; an agent's name is ours, so `agent` needs no id, and a run with no
+    tenant keeps it in a space no named tenant reaches. Each id is quoted, so no
+    id can spell another scope's key and tenants never mix.
+
     Raises FailClosed when the run context lacks the scope's ids.
     """
-    raise NotImplementedError("#164: scope_key (F3)")
+    scope, user, tenant = context.memory_scope, context.user_id, context.tenant_id
+    if scope is None:
+        raise FailClosed("Memory needs a scope: the run context's memory_scope")
+    if scope == "agent":
+        own = f"agent:{_quoted(agent)}"
+        return own if tenant is None else f"tenant:{_quoted(tenant)}/{own}"
+    if not tenant:
+        raise FailClosed(f"Memory scope {scope!r} needs the run context's tenant_id")
+    if scope == "tenant":
+        return f"tenant:{_quoted(tenant)}"
+    if not user:
+        raise FailClosed("Memory scope 'user' needs the run context's user_id")
+    return f"tenant:{_quoted(tenant)}/user:{_quoted(user)}"
+
+
+def ranked(memories: Mapping[str, str], query: str, *, limit: int) -> list[MemoryHit]:
+    """The built-in ranking: how often the query's words occur in each text
+    (case-insensitive, as Harness's lexical search counts them), most first,
+    ties by key; texts with none are left out. An empty query lists every
+    memory in key order, unscored.
+
+    Pure, so a pinned recall answers from the pin exactly as the built-in
+    provider answers from its store (ADR 0108).
+    """
+    terms = query.lower().split()
+    if not terms:
+        return [MemoryHit(key=k, text=memories[k]) for k in sorted(memories)][:limit]
+    scored = []
+    for key, text in memories.items():
+        lower = text.lower()
+        score = sum(lower.count(term) for term in terms)
+        if score:
+            scored.append((-score, key, text))
+    scored.sort()
+    return [
+        MemoryHit(key=key, text=text, score=float(-score))
+        for score, key, text in scored[: max(limit, 0)]
+    ]
+
+
+def _quoted(value: str) -> str:
+    return quote(value, safe="")
