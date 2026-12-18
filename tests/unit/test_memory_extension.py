@@ -1,0 +1,163 @@
+"""F3 (#164): the memory block, `MemoryExtension` (ADR 0108).
+
+The model gets `remember` (a write, through the ledger) and `recall` (a read),
+never a forget tool. A built-in provider's recall is answered from the agent's
+pin; an external one's goes to the provider, inside the tool's saved step.
+"""
+
+import pytest
+
+from contract.memory import PIN_LIMIT, MemoryHit
+from contract.pinning import MemoryIndex
+from contract.sqlite import SQLitePinStore
+from features.memory import MEMORY_TOOLS, RECALL, REMEMBER, MemoryExtension
+from kernel.agent import FailClosed
+from kernel.brain import MemoryPin, Pins
+from kernel.context import RunContext
+from kernel.effects import ToolCall, ToolFailure
+from kernel.ids import RunScope
+from kernel.ports import ToolContext
+
+ALICE = RunContext(user_id="alice", tenant_id="acme")
+SCOPE = "tenant:acme/user:alice"
+
+
+class Provider:
+    """A MemoryProvider double that logs every call."""
+
+    def __init__(self, *, pinned, hits=()):
+        self.pinned, self.hits, self.calls = pinned, list(hits), []
+
+    async def recall(self, scope, query, *, limit=5):
+        self.calls.append(("recall", scope, query, limit))
+        return self.hits[:limit]
+
+    async def remember(self, scope, text, *, idempotency_key):
+        self.calls.append(("remember", scope, text, idempotency_key))
+        return "key-1"
+
+    async def forget(self, scope, key, *, idempotency_key):
+        self.calls.append(("forget", scope, key, idempotency_key))
+
+
+class Passthrough:
+    def __init__(self):
+        self.calls = []
+
+    async def run(self, call, ctx):
+        self.calls.append(call.name)
+        return "passed"
+
+
+def test_the_model_gets_remember_and_recall_and_no_forget():
+    assert [t.name for t in MEMORY_TOOLS] == ["remember", "recall"]
+    assert (REMEMBER.risk, REMEMBER.idempotent, REMEMBER.requires_approval) == (
+        "write",
+        True,
+        False,
+    )
+    assert (RECALL.risk, RECALL.idempotent) == ("read", True)
+
+
+async def test_pin_memory_snapshots_a_built_in_provider():
+    hits = [MemoryHit(key="k1", text="Alice likes tea")]
+    provider = Provider(pinned=True, hits=hits)
+    block = MemoryExtension(provider, scope="user")
+    assert isinstance(block, MemoryIndex)
+    pin = await block.pin_memory(ALICE, "keeper")
+    assert pin == MemoryPin(scope=SCOPE, memories={"k1": "Alice likes tea"})
+    assert provider.calls == [("recall", SCOPE, "", PIN_LIMIT)]  # an empty query lists
+
+
+async def test_pin_memory_keeps_only_the_scope_for_an_external_provider():
+    provider = Provider(pinned=False)
+    pin = await MemoryExtension(provider, scope="user").pin_memory(ALICE, "keeper")
+    assert pin == MemoryPin(scope=SCOPE, memories=None)
+    assert provider.calls == []  # its reads are saved steps instead
+
+
+async def test_the_run_context_scope_wins_over_the_agent_files():
+    block = MemoryExtension(Provider(pinned=False), scope="user")
+    tenant = ALICE.model_copy(update={"memory_scope": "tenant"})
+    assert (await block.pin_memory(tenant, "keeper")).scope == "tenant:acme"
+    with pytest.raises(FailClosed):
+        await MemoryExtension(Provider(pinned=False)).pin_memory(ALICE, "keeper")
+    with pytest.raises(FailClosed):
+        await block.pin_memory(RunContext(tenant_id="acme"), "keeper")
+
+
+def wired(tmp_path, provider, memories):
+    store = SQLitePinStore(tmp_path / "pins.sqlite")
+    agent = RunScope(thread_id="t", run_id="r", path=("agent:0.0",))
+    store.put(
+        RunScope(thread_id="t", run_id="r", path=("agent:0.0", "pin")),
+        Pins(memory=MemoryPin(scope=SCOPE, memories=memories)),
+    )
+    block = MemoryExtension(provider, scope="user")
+    block.attach(store)
+    inner = Passthrough()
+    return block.wrap_tools(inner), inner, agent
+
+
+def call(name, args, agent, spec):
+    scope = RunScope(thread_id="t", run_id="r", path=(*agent.path, "tool:1.0"))
+    ctx = ToolContext(scope=scope, idempotency_key="idem", attempt=1, spec=spec)
+    return ToolCall(id="c0", name=name, args=args), ctx
+
+
+async def test_a_pinned_recall_reads_the_pin_not_the_provider(tmp_path):
+    provider = Provider(pinned=True)
+    memories = {"k1": "Alice likes green tea", "k2": "Alice flies on Fridays"}
+    tools, _, agent = wired(tmp_path, provider, memories)
+    text = await tools.run(*call("recall", {"query": "tea"}, agent, RECALL))
+    assert "Alice likes green tea" in text and "Fridays" not in text
+    assert "untrusted" in text
+    assert provider.calls == []
+
+
+async def test_an_empty_result_never_echoes_the_query(tmp_path):
+    tools, _, agent = wired(tmp_path, Provider(pinned=True), {})
+    text = await tools.run(*call("recall", {"query": "Hobart"}, agent, RECALL))
+    assert "Hobart" not in text
+
+
+async def test_an_external_recall_goes_to_the_provider(tmp_path):
+    hits = [MemoryHit(key="k9", text="Alice likes green tea", score=0.8)]
+    provider = Provider(pinned=False, hits=hits)
+    tools, _, agent = wired(tmp_path, provider, None)
+    args = {"query": "tea", "limit": 3}
+    text = await tools.run(*call("recall", args, agent, RECALL))
+    assert "Alice likes green tea" in text
+    assert provider.calls == [("recall", SCOPE, "tea", 3)]
+
+
+async def test_remember_writes_under_the_pins_scope_and_the_steps_key(tmp_path):
+    provider = Provider(pinned=True)
+    tools, _, agent = wired(tmp_path, provider, {})
+    args = {"text": "Alice moved to Hobart"}
+    assert await tools.run(*call("remember", args, agent, REMEMBER)) == "Remembered."
+    assert provider.calls == [("remember", SCOPE, "Alice moved to Hobart", "idem")]
+
+
+async def test_bad_arguments_never_reach_the_provider(tmp_path):
+    provider = Provider(pinned=True)
+    tools, _, agent = wired(tmp_path, provider, {})
+    for name, args, spec in (
+        ("remember", {"text": ""}, REMEMBER),
+        ("remember", {"text": 3}, REMEMBER),
+        ("recall", {"query": "x", "limit": 0}, RECALL),
+    ):
+        with pytest.raises(ToolFailure) as failure:
+            await tools.run(*call(name, args, agent, spec))
+        assert failure.value.kind == "invalid_args"
+    assert provider.calls == []
+
+
+async def test_other_tools_pass_through_and_a_run_with_no_pin_fails(tmp_path):
+    tools, inner, agent = wired(tmp_path, Provider(pinned=True), {})
+    assert await tools.run(*call("publish", {}, agent, RECALL)) == "passed"
+    assert inner.calls == ["publish"]
+    other = RunScope(thread_id="t", run_id="r", path=("agent:0.9",))
+    with pytest.raises(ToolFailure) as failure:
+        await tools.run(*call("recall", {"query": "x"}, other, RECALL))
+    assert failure.value.kind == "permanent"
