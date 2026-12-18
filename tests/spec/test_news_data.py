@@ -22,9 +22,6 @@ from tests.m3 import (
     middle_date,
     read_csv,
 )
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#217")
 
 EMAIL = re.compile(r"[\w.+-]+@[\w.-]+")
 # Numbers set aside for fiction: North America's 555-0100 to 555-0199, and
