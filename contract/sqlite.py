@@ -294,7 +294,7 @@ OUTBOX_NUMBERING = (
     "INSERT INTO outbox (seq, key, event, tenant_id)"
     " SELECT seq, key, event, tenant_id FROM outbox_autoincrement"
     " NATURAL LEFT JOIN (SELECT NULL AS tenant_id)",
-    "CREATE TABLE IF NOT EXISTS outbox_floor (seq INTEGER PRIMARY KEY)",
+    "CREATE TABLE IF NOT EXISTS outbox_floor (seq INTEGER PRIMARY KEY, tenant_id TEXT)",
     "INSERT OR IGNORE INTO outbox_floor (seq) SELECT seq FROM sqlite_sequence"
     " WHERE name = 'outbox_autoincrement'",
     "DROP TABLE outbox_autoincrement",
