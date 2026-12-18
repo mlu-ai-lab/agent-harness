@@ -22,9 +22,7 @@ from contract.evals import HELD_OUT, Case, Environment, Score, pass_at_k, pass_h
 from kernel.ports import Finished
 from tests.blocks import blocks_harness
 from tests.m3 import run_record
-from tests.support import ScriptedModel, final, response, stub_xfail
-
-pytestmark = stub_xfail("#227")
+from tests.support import ScriptedModel, final, response
 
 LEAD = """---
 description: Looks up and publishes

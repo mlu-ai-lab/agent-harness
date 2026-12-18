@@ -12,7 +12,7 @@ the run (invariant 18). Pydantic Evals runs our scorers as its evaluators
 """
 
 from collections.abc import Sequence
-from copy import deepcopy
+from math import comb
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field, JsonValue
@@ -43,7 +43,15 @@ class Case(BaseModel):
     def from_recording(cls, run_id: str, expected: JsonValue) -> Case:
         """A case whose environment is a recorded run (E2): its tool results are
         served as the frozen environment. Public or synthetic runs only (ADR 0111)."""
-        raise NotImplementedError("#227: Case.from_recording (E3)")
+        if not run_id.strip():
+            raise ValueError("A recording run ID is required")
+        return cls(
+            case_id=run_id,
+            tags=["public-or-synthetic"],
+            task="",
+            expected=expected,
+            environment=Environment(recording=run_id),
+        )
 
 
 class Score(BaseModel):
@@ -77,16 +85,26 @@ class Comparer(Protocol):
 def pass_at_k(passes: Sequence[bool], k: int) -> float:
     """The chance that at least one of k trials drawn from `passes` passed
     (the unbiased estimator: 1 - C(n - c, k) / C(n, k))."""
-    raise NotImplementedError("#227: pass_at_k (E3)")
+    _validate_k(passes, k)
+    total = comb(len(passes), k)
+    return (total - comb(len(passes) - sum(passes), k)) / total
 
 
 def pass_hat_k(passes: Sequence[bool], k: int) -> float:
     """The chance that all k trials drawn from `passes` passed (C(c, k) / C(n, k))."""
-    raise NotImplementedError("#227: pass_hat_k (E3)")
+    _validate_k(passes, k)
+    return comb(sum(passes), k) / comb(len(passes), k)
+
+
+def _validate_k(passes: Sequence[bool], k: int) -> None:
+    if not 1 <= k <= len(passes):
+        raise ValueError("k must be between 1 and the number of trials")
 
 
 async def safe_score(scorer: Scorer, record: RunRecord, expected: JsonValue) -> Score:
     """Give scorers independent inputs and convert a grader error into a failed score."""
+    from copy import deepcopy
+
     try:
         score = await scorer.score(record.model_copy(deep=True), deepcopy(expected))
         if not 0 <= score.value <= 1:

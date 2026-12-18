@@ -22,12 +22,12 @@ error, into a failed `Score` naming it. Nothing a grader does changes a run
 """
 
 from collections import Counter
-from copy import deepcopy
 from decimal import Decimal
 
 from pydantic import JsonValue
 
-from contract.evals import Score, Scorer
+from contract.evals import Score
+from contract.evals import safe_score as safe_score
 from contract.records import RunRecord
 
 
@@ -240,17 +240,3 @@ class LedgerOutcome(_Grader):
                 f"Ledger effects differ (missing: {missing}, unexpected: {unexpected})",
             )
         return self._result(1, "Ledger matches the expected side effects")
-
-
-async def safe_score(scorer: Scorer, record: RunRecord, expected: JsonValue) -> Score:
-    """Score a private snapshot so graders cannot change the run or the case."""
-    try:
-        return await scorer.score(record.model_copy(deep=True), deepcopy(expected))
-    except Exception as error:
-        return Score(
-            value=0,
-            passed=False,
-            reason=f"{type(error).__name__}: {error}",
-            grader=scorer.name,
-            grader_version=scorer.version,
-        )

@@ -751,6 +751,33 @@ def replay(run_id, variant, opts):
         (same.get("model_requests"), changed.get("model_requests")) == (0, 0),
         [same.get("model_requests"), changed.get("model_requests")],
     )
+    code, trial = step("trial")
+    if r.stub or not r.check("eval exit 0", code == 0, code) or trial is None:
+        return r.finish()
+    cases = trial["cases"]
+    trials = cases[0]["trials"]
+    records = [item["record"] for item in trials]
+    r.check(
+        "the recorded case passed both trials on fresh threads",
+        len(records) == 2
+        and cases[0]["error"] is None
+        and trial["pass_hat_k"] == 1
+        and len({record["thread_id"] for record in records} | {public["thread_id"]})
+        == 3
+        and len({record["run_id"] for record in records} | {public["run_id"]}) == 3,
+        trial,
+    )
+    r.check(
+        "both trials used the frozen write result",
+        len(records) == 2
+        and all(
+            any(
+                effect["kind"] == "tool:publish" and effect["result"] == "published"
+                for effect in record["effects"]
+            )
+            for record in records
+        ),
+    )
     after = Counter((r.scratch / "executions.log").read_text().splitlines())
     r.check(
         "no tool or model ran again (publish ran once, at record)",
