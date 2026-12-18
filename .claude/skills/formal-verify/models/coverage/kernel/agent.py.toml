@@ -1,0 +1,213 @@
+# sha256 of each part of kernel/agent.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"Agent" = "7d8dc0c20e5600824259e5bcf0145a2df276f0272b8efe88c9ecb458679d4be1"
+
+"Agent.brain" = "626317d1f14b4f09e657d2aabd7c7bffd32809f96de43338650750043f865f09"
+
+"Agent.extensions" = "8640ee720456e3a0006b6908ef6d94d75db4d479ec2ce94c5cf31af4cd2ce42a"
+
+"Agent.max_cost_usd" = "c5132510ebedb8573a6ce0f14e5593fcec649d4599de4e1e5046a8b23432cb44"
+
+"Agent.max_steps" = "244340434dfb574a06df378d04a47ad48a54a8518a4537c1e8bd6bd5b4a16a67"
+
+"Agent.mcp_servers" = "abe43dfd23c4c4d1bd2dcce1592ee2b2ae9159f8be1e3601c6d70eac98124336"
+
+"Agent.pins" = "1637f03145ff7060520063fb51ead8c521255b2eab86c9d92363a173ff18580b"
+
+"Agent.tools" = "8bc76cfea7c3441c14b3409f8daec802cdc099fc21dcef71dbd4e6237665ae6d"
+
+"Agent.with_pins" = "3eec2a4c6b15dd7cb2d74a082e7ea7c30c8aa6d7610b23c87c324338230d617e"
+
+"CANCELLED" = "0a14e02c2f674ec6e0697e0a28f9676857be9195e0c1435f5e147785cc2dcd8f"
+
+"COST_SPENT" = "2f64a0bcce8f45fcf1f491a3321c86a6c2c768795b80ba43a25ede47b44e5aee"
+
+"DelegationError" = "a3e6d644c3a70ba68183ba6b104cbfbc90819e4fe55848d19d070d95bde2d5ad"
+
+"DelegationError.<pass>" = "5445e17aded309745ffda329fcd65862d5296c4ed7b0feceb330475f6e274c61"
+
+"FailClosed" = "cb223b0c516b4ec5240655dc89099e672886b414519fab7d8445db78ef97cec5"
+
+"FailClosed.<pass>" = "5445e17aded309745ffda329fcd65862d5296c4ed7b0feceb330475f6e274c61"
+
+"Registry" = "0acfeabb345d13a75ab0110c4e3ebc2e771cb9465ae3b244939038e1e28bbc8f"
+
+"Registry.agents" = "f049fd7eeb2f3c36e0b4b29237986dc23ba816f50a9456985841d0b0707df474"
+
+"Registry.run_step_budget" = "192ef2b02b527eef75f3caaca5a8eb89fd7edb1cd910410cbbf59dc57d47671d"
+
+"STRIKES" = "6e5d081722c4e4d8a27c328b388b3acaf0bd1b4f1e9f870d586ecd6b5618f4aa"
+
+"TIMEOUT" = "002fd74bfbec82a8386fde88785cb9ebf6a3e3b90d814e415ea5f8c97df3f9ff"
+
+"_Gate" = "3d61e53a44e28ebdd9929c2973b2b65eff9fe74147d563dcf62adcb92cc7de1e"
+
+"_Gate.<doc>" = "9b2f333054476d8759ce242c9c1bc1e4f371ad67a2d641b1d177227ddec6c853"
+
+"_Gate.__init__" = "4fafedd96d63260823d4445e028df3a2876a7341aa31eb806da9e2d57f91c3f2"
+
+"_Gate._charged" = "016d917ac8371a4be730e089f7a50992f865882e82c6ccd833b84053715bfbd0"
+
+"_Gate._metered" = "abf88252a6a6efa6a7eae55bafa1f4e9b78ea3f72d8ecb818219d26467920903"
+
+"_Gate._path" = "72fa9f66669f60a369b9b3f192cf37a7ba2cb2dff92c0170cdd662686b4af429"
+
+"_Gate._request" = "e6f2cbe0506d66770f41181fba5dbf3635b27d790426d7689b519fce7e6df86c"
+
+"_Gate._screen" = "f68c77ad4a411c5caf27417fb5360079b56c2c77f8070885ed26da947c732689"
+
+"_Gate._settled" = "099c7e98e8d610e0fd13f08a228f0453bc9ad30e8485719db2b5736b1dd643ed"
+
+"_Gate._spent" = "e78ec991d3b27c4293649e2a7d8eab959c47ce79bd138ad70d3ad86c8f94a60c"
+
+"_Gate.agent" = "13bf108edfa22039fe0e7a36d07366b4dac76615d5b02bff659fb70e301e5747"
+
+"_Gate.ask" = "d820a041e14d58097902ff5123a9e1b5afe2e4a84cec96b5f57937227d6d14ed"
+
+"_Gate.is_control_flow" = "8f8f728037ca630bd23f078689c27ab8616b191c53780b35068d8ea17531c4d6"
+
+"_Gate.llm" = "4ee46cd1487ec0d9f922e177222a9fb383aa76cc51488aac54cbb5d60b3da3cf"
+
+"_Gate.plan" = "f672cd2dc6f655da86a9f3ad6c9e784cf67e792774623e7779c5cb252592c0a3"
+
+"_Gate.run" = "694b366c153748078fcea33646ceb250ff7001a0133ba7784d513bc073d4c4d0"
+
+"_Gate.settle" = "d8a26c020de84d165850d8ef6f6d14e7255c9067e223d8cc8909999e5c29c792"
+
+"_Gate.spent" = "45fda4ff585d8daed5ad27429692bd2a9d2dfe9e3ddd5ec65cfa50eac44c9250"
+
+"_Gate.tool" = "c34ea12b2ab95de40cedf9e032151e35a73623028a97187daac96d7866cdc60b"
+
+"_NEEDS" = "b99d30439897eb07ce18e21bf825d9a595a6b3bd557d0ec7b7f23c309475ae52"
+
+"_ask" = "b9469b0327f75cd10750b319491f00d057213bdbdef41f86c3211d357322c12a"
+
+"_cycle" = "f4e19d3f16bb012e8112b8183cd4becc8f3112a675daaf60e78d9a81dd9e0773"
+
+"_decision" = "82ed267be569af8eeb2ca22775fc284e530c73a6e03ab4c483647afb6ac8acf9"
+
+"_denial" = "ed75ee310aad25ee892cb512029d43ee3ddd77d757554e3fee9656b452316bd9"
+
+"_no_price" = "7ed616ba25ce76ca7721cfc89a8a861eba5c9b1d2ec497ef4eadb9bb31c8e0ac"
+
+"_partial_answer" = "18151da80bde8e1f2041058013793a7ca829f1c5eca24767062f579e573d1272"
+
+"_ready" = "2ee2d449418272ad29ba89a1bf4bf0292a5a2b3034fc3d97f48713470c468da7"
+
+"_targets" = "94ea06928964213ac7f68387e621b69ea6eee37b89976f6fbecc4bebfe1e82e8"
+
+"build_registry" = "d6b49182fccf41a2a172a26db80ba6f52e3acc6ef0a1416dd78f66f677d1a8f3"
+
+"cost_cap" = "1ad576e4e9054454506bc3b07f34fb178c1091a1858205cba751efe9686842f9"
+
+"from collections" = "6164efa8ac293fd717375182410539407182c82e17c93798b8bb1081d333abce"
+
+"from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
+
+"from dataclasses" = "825656c0d82e9919eee209caa06d1bddf0e1c72e090985f5aaca9b5d56f4c176"
+
+"from decimal" = "e6ae592e05300440faa2a876bad69afedbb8e88e2d815b257b79dff6238fbc66"
+
+"from kernel.approval" = "9dc2ec3d70b39ebea0765bcc7d1071865e7d2fc5f20dec3aa9ecc6d90439d8bf"
+
+"from kernel.batch" = "5b67ee6b278975a538f2ffdb7b05fbc95cf0143c0e6d4fc354247de8d3229c5f"
+
+"from kernel.brain" = "5ee03f5053adec34cb749ff37684c883c2600fb80f57d097e2b8b16e06470047"
+
+"from kernel.charges" = "fe5ec924ede6f68da471459262982b918e722a9390173ecb784342a3bdebc4ff"
+
+"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+
+"from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
+
+"from kernel.effects import AgentResult" = "362205684ed1e3a638241efb7c4b8a5e1e8e830145a151288f8441408d7c19c1"
+
+"from kernel.effects import ApprovalRequest" = "80d5881cee2d9429b5cda4c11fca810dc7534032ca33b2dfa2f0cd08d499cdf3"
+
+"from kernel.effects import AskHuman" = "7e6eb9204854df9875d88d38a2f1f4f2bb09c0bf3499dc780d5d22537f92ae03"
+
+"from kernel.effects import CallLLM" = "48055acf5a9c2f2a70946fa6523b3c48687168f162ec1beeec2b470b81979a8e"
+
+"from kernel.effects import CallTool" = "dd5795fe35506bce75f290548f1219201642e198a05a5605531fd74a3693fb17"
+
+"from kernel.effects import Decision" = "c7efe502043b3559ab28fd4fde90f8a39e6f19958175601396ab62d6a146e28a"
+
+"from kernel.effects import Done" = "79a7711a997ece465f8d96f0944a076ff5fe47eccbb10110cdede91bf31aa028"
+
+"from kernel.effects import Effect" = "5ed397301a6e26c4797cae5a5d40946911b14df14d33bb4db14aa93b840731ef"
+
+"from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
+
+"from kernel.effects import ErrorKind" = "60079cee901df0378f5f7437c65674b0c18478e38ea9deb12db467ca9adab105"
+
+"from kernel.effects import ModelFailure" = "181d230b70223893bf5d17767501ff2896186026fc1829c0dae903c7c118c5f8"
+
+"from kernel.effects import RunAgent" = "c9fb2fc741c54b1780656ffca522b8cac00dd6da5f1259f13b074c293fde6c96"
+
+"from kernel.effects import ToolFailure" = "45fcd9f5fc1cbedad5a875c9b9954e75e29d159c1115565d2b9462b0542c43ec"
+
+"from kernel.effects import ToolSpec" = "9650921eca00dd502dfe3e0501a87dbd88cfbaf4076a415117ef004f0b1c2067"
+
+"from kernel.effects import Usage" = "b4cb4ed656b6d3116b25bcf219e29dfcca3b04e97d72e4285b2826c55641ff9c"
+
+"from kernel.events" = "f08fffffc7adc8573c5199d29b957b5cffb25f1ed0a23754ca082ae9db35f8ed"
+
+"from kernel.ids" = "327926a67da99797f6729508f3597c04f01b5d9c0703988b3dba565ae1890d96"
+
+"from kernel.pipeline" = "07523fbee71e947c931a2e0e4b4b6f69aab61a204ee0b683a2e5757c6984688d"
+
+"from kernel.pipeline import Block" = "253058ee87537072cc017005cb51fc5fbd1f2b4fb9552bcf908bb0a100374768"
+
+"from kernel.pipeline import CheckContext" = "be098ad4934d9f0b6068d7bc2f1b90fd765805e0da6c7156588373a7d885d556"
+
+"from kernel.pipeline import Extension" = "56c620f67e7a65ada7942efa20be9e2cf34489a1204d98d00c975bb6e8563d8c"
+
+"from kernel.pipeline import NeedsApproval" = "4de64080e9a99fc6cba036829bf9b57aedc0806ffde592a14471a51e48e58646"
+
+"from kernel.pipeline import Pipeline" = "5f4daff2cacdc3565b1b2d4140b3c4543990f834f1d16fe32e9c1c6574ac3ee7"
+
+"from kernel.pipeline import Stage" = "961de19ada39922f75eceb954a386bead4823b31331f62bfd4690e5f806e7800"
+
+"from kernel.pipeline import most_restrictive" = "284dcccad6da4330d33fed51b7a120365c79eee3a614c34e56f52fc14897193b"
+
+"from kernel.ports" = "39bdd821bb19d284e4406327b4a5af60219f1c75ae9297576ec883572c16685b"
+
+"from kernel.subagents" = "f385fa70faff6d8d1d1925a4f11ab67ad077772a471ec191ba11c24e6344afe0"
+
+"from kernel.subagents import Delegation" = "1ea34e7977686d755e48732345af0f75fa22e15a97493e470fdc3526ce38d45a"
+
+"from kernel.subagents import Tally" = "5c321ffe340c58112a1dc76de05bc1d00a74c7243da7787f93f8a1c8e317454d"
+
+"from kernel.subagents import charge" = "872645a6aba0e5e7896ef9526a57307cefc1c385c89a0c6486772ee1637c73c5"
+
+"from kernel.subagents import cost_shares" = "c96706a3230416bde7d2375144123264ea246f62f217bb02c9d25f438477caec"
+
+"from kernel.subagents import left" = "5ad519e5b6c1a1558c7112f7f934c0df122af3ba795385f91c084512bf7bc57c"
+
+"from kernel.subagents import shares" = "3285c0a2cbe6e2cbc87cf9b55a22287c9dc60fcfed941cf1c671bcad467887bc"
+
+"from kernel.subagents import spend" = "19d16753af6174df9cf8e402649c87805e6c93e1a16c2d477590d6f54d1c690a"
+
+"from pydantic" = "606bcfa8c7c4689a82a6193bf4a78f358de7695f1bd69f33b3e2190a109403da"
+
+"from typing" = "0c02fb7121ce36eb0acd65634c78707426c79105b8585049f57f79cb160ca6fa"
+
+"import json" = "261a9112a2918e2aba03e19a2f221a027ab4b6f9e946a6c39814f54e18e07dfc"
+
+"import math" = "085ea91d7cfeb4f5695793f882c7463cbfdf7be9f98e6c5133847a245bbea366"
+
+"load_state" = "786f547a5e6c35636369c28a502f5c9a8e714493c555f10aac877c30325fd871"
+
+"make_agent" = "3b75df44512cf4933c4b0e9155582383d92d54e1773edfa8f46ef279617acb9e"
+
+"required_capabilities" = "39a536b731c0ccc388c3ec4fc7eb597f98a191a56140399f8a045ab03d221504"
+
+"reserved_names" = "ca04ab54488e446aff8adc0bd2478922f18a6bb143e814c42ae9eb6b08040190"
+
+"run_agent" = "7419cda47c66b088e36b50647d2cb8d6056228ad85e87ba592e5cdddc01eb8eb"
+
+"run_cap" = "0b6058052acc5a7d6a090fff6948667882ca503ab1e8d1e6656cc146aba93a37"

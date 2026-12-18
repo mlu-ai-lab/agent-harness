@@ -1,0 +1,225 @@
+# sha256 of each part of kernel/effects.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<typealias>" = "b3090f5300423c28c4910589760f88d64bbd44cf137735302432cd80872524db"
+
+"<typealias>#2" = "c81923fc6cbced7ad08d15090be50b70643c7bb211f81976d58f17379b25d7b2"
+
+"AgentResult" = "176b30c8ed342756cc272a1abc2c024a8d5ff9aca676884ae546aa9116beed16"
+
+"AgentResult.answer" = "2ac0048f85b3a5a20ac9808648ef359cf3e5c09fdfd0d68351c992f72bbc27c1"
+
+"AgentResult.error" = "dc76221b436baaf2e8b6308210a1e130e0a99b4028302686a4a35107bd0e91d0"
+
+"AgentResult.side_effects" = "169440687c67831c5af0f1e797575c7183108559bed832b97891465215435a67"
+
+"AgentResult.status" = "b79306c0528d9f1585c0a120bc0512f4078fb0a7fcacb978cdfe79264d18be5d"
+
+"AgentResult.steps" = "7df9ea0f6cdfb43cb71da87e43ac77a579441d34981ac066e69e8e2f746b12c3"
+
+"AgentResult.usage" = "c0c87de7f9b0db2f9ab517e77ae4fc6da3fac510b81cbc070c28e9922fd48ae9"
+
+"ApprovalRequest" = "c77bab854e20bb142281d3e91350d5efe7844bbe24723e509d61de12eb92fb99"
+
+"ApprovalRequest.approval_id" = "669e3d69f5e20f173e15c9fb537eecd549eef881bbaed66105c9a7233105680f"
+
+"ApprovalRequest.args" = "8026c24d9c9245ea434a319b67457dd29f9d0528a90285e699d450addaa2caf8"
+
+"ApprovalRequest.args_hash" = "5719b0d728e37f7e8af06906b03336bed2eaa8174d7115b1ae64d55eb9ab4927"
+
+"ApprovalRequest.expires_at" = "2e46a850675c9b1fb81d14eb1073766097cd1d56810c448f3f176d0e909633e1"
+
+"ApprovalRequest.reason" = "6b23a54331e2f220840b337d2cc5b1c2aedc1a4afce9dac25493365fcbd0b702"
+
+"ApprovalRequest.scope" = "be84299e7e9bc118bc7dc0086394153defc4f24993a945ae441379677339639d"
+
+"ApprovalRequest.target_call_id" = "662737c2e004325a750ddca612955eb2a114cf5082511321231e1316b3e71a4b"
+
+"ApprovalRequest.tool" = "62f66980b1e68324dba79aec94caf9f9ebbdceb6ee03ca1eddd117a9f9e075d6"
+
+"AskHuman" = "cd74d1b3374f1c561fae63dde8caeeddebae93b137bd03174a9f09b2fc13200d"
+
+"AskHuman.effect_id" = "2161ff1966b1c3e7971f62406ba7202c73d15ccee733ea12c5aab78a88d03347"
+
+"AskHuman.kind" = "2518b7c013231c4663e3a98415d7d91882c80a8e1812dff96061f8509f4cfb6a"
+
+"AskHuman.request" = "59c8a917a36b9375c257805caa7471ecdba3196406c5d679b3c70552c009b55d"
+
+"CallLLM" = "cdd299f9c7d58ac04e6dd781de5b947a0414c8bd7beaf47db704f70d0f056dfb"
+
+"CallLLM.effect_id" = "2161ff1966b1c3e7971f62406ba7202c73d15ccee733ea12c5aab78a88d03347"
+
+"CallLLM.kind" = "13637d2dd33e62c7ca1c1349225385aba2bc4f9fbeb46daca8894776225861fb"
+
+"CallLLM.messages" = "025f2fd123a173bb8e6a6dee08011cae541d9a00216880a3e5d376d5756070fa"
+
+"CallLLM.settings" = "db8ac99ac4bd0b4808e70f2819b570595e1143f9e10812112b2382dc4841b405"
+
+"CallLLM.tools" = "8e1971ec1b3970e810bf3d00126e91b4d18c5924753a635f4eebd187361d7491"
+
+"CallTool" = "0f8204c9d8999656c68f82d8577fe668a69781c5b35629a34fd1576582f42d65"
+
+"CallTool.call" = "96be7d9c28dff84b6b40dafdd75a7e06efaf08f893c9398d1b8c37d30debedc9"
+
+"CallTool.effect_id" = "2161ff1966b1c3e7971f62406ba7202c73d15ccee733ea12c5aab78a88d03347"
+
+"CallTool.kind" = "5f29a2abf74d809e73ec98208750bfc695b00aa504327eb2f091fe43101a2981"
+
+"Choice" = "84a775221165c4d652fa11912dcce3b7b1657bc9f5ad68f457e0eaee2e5d3721"
+
+"Choice.<doc>" = "43b0918a3c703fbdaec6874e195f2b28c8756a6d4928f093a0eec8da129fe858"
+
+"Choice.answerer" = "f91edb2931c3a4dfa2138f4b9ffb334ddf189824daf39c9b37ed751523f65577"
+
+"Choice.note" = "54c0cf6f58fa111b6c664282ae13e3eaa195b86f0a069c78a5dc9d77cd31e974"
+
+"Choice.option_id" = "96dcc4aa9b95f734b9b73aa09776f382b35d4edc476a26f49857134f693ff648"
+
+"Choice.text" = "e60faafb97487f6b84c16cd39e2098d56f14e04e62200cff5ca1e3554ab45730"
+
+"Decision" = "5c6ccf267940cfb8aec451c7c9bc1cfef0ff1dfcdfde3be9a5124db762cba8d4"
+
+"Decision.approved" = "49c7d48be341e66a6c7419b0155822487fe2604299026eebf3a1e1a920ee2348"
+
+"Decision.approver" = "49d8ab5d8edaf634fb1d9446145db47b1f2f5549029ede29217f5cffb53bb74e"
+
+"Decision.args_hash" = "5719b0d728e37f7e8af06906b03336bed2eaa8174d7115b1ae64d55eb9ab4927"
+
+"Decision.message" = "4663bbf502db98dcdf26d20d34aa7878dc40d77815d2ec0fcaeede286db03308"
+
+"Done" = "01741db2461d0f770da027c207d4c010a1ce8054c76f0d8790a456280e2d4776"
+
+"Done.answer" = "2ac0048f85b3a5a20ac9808648ef359cf3e5c09fdfd0d68351c992f72bbc27c1"
+
+"Done.error" = "b7231ba8e28237b46d4f5f1d0fb9444b2541a768af9362e4ed5c746a114413cc"
+
+"Done.kind" = "7a89a6a39e48f810dac4140e1fc5393881dd1350252f9e1f49fc1629912e2dc8"
+
+"EffectResult" = "9b8d9e1eae068b34cca3fa7d3ed37b4fd7516ef44cf9fac58660f8ba82aa7d35"
+
+"EffectResult.effect_id" = "2161ff1966b1c3e7971f62406ba7202c73d15ccee733ea12c5aab78a88d03347"
+
+"EffectResult.error" = "dc76221b436baaf2e8b6308210a1e130e0a99b4028302686a4a35107bd0e91d0"
+
+"EffectResult.error_kind" = "bad47efcf3acbce8c0a5342622bd173da70ff9432b9cfb293ba9758308ef3d09"
+
+"EffectResult.status" = "b947143d8d45e69548dda02bb72a6ef22a31c3165b9e7c8381f18ff20a7242a9"
+
+"EffectResult.value" = "ad098b6f1b4cf547deb78be25c1a8efd0da3a62bbf3b4f46356a1f3d63fce5d2"
+
+"ModelFailure" = "33b31d780b21c28b3526271b0579afce617620b0486720b50cee7f3415493c21"
+
+"ModelFailure.__init__" = "b2492ecf1df3823c63ea24adb098045d8e21161360ea70c51ae378659d2bf94b"
+
+"Option" = "2a1426123c2e7279b71e64c6795fd97e220269269898b38b25b2a9cb666d195e"
+
+"Option.<doc>" = "54600546ff464206b822626b7e1e202df94ff35bf721e858e1a8d5d37911b283"
+
+"Option.current" = "d1586e2230e0ba0ecf816463307a67ccad8e7da9a95fa69aa85ce129bbad1869"
+
+"Option.gets" = "30f0ec5d705a25db5d6d3797ce5957c07f135efeb19cd6f1da29620848b7b956"
+
+"Option.gives_up" = "de08a6677973abaa9a329071fdc1f69a19d71ecf7aac6245d2611a2900683b90"
+
+"Option.id" = "12dd5aa9c5e4f7b7e6454ed173343bf621ec9f34aa4f6f6059f910f201040241"
+
+"Option.label" = "b1e769e23f6d8a58eeb4049b3c037c887a49fe77dd80ec4da2607e315bcabd9b"
+
+"Question" = "f41649b5d239028a73d21a7e7e9aebd974ecfa1bb7fc56c845df3454c4c9aabf"
+
+"Question.<doc>" = "6bf7ba3ff6530aa9b5c661a9f2189856ce2cb6d326353d6087fac3eeaacb4ea5"
+
+"Question.expires_at" = "8794c5ec1466b3889b7a3f4351384274c81242f10c7904bb920f519e96e86d34"
+
+"Question.options" = "bf4bbbe94a040d1b94d9f19fb282804b3f157aad2de0e712757c9190eca1ae89"
+
+"Question.qualities" = "0c405bf6f6d04e717a6d4ee21a2d952cc7f95b749faea50e342ca2965f2002cc"
+
+"Question.question_id" = "759ba8148f9af310251d32d8d52c6e07b025b6053ecc1c1c6e549a1b76d4138f"
+
+"Question.recommended" = "adb73c87a591c43b8fd4882e6b945f6770d1a860c7c168e5a60f46834b6f6bef"
+
+"Question.scope" = "be84299e7e9bc118bc7dc0086394153defc4f24993a945ae441379677339639d"
+
+"Question.scores" = "87879fc0d696510a359fa79a1de1e12c1bacdb0696e070ad6f6d6b20c69b3a23"
+
+"Question.text" = "f5e7fad7299fe041ce3f1162e849f18a713b232f5edd4613004da053d7b90039"
+
+"RunAgent" = "d77b2a67c0f299ec288bbc932570e3372d976f918f2f2dd27d17b7791abdbfe8"
+
+"RunAgent.agent" = "eba94a0f795e0f4663a5ddb1d3ecab1b1ae67718e949d7124b421245b71c0b14"
+
+"RunAgent.effect_id" = "2161ff1966b1c3e7971f62406ba7202c73d15ccee733ea12c5aab78a88d03347"
+
+"RunAgent.kind" = "c33eb74d8687a97527f40b0c4d980e0a666baeec94448323099ecbcad7f305dc"
+
+"RunAgent.task" = "fbfde48d86c5c11b7df90c4cd90e164a54ef292fa8eb9819b88aa1b3030b2543"
+
+"SideEffect" = "10a527748284d66f1bbb5238e529a7d7d6a395809bb1be7a39e5f1be36d1f96e"
+
+"SideEffect.path" = "5741d347467029daa295faa86c20c0b1731b727d339e2c76d0a78c5b1d94eb8e"
+
+"SideEffect.status" = "ee6827a1971e4a392734ab09da84b45a4ca52bf8cbeaf33066d8a7c8729da49d"
+
+"SideEffect.tool" = "62f66980b1e68324dba79aec94caf9f9ebbdceb6ee03ca1eddd117a9f9e075d6"
+
+"ToolCall" = "df9d15e8b7b2f6847078f299256967a896b77ace34a629dbc6020fd818fdf533"
+
+"ToolCall.args" = "8026c24d9c9245ea434a319b67457dd29f9d0528a90285e699d450addaa2caf8"
+
+"ToolCall.id" = "e629bf67abcca60e0aa51fd18f0e190412ba329a14ce8844cf989cd4d2a0ea5b"
+
+"ToolCall.name" = "ba2f9f0b58a39cfc27279bd2cb6de9fc363eb450164558f2b2031928b519327d"
+
+"ToolFailure" = "41f1de017583e1299f411b2c1a7459de240d73462912774edad4701ce27556eb"
+
+"ToolFailure.__init__" = "97602495012ea17700d7bb5bed2b06d7369c5f92a5e9a5e71455d212088e140c"
+
+"ToolSpec" = "03d512b8f82369f8399de627642b83b99cd1c59e0196e1aa127ff7105e6af39d"
+
+"ToolSpec.approval_ttl_s" = "a01d825bdec0d72f6f068882cbff572c1cbb9a41d22af0c348613af259c689f9"
+
+"ToolSpec.description" = "3215646800dde5fcda084517f5353c06cbc47137d0ed73335982cfccbad74b78"
+
+"ToolSpec.idempotent" = "f800e97cf5731213a7994589e8bbe41cd781370e97fe78d35431908179ef89d7"
+
+"ToolSpec.input_schema" = "786786f6873f2e495d2d1c4d2ca614d755c40ebd208ae97210bc965c516d4b12"
+
+"ToolSpec.max_attempts" = "32caa8c9cfcd1f89331338b23fb42b223e8040d159a3fea7a1fadd971092871f"
+
+"ToolSpec.name" = "ba2f9f0b58a39cfc27279bd2cb6de9fc363eb450164558f2b2031928b519327d"
+
+"ToolSpec.requires_approval" = "3be98bd081277e5363719bade485031e8a4b705093fd2de4b1b8c2eac94be319"
+
+"ToolSpec.risk" = "a55dbd129ae09648aa00b60355e3f25c3e9f553689c18d631f1e1156afdd5a74"
+
+"ToolSpec.timeout_s" = "2d0eeee9c2b20d03ea09733b743471619fdd38b600aef2b1ae4c48c86da1efcd"
+
+"Usage" = "946af669b5612409ca4d1fee3e45682ad368dad92089773ba385719a0d475c6e"
+
+"Usage.<doc>" = "b9cb5d25ce02b33fe4ce3f1bc18c9387ea7f53c5f74a55a360545d6bf9764ed6"
+
+"Usage.__add__" = "23ed184e40618cb539f033099488ced6d58ec7d4945a7b59e891c895c2f2ce17"
+
+"Usage.cache_read" = "e794a76e566351c1722328702e64820d4d032f4b208e091186f6e5287bb1e502"
+
+"Usage.cache_write" = "9d9f775209df65411960aafd9fd0b614352c654d21fbb441ae83bfd1eace1dc8"
+
+"Usage.cost_usd" = "a1ec0d38fa07abe74797d981d432025d4dfb8f0412f229025d2263ed29ee2ecf"
+
+"Usage.input" = "19c7438ab405e5a87ca0a9f7cc68e55e13b39d517ef6ba2a868dd3ef698cb057"
+
+"Usage.output" = "931c10fa7f6ff37d239e8c8868bb8a0bff9066a1aad0a0daab7c74f47ff4eb84"
+
+"_EMPTY" = "b7912ea57a72955dbacec1692ab03e58090f126b1318fc4b7263dcabb15b8ad4"
+
+"from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
+
+"from kernel.ids" = "e530e5eb930c92dfa602e1c346301e38f1ca3fd0419a316c36c5b3421c978864"
+
+"from pydantic" = "50cd6681c8f9cc9d897dcd18ec9cdeae1a653f723251a6e32fbd2267b6f37f24"
+
+"from typing" = "0c02fb7121ce36eb0acd65634c78707426c79105b8585049f57f79cb160ca6fa"

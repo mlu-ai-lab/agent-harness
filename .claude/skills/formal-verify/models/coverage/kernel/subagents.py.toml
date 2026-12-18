@@ -1,0 +1,47 @@
+# sha256 of each part of kernel/subagents.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "d0a16434963b8893e7da0906417eb05d749d8dc2de44a2a4d81ac367d4885a26"
+
+"Delegation" = "60f9ef067b3e5591d9f7eb276172da378e620c90766221dfe5ac85533b27cf97"
+
+"Delegation.<doc>" = "65322b60cbb519b840b074fd26655690c1db27a9091ec182bc987721ab5c9366"
+
+"Delegation.basis" = "6353a3e81746fc1313024f24972eef3d3142f5872a7dc2b7589eda9d7a8cd2ea"
+
+"Delegation.budget" = "62bd2ee5ec1b98263d1a087caad57d4ad3cd1e0897856bc07c5674b5e60199f0"
+
+"Delegation.cost" = "bcdfbccdf6db1e4bbc482f0e94280a0fb846334fb67166456939e10fe06f44c8"
+
+"Tally" = "aa80456be7d5ff548c5157c771506daac901469c8065617f88ed335e97319a09"
+
+"Tally.<doc>" = "9c07f9349f1f1e2017deef061733afb2fe8f70012df30417bc62646a04487147"
+
+"Tally.__init__" = "9dffe955f6679eb8bc236f04c97e5ef60e57df15d8f9b95a958036323b0f92eb"
+
+"Tally.add" = "bd83620e59690cfc036590031343d4416a274d93a8514a8406a2a380722118dd"
+
+"Tally.usage" = "4339b51ec7c2a1ba52481599f3e3e3ec94fed09470347955e7fdceee5e8565fd"
+
+"charge" = "ab9f99325369e068136772ae26c143838f399943144836ebc1b749b4b0569426"
+
+"cost_shares" = "950f43ae94293b25f58da11f6821dbb8ef6f56b7e9045aa51a78e7bb761834d2"
+
+"from collections.abc" = "436f71032a064ecfd70ddb1b88c100bc3b24dd5e19d8e8abeb68fc95cb02ac38"
+
+"from decimal" = "e6ae592e05300440faa2a876bad69afedbb8e88e2d815b257b79dff6238fbc66"
+
+"from kernel.effects" = "f27a709802e5a22f07bb12ebdba125dbb0c55042ec254f77fdbedeaa756cbfbf"
+
+"left" = "ed128b0e592faa5b25665fc103a8bc02057d1f3e7ab82226dde3dbc225a77b7d"
+
+"merge" = "d2c0d74fbe8a9ea6c73422f2445b2b71295808ae1319a209ccf40942fb519f0f"
+
+"outcome" = "9f31310e639ed1f7d2cdaf65faf3bc9b3c505cb2002d29aacc7966be11bd14ef"
+
+"shares" = "f8fbdd30730e6159a317106259988843d81422dacd395cb7f96a5e3ce52bf8ec"
+
+"spend" = "d8066413cbd409601ffab391e16d686075ea11a954cb308ed194d7847bf86cbc"

@@ -1,0 +1,249 @@
+# sha256 of each part of ports/model.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "0d354d9b93a7722ca5b3fee2640f841294bdf0b9d0767927dab8f3fc8305a267"
+
+"<typealias>" = "5249859351b9412b896091d5d27d8939b3649c6744d1030c1638d27bb13df18b"
+
+"ANSWERED" = "edcb92b27164ade2051aac901d410fbc3d77a30b705389d6c784a319a51a89dc"
+
+"FINISH_REASONS" = "b2f55c8c56be558db7a1386bccba59211d6c9786982ed9f88d6aba2b4dd3ded1"
+
+"FRAMING" = "1eda718ef23f96e3289e72e48bf337d3a0efd7633d5bc43522ee46f0f2de8882"
+
+"GEMINI" = "309e7f4546dd3aa22aef40ff4fa55b74c55bbd054977c451d0cdd0777a94364d"
+
+"GEMINI_KEY" = "437597a1c5cd546afc26a9c983c44d2a631e1f64c76a8b1da259856677aaeb86"
+
+"PART_FIELDS" = "dbaee0321d5bcde23251f3eb2345996d6ea6d719c46e6de43374a71d6e7a9187"
+
+"PydanticAIModel" = "cb3d2603766bb4d3493d3204c0cd2143566c3a93fb9daef0a51a497e0da0eea4"
+
+"PydanticAIModel.<doc>" = "7ce5b71badf0bbc9b45dd8e00529551641b8fc6576d5b845a1ef11f3295a7304"
+
+"PydanticAIModel.__init__" = "fc8360ef74df0111ccab051cff40e37b3e363e43aa6593dbc5f49c0496dc22c6"
+
+"PydanticAIModel._chain" = "0e94cbb0a226e23928009cdc6a6c9db4fcecc07443a17c2f1f822b91a4ff23dc"
+
+"PydanticAIModel._instrumented" = "ac3c832ae077ac5eff6ff1948574bae94ba6b105c7ae455541cecc2772fca2a5"
+
+"PydanticAIModel._pick" = "ac70481fc8f47771f74eb5ace92f0ce308db56d84aaf9d31bd9da3d17391c5cc"
+
+"PydanticAIModel._through" = "0adc2af5be6a7aff4e0b54f390c063cb49e2ef22c4a189e298a30e1f4a007a35"
+
+"PydanticAIModel.ceiling" = "50d5f3d4d620b31af5e19cde05c6a12c14459e0750ea63d05c763fafcd7931c7"
+
+"PydanticAIModel.complete" = "7cec7d564da2bdb6942562b539995c26b2c3b28452018d01dfed73bbb61048ae"
+
+"RAW" = "e04e50a5a7b90d36da378ec7c3cac06b2c22159ba7c953b99bcdf3640d805834"
+
+"RESPONSE_FIELDS" = "ffe3615b4ebc8b6688c3bb7a45a5c26c7a1606f2fd3afcb22bbcaabdcbf71c3c"
+
+"RETRYABLE" = "ed438dc36f80a2334ed80394e4aa5925e56781842e9a72dfe4925188338efd05"
+
+"STRICT_OFF" = "6c0bfccd269c965e46748a3bad905b20cc8598fc322400c3ba57f855c0fef029"
+
+"THINKING_FIELDS" = "19a0c3bf3db61f61ef44875aad20a181e5bc4fa6bf07a617c7d6cef554686e79"
+
+"TRACE_CONTENT" = "a314c13892c5c919197778ce7374d9b6b6c78c16eab83065e49bf5c1d9c5a843"
+
+"VERTEX" = "c0747ae879116a3ded3a8e24c77f641466df503600a6d6630709ccbc5d50f37d"
+
+"_Named" = "a80f85088528c30e209e58d1fe1a46ed40837d76b476f46f298ce313dea71c54"
+
+"_Named.<doc>" = "09d7477899ea5a964e28d74db4e01214c20f117c5855a2fe5c060502b0e37c70"
+
+"_Named.__init__" = "e2a46a4d5856cca3639ef6bbd4a59883c533a3be127ef2f941eaa43488f371c3"
+
+"_Named.request" = "cebb418be0a945b3975f6ad8d0e022b30682f2ba7239a237c373b853728f86ce"
+
+"_build" = "ae935d599b49c7524c8e65030f28d7b1a580f610830069339034c0768147166a"
+
+"_ceiling" = "a2f412119b5404ab87f64b4e855bbc3bf879c44f3b80b7de170cd5cef7287646"
+
+"_citation" = "40214246b72ff4a11286cbcf4222b4e7569d16126641047fa4e89b7a7dc2ed79"
+
+"_citations_back" = "001334c993587ef710cdbc2480cfbb6621b214d57ddf12b8226f65e5ed266605"
+
+"_failure" = "099b2d9c122d4e4e58b9ef560bb0b27c5bf32e2fe074d58ec37d17db2aa34bb3"
+
+"_file" = "d5e0caa92459c5b915329c3dd86f73ba69a9df7b90f7ebea6868240b4048d1f8"
+
+"_fits" = "503bf0b6adf9d44bc508b86f1e59de234726943be008bf11e95551025f9511d9"
+
+"_fitting" = "5fbc0db349fd8f7ded2e060ec0292be1ba4209546e820ac33e580c44188126e2"
+
+"_item" = "36de623d24edc4b4dd6ac334d6bb8d8c2f0c80b08975241bd60f237447366d3c"
+
+"_item_back" = "dbbad2e2071df11e159d3b187b4d29beecf00f908f4515afc7ff28a9a8b5f293"
+
+"_items" = "223b5fbb0288e55a985e8f0aab04a0b555eeafd9e7bc977372136afe737c44f2"
+
+"_part_fields" = "dbaaea9d7b786ea01d244f66369f7c153939cb81725dbc041a7645834e0b4c45"
+
+"_raw" = "8e730e40fd7936a1cc0b4ff960baef12001ef204193166d519d165a0a98a9192"
+
+"_request_part" = "e2f1e3df42d64c79fceedd2db9a9022f6d1ed02cde1a5b3678f020e9d2a541c9"
+
+"_request_part_back" = "cd652d30c14900941e1c710c41a27b821219e930140393d7ac678aa35f98dc08"
+
+"_request_parts" = "f6dbad7241893f101fbcc06597361361881371f041bb7c8b4f8b147b114d1242"
+
+"_response" = "16d3dc9b34a5f4a3b2589361101895829ed057be4ad000184cdac6587d497677"
+
+"_response_part" = "429f475e2e20da043dfff858951870785f39d7981206845e5317ac9a582a72e1"
+
+"_response_part_back" = "dcd664a500695ceb21f6ef9bdf08dde2054fb1cc4bb6052e6cbab6159d24fbc2"
+
+"_retryable" = "9a0845bb063e87c46ae32db8800ecb1027b4dc37ee2491aaca6f33734b31ab53"
+
+"_tool" = "18c947c9f2635c882c771827506cb9eca279019f3f76f312ec3f090e7dfc0106"
+
+"file_entry" = "0c78998127734c956d8902f6c1dd935934e8ee7d506f4dfcde55edbce6f98025"
+
+"from anthropic" = "efdd732a832d33d7e8239bb9b8b5fe5ee4df0bbac6d72eae7963ff9ea098ec92"
+
+"from base64" = "a94763c294bf67dda31455ae4d00975aea79ba13211b1e3991545e59337d4dab"
+
+"from collections.abc" = "3b7c166715fd2fb9be3e7e6dc8920def92d3468f821a77dcc2e5ba9394b1d5cf"
+
+"from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
+
+"from contract.messages" = "47534b64ec4d0967aab7d21a172f939ff0fc32d15f134f9108e312b516fce412"
+
+"from contract.messages import Citation" = "84a86bd23e42481055144977cc52181df42e149555d6a890db4a3e1d4de4fb57"
+
+"from contract.messages import DocumentPart" = "9270b09e76426c297784b20e06ecb4a225db6796a88bcfe25affec70c3fe4c7e"
+
+"from contract.messages import ImagePart" = "af05a6c7b68cd46660b5e901869ee5c03eb0fc614ac6364c439224b616e7516e"
+
+"from contract.messages import Msg" = "2aa00c540c53b73d2d282909cbebf95707170196184168f70958151760062924"
+
+"from contract.messages import Part" = "283a3fad83bd5529007f05941b34f851f10dce1ab07a829b83126ca9745cdf61"
+
+"from contract.messages import TextPart" = "49b2685c9826a8d7daae74884c5bea012a84bce7546964988b75a0d8f79f9ab0"
+
+"from contract.messages import ThinkingPart" = "6104bec5fef32b9a003450cadd2bbc773a08851fd39fe252fe03b523d41956ea"
+
+"from contract.messages import ToolCallPart" = "efb91712ccd9a4cf22b2c3ec48158d2053cb53100ce3a40ba678cc4ffb15f5fb"
+
+"from contract.messages import ToolResultPart" = "d95ed8ee7484f07a9ac7e01128ae43ee974d174e5a00d47c3bef093907ffdfb7"
+
+"from dataclasses" = "75b5b268eebbb474305f133b6fe8a6ccb8cbf82dc8ed396204187cbd57cc32b3"
+
+"from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
+
+"from itertools" = "cdd79e4cd9543236c703f3ff03fc701fb78ad3c710c92138addc8dfcbca14962"
+
+"from kernel.effects" = "f09228ff90f038fb0c2d914a7562bb7fd878be763f2b213d1e35ce3ccb80a912"
+
+"from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
+
+"from kernel.ports import CallCeiling" = "731d8e17c4d6a84c052e20a666ce04931eaed99e319d6daa87767f56d7767cb6"
+
+"from kernel.ports import ModelPort" = "9181ae13088f03acb7d916f886cd2ecfdd6625a5cdcb5768b2efe828505ee68f"
+
+"from kernel.ports import ModelRequest" = "1864fad0d25cf37c61de7cf542153565e4e07fefd1ae8220d1fbd348bdcf1d27"
+
+"from kernel.ports import ModelResult" = "6ba0d209d68af1756d610d1f51bc0ebead7ec206bda94727ad2ad94b02d84375"
+
+"from kernel.ports import ToolContext" = "bb731b3637fa551c02e67f832b7b18f84f8da755ab331d0aca612c4ada846334"
+
+"from kernel.ports import Usage" = "b4cb4ed656b6d3116b25bcf219e29dfcca3b04e97d72e4285b2826c55641ff9c"
+
+"from ports.prices" = "99cf4808e349261bc80692d051c7a08fa61f79e2c48fd8430c9355387a68ce6c"
+
+"from pydantic" = "9c1c93aa36fa397ec9d8c2e7338f8c6ae70f71699dd00412c71e90c8f27d34bc"
+
+"from pydantic_ai" = "e42188b42c52e767ac0c3531d177b1a48c6f84f543efa2ac5602947f6a3b225e"
+
+"from pydantic_ai#2" = "f0bf625a8128156f5a5be331a7ca5336850d7862b50f62bbbbfd182c0219266c"
+
+"from pydantic_ai.direct" = "1202e826b8dea4ca4a506659f37bac4a3176b74d7d9fdef63ed9d9cdccbaf6b9"
+
+"from pydantic_ai.exceptions" = "954d2919e522577f24015ea05f5bb7df964dda0be577fe7aafb3126afb7b699f"
+
+"from pydantic_ai.exceptions import AgentRunError" = "b36fe2bd025a8928be2bbb3830eccfb28a19257d8d58b22d103d876cf7a855c0"
+
+"from pydantic_ai.exceptions import FallbackExceptionGroup" = "e5f2c834b6158a2a9ada8b85b6bc01fe1eac5fb4972f04f1e98c5d91676c1737"
+
+"from pydantic_ai.exceptions import ModelConnectionError" = "c4480d428994a18fc5e01b988d8dc4f33f5d9c61863a234fb42c8c9d71bf2fb0"
+
+"from pydantic_ai.exceptions import ModelHTTPError" = "22c9e6203482dd09a2402fb3dfce544ccd93df974822aaa0c75c5ce125fc64ca"
+
+"from pydantic_ai.exceptions import ModelRateLimitError" = "677a1b9a5034a658af1c3bf7bb939a0432c0a44c7dcbbd70721e9666439940bb"
+
+"from pydantic_ai.exceptions import ModelRequestTimeout" = "d76bd4439d9f39c4f61110ab5f8be7e4acf1f37d412bfa5eb1cd1d59652a9a14"
+
+"from pydantic_ai.exceptions import ModelRetry" = "a97414c77840a530b1910669bbc6993449b64a5b065afe4ac046bdb1fa83d2e7"
+
+"from pydantic_ai.exceptions import ModelServerError" = "5e45b13bdfb252f95388dda4ccb65a7c250fbea2e46648e5c42831defb541cba"
+
+"from pydantic_ai.exceptions import ModelUnavailableError" = "dc615adfd3928a3ea30a12c31bcf68ba5bb3c2f8f671fc682036ed48949b5fe2"
+
+"from pydantic_ai.exceptions import ToolFailed" = "a0a94f1c8c91cd9d5b5a26391cc99015f0fc093c4236248c183e4156273718d5"
+
+"from pydantic_ai.exceptions import UserError" = "bc434c3e30c9d4e34a62ef9cc85083b3761af711499af0182d9cf6c399ae023c"
+
+"from pydantic_ai.messages" = "30563b17658ab5ce7fc96f19993ecd9e3209c2b3f6b5385693ef5c381dec7349"
+
+"from pydantic_ai.models" = "c5b789f626f36298ad90ecbe80bfe9d823434a2c92b8fd6d594bb04ba23f2e47"
+
+"from pydantic_ai.models.anthropic" = "8b70c55beddf1e24459b611646070ce3e6e512de833723d379fda6f85bf71f74"
+
+"from pydantic_ai.models.concurrency" = "1f95c3da031d40f8f07917198d75ec52034654e068545f657bcc8183a247a7c6"
+
+"from pydantic_ai.models.fallback" = "d60d8677d5f56352273c72934425ab3217dcb5321e76ecbb43e076007cc18851"
+
+"from pydantic_ai.models.google" = "9b5b99766211f8dad25f8e5f0b46fa506c56ab9976cf0bc9f838bf8e98cb9967"
+
+"from pydantic_ai.models.instrumented" = "00e0a08666729ec7358131214355877c49eb44fc0f9fff984b9da29ae1753033"
+
+"from pydantic_ai.models.wrapper" = "672935c14a57e581cab8c03fb952c57c862eff49ae82478b4f897020eb5e50e9"
+
+"from pydantic_ai.providers.anthropic" = "038bfcaa6694d00c5a312cb9e360e5b70a384270e74f809dd9747dd76fe33a8c"
+
+"from pydantic_ai.providers.google" = "a06e1e76e991a51164c285475aa795fe98a23c8d13a5e04c452f4b67ededd1e5"
+
+"from pydantic_ai.workspaces" = "930e56e41c7821e5ad982d03bcba21c4ab6b44235582368ed1dd47755d83fdf1"
+
+"from pydantic_ai.workspaces import FileEntry" = "769b8dd9caf0635eb879c9354882fc6976c0e8517808dc3012b3cf2456c16a1c"
+
+"from pydantic_ai.workspaces import Workspace" = "695945db16bc2ea9293cf8e9bb59a72502749d4eee747deddcdb37e37f088814"
+
+"from pydantic_ai.workspaces import WorkspaceBackend" = "5c25f0522ae93b9745373a8425b91d881b00381a195cdfdeff99988208f02ff3"
+
+"from pydantic_ai.workspaces import WorkspaceRef" = "d8638c671ff42989e3f3abe4c83bab6fc0c2b90a6d4725bbc56da553e29ad3bd"
+
+"from pydantic_ai.workspaces import WorkspaceUnavailableError" = "b6893aa0f4f0a491742df77ae6b9bbda4ea1b10957eb08127ea7329983eb5209"
+
+"from pydantic_core" = "7189774d9b834ef49123dd1faf9997efbb5c8c15b5d0280a8e56318dcceaad52"
+
+"from typing" = "f7ef1c9cb75d35bad5270c9ed4cac27fe43cf50bcfbcd67a05d6d8ae72213885"
+
+"from_pydantic_ai" = "e10a0019694a9c4e63c25daf2dc1b6ceb00db913e08228fd7587409304c39456"
+
+"import inspect" = "f9d890026e08df6f82b26798d1c146edc27851b8dd94cae94f2e244b3fa92e67"
+
+"import json" = "261a9112a2918e2aba03e19a2f221a027ab4b6f9e946a6c39814f54e18e07dfc"
+
+"import os" = "3727adff524e0616022eadd8f4af21a0778b29fc4c77bdfefd1afce2cbf5e4b7"
+
+"strict_off" = "e174d0c23e5510989d33b942fd8dcb27b76862e53ebdbf6b7858ea772a8d3640"
+
+"to_pydantic_ai" = "6137d8eba06630fdb4c14662ecbb32ee81da0cd03894e4ae9d0d8ecc60fd0ae7"
+
+"tool_args" = "49cb6a48476dbbdee0942c2e20b31a0ed8fd59ec14c3928a2220b871db8503a4"
+
+"tool_refusal" = "7734b1141046eda886c51503de734bdaf28b674bbbbb3570c19ae7a707a78306"
+
+"tool_schema" = "6483f172e72b991fb3e2aff00d5607b704a7f0edc99200e599752935bead65a4"
+
+"workspace" = "c57cd9e8b7797dbb090efeef4039a85b9ea13026e8a6c00a90c19c093a9c9ed8"
+
+"workspace_gone" = "c32e2c6cac3a73671df3e73ec600891b0e92c13d66618d5611b2197bc0952cbe"
+
+"workspace_ref" = "ac50ef87ea52f28f3b2e9677029dfca5aba9ab0c9c64daa86e1aaed362057311"

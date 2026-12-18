@@ -1,41 +1,82 @@
-"""`just formal sync` writes coverage hashes that two branches can merge (M1 retro item 4)."""
+"""Coverage hashes per part of a covered file (ADR 0123, M1 retro item 4).
+
+`just formal sync` records one sha256 per part of each covered file under
+models/coverage/. Every line of the file is in one part, so any edit leaves a
+stale part; two branches that edit different parts merge without a conflict.
+"""
 
 import importlib.util
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
 
-SCRIPT = (
-    Path(__file__).resolve().parents[2]
-    / ".claude/skills/formal-verify/scripts/formal.py"
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / ".claude/skills/formal-verify/scripts/formal.py"
+
+SOURCE = '''"""A covered module."""
+
+from contract.rows import (
+    Alpha,
+    Beta,
+    Gamma,
 )
+import os
 
-CHECKS = """# header
-
-[coverage]
-"a.py" = "old"
-"b.py" = "old"
-"c.py" = "old"
-
-# Temporal properties
-[temporal]
-Ledger = ["DoneIsFinal"]
-"""
+LIMIT = 3  # a constant
+a = 1; b = 2
 
 
-@pytest.fixture
-def formal(tmp_path, monkeypatch):
+def one():
+    return 1
+
+
+# A comment above two.
+@decorator
+def two():
+    return 2
+
+
+class Store:
+    """A store."""
+
+    SCHEMA = "x"
+
+    def get(self):
+        return 1
+
+    @property
+    def size(self):
+        return 2
+
+    def put(self):
+        return 3
+
+
+class Empty: pass
+# trailing comment
+'''
+
+
+def load():
     spec = importlib.util.spec_from_file_location("formal_under_test", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def formal(tmp_path, monkeypatch):
+    module = load()
     (tmp_path / "models").mkdir()
-    (tmp_path / "models/checks.toml").write_text(CHECKS)
-    for name in ("a.py", "b.py", "c.py"):
-        (tmp_path / name).write_text(f"{name} v1\n")
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/store.py").write_text(SOURCE)
+    (tmp_path / "pkg/other.py").write_text("X = 1\n")
     monkeypatch.setattr(module, "REPO", tmp_path)
     monkeypatch.setattr(module, "MODELS", tmp_path / "models")
+    module.sync(["pkg/store.py", "pkg/other.py"])
     return module
 
 
@@ -48,28 +89,181 @@ def git(root, *args):
     )
 
 
-def test_sync_keeps_everything_outside_coverage_and_is_stable(formal, tmp_path):
-    formal.sync()
-    once = (tmp_path / "models/checks.toml").read_text()
-    formal.sync()
-    assert (tmp_path / "models/checks.toml").read_text() == once
-    assert once.startswith("# header\n\n[coverage]\n")
-    assert once.endswith(
-        '\n\n# Temporal properties\n[temporal]\nLedger = ["DoneIsFinal"]\n'
-    )
+def edit(path: Path, old: str, new: str) -> None:
+    text = path.read_text()
+    assert text.count(old) == 1
+    path.write_text(text.replace(old, new))
+
+
+def test_parts_are_named_by_what_they_define():
+    names = [name for name, _ in load().parts(SOURCE)]
+    assert names == [
+        "<doc>",
+        "from contract.rows",
+        "from contract.rows import Alpha",
+        "from contract.rows import Beta",
+        "from contract.rows import Gamma",
+        "import os",
+        "LIMIT",
+        "a",
+        "one",
+        "two",
+        "Store",
+        "Store.<doc>",
+        "Store.SCHEMA",
+        "Store.get",
+        "Store.size",
+        "Store.put",
+        "Empty",
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        SOURCE,
+        SOURCE.replace("\n", "\r\n"),
+        "",
+        "# only a comment\n",
+        "def broken(:\n",
+        "x = 1\ny = 2",
+        "x = 1\n\x0c\ny = 2\n",
+        "def f(): pass\ndef f(): pass\n",
+    ],
+)
+def test_parts_join_back_to_the_file(source):
+    formal = load()
+    found = formal.parts(source)
+    assert "".join(text for _, text in found) == source
+    assert len({name for name, _ in found}) == len(found)
+
+
+def test_every_covered_file_splits_into_parts_that_join_back():
+    formal = load()
+    assert formal.covered(), "no covered files under models/coverage/"
+    for name in formal.covered():
+        source = (ROOT / name).read_text()
+        assert "".join(text for _, text in formal.parts(source)) == source, name
+
+
+def test_any_edit_to_any_line_is_stale(formal, tmp_path):
+    path = tmp_path / "pkg/store.py"
+    lines = SOURCE.splitlines(keepends=True)
+    for i in range(len(lines)):
+        path.write_text(
+            "".join([*lines[:i], lines[i].rstrip("\n") + " \n", *lines[i + 1 :]])
+        )
+        assert formal.stale(), f"an edit to line {i + 1} went unseen"
+    path.write_text(SOURCE)
     assert formal.stale() == []
 
 
-def test_two_branches_syncing_different_files_merge_cleanly(formal, tmp_path):
-    formal.sync()
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "add", ".")
-    git(tmp_path, "commit", "-qm", "base")
-    for branch, name in (("one", "a.py"), ("two", "b.py")):
-        git(tmp_path, "switch", "-q", "-c", branch, "main")
-        (tmp_path / name).write_text(f"{name} v2\n")
+def test_stale_names_the_parts_that_moved(formal, tmp_path):
+    edit(tmp_path / "pkg/store.py", "return 3", "return 4")
+    edit(tmp_path / "pkg/store.py", "def one():", "def uno():")
+    (tmp_path / "pkg/other.py").unlink()
+    assert formal.stale() == [
+        "pkg/other.py (missing)",
+        "pkg/store.py (Store.put, one, uno)",
+    ]
+
+
+def test_sync_is_stable_and_records_one_sorted_line_per_part(formal, tmp_path):
+    record = tmp_path / "models/coverage/pkg/store.py.toml"
+    once = record.read_text()
+    assert formal.sync() == []
+    assert record.read_text() == once
+    entries = [line for line in once.splitlines() if line and not line.startswith("#")]
+    keys = list(tomllib.loads(once))
+    assert keys == sorted(keys)
+    assert len(entries) == len(keys) == len(load().parts(SOURCE))
+    assert "\n\n".join(entries) in once  # a blank line between parts
+
+
+def test_sync_reports_what_moved_and_what_it_started_covering(formal, tmp_path):
+    edit(tmp_path / "pkg/store.py", "        return 2", "        return 5")
+    (tmp_path / "pkg/new.py").write_text("Y = 2\n")
+    assert formal.sync(["pkg/new.py"]) == [
+        "pkg/store.py (Store.size)",
+        "pkg/new.py (new)",
+    ]
+    assert formal.covered() == ["pkg/new.py", "pkg/other.py", "pkg/store.py"]
+    assert formal.stale() == []
+
+
+def test_sync_refuses_a_covered_file_that_is_gone(formal, tmp_path):
+    (tmp_path / "pkg/other.py").unlink()
+    with pytest.raises(SystemExit, match=r"pkg/other\.py"):
         formal.sync()
-        git(tmp_path, "commit", "-qam", branch)
-    git(tmp_path, "switch", "-q", "one")
-    git(tmp_path, "merge", "-q", "two", "-m", "merge")
+
+
+def branches(formal, root, *edits):
+    """Commit the synced base, then one branch per (old, new) edit of store.py, synced."""
+    git(root, "init", "-q", "-b", "main")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "base")
+    for i, (old, new) in enumerate(edits):
+        git(root, "switch", "-q", "-c", f"b{i}", "main")
+        edit(root / "pkg/store.py", old, new)
+        formal.sync()
+        git(root, "commit", "-qam", f"b{i}")
+    git(root, "switch", "-q", "b0")
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        # two methods of one class
+        (
+            ("return 1\n\n    @property", "return 10\n\n    @property"),
+            ("return 3", "return 30"),
+        ),
+        # a name added to one long import at two places
+        (
+            ("    Alpha,\n", "    Aardvark,\n    Alpha,\n"),
+            ("    Gamma,\n", "    Gamma,\n    Zeta,\n"),
+        ),
+        # a new function, and an edit to another one
+        (
+            ("\n\nclass Empty", "\n\ndef three():\n    return 3\n\n\nclass Empty"),
+            ("return 1\n\n\n#", "return 11\n\n\n#"),
+        ),
+        # a class's docstring and one of its attributes
+        (('"""A store."""', '"""A store, kept."""'), ('SCHEMA = "x"', 'SCHEMA = "y"')),
+    ],
+    ids=["two-methods", "one-import", "add-and-edit", "doc-and-attribute"],
+)
+def test_branches_that_edit_different_parts_merge_cleanly(formal, tmp_path, edits):
+    branches(formal, tmp_path, *edits)
+    git(tmp_path, "merge", "-q", "b1", "-m", "merge")
     assert formal.stale() == []
+
+
+def test_branches_that_edit_one_part_conflict_there_as_their_code_does(
+    formal, tmp_path
+):
+    branches(
+        formal,
+        tmp_path,
+        ("return 1\n\n    @property", "return 10\n\n    @property"),
+        ("def get(self):", "def get(self, key=None):"),
+    )
+    merge = subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "merge",
+            "-q",
+            "b1",
+            "-m",
+            "m",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert merge.returncode != 0
+    assert "models/coverage/pkg/store.py.toml" in merge.stdout

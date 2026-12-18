@@ -1,0 +1,221 @@
+# sha256 of each part of runtimes/wiring.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "e318a34c5eb690bdf52ddbe05f8f943b40f3f321ebcf17cbe90556ce762c7966"
+
+"AgentRuntime" = "315a24f023fd5fcc8854c802453d259d8c7a497bf25b80422aff8c155fe851ab"
+
+"AgentRuntime.<doc>" = "9c0fe94cbe2ee39b9de3b6dff531cdbd662bc0d965f5bf340a8cff9d6db2712b"
+
+"AgentRuntime.__init__" = "d127795404bd84b302cc899bd4e5c6386d7ef3744ad0dd7c37a7699ab2de7306"
+
+"Backend" = "7ab801b3f394b054dd7b2e1c6f36b96be00b28dcd4734d994eca359853784247"
+
+"Backend.<doc>" = "bdd94f8ce7ceae88169d63da9f6955b1518be47ddd40d5d81e7a3d4b312b967c"
+
+"Backend.__init__" = "8106963d3eef4c5b3f45fea0d2917bb023138c8334fa978acfdfa9f83bab7e22"
+
+"Backend._open" = "85351bbc1d2c5e12e5f5231c26340d73fd14dff2a7bf9122be2a4fe4f44c6221"
+
+"Backend.answers" = "e1bef0c10ddffd7d213c7861b8c2b39010160f43eb543a3fc1814dcf4a630d0d"
+
+"Backend.api_keys" = "8fbe50e5a4497a1c6e152cb4d06a5abbafc91017a3276619679846560a521095"
+
+"Backend.approvals" = "9e4e0be58cca8de42e53ea511220b4ebeabd7f562ff830d616396c472608cadb"
+
+"Backend.attempts" = "c4a54669aa8d154691d9c779920a61bb52f9b9828d50f68bb38d6c09170378b7"
+
+"Backend.audit" = "e0894f289465f2a8db21a0a467e08171bbc8d58c67d3236d04ed19c4c9976a9b"
+
+"Backend.inbox" = "c3f2f497fc8d76316f3e55abb59d72150b878d715bd5f0e5a51481dcafb6f93a"
+
+"Backend.ledger" = "1dc59bf08dd2f16c1086b322ea2be210196a2d20e1ba138f4c05281de291c097"
+
+"Backend.marks" = "22b3265db9bce9b1ee0a869ad1661cb4e9960acb62894047286a0aa5d62106d2"
+
+"Backend.outbox" = "89231606bfcd90523ea817f2175da2f675c0e432766cc48d007f1899dfa70743"
+
+"Backend.owners" = "214e542be6f12f243926fe69a8688ef0dbd1ad6570cc583016a93cf5c2e5dd6c"
+
+"Backend.pins" = "70008da7d437d824422260ad983ac80e32c1958d8606bc713bb24d8b2de18a74"
+
+"Backend.recordings" = "e9057cca495f6912dedb6d6beef6ea93b21f25f54049f85e15746e275643c7e6"
+
+"Backend.retention" = "c221c2f6176366e5697fc887d430848eb2e6915fd3b213a7a8d549ef26ede16e"
+
+"Backend.run_files" = "634b00d12f6b466277bf895645a5d93b1e315efaaf21f07debd239ce02a50313"
+
+"Backend.sandboxes" = "86c94a6c4484a314c225470b36f4c1727ba6a6fa1f07ca1eb1bdb0f4c52a1fea"
+
+"Backend.segments" = "fb4c3d0d12fd3d78daafaa7f2e3736e07a815618c4eabeb87c5d1b4292d022c4"
+
+"Backend.stamps" = "3bebcc341c1dde5738cafe2e643e2d30dcc21bf26088430940f98318fcac8b29"
+
+"Backend.threads" = "516f2698acbfc9ca9391543bfb24544783ac0537fa68c1a6617283946b46f1d2"
+
+"HostBase" = "d1de047a159e8ff40a43436069ea9b9b0f5d7e82011fd225e0e83e574272d9f0"
+
+"HostBase.__init__" = "76698e2903f1a3d640b0ea58b7a4345db6548699012270481810599b51b53526"
+
+"HostBase._desk" = "772809a15ad69c989e63b546d97ce81d0af1405ab9653750f672bbc276d52584"
+
+"HostBase._pin" = "4ac115dbf6fa0f52841b2f0009e61ddef8efbc77020d197751b7cef883c6b279"
+
+"HostBase._resumed" = "b8f0b3161d789199d82feaba5f62baef063f8224e949627a9171af6fc3bc6a1b"
+
+"HostBase._runtime" = "f21575008a19e2f4e55c1cf7c1ef4bf03ea53353de108caae2c7f9dc2ec84168"
+
+"HostBase._saved" = "cd88b07bd2044f9a79b7951696707fd09ac67e6cdb7730170485c7c7ed08fca7"
+
+"HostBase._span" = "6a3c36c146fe9cd14318b994f1422fc83469ea24fa49fd98bc9fe37b447da9ba"
+
+"HostBase._version" = "bf4bfc7e118c5a82f23625aec6a62a7008f9358b0489f2c51b40ccac442f503d"
+
+"HostBase.cancel" = "9ea5925d00ad2f7327e7d23287a5c4c518abf919d55bbe9c52292e90a63bcec5"
+
+"HostBase.send_input" = "dc349653718dbcc6f96b51c490346458b230835c95f79009449318dded67bac3"
+
+"HostBase.stamps" = "575543021bd1fddf725fd1ba1406b1f530a4a95242002033ab62be90e6ed229c"
+
+"MemoryStamps" = "0dc81d874fbf07a62f47e54d71df2e87c2b9c6af9b4b838fa6a5cd14a1481319"
+
+"MemoryStamps.<doc>" = "3dbe3c543f3d05e79478696dabc2dd2639b2f0a0c86a7bf24e51876fd6fb610f"
+
+"MemoryStamps.__init__" = "86a6ee882c7bd363c3c5cad5e760034dd40c2f6326bef0505525934c70677c6e"
+
+"MemoryStamps.begin" = "6eda5e1906761a34604331fbf44da81a5d82422d48eff1d8755b97ce2cc84601"
+
+"MemoryStamps.latest" = "cac7a670e94860a61d821c04aff8b31e31008099e5b61660e3a4edf9abdd448c"
+
+"MemoryStamps.put" = "6f6890f79be2d16f96e1a2161ec9393772f167afb24652f08b10eadd63329e73"
+
+"allocated_span" = "c9db835e47014ea83abd671d610f46451b3297553bdae31830946b84c4c4ceb0"
+
+"derived_trace_id" = "4aec515cfa183aa925dc5326fce30adfa277993ed2de6c6d5863557e190f59f7"
+
+"from collections.abc" = "262bb7510c0a51b4c6fb7744b5cdb8e4791c9e88de23ed6cfd2010f8dab059e8"
+
+"from contextlib" = "74494dc56372da3335890cfa11402961ec7a586b1bd4e6b87e8e1b9497c94a3c"
+
+"from contract.approvals" = "8255a666d2f0f64a1045a5e51eacbb0d5ce2f083afaa7a66f57908a5c2efbba7"
+
+"from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
+
+"from contract.pinning" = "a331a5324ce75cac6ea16f640c62a969bf5bdb77cdd463f929ff914136dfed36"
+
+"from contract.runs" = "6d86b2e87c260e14437fcb3faefef0b4761ce3e36e383adb7fe2167cd447cdfe"
+
+"from contract.sqlite" = "dcfa2f96e8e63727e9abcb46fe60310de0fb604be46f346ae91d1748499270f2"
+
+"from contract.sqlite import SQLiteAPIKeys" = "e1d1aeb4d079d0ba3e96355072a329dad082b0d5d973dda74050983402396f18"
+
+"from contract.sqlite import SQLiteAnswerStore" = "69b1566e718603deb3387ef4357b64edd7c537dca2f4050163dc6909e9a6c92e"
+
+"from contract.sqlite import SQLiteApprovalStore" = "0f7aa328d6e8b98543af3fe310b1fed503de63aa6196b0e5b41870b52998d9aa"
+
+"from contract.sqlite import SQLiteAttemptStore" = "746e3379a478a8d3499bf81d23993817c8c00ba2fcb2f31b5051a5fa94a6b2cb"
+
+"from contract.sqlite import SQLiteAuditLog" = "9ee9651f2b608a971c089085166a4f4e44b7cb6f463ceb05c73378989edd0fc1"
+
+"from contract.sqlite import SQLiteCallMarks" = "9707823d8333938f6141df4d3d5ebcad6a4f80e188e81f9d3a3bc3efbed81cf6"
+
+"from contract.sqlite import SQLiteInboxStore" = "8ac09f93e681c5a3d530b56b5cdaad9a5ffb558a8ee26e1bab732a849cf32527"
+
+"from contract.sqlite import SQLiteLedgerStore" = "9313c35ae6cc73c62bf155ef8fcf7b550ce24171879bbfab7d518213cc121942"
+
+"from contract.sqlite import SQLiteOutboxStore" = "351e9b41744d9dfb5a6a9dbe030d0f5815a218524c2054dda6c327903f11f878"
+
+"from contract.sqlite import SQLitePinStore" = "c2742816670c57072bea6d45e97fbdf606ed32ff0971835842e7a8379e00d4b3"
+
+"from contract.sqlite import SQLiteRecordingStore" = "3c3e86fe27e7e12db3da565109595a371aa5ac65023469e5b9eb9273092584ae"
+
+"from contract.sqlite import SQLiteRetentionStore" = "e8d7ba24fe41d4f4959ca2c9516a24c7205f5c28c51376f80285139aa0f653d4"
+
+"from contract.sqlite import SQLiteRunFiles" = "97dbcccc620e8afb10f1c295e85e30b4711a4792d474727a74cbb55b901d9090"
+
+"from contract.sqlite import SQLiteSandboxLog" = "5a58a0cb81922351d9301d9040dd0d4bd792712fce8a8751a21f9c525d61f807"
+
+"from contract.sqlite import SQLiteSegmentStore" = "69c92a23ec675ec2573e85a0cfc615838cb75f067be6fb07a815d474b5d40a78"
+
+"from contract.sqlite import SQLiteStampLog" = "ddcbb0e17744f68dd45bc755f5ed2a5cda0d41782fb99b34fabec13d5cdbaa1e"
+
+"from contract.sqlite import SQLiteThreadLock" = "d91e73e8f2e4deddca34462a2de8178f18a0f116bc60c4560db0ff2aff217462"
+
+"from contract.sqlite import SQLiteThreadOwners" = "e263bbcb843a9982fa76bedd536a2823f7fef9ed0e14dc5418d9edfac2c54169"
+
+"from functools" = "332f9549d63d53e20e2bfd526986fa64f5847284e94e1586e44df7655c0b8d63"
+
+"from hashlib" = "20aae86d13fb9a00e80294a6c5c7e1d512e7e5fcbab2d1754a019decc944ffd8"
+
+"from kernel.agent" = "b96810610da16f255bf23208051dda640bd4e20d1b561528fe1a1a2dfa56d3d6"
+
+"from kernel.brain" = "194a79d4546d7a9648f22387598e95ce559d0817aed83431da94b293eddf213a"
+
+"from kernel.context" = "a94d2e5abc872ec10925c3f84d9c0fd6167c45c323a61ff9a643ba2e075f195f"
+
+"from kernel.events" = "157014dbc1f9050728969d9cdfc308ca68d52fb5ce8778fd5aa27b914357f4a4"
+
+"from kernel.ids" = "cab9d1f9f370da869e380f8609ecab79ee730793460efdd3f2cbe737d473f427"
+
+"from kernel.observer" = "76557955dc734a050bb5d39eb723646af80c642bb75a59c5537dd6e1ad9dd5bd"
+
+"from kernel.ports" = "c789a685fa8719bbaabb000994b426418e7319ef96879b266781c1c6b5a04eab"
+
+"from kernel.steps" = "4fde0e69d383a8dc2cedb0970439c63b920595e746e8385774d38bb9b4a0cfad"
+
+"from kernel.version" = "28c2c130cd13c01f3bf5059cb11f1bbbb95596e3d2d16c463f1ec567d67f330f"
+
+"from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
+
+"from ports.postgres" = "2566e30e79c963656d2f6b038f3b8e8034f573359e776041989065dd0e8a76b4"
+
+"from ports.postgres import Pool" = "933e7d909d0dcf2246c61651c9faf773148c04eb5f99dc1a7ab21b2b90e5d18b"
+
+"from ports.postgres import PostgresAPIKeys" = "f72c81a4432ac6e18c3275fb23efc344eabad03daa83d2f9c9b12d68bd84fed4"
+
+"from ports.postgres import PostgresAnswerStore" = "7289d9888909a0aa869516e9ae229924d751f9443d59a23c60e402e2ecd5c423"
+
+"from ports.postgres import PostgresApprovalStore" = "9ea773b6b6580d499939984f649f0408b7161832c196cdc4e6286f2b662525c9"
+
+"from ports.postgres import PostgresAttemptStore" = "f3609966abf601d5d2f959c5e81057cbe458c90ab89abaf63e4545b2869a1c27"
+
+"from ports.postgres import PostgresAuditLog" = "fa4a6f7d4c00f5c47fa30be93fbe139c4b76ea3ba93573b5955dedfb58608d09"
+
+"from ports.postgres import PostgresCallMarks" = "6b1dc0c33cad9b30c34a8291afbe10ba12e6bd1d7585397fab748d0bfeb08ff4"
+
+"from ports.postgres import PostgresInboxStore" = "ea38253cd6ce636a969c8f81eec66ba5d828e5f2414cfbc1bc873a4959310d9c"
+
+"from ports.postgres import PostgresLedgerStore" = "e4c120efc67cde6e2a6ad416607a72c8d2a59c6f898e907d1feeb6d546c97fac"
+
+"from ports.postgres import PostgresOutboxStore" = "52b8f6a3a85b812f682eba563cdcfc0698631b3a497992fab49550d53c9beea5"
+
+"from ports.postgres import PostgresPinStore" = "167dd8155da0998c26ee81e3d99c257af4601fc0ea154e00caae31499bf26c0a"
+
+"from ports.postgres import PostgresRecordingStore" = "ff8336a0391e13c28b0b8217fde7a26d327d25117935b85bd51c1352d4305791"
+
+"from ports.postgres import PostgresRetentionStore" = "4be18e7361d287fe31dadc046b231274549cede1f18138ee0aad86efdb7eba4f"
+
+"from ports.postgres import PostgresRunFiles" = "0c4c5099a59529a08518b6ff7643f8f2756c3fe2c7812b2d6922645cb540025a"
+
+"from ports.postgres import PostgresSandboxLog" = "938977e1d3c205a3f4000609e41776529dbd0f9adae37d6a457bc961cf4a3c65"
+
+"from ports.postgres import PostgresSegmentStore" = "41213b696944c9d5b2dd4ffeb65bdc99034d7d22f635515526211f1f3738dcb3"
+
+"from ports.postgres import PostgresStampLog" = "4939fd4ab73555c98b53fe547f8e9378d0b7c8fd1eb933862cdeb5eb59fb580b"
+
+"from ports.postgres import PostgresThreadLock" = "e91b63de7b16902446d90ec2354ba0c2709ca551eb9b6077fe46075cea6c4d34"
+
+"from ports.postgres import PostgresThreadOwners" = "89af7a2d24d96fe5d88891e8e7d4dca9f9ef40812293bb5f3f063008f1e22c9c"
+
+"from pydantic" = "3424fda606b3549339e7d97dc147657632b335c50491d796aaae8cccee089901"
+
+"from typing" = "0c02fb7121ce36eb0acd65634c78707426c79105b8585049f57f79cb160ca6fa"
+
+"import secrets" = "463d201c3e48e0cdac1a99c280162f0219002e6bad94d0cb34f032e929c3c7a1"
+
+"import time" = "7b2ddb8a2e64c6166feedaf30ee50ac62165fe149fdd8b0d7b777ebee21ca34d"
+
+"new_trace_id" = "3328dda9ae69f613abbed29ca4d4bbc37f78ffb2883bf3efc5a472a266e75594"

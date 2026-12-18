@@ -2,42 +2,10 @@
 # A run passes only when every result matches: each `holds` property holds, each
 # `breaks` property breaks (an open finding), and each mutant breaks its property.
 
-# The code the models describe, each file with its sha256 as last confirmed
-# against the models. After you change covered code, bring the models in step,
-# then run `just formal sync` in the same commit (SKILL.md, Keep it in step).
-# A blank line separates entries, so branches that change different files merge.
-[coverage]
-"contract/ledger.py" = "5e8349e1e8f9bcc1f97027a5c925cfe8b7b36c5e383a91a7048acd3d077ce758"
-
-"contract/fence.py" = "b6069ddeffd6222c14e0a2599ad512dd0ae2f608ee1bdb3090e5375ede37c5c0"
-
-"contract/outbox.py" = "6bfaa5805a41641876d0031c866b9f195e2181ee488339216d259b39d043f5c2"
-
-"ports/postgres.py" = "c9ce58ed6240e657d58585ea01d4e163ab6ae76c3dd5c3d42838384a2365fd5b"
-
-"contract/sqlite.py" = "1fe016bb768fec552acf1516f03abef5529ebc55a040f993b04098075d6fa0e0"
-
-"kernel/agent.py" = "2a1b2cba2d62c67e70cee8172c562c1b3267bde81906e521b2c9c18ab2b2d988"
-
-"kernel/subagents.py" = "a653073b9d825bae29095f9e9baab3a749ec98c77b736864ff3973ab6b92e311"
-
-"kernel/steps.py" = "410a760a36e4f0cda73ed8852b02cfc708b8e9357a0b383221e975f1532c7219"
-
-"kernel/effects.py" = "cb701b9b208867147a97646abd1f58917caed1b43bc12723d705ccb5d6602fc9"
-
-"kernel/events.py" = "abea9f4233d4919454054c91a346f6ebf4bb039df9441db55292d50d346a0c6f"
-
-"kernel/ids.py" = "cf2f2c1fcf3b215df902e96945de83150a8d150d86d0c4e331d2428ff895342b"
-
-"runtimes/plain.py" = "d9b2da501fda6abe8d38e3bea6a23584f464ca1445182ce3223ee4721121a2af"
-
-"runtimes/langgraph.py" = "4e20319a75db68ea46e8ef7b0a491dc4a78a328bb058b4960c545ba9f22f2f5f"
-
-"kernel/charges.py" = "694e9fff5504ee79dbf6e66b294875aee17917581c11311b6f555c6e5e52bad1"
-
-"ports/model.py" = "256d474377f94e76ad0daa219203bb99dd7f2df45de30b9493bda60b5af2771b"
-
-"runtimes/wiring.py" = "35db2301b1d009604aa8b6364b331a35e9881c39c46be4d4a816e295f4b5547f"
+# The code the models describe, and each part's sha256 as last confirmed against
+# the models, is in models/coverage/: one file per covered file (ADR 0123). After
+# you change covered code, bring the models in step, then run `just formal sync`
+# in the same commit (SKILL.md, Keep it in step).
 
 # Temporal properties go under PROPERTY in the TLC config; every other name is an INVARIANT.
 [temporal]
