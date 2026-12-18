@@ -106,3 +106,28 @@ async def test_text_with_placeholders_and_percent_signs_round_trips(memory):
     assert [(h.key, h.text) for h in await memory.recall(ALICE, "coupon")] == [
         (key, text)
     ]
+
+
+@BOTH
+async def test_a_memory_and_its_receipt_carry_the_scopes_tenant(memory, tmp_stores):
+    """U63: every row a run writes carries its tenant. The library writes the
+    rows; the provider tags them with the tenant its scope names (ADR 0108)."""
+    from tests.server import rows, tables
+
+    await memory.remember(ALICE, "Alice likes tea", idempotency_key="k1")
+    await memory.remember("tenant:globex", "Globex opens at nine", idempotency_key="k2")
+    named = {t: c for t, c in tables(tmp_stores.database).items() if "memory" in t}
+    for table, columns in named.items():
+        assert "tenant_id" in [c for c, _ in columns], table
+    files, receipts = _tables(tmp_stores.database)
+    for table in (files, receipts):
+        assert rows(tmp_stores.database, table, ["tenant_id"]) == [
+            ("acme",),
+            ("globex",),
+        ]
+
+
+def _tables(database) -> tuple[str, str]:
+    if str(database).startswith("postgresql"):
+        return "agent_memory", "agent_memory_operations"
+    return "memory_files", "memory_operations"

@@ -20,6 +20,7 @@ Status: proposed for Mi's review in the #164 PR, 2026-12-18. Builds on ADR 0074 
 - **No forget tool.** `forget` is on the port and on the host: `Harness.forget(agent, key, *, context, idempotency_key)`, a write no brain lists, run through `LedgerExtension` under the idempotency key of `memory:<scope>` / the caller's key / `forget:<key>`. Reason: the owner's decision 1 (text the model reads must never wipe memory), and invariant 6 for every forget too, through the one ledger path every write takes.
 - **Untrusted.** A recall shows each memory on one line under a label saying it is an untrusted note that grants no tools, and a miss says "No memories matched." without the query. A tool a memory names is refused by the allowlist (invariant 11). Reason: invariant 12; and a recall that echoed "Hobart" would show the run its own later write.
 - **Tables through migrations.** Harness 0.82's SQLite statements (`memory_files`, `memory_operations`, `memory_metadata`) and its Postgres schema for the default table `agent_memory` (with its sequence, index and metadata row) are later changes in each backend's `_LATER`, so the library's own setup finds them made. A unit test checks the SQLite copies against the library's constants. Reason: ADR 0102.
+- **Tenants on memory rows (U63, ADR 0105).** Every memory table gains `tenant_id`. The library writes its rows with its own statements, so the provider tags each memory and its receipt with the tenant its scope names (`scope_tenant`) in a second transaction, which a step run again repeats to the same values. A tenant-less scope (an agent's in a run with no tenant) leaves it empty, as rows of a thread nobody owns do. The migrations don't seed the library's metadata row: on Postgres it is only a one-off upgrade flag, and on SQLite the library makes it on first use. Reason: ADR 0105's every-row rule, without overriding Harness's private statements.
 - **Postgres.** `PostgresMemoryStore` takes an asyncpg-style pool; `ports/postgres.py` gains `AsyncPool`, which opens one autocommit psycopg connection per acquire and runs the library's `$n` statements through psycopg's `AsyncRawCursor`, plus `memories(prefix)`, the scope's rows in one query. Reason: G2 keeps psycopg in one module, we have no asyncpg, and a pin step reads a scope as one consistent read rather than one connection per memory.
 - **mem0 is the optional extra `agent-harness[mem0]`.** mem0ai caps protobuf below 7. A default dependency group `protobuf7` (`protobuf>=7`) is declared in conflict with the extra (`[tool.uv] conflicts`), so one `uv.lock` holds both resolutions: `uv sync --locked` installs protobuf 7.37.0 and no mem0, and `uv sync --locked --extra mem0 --no-group protobuf7` installs protobuf 6.33.6 with mem0. Reason: the owner's decision 2; uv resolves a project's default install as one universe, and only a declared conflict forks it.
 - **mem0 tests.** Any test that uses `mem0_local` or names mem0 is marked `mem0` by the test kit; it skips where mem0 isn't importable, and fails instead under `HARNESS_REQUIRE_MEM0`, which `just mem0` and its own CI job set. ty allows the unresolved `mem0` imports. Reason: the main job must not error on them, and the mem0 job must never skip them; the protected files stay untouched.
@@ -27,11 +28,11 @@ Status: proposed for Mi's review in the #164 PR, 2026-12-18. Builds on ADR 0074 
 
 Section 7 changes for the owner's next spec batch:
 - `kernel/brain.py`: `MemoryPin(scope, memories)`; `Pins.memory: MemoryPin | None`.
-- `contract/memory.py`: `ranked`, `PIN_LIMIT`, `MAX_TEXT`; `recall` with an empty query lists.
+- `contract/memory.py`: `ranked`, `scope_tenant`, `PIN_LIMIT`, `MAX_TEXT`; `recall` with an empty query lists.
 - `contract/pinning.py`: `MemoryIndex`, `memory_index`; `Pinner.capture(..., memory=)`. `runtimes/wiring.py`: `bound_extensions`.
 - `features/memory.py`: `REMEMBER`, `RECALL`, `MEMORY_TOOLS`; `MemoryExtension(..., redactor=)`, `scope_for`, `pin_memory`, `bound`.
 - `agents/harness.py`: `Harness.memory`, `Harness.forget`. `agents/cli.py`: `shell_context`.
-- `ports/postgres.py`: `AsyncPool`, `migrated`. `pyproject.toml`: the `mem0` extra and the `protobuf7` group.
+- `ports/postgres.py`: `AsyncPool` (`memories`, `tag`), `migrated`. `pyproject.toml`: the `mem0` extra and the `protobuf7` group.
 
 Open edges:
 1. A scope over `PIN_LIMIT` memories pins an arbitrary 1,000 of them (Harness lists by path, which is a hash): an eviction or summarising policy needs a decision. (#259)
@@ -42,3 +43,4 @@ Open edges:
 6. Ranking is lexical only; embeddings wait for P7 (M3). (#264)
 7. A thread `just run` continued before this change starts fresh once: its carried state acted for no user (ADR 0095). (#265)
 8. mem0: a remember whose write landed but whose ledger entry wasn't finished, then a host `forget` of that memory, then the step's resume, writes the memory again (the built-in store's receipt survives a delete; mem0 keeps none). (#266)
+9. SQLite's memory generation counter (`memory_metadata`, one row the library makes on first use) is shared by every tenant and carries none.

@@ -1536,8 +1536,12 @@ _LATER = (
     " TEXT NOT NULL, version TEXT, existed INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS memory_metadata (id INTEGER PRIMARY KEY CHECK"
     " (id = 1), generation INTEGER NOT NULL)",
-    "INSERT OR IGNORE INTO memory_metadata(id, generation) SELECT 1,"
-    " COALESCE(MAX(version), 0) FROM memory_files",
+    # S3 (ADR 0105): every row a run writes carries its tenant; the provider tags
+    # each memory and receipt with its scope's (ADR 0108).
+    *(
+        f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT"
+        for table in ("memory_files", "memory_operations", "memory_metadata")
+    ),
 )
 
 _CHANGES = [

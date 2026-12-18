@@ -85,7 +85,14 @@ from pydantic_ai_harness.warn_on_cache_busts._capability import (
     MIN_MISSED_TOKENS,
 )
 
-from contract.memory import MAX_TEXT, PIN_LIMIT, MemoryHit, MemoryProvider, ranked
+from contract.memory import (
+    MAX_TEXT,
+    PIN_LIMIT,
+    MemoryHit,
+    MemoryProvider,
+    ranked,
+    scope_tenant,
+)
 from contract.messages import Msg
 from contract.migrations import migrate
 from contract.sandbox import CommandResult, Sandbox, SandboxBackend, SandboxGone
@@ -821,6 +828,7 @@ class HarnessMemory(MemoryProvider):
             self._files: Callable[[str], Awaitable[list[tuple[str, str]]]] = partial(
                 pool.memories, limit=PIN_LIMIT
             )
+            self._tag: Callable[[str, str | None, str], Awaitable[None]] = pool.tag
             return
         path = Path(database)
         with closing(connect(path)) as db:
@@ -830,7 +838,10 @@ class HarnessMemory(MemoryProvider):
         async def files(prefix: str) -> list[tuple[str, str]]:
             return await asyncio.to_thread(_sqlite_files, path, prefix)
 
-        self._files = files
+        async def tag(tenant: str, file: str | None, operation: str) -> None:
+            await asyncio.to_thread(_sqlite_tag, path, tenant, file, operation)
+
+        self._files, self._tag = files, tag
 
     async def recall(
         self, scope: str, query: str, *, limit: int = 5
@@ -850,9 +861,9 @@ class HarnessMemory(MemoryProvider):
         operation = MemoryOperation(
             id=f"remember:{key}", fingerprint=_digest(scope, text)
         )
-        await self.store.write(
-            _folder(scope) + key, text, expected_version=None, operation=operation
-        )
+        path = _folder(scope) + key
+        await self.store.write(path, text, expected_version=None, operation=operation)
+        await self._tagged(scope, path, operation)
         return key
 
     async def forget(self, scope: str, key: str, *, idempotency_key: str) -> None:
@@ -870,10 +881,33 @@ class HarnessMemory(MemoryProvider):
                 await self.store.delete(
                     path, expected_version=version, operation=operation
                 )
+                await self._tagged(scope, None, operation)
                 return
             except MemoryConflictError:
                 continue
         raise MemoryConflictError(f"memory {key!r} kept changing while forgotten")
+
+    async def _tagged(
+        self, scope: str, path: str | None, operation: MemoryOperation
+    ) -> None:
+        """Tag what the library just wrote with the scope's tenant (U63: every
+        row a run writes carries its tenant). Its own statements can't, so this
+        is a second transaction; a step run again tags again, to the same."""
+        tenant = scope_tenant(scope)
+        if tenant is not None:
+            await self._tag(tenant, path, operation.id)
+
+
+def _sqlite_tag(database: Path, tenant: str, path: str | None, operation: str) -> None:
+    with closing(connect(database)) as db:
+        if path is not None:
+            db.execute(
+                "UPDATE memory_files SET tenant_id = ? WHERE path = ?", (tenant, path)
+            )
+        db.execute(
+            "UPDATE memory_operations SET tenant_id = ? WHERE id = ?",
+            (tenant, operation),
+        )
 
 
 def _sqlite_files(database: Path, prefix: str) -> list[tuple[str, str]]:

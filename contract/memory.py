@@ -11,7 +11,7 @@ Memory text is untrusted input (invariant 12).
 import re
 from collections.abc import Mapping
 from typing import Protocol
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from pydantic import BaseModel
 
@@ -107,6 +107,16 @@ def ranked(memories: Mapping[str, str], query: str, *, limit: int) -> list[Memor
 
 def _words(text: str) -> list[str]:
     return re.findall(r"\w+", text.casefold())
+
+
+def scope_tenant(scope: str) -> str | None:
+    """The tenant a `scope_key` names, or None for a scope with none (an agent's
+    in a tenant-less run, or a string `scope_key` never makes). A store tags
+    what it writes with it, so every row a run writes carries its tenant (U63)."""
+    first = scope.split("/", 1)[0]
+    return (
+        unquote(first.removeprefix("tenant:")) if first.startswith("tenant:") else None
+    )
 
 
 def _quoted(value: str) -> str:

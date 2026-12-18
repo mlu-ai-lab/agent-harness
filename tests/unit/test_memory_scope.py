@@ -101,3 +101,15 @@ def test_a_query_word_matches_the_start_of_a_word():
     memories = {"k1": "Alice prefers aisle seats.", "k2": "Use oat milk instead"}
     assert [h.key for h in ranked(memories, "seat", limit=5)] == ["k1"]
     assert ranked(memories, "tea", limit=5) == []
+
+
+def test_scope_tenant_reads_back_the_tenant_a_scope_names():
+    from contract.memory import scope_tenant
+
+    for scope, ids in (
+        ("user", {"user": "a/b", "tenant": "acme:1"}),
+        ("tenant", {"tenant": "x y"}),
+    ):
+        assert scope_tenant(key(scope, **ids)) == ids["tenant"]
+    assert scope_tenant(key("agent")) is None
+    assert scope_tenant("anything else") is None

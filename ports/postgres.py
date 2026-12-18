@@ -1463,8 +1463,12 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE SEQUENCE IF NOT EXISTS agent_memory_versions MINVALUE 0 START 0",
     "CREATE TABLE IF NOT EXISTS agent_memory_metadata (id BOOLEAN PRIMARY KEY"
     " DEFAULT TRUE CHECK (id), versions_initialized BOOLEAN NOT NULL)",
-    "INSERT INTO agent_memory_metadata (id, versions_initialized) VALUES (TRUE, TRUE)"
-    " ON CONFLICT (id) DO NOTHING",
+    # S3 (ADR 0105): every row a run writes carries its tenant; the provider tags
+    # each memory and receipt with its scope's (ADR 0108). The metadata row is
+    # only the library's one-off upgrade flag, never needed on tables made here.
+    "ALTER TABLE agent_memory ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE agent_memory_operations ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE agent_memory_metadata ADD COLUMN IF NOT EXISTS tenant_id TEXT",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1599,6 +1603,21 @@ class AsyncPool:
                 limit,
             )
         return [(str(path), str(content)) for path, content in rows]
+
+    async def tag(self, tenant: str, path: str | None, operation: str) -> None:
+        """Mark a memory file and its operation receipt as `tenant`'s (U63)."""
+        async with self.acquire() as db, db.transaction():
+            if path is not None:
+                await db.execute(
+                    "UPDATE agent_memory SET tenant_id = $1 WHERE path = $2",
+                    tenant,
+                    path,
+                )
+            await db.execute(
+                "UPDATE agent_memory_operations SET tenant_id = $1 WHERE id = $2",
+                tenant,
+                operation,
+            )
 
 
 class _RawConnection:
