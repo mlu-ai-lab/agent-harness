@@ -6,7 +6,9 @@ is kept, a busy thread, the route, the windows' parsing, outbox numbers after a
 delete, and that every table is listed as deleted or kept.
 """
 
+import asyncio
 import json
+import time
 from decimal import Decimal
 
 import pytest
@@ -259,7 +261,10 @@ async def test_the_route_runs_the_job(api_client, monkeypatch):
     api = await api_client(FILES, model(), auth="header", tools=[note_tool()])
     alice = api.client("alice", "acme")
     old = await approved_run(api, alice, "SENT-route")
-    monkeypatch.setenv("HARNESS_RETENTION_DAYS", json.dumps({"acme": 0.000001}))
+    window = 0.000001  # days: about 86 ms, so the run passes it
+    monkeypatch.setenv("HARNESS_RETENTION_DAYS", json.dumps({"acme": window}))
+    [run] = Backend(api.database).retention.ended()
+    await asyncio.sleep(max(0.0, run.ended_at + window * 86400 - time.time()) + 0.05)
     answered = await alice.post("/retention")
     assert answered.status_code == 200, answered.text
     assert answered.json() == {"deleted": 1}
