@@ -9,11 +9,11 @@ The data agent (`examples/data_agent/`, B4) investigates a drop in the synthetic
 
 ## How to get to it (user POV)
 
-- `cd examples/data_agent && just run data_agent 'Why did sessions drop?'`, with `HARNESS_SPEND` set to a JSON list of `SpendLimit` fields; `just resume <thread> --answer <id> allow` at the pause.
+- From `examples/data_agent`, set `HARNESS_SPEND` to a JSON list of `SpendLimit` fields and set `model` to your provider's model ID. Start with `just run data_agent 'Why did sessions drop?' --model "$model"`. At the pause, run `just resume <thread> --answer <id> allow --model "$model"` with the same model.
 
 ## Driving it with verify.py
 
-- Run `$V drive data_agent`. Expect `PASS data_agent.langgraph`; The verdict records the pause, crash exit code and cited result.
+- Run `$V drive data_agent`. Expect `PASS data_agent.langgraph`. The verdict records the pause, crash exit code and cited result.
 - **Proof.** `evidence/data_agent.langgraph/step-0N-*.json` hold each step's status; the scratch snapshot holds the agent's `.harness/harness.sqlite` dumped as JSON (spend windows, recordings, the question).
 
 ## Gotchas
