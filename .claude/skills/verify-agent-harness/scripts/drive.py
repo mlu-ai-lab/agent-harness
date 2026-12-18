@@ -1366,13 +1366,15 @@ async def workers(variant, scratch, step="run"):
 async def data_agent(variant, scratch, step="start"):
     """The data agent from examples/, on LangGraph in its own folder, played by a
     FunctionModel behind PydanticAIModel (tests/data_agent.py `Investigator`),
-    under a user day spend limit of $0.01 from HARNESS_SPEND, as `just run` and
+    under a user day spend limit of $0.0075 from HARNESS_SPEND, as `just run` and
     `just resume` read it (ADR 0117). Steps: `start` (pauses at the limit),
     `answer` (`just resume <thread> --answer <id> allow`, killed by
     `CRASH_AT=model_call:<n>` mid-investigation), `resume` (a fresh process
     resumes the thread, allowing any later spend question, to the end)."""
     import csv
     import shutil
+    from decimal import Decimal
+    from threading import Lock
 
     from pydantic_ai.models.function import FunctionModel
 
@@ -1391,7 +1393,11 @@ async def data_agent(variant, scratch, step="start"):
     if not copy.exists():
         shutil.copytree(reference_agent("data_agent"), copy)
     os.chdir(copy)  # `just run` and `just resume` work on ./agents and ./.harness
-    limit = SpendLimit(scope="user", window="day", usd="0.01")
+    # The first two scripted calls each cost $0.00375. Pause on the lead
+    # before it delegates, then allow enough for the full investigation.
+    limit = SpendLimit(
+        scope="user", window="day", usd="0.0075", allow_usd="0.10", ceiling="0.12"
+    )
     os.environ["HARNESS_SPEND"] = json.dumps([limit.model_dump(mode="json")])
     truth = json.loads((copy / "data" / "truth.json").read_text())
     people = next(
@@ -1400,13 +1406,22 @@ async def data_agent(variant, scratch, step="start"):
         if any("email" in c for c in next(csv.reader(p.open())))
     )
     log = ExecutionLog(scratch / "executions.log")
+    call_lock = Lock()
 
     def counted(n):
-        log.append("llm")
-        crash_at(f"model_call:{sum(log.counts().values())}")
+        with call_lock:
+            log.append("llm")
+            crash_at(f"model_call:{sum(log.counts().values())}")
 
     script = Investigator(truth, people, on_call=counted)
-    model = PydanticAIModel(FunctionModel(script, model_name="claude-sonnet-4-5"))
+
+    class JourneyModel(PydanticAIModel):
+        def ceiling(self, request):
+            # Every scripted response has fixed token usage, including the
+            # response lost to the crash. Use that bound for its recovery charge.
+            return Decimal("0.00375")
+
+    model = JourneyModel(FunctionModel(script, model_name="claude-sonnet-4-5"))
     thread = f"{THREAD}-data-agent"
     saved = scratch / "status.json"
     if step == "start":
@@ -1429,7 +1444,7 @@ async def data_agent(variant, scratch, step="start"):
         for request in paused.requests:
             if isinstance(request, Question):
                 argv += ["--answer", request.question_id, "allow"]
-        return {"exit": cli.resume(argv, model=model)}
+        return {"exit": await asyncio.to_thread(cli.resume, argv, model=model)}
     # resume: a fresh process continues the killed run, allowing any later
     # spend question, until it finishes
     from kernel.effects import Choice
@@ -1454,6 +1469,7 @@ async def data_agent(variant, scratch, step="start"):
     return {
         "status": status.model_dump(mode="json"),
         "calls": sum(log.counts().values()),
+        "planted_slice": truth["slice"]["value"],
     }
 
 
