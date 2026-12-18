@@ -68,6 +68,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
@@ -87,6 +88,7 @@ from contract.start_keys import StartKeys
 from contract.tenancy import ThreadOwners
 from kernel.context import CredentialMissing, CredentialsHandle, RunContext
 from ports.mcp import AuthorizationFailed, UnknownAuthorization
+from ports.secrets import TENANT_USER_KIND
 from ports.webhooks import WebhookRejected, verify_webhook
 from runtimes.langgraph import LangGraphStores
 from runtimes.wiring import Backend
@@ -138,12 +140,14 @@ class Upstream(RunError):
 
 
 def context_of(who: Caller) -> RunContext:
-    """The run context of a verified caller: their user and tenant, and their
-    per-user secrets' handle `user:<id>` for the credentials broker (S4)."""
+    """The verified caller's run context and tenant-scoped credentials handle."""
+    identity = json.dumps([who.tenant_id, who.user_id]).encode()
     return RunContext(
         user_id=who.user_id,
         tenant_id=who.tenant_id,
-        credentials=CredentialsHandle(ref=f"user:{who.user_id}"),
+        credentials=CredentialsHandle(
+            ref=f"{TENANT_USER_KIND}:{sha256(identity).hexdigest()}"
+        ),
     )
 
 
