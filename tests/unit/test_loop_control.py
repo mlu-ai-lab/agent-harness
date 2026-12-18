@@ -182,6 +182,30 @@ def test_stop_override_keeps_the_default_answer_before_the_limit():
     assert decision == [Done(answer="done early")]
 
 
+def test_the_next_run_answers_calls_left_pending_by_stop():
+    brain = MaxTurns("a", "p", [spec("echo")])
+    state, effects = model_turn(
+        brain, brain.start("first", Pins()), calls=[("c0", "echo", {})]
+    )
+    state = brain.fold(state, effects, ok(effects, "echoed"))
+    stopped, decision = model_turn(
+        brain, state, calls=[("c1", "echo", {}), ("c2", FINAL_ANSWER, {"answer": "42"})]
+    )
+    assert decision == [Done(answer="Out of turns.")]
+
+    continued = brain.continue_thread(stopped, "next", Pins())
+    [llm] = brain.decide(continued)
+    sent = view(llm)
+    assert sent[1:-2] == stopped.messages
+    assert stopped.messages[-1].role == "assistant"
+    assert sent[-2].role == "tool"
+    assert [(part.call_id, part.is_error) for part in sent[-2].parts] == [
+        ("c1", True),
+        ("c2", True),
+    ]
+    assert sent[-1] == Msg(role="user", parts=[TextPart(text="next")])
+
+
 # Custom brains mixed with ToolLoopBrain ------------------------------------------
 
 
