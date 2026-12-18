@@ -154,7 +154,16 @@ class WorkerPool:
         return Counter((c["run_id"], c["worker"]) for c in self.claims())
 
     def statuses(self, thread_id: str) -> list[dict]:
-        return [e["status"] for e in self.events("status", thread_id=thread_id)]
+        """Statuses whose worker has committed the release of their lease."""
+        events = self.events(thread_id=thread_id)
+        released = {
+            (e["worker"], e["token"]) for e in events if e["event"] == "released"
+        }
+        return [
+            e["status"]
+            for e in events
+            if e["event"] == "status" and (e["worker"], e["token"]) in released
+        ]
 
     def wait(self, found: Callable[[], Any], what: str, timeout: float = WAIT_S) -> Any:
         """Poll `found` until it is truthy; a worker's stub is raised here."""
@@ -170,7 +179,7 @@ class WorkerPool:
             time.sleep(POLL_S)
 
     def wait_status(self, thread_id: str, kind: str, timeout: float = WAIT_S) -> dict:
-        """The thread's next status of `kind`: "paused" or a finished run's status."""
+        """Wait for the thread's next status of `kind` and its lease release."""
 
         def last():
             for status in reversed(self.statuses(thread_id)):
