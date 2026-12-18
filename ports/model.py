@@ -49,6 +49,7 @@ from pydantic_ai import ConcurrencyLimiter, ModelSettings, Tool, ToolDefinition
 from pydantic_ai import messages as pai
 from pydantic_ai._cache_health import _cache_retention, _compaction_state
 from pydantic_ai._instrumentation import include_content_ctx
+from pydantic_ai.capabilities import CompactionModelRequest, CompactionRequest
 from pydantic_ai.direct import model_request
 from pydantic_ai.embeddings import Embedder as AIEmbedder
 from pydantic_ai.exceptions import (
@@ -571,7 +572,9 @@ def from_pydantic_ai(messages: Sequence[ModelMessage]) -> list[Msg]:
     for message in messages:
         metadata = message.metadata or {}
         if isinstance(message, pai.ModelResponse):
-            raw = metadata[RAW] if RAW in metadata else _raw(message)
+            raw = (
+                _kept_ids(metadata[RAW], message) if RAW in metadata else _raw(message)
+            )
             parts = [_response_part_back(p) for p in message.parts]
             transcript.append(Msg(role="assistant", parts=parts, provider_raw=raw))
             continue
@@ -582,6 +585,27 @@ def from_pydantic_ai(messages: Sequence[ModelMessage]) -> list[Msg]:
             transcript.append(Msg(role=role, parts=parts, provider_raw=raw))
             raw = None
     return transcript
+
+
+def _kept_ids(raw: JsonValue, message: pai.ModelResponse) -> JsonValue:
+    """`raw` without the item id of a part that lost its id after `to_pydantic_ai`:
+    a trim that edits a part drops its id (Harness ClampOversizedMessages), since
+    a provider that resolves an id to its stored copy ignores the edited text."""
+    if not isinstance(raw, dict):
+        return raw
+    extras = raw.get("parts")
+    if not isinstance(extras, list) or len(extras) != len(message.parts):
+        return raw
+    kept = [
+        {k: v for k, v in extra.items() if k != "id"}
+        if isinstance(extra, dict)
+        and extra.get("kind") == part.part_kind
+        and isinstance(extra.get("id"), str)  # one `_response` set on the part
+        and getattr(part, "id", "") is None
+        else extra
+        for extra, part in zip(extras, message.parts, strict=True)
+    ]
+    return raw if kept == extras else {**raw, "parts": kept}
 
 
 def _response(message: Msg, metadata: dict[str, Any]) -> pai.ModelResponse:
@@ -783,6 +807,38 @@ def _item_back(item: object) -> TextPart | ImagePart | DocumentPart:
                 media_type=item.media_type, url=item.url, title=item._identifier
             )
     raise ValueError(f"Pydantic AI content {type(item).__name__} has no message part")
+
+
+# ---- Compaction requests, for ports/harness.py's trims (F4, ADR 0107)
+
+
+def trim_request(messages: Sequence[ModelMessage]) -> CompactionRequest:
+    """The request a Harness trim's `compact_history` reads `messages` from.
+
+    Trims read only the messages; no trim calls a model, so the conversation
+    request names none. A Harness upgrade that reads it fails H1.
+    """
+    unused = CompactionModelRequest(
+        model=cast(Model, None), settings=None, parameters=ModelRequestParameters()
+    )
+    return CompactionRequest(
+        reason="manual", messages=list(messages), conversation_request=unused
+    )
+
+
+def without_notes(messages: Sequence[ModelMessage]) -> list[ModelMessage]:
+    """`messages` without Harness's `CompactionPart` notes ("3 tool results
+    cleared"), and without a request left empty by them: the placeholders say it."""
+    kept: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, pai.ModelRequest):
+            parts = [p for p in message.parts if not isinstance(p, pai.CompactionPart)]
+            if not parts:
+                continue
+            if len(parts) < len(message.parts):
+                message = replace(message, parts=parts)
+        kept.append(message)
+    return kept
 
 
 # ---- Workspaces, for ports/harness.py's sandbox backends (F7, ADR 0069, ADR 0096)

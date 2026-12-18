@@ -7,6 +7,7 @@ max_steps: 30
 outputs: {limit_chars: 6000, head_chars: 1000, tail_chars: 3000}
 guardrails: {redact: true, injection: warn}
 ask_user: true
+compaction: {trims: [deduplicate_file_reads, clamp_oversized_messages], threshold_tokens: 100000, compact_tool: true}
 ---
 You are a careful Python developer. The project is a small Python package with
 unittest tests. Your workspace is a copy of it at /workspace in your sandbox, and

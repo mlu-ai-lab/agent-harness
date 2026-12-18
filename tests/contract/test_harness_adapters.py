@@ -15,7 +15,6 @@ import pytest
 
 from contract.messages import Msg, TextPart, ToolCallPart, ToolResultPart
 from kernel.effects import ToolFailure
-from tests.support import stub_xfail
 
 PINS = Path(__file__).with_name("harness")
 WORKSPACE = PINS / "workspace"
@@ -84,7 +83,6 @@ def results_text(messages):
     }
 
 
-@stub_xfail("#162")
 @pytest.mark.parametrize(
     "trim", ["clear_tool_results", "deduplicate_file_reads", "clamp_oversized_messages"]
 )
@@ -111,7 +109,6 @@ def test_H1_each_trim_gives_its_pinned_model_view(trim):
     pinned(f"h1_{trim}", dump(view))
 
 
-@stub_xfail("#162")
 def test_H1_trims_apply_in_the_order_given_and_repeat_identically():
     from ports.harness import harness_trims
 

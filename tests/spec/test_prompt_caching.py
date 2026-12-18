@@ -29,7 +29,6 @@ from kernel.ports import Finished, ModelRequest, Paused
 from ports.model import PydanticAIModel
 from ports.otel import OpenTelemetryObserver
 from tests.blocks import agent_files
-from tests.support import stub_xfail
 
 OWNER = "#222"
 
@@ -194,7 +193,6 @@ async def test_U76_the_cacheable_prefix_is_byte_identical_across_turns_and_a_res
     assert all(s["cache"] not in (None, False) for s in script.seen)
 
 
-@stub_xfail(OWNER)  # compaction is #162's: its stub raises until both land
 async def test_U76_the_prefix_holds_with_compaction_on(tmp_path):
     compacting = ANALYST.replace(
         "tools: [count_rows, publish]",

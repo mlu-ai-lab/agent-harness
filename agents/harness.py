@@ -30,6 +30,8 @@ these unless your own extensions for that agent already provide the capability:
   copy, and `apply_changes` writes an approved patch to the real files.
 - `GuardrailsExtension` when the agent file says `guardrails:` (F6): Harness's
   redactor and injection check on every tool result, inside the tool's step.
+- `CompactionExtension` when the agent file says `compaction:` (F4): its trims
+  on every model view, through Harness; the brain gets the summary triggers.
 
 An explicit `Agent` from `make_agent` is taken as it is, so every kernel check
 (`FailClosed`, `DelegationError`) still fires for it. That, or building a host
@@ -53,7 +55,7 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
-from agents.agentfile import AgentFile, load_agent_file, resolve
+from agents.agentfile import AgentFile, Compaction, load_agent_file, resolve
 from agents.agentfile import Sandbox as SandboxConfig
 from agents.records import build_record
 from agents.toolloop import ToolLoopBrain, delegate_spec
@@ -68,6 +70,7 @@ from contract.records import RecordSink, RunRecord
 from contract.sandbox import SandboxBackend
 from contract.spend import SpendLimit
 from contract.timeline import TimelineObserver
+from features.compaction import CompactionExtension
 from features.data import SEARCH_METRICS, SQL, DataExtension, load_metrics
 from features.guardrails import GuardrailsExtension
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
@@ -135,6 +138,7 @@ from ports.harness import (
     HarnessRedactor,
     file_tool_specs,
     harness_limits,
+    harness_trims,
 )
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
@@ -301,7 +305,7 @@ class Harness:
                 max_cost_usd = item.max_cost_usd
                 item = _markdown_brain(item, pool, described)
             given = list(extensions.get(name, ()))
-            blocks = self._blocks(info.file, given)
+            blocks = self._blocks(info.file, given, _compaction(info.file, item))
             info.added = [*self._required(item, [*blocks, *given]), *blocks]
             built.append(
                 make_agent(
@@ -682,8 +686,14 @@ class Harness:
             added.append(PermissionsExtension(brain.tools, servers=servers(brain)))
         return added
 
-    def _blocks(self, file: AgentFile | None, given: Sequence[Extension]) -> list[Any]:
-        """The building blocks `file` turns on that `given` doesn't provide."""
+    def _blocks(
+        self,
+        file: AgentFile | None,
+        given: Sequence[Extension],
+        compaction: Compaction | None = None,
+    ) -> list[Any]:
+        """The building blocks `file` (or a Python brain's `compaction`) turns on
+        that `given` doesn't provide."""
         have = {capability for e in given for capability in e.provides}
         added: list[Any] = []
         if file is not None and file.data is not None and "data" not in have:
@@ -699,6 +709,13 @@ class Harness:
                     metrics,
                     max_rows=config.max_rows,
                     timeout_s=config.timeout_s,
+                )
+            )
+        if compaction is not None and "compaction" not in have:
+            settings = compaction
+            added.append(
+                CompactionExtension(
+                    **settings.model_dump(), trim=harness_trims(settings.trims)
                 )
             )
         if file is not None and file.outputs and "outputs" not in have:
@@ -966,12 +983,17 @@ class _ReplayHarness(Harness):
     def _inspect_mcp(self, inspection: RunContext | None) -> dict[str, Any]:
         return {}  # replay uses only the recorded catalogues
 
-    def _blocks(self, file: AgentFile | None, given: Sequence[Extension]) -> list[Any]:
+    def _blocks(
+        self,
+        file: AgentFile | None,
+        given: Sequence[Extension],
+        compaction: Compaction | None = None,
+    ) -> list[Any]:
         # The recording holds each tool's result after the blocks' wrappers: a
         # shortened output, and what each read_output returned (F5). A block
         # still provides its capability, so its tools pass the build's checks.
         replayed = []
-        for block in super()._blocks(file, given):
+        for block in super()._blocks(file, given, compaction):
             hooks = _replayed(block)
             hooks.provides = block.provides
             replayed.append(hooks)
@@ -1075,6 +1097,14 @@ def _markdown_brain(
                 f"{file.path}: outputs needs the read_output tool, which"
                 f" {file.brain} doesn't list (features.outputs.READ_OUTPUT)"
             )
+        summaries = file.compaction and (
+            file.compaction.threshold_tokens or file.compaction.compact_tool
+        )
+        if summaries and getattr(named, "compaction", None) != file.compaction:
+            raise ValueError(
+                f"{file.path}: compaction summaries are the brain's own, and"
+                f" {file.brain} was built without these settings"
+            )
         brain = named
     else:  # a class or factory taking ToolLoopBrain's keywords
         answers: dict[str, Any] = {  # A3 keys go only to a brain that's given them
@@ -1092,6 +1122,8 @@ def _markdown_brain(
             answers["ask_user"] = file.ask_user
         if file.citations:
             answers["citations"] = True
+        if file.compaction:  # the summaries' triggers (F4); trims are the extension's
+            answers["compaction"] = file.compaction
         brain = named(
             name=file.name,
             prompt=file.prompt,
@@ -1109,9 +1141,17 @@ def _markdown_brain(
     return brain
 
 
+def _compaction(file: AgentFile | None, brain: Any) -> Compaction | None:
+    """The compaction settings an agent runs with: its file's, or those a Python
+    ToolLoopBrain was built with, whose trims need the extension too (F4)."""
+    if file is not None:
+        return file.compaction
+    found = getattr(brain, "compaction", None)
+    return found if isinstance(found, Compaction) else None
+
+
 # Each building block's agent-file key, and the ticket that builds it (#155).
 _BLOCKS = {
-    "compaction": "#162",
     "memory": "#164",
     "timeout_s": "#177",
 }

@@ -55,7 +55,7 @@ def test_a_stamp_records_prompt_model_tools_skills_and_state_version():
         "read_skill": canonical_hash(brain.tools[-1].input_schema),
     }
     assert stamped.skills == {"funnel": "abc"}
-    assert stamped.state_version == 2
+    assert stamped.state_version == 3
 
 
 def test_a_tool_hash_covers_only_its_input_schema_in_canonical_form():

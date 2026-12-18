@@ -80,7 +80,6 @@ def test_X14_a_kill_after_apply_changes_wrote_the_real_files_applies_once(tmp_pa
     assert "Error (" not in result["views"][-1]
 
 
-@stub_xfail("#162")
 def test_X15_a_kill_before_the_summary_was_saved_repeats_only_the_summary(tmp_path):
     code, _ = run_blocks(tmp_path, "summary", "start", crash="after_llm:/summary:0")
     assert code == 9
@@ -91,7 +90,6 @@ def test_X15_a_kill_before_the_summary_was_saved_repeats_only_the_summary(tmp_pa
     assert set(calls.values()) == {1}
 
 
-@stub_xfail("#162")
 def test_X15_a_kill_after_the_summary_was_saved_repeats_nothing(tmp_path):
     code, _ = run_blocks(tmp_path, "summary", "start", crash="after_saved:summary:0")
     assert code == 9

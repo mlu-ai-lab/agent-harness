@@ -1,6 +1,6 @@
 {
   "scenario": "tests.scenario.build, the investigation",
-  "state_version": 2,
+  "state_version": 3,
   "paths": [
     ["llm:0"],
     ["agent:0.0"],
