@@ -49,6 +49,8 @@ RUN_TABLES = (
     "langgraph_stamps",
     "run_files",
     "sandbox_log",
+    "timeline",
+    "forks",
 )
 # A thread's own state, deleted by thread_id with the thread's latest run.
 THREAD_TABLES = ("langgraph_runs", "langgraph_segments", "langgraph_answers")
@@ -58,7 +60,8 @@ KEYED_TABLES = ("outbox", "ledger_scopes")
 # Kept: no run content, or the stub itself. `ledger` is kept with its results
 # rewritten (`spent`); thread_fences must keep growing (C6); `sandboxes` is the
 # sandbox sweeper's index; `mcp_tokens` are a user's sealed MCP OAuth tokens (S4),
-# not a run's.
+# not a run's. The spend tables hold shared window totals and replay markers.
+# SQLite's outbox_floor preserves the counter from before ADR 0122.
 KEPT_TABLES = (
     "ledger",
     "retention_stubs",
@@ -69,6 +72,10 @@ KEPT_TABLES = (
     "sandboxes",
     "harness_migrations",
     "mcp_tokens",
+    "spend_counters",
+    "spend_tokens",  # SQLite
+    "spend_dedup",  # Postgres
+    "outbox_floor",  # SQLite
 )
 
 SPENT = (

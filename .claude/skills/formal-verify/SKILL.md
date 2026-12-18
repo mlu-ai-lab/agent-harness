@@ -84,7 +84,7 @@ One model action is one atomic thing in the code: one store transaction, one too
 
 | Code | What it does | Model action in `Outbox.tla` |
 |---|---|---|
-| `contract/sqlite.py` `SQLiteOutboxStore.append` | `BEGIN IMMEDIATE`, `SELECT` the key, `INSERT` only a new key (AUTOINCREMENT), `COMMIT`; a kill rolls back the row and its number | `Alloc`, `Commit`, `Crash` |
+| `contract/sqlite.py` `SQLiteOutboxStore.append` | `BEGIN IMMEDIATE`, `SELECT` the key, `INSERT` only a new key above the live numbers, the SQLite outbox floor and the retention stubs, `COMMIT`; a kill rolls back the row and its number | `Alloc`, `Commit`, `Crash` |
 | `contract/sqlite.py` `SQLiteOutboxStore.read` | one `SELECT` of rows numbered above `after`, in order; events come back without their numbers, so a reader's cursor is a count | `Read` |
 | `ports/postgres.py` `PostgresOutboxStore.append` | one transaction: `LOCK TABLE outbox IN EXCLUSIVE MODE` (other appends wait, reads don't), `SELECT` the key, `INSERT` only a new key as `MAX(seq) + 1` (above the retention stubs' `last_seq` once retention deleted events), `COMMIT`. No sequence, so a duplicate takes no number and numbers commit in order | `Alloc`, `Commit`, `Crash` |
 | `ports/postgres.py` `PostgresOutboxStore.read` | as `SQLiteOutboxStore.read`; each statement sees only committed rows (READ COMMITTED) | `Read` |

@@ -321,9 +321,9 @@ class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
     """`outbox(seq, key, event)`: one row per key, numbered densely in commit order.
 
     `append` looks the key up and inserts it in one write transaction, taking
-    the next number after the highest row and the `outbox_floor` (the counter
-    AUTOINCREMENT kept before #51, and whatever a job that deletes the newest
-    rows must record), so a number is never reused and no other row changes:
+    the next number after the highest live row, the `outbox_floor` (the counter
+    AUTOINCREMENT kept before #51), and the highest retention stub number.
+    A number is never reused and no other row changes:
     appending to one thread leaves every other thread's rows as they were
     (ADR 0122). SQLite has one writer at a time, so numbers commit in order and
     a reader never sees n + 1 before n.
@@ -345,7 +345,8 @@ class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
                 row = db.execute(
                     "INSERT INTO outbox (seq, key, event, at, tenant_id) VALUES (1 + max("
                     "coalesce((SELECT max(seq) FROM outbox), 0),"
-                    " coalesce((SELECT max(seq) FROM outbox_floor), 0)),"
+                    " coalesce((SELECT max(seq) FROM outbox_floor), 0),"
+                    " coalesce((SELECT max(last_seq) FROM retention_stubs), 0)),"
                     " ?, ?, ?, " + TENANT + ") RETURNING seq",
                     (key, encoded, time.time(), key_thread(key)),
                 ).fetchone()
@@ -1188,8 +1189,7 @@ class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
     """The retention job's stubs, one per retained run, and the deletes that make
     them (S9, ADR 0121): plain SQL per table, one fenced transaction per run.
 
-    SQLite's AUTOINCREMENT never hands out a deleted outbox number again, so a
-    UI tailing the outbox misses nothing after a delete (C5)."""
+    The stubs' last outbox numbers keep a deleted number from being reused (C5)."""
 
     def put(self, stub: RetentionStub) -> None:
         with self._fenced() as db:
@@ -1494,13 +1494,14 @@ _LATER = (
     " PRIMARY KEY (tenant_id, key))",
     # S9 (#128, ADR 0121): when each event was stored, so a run's end has a time;
     # events stored before count as stored when this change ran. Then the stubs,
-    # each with its run's last outbox number (Postgres numbers new events above it).
+    # each with its run's last outbox number.
     "ALTER TABLE outbox ADD COLUMN at REAL",
     "UPDATE outbox SET at = (julianday('now') - 2440587.5) * 86400.0 WHERE at IS NULL",
     "CREATE TABLE IF NOT EXISTS retention_stubs (thread_id TEXT NOT NULL,"
     " run_id TEXT NOT NULL, tenant_id TEXT, ledger_keys TEXT NOT NULL,"
     " cost_usd REAL, ended_at REAL NOT NULL, last_seq INTEGER,"
     " PRIMARY KEY (thread_id, run_id))",
+    "CREATE INDEX IF NOT EXISTS retention_stubs_last_seq ON retention_stubs (last_seq)",
 )
 
 _CHANGES = [

@@ -18,9 +18,9 @@
 (* BEGIN IMMEDIATE transaction looks the key up and inserts (Alloc), then  *)
 (* commits (Commit); SQLite's write lock is held in between. On Postgres   *)
 (* the transaction's LOCK TABLE outbox IN EXCLUSIVE MODE is that lock, and *)
-(* a new row takes MAX(seq) + 1; on SQLite (ADR 0122) one more than the   *)
-(* greater of MAX(seq) and the outbox_floor. A read is one SELECT over     *)
-(* committed rows.                                                         *)
+(* a new row takes one more than MAX(seq) and the retention stubs' last    *)
+(* numbers (ADR 0121). SQLite also includes outbox_floor (ADR 0122). A read *)
+(* is one SELECT over committed rows.                                     *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
