@@ -339,6 +339,8 @@ class Harness:
             human=None if human is None else MeteredHuman(human),
             observers=[*observers, self._recorder],
         )
+        if isinstance(self.host, PlainHost):
+            self._recorder.plain_stamps = stores.stamps
 
     def close(self) -> None:
         """Close the harness's Postgres pool, if it has one; once is enough,
@@ -371,14 +373,12 @@ class Harness:
         library = self._library
         if pinner is None:
             pinner = Pinner(library, self._pins, mcp=self._mcp)
-        # PlainHost's steps stay in process. Its stamps are kept for E1.
+        # PlainHost keeps its execution in process, so only LangGraph takes the pool.
         shared: dict[str, Any] = (
             {"pool": self.pool}
             if runtime == "langgraph" and self.pool is not None
             else {}
         )
-        if isinstance(host_class, type) and issubclass(host_class, PlainHost):
-            shared["versions"] = self._stores.stamps
         return host_class(
             self.registry,
             model=model,
@@ -575,8 +575,10 @@ class Harness:
         for sink in self._record_sinks:
             try:
                 sink.export(record.model_copy(deep=True))
-            except Exception:
-                _log.warning("Run record sink failed for %s", run_id)
+            except Exception as error:
+                _log.warning(
+                    "Run record sink failed for %s (%s)", run_id, type(error).__name__
+                )
 
     @staticmethod
     def approve(

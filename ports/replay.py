@@ -34,6 +34,7 @@ from contract.recording import (
     tool_request_hash,
 )
 from contract.records import EffectRecord
+from contract.runs import StampLog
 from kernel.approval import request_hash, request_id
 from kernel.brain import Pins
 from kernel.charges import model_failure, model_result
@@ -146,6 +147,7 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
         self.store = store
         self.redact = redact
         self.completed = completed
+        self.plain_stamps: StampLog | None = None
         # The state each run continues, from `run_continues` to its `run_input`.
         self.continues: dict[str, dict[str, JsonValue]] = {}
 
@@ -227,6 +229,8 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
             self.store.put(recording)
 
     def agent_span(self, scope: RunScope, span: AgentSpan, stamp: VersionStamp) -> None:
+        if self.plain_stamps is not None:
+            self.plain_stamps.put(scope, 0, stamp)
         if not scope.path and isinstance(self.store, RecordDetails):
             self.store.trace(scope.run_id, span.trace_id)
 

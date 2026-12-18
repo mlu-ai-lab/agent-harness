@@ -18,7 +18,7 @@ from pydantic import JsonValue
 
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner
-from contract.runs import Carried, StampLog, previous_state
+from contract.runs import Carried, previous_state
 from kernel.agent import Agent, FailClosed, Registry, run_cap
 from kernel.approval import request_id
 from kernel.context import CredentialResolver, RunContext
@@ -65,7 +65,6 @@ class PlainHost(HostBase, Host):
         database: Path | str | None = None,  # unused: nothing is saved
         credentials: CredentialResolver | None = None,
         spend: SpendGuard | None = None,
-        versions: StampLog | None = None,
     ):
         if spend is not None:
             raise NotImplementedError("#223: PlainHost(spend) (F8)")
@@ -82,7 +81,6 @@ class PlainHost(HostBase, Host):
             attempts=attempts,
             observers=observers,
             credentials=credentials,
-            versions=versions,
         )
 
     async def start(
