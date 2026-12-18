@@ -118,9 +118,8 @@ def recording(run_id: str, row: Sequence[Any]) -> Recording:
 
 def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
     """Decode a recorded run row, including its optional E1 metadata."""
-    thread_id, agent, task, max_cost_usd, context, previous, trace, finished, redact = (
-        row
-    )
+    thread_id, agent, task, max_cost_usd, context, previous = row[:6]
+    trace, finished, redact = row[6:] or (None, None, False)
     return RecordedRun(
         thread_id=thread_id,
         run_id=run_id,
