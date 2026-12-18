@@ -452,6 +452,10 @@ One record per server request: who, tenant, route, thread and run, and the outco
 **API key**:
 A per-user secret for scripts and CI that acts as its user, in that user's tenant. Only its hash is stored.
 
+**Thread owner**:
+The tenant a thread belongs to: the tenant of the caller who created it, or first started a run on it. Set once. Every row a run on the thread writes carries that tenant, and any other tenant gets a 404 for the thread.
+_Avoid_: thread user (the owner is a tenant; any user in it may use the thread)
+
 **Secret store**:
 What a secret manager is to the credentials broker (S4): something that reads a secret by path. The broker turns a credentials handle and a secret name into the path with its template (`{kind}`, `{id}`, `{name}` from a ref like `user:42`).
 _Avoid_: vault, credential store (the run never holds one)

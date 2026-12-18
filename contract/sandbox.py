@@ -74,9 +74,17 @@ class SandboxIndex(Protocol):
     """Optional: the sandboxes a harness created, by name, with the backend that
     holds each (its class name) and when it expires, for the sweep."""
 
-    def track(self, name: str, backend: str, expires_at: float) -> None:
+    def track(
+        self,
+        name: str,
+        backend: str,
+        expires_at: float,
+        *,
+        thread_id: str | None = None,
+    ) -> None:
         """Record `name` as building, before it is created; tracking it again
-        moves its expiry and marks it building again."""
+        moves its expiry and marks it building again. `thread_id`: the run's
+        thread, whose owner's tenant the row carries (S3)."""
         raise NotImplementedError
 
     def built(self, name: str) -> None:

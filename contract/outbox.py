@@ -57,8 +57,11 @@ class StoredEvent(BaseModel):
 class ThreadEvents(Protocol):
     """Optional beside `OutboxStore`: one thread's events, numbered (S1, ADR 0100)."""
 
-    def thread(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
-        """The thread's events whose sequence number is greater than `after`, in order."""
+    def thread(
+        self, thread_id: str, after: int = 0, *, tenant_id: str | None = None
+    ) -> list[StoredEvent]:
+        """The thread's events whose sequence number is greater than `after`, in
+        order; only rows of `tenant_id` when given (S3)."""
         raise NotImplementedError
 
 
@@ -77,6 +80,17 @@ def thread_prefix(thread_id: str) -> str:
     return json.dumps([thread_id], separators=(",", ":"), ensure_ascii=False)[:-1] + ","
 
 
+def key_thread(key: str) -> str | None:
+    """The thread of a stored key (`outbox_key`); None for any other key."""
+    try:
+        parts = json.loads(key)
+    except ValueError:
+        return None
+    if isinstance(parts, list) and parts and isinstance(parts[0], str):
+        return parts[0]
+    return None
+
+
 def stored_event(seq: int, key: str, event: str) -> StoredEvent:
     """A row of `(seq, key, event)` as a `StoredEvent`."""
     return StoredEvent(seq=seq, run_id=json.loads(key)[1], event=json.loads(event))
@@ -93,8 +107,11 @@ class Outbox:
     def read(self, after: int = 0) -> list[dict[str, JsonValue]]:
         return self.store.read(after)
 
-    def thread(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
-        """`thread_id`'s events after `after`; the store must be `ThreadEvents`."""
+    def thread(
+        self, thread_id: str, after: int = 0, *, tenant_id: str | None = None
+    ) -> list[StoredEvent]:
+        """`thread_id`'s events after `after`, only `tenant_id`'s when given; the
+        store must be `ThreadEvents`."""
         if not isinstance(self.store, ThreadEvents):
             raise TypeError(f"{type(self.store).__name__} can't read one thread")
-        return self.store.thread(thread_id, after)
+        return self.store.thread(thread_id, after, tenant_id=tenant_id)

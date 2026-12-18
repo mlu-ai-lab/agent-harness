@@ -36,6 +36,7 @@ from contract.outbox import (
     OutboxStore,
     StoredEvent,
     ThreadEvents,
+    key_thread,
     stored_event,
     thread_prefix,
 )
@@ -50,6 +51,9 @@ from contract.recording import (
 from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
     answer_rows,
+    api_key,
+    audit_line,
+    audit_row,
     json_text,
     ledger_entry,
     ledger_records,
@@ -63,6 +67,7 @@ from contract.rows import (
 )
 from contract.runs import AnswerStore, CallMarks, SegmentStore, Stamped, StampLog
 from contract.sandbox import SandboxIndex, SandboxLog
+from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
@@ -119,6 +124,14 @@ def _connection(url: str, pool: ConnectionPool | None) -> Generator[psycopg.Conn
     with pool.connection() as db:
         yield _shared(db)
 
+
+# A row's tenant (S3), as contract/sqlite.py's TENANT: its thread owner's, from
+# the thread id given as the statement's last parameter; NULL when nobody owns it.
+_TENANT: LiteralString = "(SELECT tenant_id FROM threads WHERE thread_id = %s)"
+_LEDGER_TENANT: LiteralString = (
+    "(SELECT t.tenant_id FROM ledger_scopes s JOIN threads t"
+    " ON t.thread_id = s.thread_id WHERE s.key = %s)"
+)
 
 # The token of each thread's latest acquire (C6): the one every write checks.
 _FENCES = (
@@ -210,9 +223,10 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
     def start(self, key: str) -> None:
         with self._fenced() as db:
             inserted = db.execute(
-                "INSERT INTO ledger VALUES (%s, 'started', NULL)"
+                "INSERT INTO ledger (key, status, result, tenant_id)"
+                " VALUES (%s, 'started', NULL, " + _LEDGER_TENANT + ")"
                 " ON CONFLICT DO NOTHING RETURNING key",
-                (key,),
+                (key, key),
             ).fetchone()
         if inserted is None:
             raise KeyError(key)
@@ -232,9 +246,10 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
     def record(self, key: str, scope: RunScope, tool: str) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO ledger_scopes VALUES (%s, %s, %s, %s, %s)"
+                "INSERT INTO ledger_scopes (key, thread_id, run_id, path, tool,"
+                " tenant_id) VALUES (%s, %s, %s, %s, %s, " + _TENANT + ")"
                 " ON CONFLICT DO NOTHING",
-                (key, *scope_key(scope), tool),
+                (key, *scope_key(scope), tool, scope.thread_id),
             )
 
     def under(self, scope: RunScope) -> list[LedgerRecord]:
@@ -274,7 +289,9 @@ class PostgresApprovalStore(_Store, ApprovalStore):
     def put(self, scope: RunScope, decision: Decision) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO approvals VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                "INSERT INTO approvals (thread_id, run_id, path, args_hash, approved,"
+                " approver, message, tenant_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
                 " ON CONFLICT DO NOTHING",
                 (
                     *scope_key(scope),
@@ -282,6 +299,7 @@ class PostgresApprovalStore(_Store, ApprovalStore):
                     decision.approved,
                     decision.approver,
                     decision.message,
+                    scope.thread_id,
                 ),
             )
 
@@ -305,8 +323,9 @@ class PostgresPinStore(_Store, PinStore):
     def put(self, scope: RunScope, pins: Pins) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO pins VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                (*scope_key(scope), pins.model_dump_json()),
+                "INSERT INTO pins (thread_id, run_id, path, pins, tenant_id)"
+                " VALUES (%s, %s, %s, %s, " + _TENANT + ") ON CONFLICT DO NOTHING",
+                (*scope_key(scope), pins.model_dump_json(), scope.thread_id),
             )
 
 
@@ -321,10 +340,11 @@ class PostgresAttemptStore(_Store, AttemptStore):
     def increment(self, scope: RunScope) -> int:
         with self._fenced() as db:
             row = db.execute(
-                "INSERT INTO attempts VALUES (%s, %s, %s, 1) ON CONFLICT"
+                "INSERT INTO attempts (thread_id, run_id, path, attempt, tenant_id)"
+                " VALUES (%s, %s, %s, 1, " + _TENANT + ") ON CONFLICT"
                 " (thread_id, run_id, path) DO UPDATE"
                 " SET attempt = attempts.attempt + 1 RETURNING attempt",
-                scope_key(scope),
+                (*scope_key(scope), scope.thread_id),
             ).fetchone()
         assert row is not None  # an upsert always returns its row
         return row[0]
@@ -342,10 +362,11 @@ class PostgresCallMarks(_Store, CallMarks):
     def mark(self, scope: RunScope) -> int:
         with self._fenced() as db:
             row = db.execute(
-                "INSERT INTO model_call_marks VALUES (%s, %s, %s, 1) ON CONFLICT"
+                "INSERT INTO model_call_marks (thread_id, run_id, path, calls,"
+                " tenant_id) VALUES (%s, %s, %s, 1, " + _TENANT + ") ON CONFLICT"
                 " (thread_id, run_id, path) DO UPDATE"
                 " SET calls = model_call_marks.calls + 1 RETURNING calls",
-                scope_key(scope),
+                (*scope_key(scope), scope.thread_id),
             ).fetchone()
         assert row is not None  # an upsert always returns its row
         return row[0]
@@ -373,9 +394,11 @@ class PostgresOutboxStore(_Store, OutboxStore, ThreadEvents):
             row = db.execute("SELECT seq FROM outbox WHERE key=%s", (key,)).fetchone()
             if row is None:
                 row = db.execute(
-                    "INSERT INTO outbox SELECT COALESCE(MAX(seq), 0) + 1, %s, %s"
-                    " FROM outbox RETURNING seq",
-                    (key, json_text(event)),
+                    "INSERT INTO outbox (seq, key, event, tenant_id)"
+                    " SELECT COALESCE(MAX(seq), 0) + 1, %s, %s, "
+                    + _TENANT
+                    + " FROM outbox RETURNING seq",
+                    (key, json_text(event), key_thread(key)),
                 ).fetchone()
         assert row is not None  # found, or inserted and returned
         return row[0]
@@ -387,12 +410,15 @@ class PostgresOutboxStore(_Store, OutboxStore, ThreadEvents):
             ).fetchall()
         return [json.loads(event) for (event,) in rows]
 
-    def thread(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
+    def thread(
+        self, thread_id: str, after: int = 0, *, tenant_id: str | None = None
+    ) -> list[StoredEvent]:
         with self._db() as db:
             rows = db.execute(
                 "SELECT seq, key, event FROM outbox"
-                " WHERE seq > %s AND starts_with(key, %s) ORDER BY seq",
-                (after, thread_prefix(thread_id)),
+                " WHERE seq > %s AND starts_with(key, %s)"
+                " AND (%s::text IS NULL OR tenant_id = %s) ORDER BY seq",
+                (after, thread_prefix(thread_id), tenant_id, tenant_id),
             ).fetchall()
         return [stored_event(*row) for row in rows]
 
@@ -432,7 +458,9 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         )
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO recordings VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                "INSERT INTO recordings (thread_id, run_id, path, attempt, kind,"
+                " request_hash, result, tenant_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
                 " ON CONFLICT DO NOTHING",
                 (
                     *scope_key(scope),
@@ -440,6 +468,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                     recording.kind,
                     recording.request_hash,
                     json_text(recording.result),
+                    recording.thread_id,
                 ),
             )
 
@@ -456,8 +485,9 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT INTO recorded_runs"
-                " (run_id, thread_id, agent, task, max_cost_usd, context, previous)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                " (run_id, thread_id, agent, task, max_cost_usd, context, previous,"
+                " tenant_id) VALUES (%s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
+                " ON CONFLICT DO NOTHING",
                 (
                     run.run_id,
                     run.thread_id,
@@ -466,6 +496,7 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                     run.max_cost_usd,
                     run.context.model_dump_json(),
                     None if run.previous is None else json_text(run.previous),
+                    run.thread_id,
                 ),
             )
 
@@ -485,15 +516,17 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
         decision = decided.decision
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO recorded_asks"
-                " (thread_id, run_id, path, approval_id, args_hash, decision, stale)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                "INSERT INTO recorded_asks (thread_id, run_id, path, approval_id,"
+                " args_hash, decision, stale, tenant_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
+                " ON CONFLICT DO NOTHING",
                 (
                     *scope_key(scope),
                     decided.approval_id,
                     decided.args_hash,
                     None if decision is None else decision.model_dump_json(),
                     decided.stale,
+                    decided.thread_id,
                 ),
             )
 
@@ -523,9 +556,10 @@ class PostgresStampLog(_Store, StampLog):
     def begin(self, thread_id: str, run_id: str) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO langgraph_runs VALUES (%s, %s, '[]') ON CONFLICT"
+                "INSERT INTO langgraph_runs (thread_id, run_id, waiting, tenant_id)"
+                " VALUES (%s, %s, '[]', " + _TENANT + ") ON CONFLICT"
                 " (thread_id) DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
-                (thread_id, run_id),
+                (thread_id, run_id, thread_id),
             )
 
     def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
@@ -547,7 +581,8 @@ class PostgresStampLog(_Store, StampLog):
     def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO langgraph_stamps VALUES (%s, %s, %s, %s, %s) ON CONFLICT"
+                "INSERT INTO langgraph_stamps (thread_id, run_id, path, idx, stamp,"
+                " tenant_id) VALUES (%s, %s, %s, %s, %s, " + _TENANT + ") ON CONFLICT"
                 " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
                 (
                     scope.thread_id,
@@ -555,6 +590,7 @@ class PostgresStampLog(_Store, StampLog):
                     stamp_path(scope),
                     index,
                     stamp.model_dump_json(),
+                    scope.thread_id,
                 ),
             )
 
@@ -584,21 +620,23 @@ class PostgresSegmentStore(_Store, SegmentStore):
     def first(self, thread_id: str) -> int:
         return self._run(
             thread_id,
-            "INSERT INTO langgraph_segments VALUES (%s, 0) ON CONFLICT (thread_id)"
+            "INSERT INTO langgraph_segments (thread_id, segment, tenant_id)"
+            " VALUES (%s, 0, " + _TENANT + ") ON CONFLICT (thread_id)"
             " DO UPDATE SET segment = 0 RETURNING segment",
         )
 
     def next(self, thread_id: str) -> int:
         return self._run(
             thread_id,
-            "INSERT INTO langgraph_segments VALUES (%s, 0) ON CONFLICT (thread_id)"
+            "INSERT INTO langgraph_segments (thread_id, segment, tenant_id)"
+            " VALUES (%s, 0, " + _TENANT + ") ON CONFLICT (thread_id)"
             " DO UPDATE SET segment = langgraph_segments.segment + 1"
             " RETURNING segment",
         )
 
     def _run(self, thread_id: str, upsert: LiteralString) -> int:
         with self._fenced() as db:
-            row = db.execute(upsert, (thread_id,)).fetchone()
+            row = db.execute(upsert, (thread_id, thread_id)).fetchone()
         assert row is not None  # an upsert always returns its row
         return row[0]
 
@@ -627,10 +665,11 @@ class PostgresAnswerStore(_Store, AnswerStore):
         rows = answer_rows(thread_id, given, now)
         with self._fenced() as db, db.cursor() as cursor:
             cursor.executemany(
-                "INSERT INTO langgraph_answers VALUES (%s, %s, %s, %s) ON CONFLICT"
-                " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
-                " received_at = excluded.received_at",
-                rows,
+                "INSERT INTO langgraph_answers (thread_id, approval_id, answer,"
+                " received_at, tenant_id) VALUES (%s, %s, %s, %s, " + _TENANT + ")"
+                " ON CONFLICT (thread_id, approval_id) DO UPDATE SET"
+                " answer = excluded.answer, received_at = excluded.received_at",
+                [(*row, thread_id) for row in rows],
             )
             saved = cursor.execute(
                 "SELECT approval_id, answer, received_at FROM langgraph_answers"
@@ -796,9 +835,9 @@ class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):
     def append(self, scope: RunScope, command: JsonValue) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO sandbox_log (thread_id, run_id, path, command)"
-                " VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                (*scope_key(scope), json_text(command)),
+                "INSERT INTO sandbox_log (thread_id, run_id, path, command, tenant_id)"
+                " VALUES (%s, %s, %s, %s, " + _TENANT + ") ON CONFLICT DO NOTHING",
+                (*scope_key(scope), json_text(command), scope.thread_id),
             )
 
     def commands(self, thread_id: str, run_id: str) -> list[JsonValue]:
@@ -810,13 +849,21 @@ class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):
             ).fetchall()
         return [json.loads(command) for (command,) in rows]
 
-    def track(self, name: str, backend: str, expires_at: float) -> None:
+    def track(
+        self,
+        name: str,
+        backend: str,
+        expires_at: float,
+        *,
+        thread_id: str | None = None,
+    ) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO sandboxes (name, backend, expires_at) VALUES (%s, %s, %s)"
+                "INSERT INTO sandboxes (name, backend, expires_at, tenant_id)"
+                " VALUES (%s, %s, %s, " + _TENANT + ")"
                 " ON CONFLICT (name) DO UPDATE SET backend = excluded.backend,"
                 " expires_at = excluded.expires_at, built = FALSE",
-                (name, backend, expires_at),
+                (name, backend, expires_at, thread_id),
             )
 
     def built(self, name: str) -> None:
@@ -866,9 +913,10 @@ class PostgresRunFiles(_Store, RunFiles):
         saved = RunFile(path=file_path(scope), size=len(data))
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO run_files VALUES (%s, %s, %s, %s) ON CONFLICT"
+                "INSERT INTO run_files (thread_id, run_id, path, data, tenant_id)"
+                " VALUES (%s, %s, %s, %s, " + _TENANT + ") ON CONFLICT"
                 " (thread_id, run_id, path) DO UPDATE SET data = excluded.data",
-                (scope.thread_id, scope.run_id, saved.path, data),
+                (scope.thread_id, scope.run_id, saved.path, data, scope.thread_id),
             )
         return saved
 
@@ -913,10 +961,82 @@ class PostgresAuditLog(_Store, AuditLog):
     """`audit(...)`: one row per line, never rewritten (S3)."""
 
     def write(self, line: AuditLine) -> None:
-        raise NotImplementedError("#176: PostgresAuditLog.write (S3)")
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO audit (at, who, tenant_id, action, thread_id, run_id,"
+                " outcome, detail) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                audit_row(line),
+            )
 
     def lines(self, *, tenant_id: str | None = None) -> list[AuditLine]:
-        raise NotImplementedError("#176: PostgresAuditLog.lines (S3)")
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT at, who, tenant_id, action, thread_id, run_id, outcome,"
+                " detail FROM audit WHERE %s::text IS NULL OR tenant_id = %s"
+                " ORDER BY seq",
+                (tenant_id, tenant_id),
+            ).fetchall()
+        return [audit_line(row) for row in rows]
+
+
+class PostgresThreadOwners(_Store, ThreadOwners):
+    """Each thread's owner, as SQLiteThreadOwners keeps it (S3)."""
+
+    def claim(self, thread_id: str, *, tenant_id: str, user_id: str) -> str:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO threads (thread_id, tenant_id, user_id, created_at)"
+                " VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                (thread_id, tenant_id, user_id, time.time()),
+            )
+            row = db.execute(
+                "SELECT tenant_id FROM threads WHERE thread_id = %s", (thread_id,)
+            ).fetchone()
+        assert row is not None  # inserted, or there already
+        return row[0]
+
+    def owner(self, thread_id: str) -> str | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT tenant_id FROM threads WHERE thread_id = %s", (thread_id,)
+            ).fetchone()
+        return None if row is None else row[0]
+
+
+class PostgresAPIKeys(_Store, APIKeyRows):
+    """API key records and digests, as SQLiteAPIKeys keeps them (S3)."""
+
+    def add(self, key: APIKey, digest: str) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO api_keys (key_id, digest, user_id, tenant_id, created_at,"
+                " revoked_at) VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    key.key_id,
+                    digest,
+                    key.user_id,
+                    key.tenant_id,
+                    key.created_at,
+                    key.revoked_at,
+                ),
+            )
+
+    def find(self, digest: str) -> APIKey | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT key_id, user_id, tenant_id, created_at, revoked_at"
+                " FROM api_keys WHERE digest = %s",
+                (digest,),
+            ).fetchone()
+        return None if row is None else api_key(row)
+
+    def revoke(self, key_id: str, at: float) -> None:
+        with self._db() as db:
+            db.execute(
+                "UPDATE api_keys SET revoked_at = %s"
+                " WHERE key_id = %s AND revoked_at IS NULL",
+                (at, key_id),
+            )
 
 
 # Changes made after the first ones, oldest first: append, never edit or reorder.
@@ -937,6 +1057,36 @@ _LATER: tuple[LiteralString, ...] = (
     " built BOOLEAN NOT NULL DEFAULT FALSE)",
     # ADR 0095 (#184): the state a run that continued its thread started from.
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS previous TEXT",
+    # S3 (#176, ADR 0105): thread owners, API keys, the audit trail, and every run
+    # row's tenant, in contract/sqlite.py's TENANCY order.
+    "CREATE TABLE IF NOT EXISTS threads (thread_id TEXT PRIMARY KEY,"
+    " tenant_id TEXT NOT NULL, user_id TEXT NOT NULL,"
+    " created_at DOUBLE PRECISION NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS api_keys (key_id TEXT PRIMARY KEY,"
+    " digest TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, tenant_id TEXT NOT NULL,"
+    " created_at DOUBLE PRECISION NOT NULL, revoked_at DOUBLE PRECISION)",
+    "CREATE TABLE IF NOT EXISTS audit (seq BIGINT GENERATED ALWAYS AS IDENTITY"
+    " PRIMARY KEY, at DOUBLE PRECISION NOT NULL, who TEXT, tenant_id TEXT,"
+    " action TEXT NOT NULL, thread_id TEXT, run_id TEXT, outcome TEXT NOT NULL,"
+    " detail TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS audit_tenant ON audit (tenant_id, seq)",
+    "ALTER TABLE approvals ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE pins ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE ledger ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE ledger_scopes ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE recordings ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE recorded_asks ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE attempts ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE model_call_marks ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE langgraph_runs ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE langgraph_stamps ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE langgraph_segments ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE langgraph_answers ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE run_files ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE sandbox_log ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    "ALTER TABLE sandboxes ADD COLUMN IF NOT EXISTS tenant_id TEXT",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
