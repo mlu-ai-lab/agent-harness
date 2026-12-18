@@ -126,7 +126,7 @@ from features.compaction import (
     is_summary,
     last_turn,
     summary_id,
-    summary_instructions,
+    summary_request,
     tracked,
     user_messages,
 )
@@ -513,18 +513,11 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         return cut if size > threshold else None
 
     def _summary_call(self, state: ToolLoopState) -> CallLLM | None:
-        """The summary step due now, if any: the summary prompt, then the
-        conversation as the model sees it, ending with its newest message; no tools."""
-        cut = self._cut(state)
-        if cut is None:
+        """The summary step due now, if any: the previous summary and what the
+        model has seen since, in Pi's shape (`summary_request`); no tools."""
+        if self._cut(state) is None:
             return None
-        instructions = summary_instructions(
-            update=state.summary is not None,
-            kept=len(state.messages) - cut,
-            focus=state.compact,
-        )
-        messages = [Msg(role="system", parts=[TextPart(text=instructions)])]
-        messages += _compacted(state)
+        messages = summary_request(state.summary, _recent(state), state.compact)
         return CallLLM(
             effect_id=summary_id(state.summaries),
             messages=[m.model_dump(mode="json") for m in messages],
@@ -720,18 +713,20 @@ def _compacted(state: ToolLoopState) -> list[Msg]:
     """The transcript as the model sees it (F4): with a summary, the user's own
     messages it covers verbatim, then the summary, then the messages after it;
     tool results before `cleared` show as cleared. The transcript is untouched."""
-    summary, messages = state.summary, state.messages
-    start = summary.upto if summary else 0
-    head = (
-        [*user_messages(messages[:start], BRAIN_TEXTS), summary.message()]
-        if summary
-        else []
-    )
-    rest = [
+    summary = state.summary
+    if summary is None:
+        return _recent(state)
+    covered = user_messages(state.messages[: summary.upto], BRAIN_TEXTS)
+    return [*covered, summary.message(), *_recent(state)]
+
+
+def _recent(state: ToolLoopState) -> list[Msg]:
+    """The messages after the summary, as the model sees them."""
+    start = state.summary.upto if state.summary else 0
+    return [
         cleared(m) if i < state.cleared else m
-        for i, m in enumerate(messages[start:], start)
+        for i, m in enumerate(state.messages[start:], start)
     ]
-    return [*head, *rest]
 
 
 def _answer_spec(output: type[BaseModel] | None) -> ToolSpec:

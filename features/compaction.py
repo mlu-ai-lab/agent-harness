@@ -7,18 +7,18 @@ summary call into an empty reply, so the brain falls back to clearing old tool
 results instead of the run failing. The rest of this module is the summary
 strategy the brain uses: pure functions over `Msg` and the prompt text.
 
-Vendored in part, adapted to our `Msg`:
+Vendored in part, adapted to our `Msg` (the #162 bake-off picked Pi's prompt):
 - From Pi (https://github.com/badlogic/pi-mono, @earendil-works/pi coding-agent
-  1.10.0), packages/coding-agent/src/core/compaction/compaction.ts at e73029b and
-  utils.ts at 9e870f6, MIT, Copyright (c) 2026 Earendil Inc.: the chars/4 token
-  estimate, the cut point that keeps the last `keep_tokens` verbatim, the
-  structured summary prompts (first and update), and the cumulative read and
-  modified file lists.
+  1.10.0), MIT, Copyright (c) 2026 Earendil Inc.:
+  packages/coding-agent/src/core/compaction/compaction.ts at e73029b (the chars/4
+  token estimate, the cut point that keeps the last `keep_tokens` verbatim, the
+  summary and update prompts), compaction/utils.ts at 9e870f6 (the system
+  prompt, the conversation serialised as text, the cumulative read and modified
+  file lists) and core/messages.ts at e73029b (the summary's framing).
 - From Codex (https://github.com/openai/codex at 5d11340, after rust-v0.179.0),
-  codex-rs/prompts/templates/compact/prompt.md and summary_prefix.md and
-  codex-rs/core/src/compact.rs, Apache-2.0, by OpenAI: the handoff
-  framing, and the user's own messages kept verbatim, newest first, up to 20,000
-  tokens (COMPACT_USER_MESSAGE_MAX_TOKENS).
+  codex-rs/core/src/compact.rs, Apache-2.0, Copyright OpenAI: the rule that
+  keeps the user's own messages verbatim, newest first, up to 20,000 tokens
+  (COMPACT_USER_MESSAGE_MAX_TOKENS). No Codex text is copied.
 See vendor.toml and THIRD_PARTY_NOTICES.
 """
 
@@ -59,14 +59,19 @@ def is_summary(effect_id: str) -> bool:
     return effect_id.startswith(SUMMARY)
 
 
-# ---- Prompts: one place, so the bake-off's winner swaps in without logic changes
+# ---- Prompts (Pi, MIT): the bake-off's pick (#162), kept apart from the logic
 
-# Pi's SUMMARIZATION_SYSTEM_PROMPT and Codex's handoff framing (prompt.md). The
-# conversation arrives as messages, not as Pi's serialised text, so the rule
-# against continuing it carries the weight Pi's <conversation> tags did.
-SUMMARY_PROMPT = """You are performing a CONTEXT CHECKPOINT COMPACTION. The messages after this one are a conversation between a user and an AI assistant that uses tools. Create a handoff summary for another LLM that will resume the task from it.
+# Pi's SUMMARIZATION_SYSTEM_PROMPT, verbatim.
+SUMMARY_SYSTEM = """You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.
 
-Do NOT continue the conversation. Do NOT answer any question in it, and do NOT call tools: you have none. ONLY output the structured summary.
+Do NOT continue the conversation. Do NOT respond to any questions in the conversation. ONLY output the structured summary."""
+
+# Where the conversation is. Pi's prompts say "The messages above are"; ours come
+# before the conversation, which ends with its newest message on its own.
+_WHERE = "The conversation in <conversation> tags, and the newest message after it, are"
+
+# Pi's SUMMARIZATION_PROMPT.
+SUMMARY_PROMPT = f"""{_WHERE} a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
 
 Use this EXACT format:
 
@@ -99,11 +104,8 @@ Use this EXACT format:
 
 Keep each section concise. Preserve exact file paths, function names, and error messages."""
 
-# Pi's UPDATE_SUMMARIZATION_INSTRUCTIONS: each summary is built on the previous
-# one. It names the start of SUMMARY_PREFIX: change both together.
-UPDATE_PROMPT = """You are performing a CONTEXT CHECKPOINT COMPACTION. The messages after this one are a conversation between a user and an AI assistant that uses tools. One of them, starting "Another language model started to solve this problem", holds the summary made at the previous checkpoint. Update that summary into a handoff summary for another LLM that will resume the task from it.
-
-Do NOT continue the conversation. Do NOT answer any question in it, and do NOT call tools: you have none. ONLY output the structured summary.
+# Pi's UPDATE_SUMMARIZATION_PROMPT: each summary is built on the previous one.
+UPDATE_PROMPT = f"""{_WHERE} NEW conversation messages to incorporate into the existing summary provided in <previous-summary> tags.
 
 Update the existing structured summary with new information. RULES:
 - PRESERVE all existing information from the previous summary
@@ -142,21 +144,16 @@ Use this EXACT format:
 
 Keep each section concise. Preserve exact file paths, function names, and error messages."""
 
-KEPT_NOTE = (
-    "The user's own messages and the last {kept} messages stay verbatim after"
-    " your summary; record what they rely on, but you need not repeat them."
-)
 FOCUS_NOTE = "Additional focus: {focus}"  # Pi's customInstructions
 
-# Codex's summary_prefix.md: what heads the summary in the model view.
+# Pi's COMPACTION_SUMMARY_PREFIX and SUFFIX: what wraps the summary in the view.
 SUMMARY_PREFIX = (
-    "Another language model started to solve this problem and produced a summary"
-    " of its thinking process. You also have access to the state of the tools"
-    " that were used by that language model. Use this to build on the work that"
-    " has already been done and avoid duplicating work. Here is the summary"
-    " produced by the other language model, use the information in this summary"
-    " to assist with your own analysis:"
+    "The conversation history before this point was compacted into the following"
+    " summary:\n\n<summary>\n"
 )
+SUMMARY_SUFFIX = "\n</summary>"
+
+TOOL_RESULT_MAX_CHARS = 2000  # Pi's: a result's head is enough to summarise it
 
 CLEARED = "[tool result cleared]"  # Harness ClearToolResults' placeholder
 
@@ -188,16 +185,6 @@ COMPACT_SPEC = ToolSpec(
 )
 
 
-def summary_instructions(*, update: bool, kept: int, focus: str | None) -> str:
-    """The summary call's system message: the prompt, what stays verbatim, and
-    the `compact` call's focus, if it gave one."""
-    prompt = UPDATE_PROMPT if update else SUMMARY_PROMPT
-    notes = [KEPT_NOTE.format(kept=kept)]
-    if focus:
-        notes.append(FOCUS_NOTE.format(focus=focus))
-    return "\n\n".join([prompt, *notes])
-
-
 # ---- The summary in the brain's state
 
 
@@ -211,7 +198,8 @@ class Summary(BaseModel):
     modified_files: list[str] = Field(default_factory=list)
 
     def message(self) -> Msg:
-        """The summary as the model sees it: Codex's prefix, then Pi's file lists."""
+        """The summary as the model sees it: Pi's framing, its text, then Pi's
+        cumulative file lists."""
         lists = [
             f"<{tag}>\n" + "\n".join(files) + f"\n</{tag}>"
             for tag, files in (
@@ -220,8 +208,78 @@ class Summary(BaseModel):
             )
             if files
         ]
-        body = "\n\n".join([f"{SUMMARY_PREFIX}\n{self.text}", *lists])
-        return Msg(role="user", parts=[TextPart(text=body)])
+        body = "\n\n".join([self.text, *lists])
+        return Msg(
+            role="user", parts=[TextPart(text=SUMMARY_PREFIX + body + SUMMARY_SUFFIX)]
+        )
+
+
+def summary_request(
+    previous: Summary | None, messages: Sequence[Msg], focus: str | None
+) -> list[Msg]:
+    """A summary call's messages (Pi's shape): the instructions, the previous
+    summary to build on, then `messages` serialised as text, so the model reads a
+    conversation instead of continuing one, and the newest message's text on its
+    own. Sent as messages ending in a tool result, a live model answered with
+    nothing (12 of 12 in the #162 bake-off); this shape summarised every time."""
+    instructions = [SUMMARY_SYSTEM, UPDATE_PROMPT if previous else SUMMARY_PROMPT]
+    if focus:
+        instructions.append(FOCUS_NOTE.format(focus=focus))
+    if previous is not None:
+        instructions.append(f"<previous-summary>\n{previous.text}\n</previous-summary>")
+    *older, newest = messages
+    conversation = f"<conversation>\n{serialise(older)}\n</conversation>"
+    return [
+        Msg(role="system", parts=[TextPart(text="\n\n".join(instructions))]),
+        Msg(role="user", parts=[TextPart(text=conversation)]),
+        Msg(role="user", parts=[TextPart(text=_text(newest) or serialise([newest]))]),
+    ]
+
+
+def _text(message: Msg) -> str:
+    """A message's text, its tool results' text included."""
+    parts = []
+    for part in message.parts:
+        parts += part.parts if isinstance(part, ToolResultPart) else [part]
+    return "".join(p.text for p in parts if isinstance(p, TextPart))
+
+
+def serialise(messages: Sequence[Msg]) -> str:
+    """Pi's serializeConversation: each message as a labelled line, tool calls as
+    `name(arg=value)`, each result cut to its first TOOL_RESULT_MAX_CHARS, and no
+    thinking (a provider's summary of it, often not sent back anyway)."""
+    lines = []
+    for message in messages:
+        text = "".join(p.text for p in message.parts if isinstance(p, TextPart))
+        if message.role == "user" and text:
+            lines.append(f"[User]: {text}")
+        elif message.role == "assistant":
+            calls = [
+                f"{p.name}("
+                + ", ".join(
+                    f"{k}={json.dumps(v, ensure_ascii=False)}"
+                    for k, v in p.args.items()
+                )
+                + ")"
+                for p in message.parts
+                if isinstance(p, ToolCallPart)
+            ]
+            if text:
+                lines.append(f"[Assistant]: {text}")
+            if calls:
+                lines.append(f"[Assistant tool calls]: {'; '.join(calls)}")
+        for part in message.parts:
+            if isinstance(part, ToolResultPart):
+                result = "".join(p.text for p in part.parts if isinstance(p, TextPart))
+                if len(result) > TOOL_RESULT_MAX_CHARS:
+                    more = len(result) - TOOL_RESULT_MAX_CHARS
+                    result = (
+                        result[:TOOL_RESULT_MAX_CHARS]
+                        + f"\n\n[... {more} more characters truncated]"
+                    )
+                if result:
+                    lines.append(f"[Tool result]: {result}")
+    return "\n\n".join(lines)
 
 
 # The tools whose `path` argument a summary tracks (Pi's read, write and edit,

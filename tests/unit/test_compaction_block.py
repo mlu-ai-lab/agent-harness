@@ -212,23 +212,36 @@ def test_threshold_summaries_count_from_zero_and_each_is_followed_by_a_turn():
         assert not (before.startswith("summary:") and after.startswith("summary:"))
 
 
-def test_a_summary_request_has_no_tools_and_ends_with_the_newest_message():
+def test_a_summary_request_serialises_the_conversation_then_the_newest_message():
     _, calls, _ = drive(
         brain(threshold_tokens=3000, keep_tokens=1500),
         "Fix it.",
         reads([f"m{k}.py" for k in range(6)]),
     )
     first = ids(calls).index("summary:0")
-    summary, before = calls[first], calls[first - 1]
+    summary = calls[first]
     assert summary.tools == []
-    assert summary.messages[0]["role"] == "system"
-    assert "summary" in text(summary.messages[0]).lower()
-    # The conversation as the model last saw it, plus the reply and results since.
-    assert summary.messages[1:-2] == before.messages[1:]
+    system, conversation, newest = summary.messages
+    assert "ONLY output the structured summary" in text(system)
+    assert "<previous-summary>" not in text(system)
+    assert text(conversation).startswith("<conversation>\n[User]: Fix it.")
+    assert '[Assistant tool calls]: read_file(path="m0.py")' in text(conversation)
+    assert "[Tool result]: " in text(conversation)
     after = views(calls)[first + 1]
     assert SUMMARY in after
-    assert text(summary.messages[-1]) in after  # kept verbatim
-    assert text(summary.messages[3]) not in after  # the oldest result: summarised
+    assert text(newest) in after  # the newest message, kept verbatim
+
+
+def test_a_second_summary_builds_on_the_first():
+    _, calls, _ = drive(
+        brain(threshold_tokens=3000, keep_tokens=1500),
+        "Fix it.",
+        reads([f"m{k}.py" for k in range(10)]),
+    )
+    second = calls[ids(calls).index("summary:1")]
+    system = text(second.messages[0])
+    assert "NEW conversation messages" in system
+    assert f"<previous-summary>\n{SUMMARY}" in system
 
 
 def test_without_a_threshold_or_compact_tool_nothing_is_summarised():
@@ -300,9 +313,9 @@ def test_the_compact_tool_keeps_the_last_keep_tokens_verbatim():
     _, calls, _ = drive(coder, "Fix it.", turns)
     first = ids(calls).index("summary:0")
     after = views(calls)[first + 1]
-    newest = text(calls[first].messages[-3])  # m5.py's result, before compact's turn
-    assert newest in after
-    assert text(calls[first].messages[3]) not in after  # m0.py's result
+    seen = calls[first - 1].messages  # the view of the turn that called compact
+    assert text(seen[-1]) in after  # m5.py's result, the newest before compact
+    assert text(seen[3]) not in after  # m0.py's result
 
 
 def test_a_tool_called_compact_clashes_with_the_compact_tool():
@@ -330,7 +343,7 @@ def test_an_empty_or_cut_off_summary_falls_back_to_clearing_old_results(summary)
     )
     assert done.answer == "done"
     first = ids(calls).index("summary:0")
-    oldest = text(calls[first].messages[3])
+    oldest = text(calls[first - 1].messages[3])  # m0.py's result
     after = views(calls)[first + 1]
     assert oldest not in after and SUMMARY not in after
     assert "Fix it." in after
