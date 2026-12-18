@@ -284,15 +284,33 @@ class SQLitePinStore(_Store, PinStore):
             )
 
 
+# The outbox without AUTOINCREMENT (#51, ADR 0122), one statement per change: a
+# kill between two is finished by the next open, which migrates before any use.
+OUTBOX_NUMBERING = (
+    "ALTER TABLE outbox RENAME TO outbox_autoincrement",
+    "CREATE TABLE outbox (seq INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE,"
+    " event TEXT NOT NULL, tenant_id TEXT)",
+    # An outbox from before tenancy has no tenant column: the join gives a NULL one.
+    "INSERT INTO outbox (seq, key, event, tenant_id)"
+    " SELECT seq, key, event, tenant_id FROM outbox_autoincrement"
+    " NATURAL LEFT JOIN (SELECT NULL AS tenant_id)",
+    "CREATE TABLE IF NOT EXISTS outbox_floor (seq INTEGER PRIMARY KEY, tenant_id TEXT)",
+    "INSERT OR IGNORE INTO outbox_floor (seq) SELECT seq FROM sqlite_sequence"
+    " WHERE name = 'outbox_autoincrement'",
+    "DROP TABLE outbox_autoincrement",
+)
+
+
 class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
     """`outbox(seq, key, event)`: one row per key, numbered densely in commit order.
 
-    `append` looks the key up and inserts it in one write transaction, so a
-    duplicate never reaches the insert: SQLite's AUTOINCREMENT would consume a
-    number on a conflicting insert, leaving a gap a tailing reader would wait on.
-    AUTOINCREMENT still keeps a number from ever being reused. SQLite has one
-    writer at a time, so numbers commit in order and a reader never sees n + 1
-    before n.
+    `append` looks the key up and inserts it in one write transaction, taking
+    the next number after the highest row and the `outbox_floor` (the counter
+    AUTOINCREMENT kept before #51, and whatever a job that deletes the newest
+    rows must record), so a number is never reused and no other row changes:
+    appending to one thread leaves every other thread's rows as they were
+    (ADR 0122). SQLite has one writer at a time, so numbers commit in order and
+    a reader never sees n + 1 before n.
     """
 
     SCHEMA = (
@@ -309,8 +327,10 @@ class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
             row = db.execute("SELECT seq FROM outbox WHERE key=?", (key,)).fetchone()
             if row is None:
                 row = db.execute(
-                    "INSERT INTO outbox (key, event, tenant_id)"
-                    " VALUES (?, ?, " + TENANT + ") RETURNING seq",
+                    "INSERT INTO outbox (seq, key, event, tenant_id) VALUES (1 + max("
+                    "coalesce((SELECT max(seq) FROM outbox), 0),"
+                    " coalesce((SELECT max(seq) FROM outbox_floor), 0)),"
+                    " ?, ?, " + TENANT + ") RETURNING seq",
                     (key, encoded, key_thread(key)),
                 ).fetchone()
         return row[0]
@@ -1218,6 +1238,10 @@ _LATER = (
     "ALTER TABLE model_call_marks ADD COLUMN spend_calls TEXT",
     # S8 (#51, ADR 0122): the run timeline and each fork's source.
     *INSPECTION,
+    # S8 (#51, ADR 0122): the outbox numbers its rows without AUTOINCREMENT, so
+    # appending to one thread changes no row another thread's history reads
+    # (`sqlite_sequence`); `outbox_floor` keeps the old counter, never reused.
+    *OUTBOX_NUMBERING,
 )
 
 _CHANGES = [
