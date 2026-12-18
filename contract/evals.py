@@ -14,7 +14,7 @@ the run (invariant 18). Pydantic Evals runs our scorers as its evaluators
 from collections.abc import Sequence
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 
 from contract.records import RunRecord
 
@@ -46,7 +46,7 @@ class Case(BaseModel):
 
 
 class Score(BaseModel):
-    value: float  # 0 to 1
+    value: float = Field(ge=0, le=1)
     passed: bool
     reason: str
     grader: str

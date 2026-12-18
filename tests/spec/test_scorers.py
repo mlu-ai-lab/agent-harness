@@ -30,8 +30,6 @@ from runtimes.wiring import Backend
 from tests.m3 import run_record
 from tests.support import ScriptedModel, response, stub_xfail
 
-pytestmark = stub_xfail("#226")
-
 ANSWER = {"cause": "source_off", "drop": 0.75, "start": "2026-11-01"}
 SCHEMA = {
     "type": "object",
@@ -100,11 +98,13 @@ async def test_U81_each_code_grader_gives_a_full_score(make, good, bad):
     assert record == run_record()  # graders only read
 
 
+@stub_xfail("#226")
 async def test_U81_the_grader_names_are_pinned():
     names = [make().name for make, _, _ in CASES] + [AnswerSchema(SCHEMA).name]
     assert names == [*NAMES, "answer_schema"]
 
 
+@stub_xfail("#226")
 async def test_U81_answer_schema_checks_the_answer_against_a_json_schema():
     grader = AnswerSchema(SCHEMA)
     assert (await grader.score(run_record(), {})).passed
