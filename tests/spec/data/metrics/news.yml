@@ -1,0 +1,90 @@
+# The news site's traffic metrics in the dbt Semantic Layer (MetricFlow) format,
+# a fixture for U75 (#221). Synthetic: a fictional site (ADR 0111).
+semantic_models:
+  - name: traffic
+    description: Daily traffic by section, device, region and marketing source.
+    model: ref('traffic')
+    defaults:
+      agg_time_dimension: date
+    entities:
+      - name: visit
+        type: primary
+        expr: "date || section || device || region || source"
+    dimensions:
+      - name: date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: section
+        type: categorical
+      - name: device
+        type: categorical
+      - name: region
+        type: categorical
+      - name: source
+        type: categorical
+    measures:
+      - name: sessions
+        description: Visits to the site.
+        agg: sum
+      - name: page_views
+        description: Article pages viewed.
+        agg: sum
+      - name: users
+        description: Distinct readers.
+        agg: sum
+      - name: impressions
+        description: Article links shown on a page.
+        agg: sum
+      - name: clicks
+        description: Article links clicked.
+        agg: sum
+
+metrics:
+  - name: sessions
+    label: Sessions
+    description: How many visits readers made to the site.
+    type: simple
+    type_params:
+      measure: sessions
+  - name: page_views
+    label: Page views
+    description: How many article pages readers viewed.
+    type: simple
+    type_params:
+      measure: page_views
+  - name: impressions
+    label: Impressions
+    description: How many article links were shown on pages.
+    type: simple
+    type_params:
+      measure: impressions
+  - name: clicks
+    label: Clicks
+    description: How many article links readers clicked.
+    type: simple
+    type_params:
+      measure: clicks
+  - name: click_through_rate
+    label: Click-through rate
+    description: The share of article links shown that readers clicked.
+    type: ratio
+    type_params:
+      numerator: clicks
+      denominator: impressions
+  - name: pages_per_session
+    label: Pages per session
+    description: How many article pages a visit views on average.
+    type: derived
+    type_params:
+      expr: page_views / sessions
+      metrics:
+        - name: page_views
+        - name: sessions
+  - name: sessions_7d
+    label: Sessions, last 7 days
+    description: Visits summed over a rolling seven-day window.
+    type: cumulative
+    type_params:
+      measure: sessions
+      window: 7 days

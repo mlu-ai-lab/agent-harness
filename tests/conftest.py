@@ -15,6 +15,12 @@ from tests.blocks import (
     mem0_offline,
     require_docker,
 )
+from tests.m3 import (
+    LOCAL_EMBEDDING_MODEL,
+    CitedAnswers,
+    FakeBraintrust,
+    make_news_data,
+)
 from tests.server import (
     API,
     FakeOIDC,
@@ -273,3 +279,54 @@ def worker_pool(tmp_path, fake_clock):
         pool = WorkerPool(tmp_path / "pool", url, fake_clock)
         yield pool
         pool.close()
+
+
+@pytest.fixture
+def news_data(tmp_path):
+    """(M3) `news_data(cause=None, seed=7)`: `scripts/news_data.py`'s dataset with
+    that planted cause (None: the baseline) in a temp folder, as a `NewsData`
+    (`.folder`, `.truth`, `.rows()`)."""
+    return lambda cause=None, seed=7: make_news_data(tmp_path, cause, seed=seed)
+
+
+@pytest.fixture
+def spend_store(request, tmp_path):
+    """(M3) A spend store, SQLite by default; parametrise with `backends(...)` and
+    `indirect=True` for Harness's `PostgresSpendStore` on a fresh schema too."""
+    if getattr(request, "param", "sqlite") == "sqlite":
+        from contract.sqlite import SQLiteSpendStore
+
+        yield SQLiteSpendStore(tmp_path / "spend.sqlite")
+        return
+    from ports.harness import harness_spend_store
+
+    with postgres_schema() as url:
+        yield harness_spend_store(url)
+
+
+@pytest.fixture
+def local_embedder():
+    """(M3) `PydanticAIEmbedder` on the small pinned sentence-transformers model:
+    no key, and no network once CI has cached it (ADR 0116)."""
+    from ports.model import PydanticAIEmbedder
+
+    return PydanticAIEmbedder(LOCAL_EMBEDDING_MODEL)
+
+
+@pytest.fixture
+def fake_braintrust(monkeypatch):
+    """(M3) An in-process stand-in for Braintrust's API that records every row it
+    is sent (`.rows()`, `.wait_rows(n)`); `.failing = True` makes it fail. The
+    SDK finds it through BRAINTRUST_APP_URL, with a test key."""
+    fake = FakeBraintrust()
+    monkeypatch.setenv("BRAINTRUST_APP_URL", fake.url)
+    monkeypatch.setenv("BRAINTRUST_API_KEY", "test-key")
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def cited_answers():
+    """(M3) Fixed `sql` results and answers over them: fully cited, uncited, an
+    unknown query, a miscopied number, rounded percentages, dates and task numbers."""
+    return CitedAnswers()
