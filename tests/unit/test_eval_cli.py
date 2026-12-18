@@ -4,7 +4,7 @@ from types import ModuleType
 from opentelemetry.sdk.trace import TracerProvider
 
 from agents import cli
-from features.graders import ExactMatch
+from agents.evals.graders import ExactMatch
 from ports import otel
 from tests.support import ScriptedModel, final
 
