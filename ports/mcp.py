@@ -454,7 +454,11 @@ class MCPTools(ToolPort):
         else:
             assert server.url is not None
             async with (
-                create_mcp_http_client(headers=secrets, auth=auth) as client,
+                (
+                    create_mcp_http_client(headers=secrets)
+                    if auth is None
+                    else create_mcp_http_client(headers=secrets, auth=auth)
+                ) as client,
                 streamable_http_client(server.url, http_client=client) as streams,
                 _initialize(*streams) as session,
             ):
