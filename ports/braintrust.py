@@ -48,9 +48,8 @@ def _trace_url(trace_id: str | None) -> str | None:
         or os.getenv("LANGFUSE_HOST")
         or "https://cloud.langfuse.com"
     )
-    project = os.getenv("LANGFUSE_PROJECT_ID")
-    path = f"project/{quote(project, safe='')}/traces" if project else "trace"
-    return f"{base.rstrip('/')}/{path}/{quote(trace_id, safe='')}"
+    project = quote(os.getenv("LANGFUSE_PROJECT_ID") or "harness-dev", safe="")
+    return f"{base.rstrip('/')}/project/{project}/traces/{quote(trace_id, safe='')}"
 
 
 class BraintrustExporter(RecordSink):
