@@ -591,7 +591,9 @@ def _kept_ids(raw: JsonValue, message: pai.ModelResponse) -> JsonValue:
     """`raw` without the item id of a part that lost its id after `to_pydantic_ai`:
     a trim that edits a part drops its id (Harness ClampOversizedMessages), since
     a provider that resolves an id to its stored copy ignores the edited text."""
-    extras = raw.get("parts") if isinstance(raw, dict) else None
+    if not isinstance(raw, dict):
+        return raw
+    extras = raw.get("parts")
     if not isinstance(extras, list) or len(extras) != len(message.parts):
         return raw
     kept = [
