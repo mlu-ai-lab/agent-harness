@@ -51,7 +51,7 @@ ga4 = ["google-cloud-bigquery==3.47.2"]
 # F3 (#164, ADR 0142): mem0 as an external memory provider, imported only in ports/mem0.py.
 # Optional because it forces protobuf down to 6.x: `uv sync --extra mem0 --no-group protobuf7`.
 mem0 = ["mem0ai==2.2.1"]
-# E4 (#178, ADR 0118): feedback scores to Langfuse; imported only in ports/langfuse.py.
+# E4 (#178, ADR 0141): feedback scores to Langfuse; imported only in ports/langfuse.py.
 langfuse = ["langfuse==5.3.0"]
 
 [dependency-groups]

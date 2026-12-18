@@ -1,4 +1,4 @@
-"""Feedback on runs (E4, #178, ADR 0082, ADR 0118): ratings and labels people give.
+"""Feedback on runs (E4, #178, ADR 0082, ADR 0141): ratings and labels people give.
 
 A feedback is a rating (a number; thumbs up and down are 1 and 0), labels and
 an optional comment on one run, by one user of the tenant that owns the run's
