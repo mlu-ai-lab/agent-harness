@@ -31,7 +31,14 @@ dependencies = [
     "pyjwt[crypto]==2.15.1",
     # F9 (#132, ADR 0110): A2UI cards for questions and approvals; imported only in ports/a2ui.py.
     "a2ui-agent-sdk==0.14.1",
+    # S4 (#103, ADR 0119): MCP OAuth tokens encrypted with AES-GCM, in ports/mcp.py only.
+    "cryptography==51.0.1",
 ]
+
+# S4 (#103, ADR 0119): each secret manager's SDK, imported only in ports/secrets.py.
+[project.optional-dependencies]
+google-secrets = ["google-cloud-secret-manager==2.34.0"]
+aws-secrets = ["boto3==1.45.3"]
 
 [dependency-groups]
 dev = [
@@ -46,6 +53,9 @@ dev = [
     "httpx==0.28.1",
     "uvicorn==0.56.0",  # tests/server_app.py: the server in its own process (J4)
     "mem0ai==2.2.1",
+    # S4 (#103): the secret managers' optional extras, so ty and SM1 see their SDKs.
+    "google-cloud-secret-manager==2.34.0",
+    "boto3==1.45.3",
 ]
 
 [tool.pytest.ini_options]
