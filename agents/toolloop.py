@@ -48,6 +48,7 @@ again on every replay. Call `super()` for the default.
   that continues its thread's last done run (ADR 0095). By default the run
   starts as `start` makes it, with the previous transcript before its task:
   prompt, catalogue, MCP tools, answer, counters and turn are this run's own.
+  Calls left pending by `stop` get error results before the new user message.
   The previous run's summary and cleared results carry too (F4); they count
   messages from the start, so a cut transcript drops them. Carry only the last
   ten messages:
@@ -351,9 +352,24 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         """A run on the thread of `previous`, a done run of this agent (ADR 0095):
         this run's start, after the previous run's transcript."""
         fresh = self.start(task, pins)
+        messages = [*previous.messages]
+        if messages and messages[-1].role == "assistant":
+            # fold settles whole batches, so a trailing assistant's calls are all pending.
+            replies = [
+                ToolResultPart(
+                    call_id=call.id,
+                    parts=[
+                        TextPart(text="The run ended before this call was executed.")
+                    ],
+                    is_error=True,
+                )
+                for call in _calls(messages[-1])
+            ]
+            if replies:
+                messages.append(Msg(role="tool", parts=replies))
         carried = {"summary": previous.summary, "cleared": previous.cleared}
         return fresh.model_copy(
-            update={"messages": [*previous.messages, *fresh.messages], **carried}
+            update={"messages": [*messages, *fresh.messages], **carried}
         )
 
     def fold_input(
