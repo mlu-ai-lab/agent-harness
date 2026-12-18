@@ -10,6 +10,7 @@
 
 Tools go to $FORMAL_HOME (default ~/.cache/agent-harness/formal), outside every
 worktree. `check` exits 0 only when every result matches models/checks.toml.
+TLC's Java heap defaults to 2g. Set FORMAL_TLC_HEAP to override it.
 """
 
 import ast
@@ -121,11 +122,19 @@ def _write(check: dict, temporal: list[str], props: list[str], out: Path, spec: 
 def tlc(check: dict, temporal: list[str], props: list[str], spec: str) -> str:
     """TLC's full output for `props` on `check`, with `spec` as the module text."""
     java, jar = install()
+    heap = os.environ.get("FORMAL_TLC_HEAP", "2g")
     with tempfile.TemporaryDirectory() as tmp:
         tla, cfg = _write(check, temporal, props, Path(tmp), spec)
         run = subprocess.run(
             [
-                *(str(java), "-XX:+UseParallelGC", "-cp", str(jar), "tlc2.TLC"),
+                *(
+                    str(java),
+                    f"-Xmx{heap}",
+                    "-XX:+UseParallelGC",
+                    "-cp",
+                    str(jar),
+                    "tlc2.TLC",
+                ),
                 *("-workers", "1", "-cleanup", "-config", cfg.name, tla.name),
             ],
             cwd=tmp,

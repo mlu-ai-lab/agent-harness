@@ -284,3 +284,21 @@ def test_verdict_reports_final_distinct_state_count():
     )
 
     assert load().verdict(output) == ("holds", "125318")
+
+
+@pytest.mark.parametrize(("override", "heap"), [(None, "2g"), ("512m", "512m")])
+def test_tlc_sets_max_heap(monkeypatch, override, heap):
+    formal = load()
+    monkeypatch.setattr(formal, "install", lambda: (Path("java"), Path("tlc.jar")))
+    if override is None:
+        monkeypatch.delenv("FORMAL_TLC_HEAP", raising=False)
+    else:
+        monkeypatch.setenv("FORMAL_TLC_HEAP", override)
+
+    def run(argv, **kwargs):
+        assert [arg for arg in argv if arg.startswith("-Xmx")] == [f"-Xmx{heap}"]
+        assert argv.index(f"-Xmx{heap}") < argv.index("tlc2.TLC")
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(formal.subprocess, "run", run)
+    formal.tlc({"spec": "Ledger", "constants": {}}, [], [], "")
