@@ -8,7 +8,7 @@ import pytest
 from agents.harness import Harness
 from contract.approvals import ApprovalDesk, args_hash
 from contract.sandbox import sandbox_name
-from contract.sqlite import SQLiteApprovalStore, SQLiteSandboxLog
+from contract.sqlite import SQLiteApprovalStore, SQLiteRecordingStore, SQLiteSandboxLog
 from features.sandbox import SandboxExtension, _replay, write_entry
 from features.workspace import WorkspaceExtension, _Change, patch
 from kernel.effects import ApprovalRequest, AskHuman, Decision, ToolFailure
@@ -251,6 +251,9 @@ async def test_replay_serves_a_workspace_approval(tmp_path, fake_sandbox, stale_
         if effect.kind == "human"
     ]
     assert request.model_dump(mode="json") in shown
+    decisions = SQLiteRecordingStore(harness.database).decisions(done.run_id)
+    assert len(decisions) == (2 if stale_first else 1)
+    assert all(d.args_hash == args_hash("apply_changes", {}) for d in decisions)
 
     later = "changed after the run\n"
     (folder / "src" / "app.py").write_text(later)
