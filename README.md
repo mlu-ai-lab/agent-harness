@@ -106,6 +106,26 @@ LangGraph state in `./.harness/` and the same output and exit codes as `just run
 An invalid answer exits 64 before applying any answers in the batch. Outstanding
 requests can pause the run again. Answers are recorded as `shell:<user>` (D3, ADR 0082).
 
+To let the coding example apply a fix, start it on LangGraph from its example
+folder with Docker running.
+
+```bash
+cd examples/coding
+model=anthropic-vertex:claude-sonnet-4-6
+just run coding "Fix the failing test" --runtime langgraph \
+    --tools examples.coding.tools --model "$model"
+```
+
+Each pause exits 2. In text mode, stderr shows the thread ID and one JSON object
+per pending request. Answer any question with `just resume --answer` as above.
+When the tool is `apply_changes`, review `args.patch`, then use that request's
+`approval_id` and the paused thread ID.
+
+```bash
+just resume "$thread_id" --approve "$approval_id" \
+    --tools examples.coding.tools --model "$model"
+```
+
 Secrets: Doppler (`doppler.yaml`; run commands with `doppler run --`). Models: local Ollama first.
 
 Dev setup: Python 3.14, [uv](https://docs.astral.sh/uv/) and [just](https://just.systems). `just setup` installs the locked environment; `just check` runs what CI runs (lint, format check, type check, fast and crash suites); `just` lists every recipe.
