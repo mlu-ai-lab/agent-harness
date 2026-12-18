@@ -1,5 +1,5 @@
 """F3 (#164): the Harness turns memory on from an agent file's `memory:` key
-(ADR 0108). U54 covers the rules end to end; these cover the wiring."""
+(ADR 0141). U54 covers the rules end to end; these cover the wiring."""
 
 import pytest
 

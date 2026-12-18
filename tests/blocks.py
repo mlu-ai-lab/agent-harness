@@ -292,7 +292,7 @@ MEM0_REQUIRED = "HARNESS_REQUIRE_MEM0"
 
 def mem0_missing() -> str | None:
     """Why mem0 can't be imported here, or None when it can. mem0 is the optional
-    extra `agent-harness[mem0]` (ADR 0108): it needs protobuf 6, the core keeps 7."""
+    extra `agent-harness[mem0]` (ADR 0141): it needs protobuf 6, the core keeps 7."""
     import importlib.util
 
     if importlib.util.find_spec("mem0") is None:

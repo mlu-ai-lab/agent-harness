@@ -1,4 +1,4 @@
-"""F3 (#164): the memory block, `MemoryExtension` (ADR 0108).
+"""F3 (#164): the memory block, `MemoryExtension` (ADR 0141).
 
 The model gets `remember` (a write, through the ledger) and `recall` (a read),
 never a forget tool. A built-in provider's recall is answered from the agent's

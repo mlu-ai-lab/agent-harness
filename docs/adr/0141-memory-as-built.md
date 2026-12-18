@@ -1,4 +1,4 @@
-# 0108 · Memory as built: the pin holds the scope's memories, writes are receipts, mem0 is an extra
+# 0141 · Memory as built: the pin holds the scope's memories, writes are receipts, mem0 is an extra
 
 Status: proposed for Mi's review in the #164 PR, 2026-12-18. Builds on ADR 0074 and ADR 0077. A kernel change (invariant 17): `kernel/brain.py` gains `MemoryPin` and `Pins.memory`, additive; the crash suite passes.
 

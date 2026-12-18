@@ -1,4 +1,4 @@
-"""The memory block (F3, ADR 0074, ADR 0108): the tools `remember` and `recall`
+"""The memory block (F3, ADR 0074, ADR 0141): the tools `remember` and `recall`
 over a `MemoryProvider`.
 
 The agent's pin step (C3) calls `pin_memory`: it fixes the scope the run reads

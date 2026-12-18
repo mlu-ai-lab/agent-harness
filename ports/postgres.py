@@ -1451,7 +1451,7 @@ _LATER: tuple[LiteralString, ...] = (
     " cost_usd DOUBLE PRECISION, ended_at DOUBLE PRECISION NOT NULL,"
     " last_seq BIGINT, PRIMARY KEY (thread_id, run_id))",
     "CREATE INDEX IF NOT EXISTS retention_stubs_last_seq ON retention_stubs (last_seq)",
-    # F3 (#164, ADR 0108): the built-in memory, Harness 0.82's PostgresMemoryStore
+    # F3 (#164, ADR 0141): the built-in memory, Harness 0.82's PostgresMemoryStore
     # schema for its default table, so its own setup finds it made and skips.
     "CREATE TABLE IF NOT EXISTS agent_memory (path TEXT PRIMARY KEY, content TEXT"
     " NOT NULL, version BIGINT NOT NULL DEFAULT 1, last_operation_id TEXT,"
@@ -1464,7 +1464,7 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE TABLE IF NOT EXISTS agent_memory_metadata (id BOOLEAN PRIMARY KEY"
     " DEFAULT TRUE CHECK (id), versions_initialized BOOLEAN NOT NULL)",
     # S3 (ADR 0105): every row a run writes carries its tenant; the provider tags
-    # each memory and receipt with its scope's (ADR 0108). The metadata row is
+    # each memory and receipt with its scope's (ADR 0141). The metadata row is
     # only the library's one-off upgrade flag, never needed on tables made here.
     "ALTER TABLE agent_memory ADD COLUMN IF NOT EXISTS tenant_id TEXT",
     "ALTER TABLE agent_memory_operations ADD COLUMN IF NOT EXISTS tenant_id TEXT",
@@ -1575,7 +1575,7 @@ def migrated(url: str) -> None:
 
 class AsyncPool:
     """An asyncpg-style pool over psycopg, for Harness's `PostgresMemoryStore`
-    (F3, ADR 0108), which takes one: `acquire()` yields a connection with
+    (F3, ADR 0141), which takes one: `acquire()` yields a connection with
     `transaction`, `execute`, `fetchval`, `fetchrow` and `fetch` taking `$n`
     parameters, which psycopg's raw cursors read as they are. Each acquire opens
     one autocommit connection from the URL and closes it after, as a store with

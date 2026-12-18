@@ -33,7 +33,7 @@ class MCPToolCatalogue(Protocol):
 
 @runtime_checkable
 class MemoryIndex(Protocol):
-    """An extension whose memory the agent's pin step snapshots (F3, ADR 0108):
+    """An extension whose memory the agent's pin step snapshots (F3, ADR 0141):
     `features.memory.MemoryExtension`."""
 
     async def pin_memory(self, context: RunContext, agent: str) -> MemoryPin:

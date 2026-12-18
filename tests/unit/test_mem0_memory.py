@@ -1,4 +1,4 @@
-"""F3 (#164): mem0 as the first external provider (ADR 0108). M1 covers the
+"""F3 (#164): mem0 as the first external provider (ADR 0141). M1 covers the
 port's promises; these cover how the adapter keeps them on mem0's API.
 
 Every test here needs the optional mem0 extra (`just mem0`); without it they

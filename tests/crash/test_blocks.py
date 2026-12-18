@@ -11,7 +11,7 @@ from contract.memory import scope_key
 from contract.sandbox import sandbox_name
 from tests.blocks import FakeSandboxBackend, run_blocks
 from tests.blocks_scenario import ALICE, PROJECT, SANDBOX_ANSWER, SUMMARIES, THREAD
-from tests.support import ExecutionLog, stub_xfail
+from tests.support import ExecutionLog
 
 ORIGINAL = (PROJECT / "src" / "app.py").read_text()
 EDITED = ORIGINAL.replace("return a - b", "return b - a")

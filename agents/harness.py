@@ -1352,7 +1352,7 @@ def _qualname(obj: object) -> str:
     return f"{getattr(obj, '__module__', '?')}.{getattr(obj, '__qualname__', obj)}"
 
 
-# The host's delete (F3): a ledgered write no brain ever lists (ADR 0108).
+# The host's delete (F3): a ledgered write no brain ever lists (ADR 0141).
 _FORGET = ToolSpec(
     name="forget",
     description="Delete one memory from a scope (host only; never a model tool).",

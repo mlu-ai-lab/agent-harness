@@ -68,7 +68,7 @@ def pytest_collection_modifyitems(items):
 
 
 def pytest_runtest_setup(item):
-    """mem0 is an optional extra (ADR 0108): its tests skip where it isn't
+    """mem0 is an optional extra (ADR 0141): its tests skip where it isn't
     installed, and fail instead where `HARNESS_REQUIRE_MEM0` is set."""
     if item.get_closest_marker("mem0") is not None:
         require_mem0(mem0_missing(), required=bool(os.environ.get(MEM0_REQUIRED)))

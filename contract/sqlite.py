@@ -1528,7 +1528,7 @@ _LATER = (
     "CREATE TABLE IF NOT EXISTS run_requests (thread_id TEXT NOT NULL,"
     " run_id TEXT NOT NULL, request TEXT NOT NULL, tenant_id TEXT,"
     " PRIMARY KEY (thread_id, run_id))",
-    # F3 (#164, ADR 0108): the built-in memory, Harness 0.82's SqliteMemoryStore
+    # F3 (#164, ADR 0141): the built-in memory, Harness 0.82's SqliteMemoryStore
     # tables as the library writes them, so its own setup finds them made.
     "CREATE TABLE IF NOT EXISTS memory_files (path TEXT PRIMARY KEY, content TEXT"
     " NOT NULL, version INTEGER NOT NULL, last_operation_id TEXT, write_metadata TEXT)",
@@ -1537,7 +1537,7 @@ _LATER = (
     "CREATE TABLE IF NOT EXISTS memory_metadata (id INTEGER PRIMARY KEY CHECK"
     " (id = 1), generation INTEGER NOT NULL)",
     # S3 (ADR 0105): every row a run writes carries its tenant; the provider tags
-    # each memory and receipt with its scope's (ADR 0108).
+    # each memory and receipt with its scope's (ADR 0141).
     *(
         f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT"
         for table in ("memory_files", "memory_operations", "memory_metadata")
