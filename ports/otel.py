@@ -445,11 +445,14 @@ class _RedactingTracer(trace.Tracer):
         name: str,
         context: Context | None = None,
         kind: SpanKind = SpanKind.INTERNAL,
-        attributes: Attributes | None = None,
+        attributes: Any = None,
         links: Any = None,
         start_time: int | None = None,
         record_exception: bool = True,
         set_status_on_exception: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Any,
     ) -> trace.Span:
         span = self.inner.start_span(
             name,
@@ -460,6 +463,7 @@ class _RedactingTracer(trace.Tracer):
             start_time,
             record_exception,
             set_status_on_exception,
+            _type=_type,
         )
         return _RedactingSpan(span, self.redactor)
 
@@ -469,12 +473,15 @@ class _RedactingTracer(trace.Tracer):
         name: str,
         context: Context | None = None,
         kind: SpanKind = SpanKind.INTERNAL,
-        attributes: Attributes | None = None,
+        attributes: Any = None,
         links: Any = None,
         start_time: int | None = None,
         record_exception: bool = True,
         set_status_on_exception: bool = True,
         end_on_exit: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Any,
     ) -> Generator[trace.Span]:
         span = self.start_span(
             name,
@@ -485,6 +492,7 @@ class _RedactingTracer(trace.Tracer):
             start_time,
             record_exception,
             set_status_on_exception,
+            _type=_type,
         )
         with trace.use_span(
             span,

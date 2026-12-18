@@ -124,7 +124,7 @@ async def test_a_clean_result_passes_unchanged():
 
 def test_on_injection_takes_only_warn_or_replace():
     with pytest.raises(ValueError, match="on_injection"):
-        GuardrailsExtension(on_injection="drop")  # ty: ignore[invalid-argument-type]
+        GuardrailsExtension(on_injection="drop")
 
 
 async def test_redaction_runs_before_a_large_output_is_cut_and_saved(tmp_path):
@@ -134,7 +134,7 @@ async def test_redaction_runs_before_a_large_output_is_cut_and_saved(tmp_path):
     tools = pipeline.wrap_tools(Returns("secret " * 20))
     shown = await tools.run(ToolCall(id="c0", name="lookup", args={}), context())
     saved = files.read("t1", "r1", "outputs/tool:0.0").decode()
-    assert "secret" not in saved and "secret" not in shown
+    assert "secret" not in saved and "secret" not in str(shown)
 
 
 # ---- policies

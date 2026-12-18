@@ -1,5 +1,7 @@
 """Trace redaction (F6, #165) past O3: errors, and a model span's exception."""
 
+import contextlib
+
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -50,10 +52,9 @@ async def traced(tmp_path, capture, script, redactor):
         home=tmp_path / "home",
         observers=[observer],
     )
-    try:
+    # A model failure fails the run; its spans still export.
+    with contextlib.suppress(Exception):
         await harness.run("lead", "Who owns it?", thread="t1")
-    except Exception:  # a model failure fails the run; its spans still export
-        pass
     return exported(capture)
 
 
