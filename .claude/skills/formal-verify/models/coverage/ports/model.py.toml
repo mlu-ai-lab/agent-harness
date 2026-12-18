@@ -24,9 +24,9 @@
 
 "PydanticAIEmbedder.<doc>" = "e3f325f25d2b5edf9b50cbf0961c213b492808c02e9cc3de124b7fa878eeb406"
 
-"PydanticAIEmbedder.__init__" = "81e37b744b2d348d71249e8c7ac1dcec0b7f649b62ab4b0b62ac8b501effb833"
+"PydanticAIEmbedder.__init__" = "6cfef09df001e0edfac6eb1dce11542d8ca36a6d6c7eeb3e7ec19f823d5ad5e9"
 
-"PydanticAIEmbedder.embed" = "7c3b16c24e755e90bc3bf9d5acc2d5e0019771b2e2787f4c5d523f12e49ec398"
+"PydanticAIEmbedder.embed" = "2537a487953d05397bb23963a4e94d94d4a1193dd7dac65e7c8e9554fcd06200"
 
 "PydanticAIModel" = "cb3d2603766bb4d3493d3204c0cd2143566c3a93fb9daef0a51a497e0da0eea4"
 
@@ -173,6 +173,8 @@
 "from pydantic_ai#2" = "f0bf625a8128156f5a5be331a7ca5336850d7862b50f62bbbbfd182c0219266c"
 
 "from pydantic_ai.direct" = "1202e826b8dea4ca4a506659f37bac4a3176b74d7d9fdef63ed9d9cdccbaf6b9"
+
+"from pydantic_ai.embeddings" = "828e74af4590881a1267d3adb493112702caae9af7074d56571fd40ef3f4ca99"
 
 "from pydantic_ai.exceptions" = "954d2919e522577f24015ea05f5bb7df964dda0be577fe7aafb3126afb7b699f"
 
