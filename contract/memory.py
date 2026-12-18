@@ -65,6 +65,10 @@ def scope_key(context: RunContext, agent: str) -> str:
     if scope is None:
         raise FailClosed("Memory needs a scope: the run context's memory_scope")
     if scope == "agent":
+        if not agent or tenant == "":
+            raise FailClosed(
+                "Memory scope 'agent' needs an agent name and no empty tenant"
+            )
         own = f"agent:{_quoted(agent)}"
         return own if tenant is None else f"tenant:{_quoted(tenant)}/{own}"
     if not tenant:

@@ -23,7 +23,7 @@ def test_an_agent_scope_without_a_tenant_is_its_own_space():
     a space no named tenant can reach."""
     alone = key("agent")
     assert alone == "agent:keeper"
-    assert alone not in {key("agent", tenant=t) for t in ("acme", "", "-")}
+    assert alone not in {key("agent", tenant=t) for t in ("acme", "-")}
 
 
 def test_ids_that_look_like_separators_never_collide():
@@ -83,3 +83,13 @@ def test_ranked_matches_whole_words_not_punctuation_or_parts():
     assert [h.key for h in ranked(memories, "Where is Hobart?", limit=5)] == ["k1"]
     assert ranked(memories, "tea", limit=5) == []  # not inside "instead"
     assert ranked(memories, "???", limit=5) == []  # words or nothing, never a listing
+
+
+def test_an_empty_id_fails_closed_like_a_missing_one():
+    """An empty agent name or tenant id would name a scope nobody meant."""
+    with pytest.raises(FailClosed):
+        scope_key(RunContext(memory_scope="agent"), "")
+    with pytest.raises(FailClosed):
+        scope_key(RunContext(tenant_id="", memory_scope="agent"), "keeper")
+    with pytest.raises(FailClosed):
+        scope_key(RunContext(tenant_id="acme", user_id="", memory_scope="user"), "k")
