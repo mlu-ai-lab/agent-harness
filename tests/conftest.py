@@ -313,16 +313,24 @@ def local_embedder():
     return PydanticAIEmbedder(LOCAL_EMBEDDING_MODEL)
 
 
-@pytest.fixture
-def fake_braintrust(monkeypatch):
-    """(M3) An in-process stand-in for Braintrust's API that records every row it
-    is sent (`.rows()`, `.wait_rows(n)`); `.failing = True` makes it fail. The
-    SDK finds it through BRAINTRUST_APP_URL, with a test key."""
+@pytest.fixture(scope="session")
+def _braintrust_server():
     fake = FakeBraintrust()
-    monkeypatch.setenv("BRAINTRUST_APP_URL", fake.url)
-    monkeypatch.setenv("BRAINTRUST_API_KEY", "test-key")
     yield fake
     fake.close()
+
+
+@pytest.fixture
+def fake_braintrust(_braintrust_server, monkeypatch):
+    """(M3) An in-process stand-in for Braintrust's API that records every row it
+    is sent (`.rows()`, `.wait_rows(n)`); `.failing = True` makes it fail. The
+    SDK finds it through BRAINTRUST_APP_URL, with a test key. One server for the
+    session, emptied for each test: the SDK keeps its login process-wide."""
+    _braintrust_server.reset()
+    monkeypatch.setenv("BRAINTRUST_APP_URL", _braintrust_server.url)
+    monkeypatch.setenv("BRAINTRUST_API_KEY", "test-key")
+    yield _braintrust_server
+    _braintrust_server.reset()
 
 
 @pytest.fixture

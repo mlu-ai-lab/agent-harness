@@ -1,10 +1,13 @@
 # Adapted from the dbt Semantic Layer docs' example semantic model and metrics
 # ("orders", docs.getdbt.com/docs/build/semantic-models and /docs/build/metrics-overview),
-# dbt-labs/docs.getdbt.com, Apache-2.0. Trimmed to the fields MF1 reads.
+# dbt-labs/docs.getdbt.com, Apache-2.0. Trimmed to the fields MF1 reads, with
+# dbt-core's `model: ref(...)` written as MetricFlow's `node_relation`.
 semantic_models:
   - name: orders
     description: Order fact table. One row per order.
-    model: ref('orders')
+    node_relation:
+      alias: orders
+      schema_name: main
     defaults:
       agg_time_dimension: ordered_at
     entities:

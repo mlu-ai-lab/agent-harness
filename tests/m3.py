@@ -434,6 +434,11 @@ class FakeBraintrust:
             }
         return {}
 
+    def reset(self) -> None:
+        with self._lock:
+            self.requests.clear()
+        self.failing = False
+
     def rows(self) -> list[dict[str, Any]]:
         """Every row posted to /logs3, merged by id (the SDK may send a row in parts)."""
         merged: dict[str, dict[str, Any]] = {}

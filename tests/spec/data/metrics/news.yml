@@ -3,7 +3,9 @@
 semantic_models:
   - name: traffic
     description: Daily traffic by section, device, region and marketing source.
-    model: ref('traffic')
+    node_relation:
+      alias: traffic
+      schema_name: main
     defaults:
       agg_time_dimension: date
     entities:

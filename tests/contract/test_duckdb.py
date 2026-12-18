@@ -34,7 +34,8 @@ PINNED = [
         {"events"},
     ),
     (
-        "SELECT date_trunc('month', day) AS month, count(*) AS n FROM events GROUP BY 1 ORDER BY 1",
+        "SELECT CAST(date_trunc('month', day) AS DATE) AS month, count(*) AS n"
+        " FROM events GROUP BY 1 ORDER BY 1",
         ["month", "n"],
         [["2026-11-01", 2], ["2026-12-01", 2]],
         {"events"},
@@ -62,6 +63,8 @@ PINNED = [
 REFUSED = [
     "INSERT INTO items VALUES ('d', 'Chair', 45.00)",
     "COPY items TO '{tmp}/copied.csv'",
+    "COPY items TO '{folder}/events.csv'",  # over a data file, inside the folder
+    "EXPORT DATABASE '{folder}/exported'",
     "ATTACH '{tmp}/other.duckdb' AS other",
     "INSTALL httpfs",
     "LOAD httpfs",
@@ -96,7 +99,7 @@ def test_DQ1_duckdb_itself_refuses_what_the_parser_refuses(folder, tmp_path, sta
     outside = tmp_path / "outside.csv"
     outside.write_text("secret\nSENTINEL\n")
     engine = DuckDBEngine(folder)
-    sql = statement.format(tmp=tmp_path, outside=outside)
+    sql = statement.format(tmp=tmp_path, folder=folder, outside=outside)
     with pytest.raises(ValueError):
         engine.query(sql, max_rows=10, timeout_s=10)  # the parser check
     before = {p.name: p.read_bytes() for p in folder.iterdir()}
