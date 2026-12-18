@@ -121,4 +121,5 @@ def test_store_shares_the_harness_file_with_the_ledger(tmp_path):
         "approver",
         "message",
         "tenant_id",  # S3 (#176): the thread owner's tenant
+        "choice",  # F9 (#132): a question's answer, beside the decisions
     ]

@@ -557,7 +557,9 @@ class _Runtime(AgentRuntime):
 
         async def stamp() -> JsonValue:
             stamped = self.desk.stamp(effect, time.time())
-            return (await self.desk.show(stamped)).model_dump(mode="json")
+            shown = await self.desk.show(stamped)
+            self.host.events.asked(scope, shown.request)  # its card (F9)
+            return shown.model_dump(mode="json")
 
         async def body(attempt: int) -> JsonValue:
             watch = EffectContext.at(scope, attempt)

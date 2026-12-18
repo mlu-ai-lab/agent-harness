@@ -5,8 +5,9 @@ A request becomes one surface, named by its run and id, drawn with the basic
 catalog only, so any A2UI v0.9 client renders it with no code of ours:
 
 1. `createSurface` on the basic catalog;
-2. `updateDataModel`: the request as data (`/request`) and the answer form's
-   starting values (`/answer`), so a renderer can draw its own card from data;
+2. `updateDataModel`: the request as data (`/request`, without its expiry,
+   which the AG-UI interrupt carries) and the answer form's starting values
+   (`/answer`), so a renderer can draw its own card from data;
 3. `updateComponents`: the card. A question shows its text, each option with
    what it gets and gives up and its recommended and current marks, the score
    table in quality order, then a picker bound to `/answer/option_id`, a note,
@@ -63,7 +64,10 @@ def to_a2ui(request: ApprovalRequest | Question) -> list[dict[str, JsonValue]]:
     else:
         surface = f"{scope.run_id}/{request.approval_id}"
         card, answer = _approval(request), {"message": ""}
-    data = {"request": request.model_dump(mode="json"), "answer": answer}
+    # Without its expiry, which the AG-UI interrupt carries: the host stamps it
+    # from its clock, and a card is the same on every host (R1).
+    shown = request.model_dump(mode="json", exclude={"expires_at"})
+    data = {"request": shown, "answer": answer}
     messages = [
         CreateSurfaceMessage(
             create_surface=CreateSurface(surface_id=surface, catalog_id=CATALOG)

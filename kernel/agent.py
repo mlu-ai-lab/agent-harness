@@ -295,6 +295,11 @@ def load_state(brain: Brain, state: BaseModel | Mapping[str, JsonValue]) -> Base
         raise StateNotSerialisable(f"Invalid brain state: {exc}") from exc
 
 
+# A call waiting for its approval, or a brain's question (F9), with its ask
+# number and the request it is asked under.
+type _Held = tuple[CallTool | AskHuman, int, ApprovalRequest | Question]
+
+
 class _Gate(Runtime):
     """The pipeline's pure stages, run in the loop for every CallTool (K7, ADR 0002).
 
@@ -468,8 +473,7 @@ class _Gate(Runtime):
                     self.scope, self._path(effect.effect_id), effect
                 )
         results: dict[str, EffectResult] = {}
-        held: dict[str, tuple[CallTool | AskHuman, int, ApprovalRequest | Question]]
-        held = {}
+        held: dict[str, _Held] = {}
         first: list[Effect] = []
         for effect in effects:
             if isinstance(effect, CallTool):
@@ -497,9 +501,7 @@ class _Gate(Runtime):
         answers = {r.effect_id: r for r in await run_batch(first, self)}
         approved: list[CallTool] = []
         while held:
-            stale: dict[
-                str, tuple[CallTool | AskHuman, int, ApprovalRequest | Question]
-            ] = {}
+            stale: dict[str, _Held] = {}
             for effect_id, (effect, number, request) in held.items():
                 answer = answers.pop(ask_id(effect.effect_id, number))
                 if isinstance(effect, AskHuman):  # a question: its type is Question

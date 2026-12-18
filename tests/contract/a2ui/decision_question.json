@@ -64,8 +64,7 @@
               "reach": "high",
               "cost": "high"
             }
-          },
-          "expires_at": 1800000000.0
+          }
         },
         "answer": {
           "option_id": [

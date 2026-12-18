@@ -18,9 +18,10 @@ which step wrote what.
 
 Where each event is written (the step is durable on LangGraphHost):
 - run start, its end, or its pause: once per segment, by the host's run;
-- `CUSTOM` `a2ui`, one per question and approval in a pause, just before the
-  pause's `RUN_FINISHED`: keyed by the request's id, so a resume that pauses on
-  it again writes nothing new (F9, ADR 0110);
+- `CUSTOM` `a2ui`, one per question and approval: the host's ask step, when
+  it first emits the request, on every host (one that pauses and one that asks
+  inline write the same stream); keyed by the request's id, so a resume that
+  asks it again writes nothing new (F9, ADR 0110);
 - `TEXT_MESSAGE_*` and the calls a model made (`TOOL_CALL_START/ARGS/END`): the
   model step, through `brain.show`;
 - `TOOL_CALL_START/ARGS/END` again, as a no-op unless the brain shows nothing:
@@ -147,16 +148,19 @@ class Events:
         segment: int,
         requests: Sequence[ApprovalRequest | Question],
     ) -> None:
-        """The pause: a card per request (`CUSTOM` `a2ui`, whose `request` the
-        sink renders), then `RUN_FINISHED` with every request as an interrupt."""
-        for request in requests:
-            path = request.scope.path
-            key = event_key(path, "CUSTOM", "a2ui", request_id(request))
-            card = request.model_dump(mode="json")
-            self._emit(scope, key, "CUSTOM", path, name="a2ui", request=card)
         key = event_key((), "RUN_FINISHED", segment)
         asked: list[JsonValue] = [r.model_dump(mode="json") for r in requests]
         self._emit(scope, key, "RUN_FINISHED", (), segment=segment, interrupts=asked)
+
+    # A host's ask step: `scope` is the step's scope.
+
+    def asked(self, scope: RunScope, request: ApprovalRequest | Question) -> None:
+        """`CUSTOM` `a2ui` for one request as first emitted: the sink renders its
+        `request` as a card (F9). Once per request id per run."""
+        path = request.scope.path
+        key = event_key(path, "CUSTOM", "a2ui", request_id(request))
+        card = request.model_dump(mode="json")
+        self._emit(scope, key, "CUSTOM", path, name="a2ui", request=card)
 
     # A model step: `scope` is the step's scope.
 
