@@ -31,9 +31,11 @@ from kernel.effects import (
     AskHuman,
     CallLLM,
     CallTool,
+    Choice,
     Decision,
     Effect,
     EffectResult,
+    Question,
     RunAgent,
     Usage,
 )
@@ -88,11 +90,16 @@ class TimelineObserver(Observer, AgentSpans, HumanWaits):
     def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
         pass
 
-    def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None:
+    def human_requested(
+        self, ctx: EffectContext, request: ApprovalRequest | Question
+    ) -> None:
         pass
 
     def human_resolved(
-        self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
     ) -> None:
         pass
 
@@ -142,30 +149,40 @@ class TimelineObserver(Observer, AgentSpans, HumanWaits):
         self.store.note(scope, "agent", fact, first=True)
 
     def human_asked(
-        self, ctx: EffectContext, request: ApprovalRequest, at: float
+        self, ctx: EffectContext, request: ApprovalRequest | Question, at: float
     ) -> None:
-        fact: dict[str, JsonValue] = {
-            "id": request.approval_id,
-            "tool": request.tool,
-            "args_hash": request.args_hash,
-            "at": at,
-        }
-        self.store.note(_scope(ctx), "asked", fact, first=True)
+        fact: dict[str, JsonValue]
+        if isinstance(request, Question):  # F9: a question, not an approval
+            fact = {"question": True, "id": request.question_id, "text": request.text}
+        else:
+            fact = {
+                "id": request.approval_id,
+                "tool": request.tool,
+                "args_hash": request.args_hash,
+            }
+        self.store.note(_scope(ctx), "asked", fact | {"at": at}, first=True)
 
     def human_answered(
         self,
         ctx: EffectContext,
-        request: ApprovalRequest,
-        decision: Decision,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
         at: float,
     ) -> None:
-        fact: dict[str, JsonValue] = {
-            "approved": decision.approved,
-            "approver": decision.approver,
-            "message": decision.message,
-            "at": at,
-        }
-        self.store.note(_scope(ctx), "answered", fact, first=True)
+        fact: dict[str, JsonValue]
+        if isinstance(decision, Choice):
+            fact = {
+                "answer": decision.option_id or decision.text,
+                "note": decision.note,
+                "answerer": decision.answerer,
+            }
+        else:
+            fact = {
+                "approved": decision.approved,
+                "approver": decision.approver,
+                "message": decision.message,
+            }
+        self.store.note(_scope(ctx), "answered", fact | {"at": at}, first=True)
 
 
 def _scope(ctx: EffectContext) -> RunScope:

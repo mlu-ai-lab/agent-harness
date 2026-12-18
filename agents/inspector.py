@@ -73,6 +73,7 @@ def _run(
     usage, lost = Usage(), Usage()
     stamps: list[JsonValue] = []
     approvals: list[JsonValue] = []
+    questions: list[JsonValue] = []
     trace_id: str | None = None
     for fact in facts:
         key = json.dumps(fact.path)
@@ -96,6 +97,8 @@ def _run(
             stamps.append({"path": path, "stamp": fact.fact.get("stamp")})
             if trace_id is None or not fact.path:
                 trace_id = str(fact.fact.get("trace_id"))
+        elif fact.kind == "asked" and fact.fact.get("question"):
+            questions.append(_question(fact.fact, at.get((key, "answered"))))
         elif fact.kind == "asked":
             approvals.append(_approval(fact.fact, at.get((key, "answered"))))
     source = stores.forks.source(run_id)
@@ -114,7 +117,7 @@ def _run(
             "lost_calls": lost.model_dump(mode="json"),
         },
         "approvals": approvals,
-        "questions": [],  # typed questions arrive with F9 (#132)
+        "questions": questions,
         "unknown_outcomes": [
             {"path": list(path), "tool": tool}
             for path, (status, tool) in ledger.items()
@@ -155,6 +158,19 @@ def _approval(asked: dict[str, Any], answered: dict[str, Any] | None) -> Report:
         "approver": answer.get("approver"),
         "requested_at": asked.get("at"),
         "decided_at": answer.get("at"),
+    }
+
+
+def _question(asked: dict[str, Any], answered: dict[str, Any] | None) -> Report:
+    """A question (F9) and its answer: the option id or free text, who, when."""
+    answer = answered or {}
+    return {
+        "id": asked.get("id"),
+        "text": asked.get("text"),
+        "answer": answer.get("answer"),
+        "answerer": answer.get("answerer"),
+        "requested_at": asked.get("at"),
+        "answered_at": answer.get("at"),
     }
 
 
@@ -260,6 +276,17 @@ def render(report: Report) -> str:
             lines.append(
                 f"  approval {approval['id']} {approval['tool']}: asked at"
                 f" {approval['requested_at']}, {answer}"
+            )
+        for question in _items(run["questions"]):
+            answer = (
+                "open"
+                if question["answerer"] is None
+                else f"answered {question['answer']!r} by {question['answerer']}"
+                f" at {question['answered_at']}"
+            )
+            lines.append(
+                f"  question {question['id']} {question['text']!r}: asked at"
+                f" {question['requested_at']}, {answer}"
             )
         for unknown in _items(run["unknown_outcomes"]):
             lines.append(

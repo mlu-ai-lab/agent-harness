@@ -126,6 +126,40 @@ async def test_inspect_says_so_for_a_thread_with_no_runs(folder, capsys):
     assert "no runs" in capsys.readouterr().err
 
 
+async def test_inspect_lists_a_question_with_who_answered_it_and_when(folder, capsys):
+    """A question (F9) goes in `questions`, not `approvals`."""
+    from agents.harness import Harness
+    from kernel.effects import Choice
+
+    (folder / "agents" / "asker.md").write_text(
+        "---\ndescription: Asks\nask_user: true\n---\nAsk.\n"
+    )
+    asked = {"question": "What should the report be called?"}
+    model = ScriptedModel(
+        {
+            ("llm:0",): response(calls=[("c0", "ask_user", asked)]),
+            ("llm:1",): final("named"),
+        }
+    )
+    harness = Harness.from_dir(
+        folder / "agents", model=model, tools=[look], runtime="langgraph"
+    )
+    paused = await harness.run("asker", "Name it", thread="q")
+    [question] = paused.requests
+    await harness.resume("q", {question.question_id: Choice(text="Q3", answerer="Mi")})
+
+    capsys.readouterr()
+    assert inspect(["q", "--json"]) == 0
+    [run] = json.loads(capsys.readouterr().out)["runs"]
+    assert run["approvals"] == []
+    [shown] = run["questions"]
+    assert (shown["id"], shown["text"]) == (question.question_id, asked["question"])
+    assert (shown["answer"], shown["answerer"]) == ("Q3", "Mi")
+    assert shown["requested_at"] <= shown["answered_at"]
+    assert inspect(["q"]) == 0
+    assert "answered 'Q3' by Mi" in capsys.readouterr().out
+
+
 def test_inspect_and_fork_usage_errors_are_64(folder, capsys):
     assert inspect([]) == 64
     assert inspect(["a", "b"]) == 64
@@ -159,6 +193,17 @@ async def test_a_fork_shows_in_the_terminal_timeline_with_its_source(folder, cap
     text = capsys.readouterr().out
     assert f"forked from thread orig, run {original.run_id}, step 1" in text
     assert out["run_id"] in text
+
+
+@pytest.mark.parametrize("runtime", ["plain", "langgraph"])
+async def test_fork_defaults_to_the_runtime_the_source_ran_on(folder, capsys, runtime):
+    original = await ran(folder, runtime)
+    capsys.readouterr()
+    argv = ["orig", "--from", "1", "--json", "--tools", __name__]
+    assert fork(argv, model=ScriptedModel(script("again"))) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert (out["status"], out["answer"]) == ("done", "again")
+    assert out["run_id"] != original.run_id
 
 
 # ---- the route ----------------------------------------------------------------

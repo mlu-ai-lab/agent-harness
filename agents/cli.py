@@ -598,7 +598,7 @@ class ForkOptions:
     from_step: int
     json: bool
     tools: tuple[str, ...]
-    runtime: Literal["plain", "langgraph"]
+    runtime: Literal["plain", "langgraph"] | None  # None: the source's
     model: str | None
 
 
@@ -619,7 +619,7 @@ def fork_options(
     from_: Annotated[int, Parameter(name="--from")],
     json: Annotated[bool, Parameter(negative=())] = False,
     tools: Annotated[tuple[str, ...], Parameter(negative=())] = (),
-    runtime: Literal["plain", "langgraph"] = "langgraph",
+    runtime: Literal["plain", "langgraph"] | None = None,
     model: str | None = None,
 ) -> ForkOptions:
     """Start a new run on a new thread from THREAD's first k turns.
@@ -637,7 +637,7 @@ def fork_options(
         A module whose @tool functions the agents may use; once per module.
     runtime
         The runtime the source ran on: langgraph forks its saved steps, plain
-        its recording.
+        its recording. Default: the one the thread's latest run used.
     model
         The model every agent calls, replacing its file's.
     """
@@ -647,8 +647,9 @@ def fork_options(
 def fork(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -> int:
     """`just fork <thread> --from <k> [--json]`, with `just run`'s --tools, --runtime
     and --model: a new run on a new thread from the root agent's first k turns,
-    the rest live on the agents in ./agents. The fork is stamped with
-    HARNESS_CODE_VERSION when it is set (#56). Exit codes as `just run`'s."""
+    the rest live on the agents in ./agents. Stamping the fork with
+    HARNESS_CODE_VERSION waits for version-tagged workers (#56). Exit codes as
+    `just run`'s."""
     try:
         given = forker(argv)
     except CycloptsError:
@@ -659,9 +660,8 @@ def fork(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
     try:
         stores = _stores(where)
         agent = _forked_agent(stores, given.thread)
-        options = Options(
-            agent, "", given.json, given.tools, given.runtime, given.model
-        )
+        runtime = given.runtime or _ran_on(stores, given.thread)
+        options = Options(agent, "", given.json, given.tools, runtime, given.model)
         harness = build(options, model, **_harness_stores(where))
     except SETUP_ERRORS as error:
         print(f"just fork: {error}", file=sys.stderr)
@@ -695,6 +695,12 @@ def _forked_agent(stores: Backend, thread: str) -> str:
     if started is None:
         raise ValueError(f"thread {thread!r} has no recorded run to fork")
     return started.agent
+
+
+def _ran_on(stores: Backend, thread: str) -> Literal["plain", "langgraph"]:
+    """The runtime the thread's latest run used: only LangGraphHost keeps a
+    stamp log (PlainHost's stamps live in its memory)."""
+    return "plain" if stores.stamps.latest(thread) is None else "langgraph"
 
 
 def _harness_stores(where: Path | str) -> dict[str, Path | str]:
