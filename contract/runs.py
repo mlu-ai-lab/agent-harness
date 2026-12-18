@@ -18,6 +18,19 @@ from kernel.version import VersionStamp
 type Stamped = dict[tuple[str, ...], list[VersionStamp]]  # agent path -> oldest first
 
 
+class PauseChanged(ValueError):
+    """The pause a client answered has already moved on."""
+
+
+class PauseAnswers(dict[str, Decision | Choice]):
+    """Answers prepared against a particular pause read from the outbox."""
+
+    def __init__(self, run_id: str, seq: int):
+        super().__init__()
+        self.run_id = run_id
+        self.seq = seq
+
+
 class StampLog(Protocol):
     """The stamps each thread's latest run recorded (K9)."""
 

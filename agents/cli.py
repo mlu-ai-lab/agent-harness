@@ -23,6 +23,7 @@ parses the options and is imported only here (invariant 1).
 """
 
 import asyncio
+import getpass
 import importlib
 import json
 import sys
@@ -40,13 +41,20 @@ from pydantic import JsonValue
 from agents.agentfile import load_agent_file
 from agents.harness import Harness
 from agents.tools import FunctionTool
+from contract.audit import AuditLine
 from contract.leases import Clock
+from contract.outbox import StoredEvent
+from contract.runs import PauseAnswers, PauseChanged
 from kernel.agent import COST_SPENT, DelegationError, FailClosed
-from kernel.effects import ApprovalRequest, Question, Usage
+from kernel.effects import ApprovalRequest, Choice, Decision, Question, Usage
 from kernel.ports import ModelPort, Paused, RunStatus
+from kernel.version import VersionChanged
+from ports.agui import REASON
 from ports.model import PydanticAIModel
+from runtimes.wiring import Backend
 
 AGENTS = Path("agents")
+DATABASE = Path(".harness/harness.sqlite")
 EXIT = {"done": 0, "failed": 1, "paused": 2, "stopped": 3}
 USAGE_ERROR = 64  # sysexits' EX_USAGE, so a typo never reads as a run's status
 # Why a stopped run stopped: the budget that ran out (K11, K2).
@@ -143,8 +151,12 @@ def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         return EXIT["failed"]
     thread = given.thread or str(uuid4())
     status = asyncio.run(harness.run(given.agent, given.ask, thread=thread))
+    return print_result(status, thread, as_json=given.json)
+
+
+def print_result(status: RunStatus, thread: str, *, as_json: bool) -> int:
     outcome = result(status, thread)
-    if given.json:
+    if as_json:
         print(json.dumps(outcome))
     elif (answer := outcome["answer"]) is not None:
         print(answer if isinstance(answer, str) else json.dumps(answer))
@@ -244,22 +256,222 @@ def why(status: RunStatus, thread: str) -> str | None:
     return None if run.status == "done" else f"{run.status}: {run.error}"
 
 
-def resume(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -> int:
-    """`just resume` (D3, #147, ADR 0082): answer a paused run from the shell.
+@dataclass(frozen=True)
+class ResumeOptions:
+    thread: str
+    json: bool
+    tools: tuple[str, ...]
+    model: str | None
+    fields: dict[str, dict[str, JsonValue]]
 
-        just resume <thread> [--approve <id>]... [--deny <id> --reason <text>]...
-            [--answer <id> <choice>]... [--answers <json> | --answers-file <path>]
-            [--json] [--tools pkg.module] [--model <id>] [--runtime langgraph]
 
-    Calls `Host.resume` on the LangGraph host over ./.harness/ and ./agents, as
-    `just run --runtime langgraph` left them: the call the HTTP resume route makes.
-    `--answers` maps ids to a Decision's or a Choice's fields. The approver or
-    answerer recorded is `shell:<OS user>`. An id not open in the pause, a deny
-    without a reason, a choice the question doesn't offer and `--runtime plain`
-    exit 64 with nothing applied. Otherwise the exit code and `--json` are `just
-    run`'s: 0 done, 1 failed, 2 paused again, 3 stopped.
+resume_app = App(
+    name="just resume",
+    help="Answer a paused run in ./.harness and continue it.",
+    result_action="return_value",
+    exit_on_error=False,
+    version_flags=(),
+)
+
+
+@resume_app.default
+def resume_options(
+    thread: str,
+    /,
+    *,
+    approve: Annotated[tuple[str, ...], Parameter(negative=())] = (),
+    deny: Annotated[tuple[str, ...], Parameter(negative=())] = (),
+    reason: Annotated[tuple[str, ...], Parameter(negative=())] = (),
+    answer: Annotated[tuple[tuple[str, str], ...], Parameter(negative=())] = (),
+    answers: str | None = None,
+    answers_file: Path | None = None,
+    json: Annotated[bool, Parameter(negative=())] = False,
+    tools: Annotated[tuple[str, ...], Parameter(negative=())] = (),
+    model: str | None = None,
+    runtime: Literal["langgraph"] = "langgraph",
+) -> ResumeOptions:
+    """Answer THREAD's open requests.
+
+    Parameters
+    ----------
+    approve
+        Approve a request by id. Repeat for multiple requests.
+    deny
+        Deny a request by id. Give one --reason per --deny, in the same order.
+    answer
+        Give a question id and an option id. Repeat for multiple questions.
+    answers
+        JSON object mapping request ids to answer fields.
+    answers_file
+        Read the JSON answers object from a file.
     """
-    raise NotImplementedError("#147: just resume (D3)")
+    if not thread:
+        raise ValueError("thread needs an id")
+    if answers is not None or answers_file is not None:
+        if (answers is not None and answers_file is not None) or (
+            approve or deny or reason or answer
+        ):
+            raise ValueError("use --answers, --answers-file, or answer flags")
+        raw = (
+            answers_file.read_text(encoding="utf-8")
+            if answers_file is not None
+            else answers
+        )
+        assert raw is not None
+        fields = json_loads_answers(raw)
+    else:
+        if len(deny) != len(reason) or any(not text.strip() for text in reason):
+            raise ValueError("give one non-empty --reason per --deny")
+        fields = unique_fields(
+            [
+                *((key, {"approved": True}) for key in approve),
+                *(
+                    (key, {"approved": False, "message": text})
+                    for key, text in zip(deny, reason, strict=True)
+                ),
+                *((key, {"option_id": option}) for key, option in answer),
+            ]
+        )
+    if not fields:
+        raise ValueError("give at least one answer")
+    return ResumeOptions(thread, json, tools, model, fields)
+
+
+def unique_fields[T](pairs: list[tuple[str, T]]) -> dict[str, T]:
+    fields: dict[str, T] = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError(f"duplicate key {key!r}")
+        fields[key] = value
+    return fields
+
+
+def json_loads_answers(raw: str) -> dict[str, dict[str, JsonValue]]:
+    fields = json.loads(raw, object_pairs_hook=unique_fields)
+    if not isinstance(fields, dict) or any(
+        not isinstance(value, dict) for value in fields.values()
+    ):
+        raise ValueError("answers must map request ids to objects")
+    return fields
+
+
+def pause_answers(
+    pause: StoredEvent, fields: dict[str, dict[str, JsonValue]], who: str
+) -> PauseAnswers:
+    event = pause.event
+    outcome = event.get("outcome")
+    if (
+        event.get("type") != "RUN_FINISHED"
+        or not isinstance(outcome, dict)
+        or outcome.get("type") != "interrupt"
+        or not isinstance(interrupts := outcome.get("interrupts"), list)
+    ):
+        raise ValueError("the thread has no paused run")
+    open_ids = {
+        item["id"]: item
+        for item in interrupts
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    }
+    answers = PauseAnswers(pause.run_id, pause.seq)
+    for key, value in fields.items():
+        if key not in open_ids:
+            raise ValueError(f"{key!r} is not open in the pause")
+        interrupt = open_ids[key]
+        metadata = interrupt.get("metadata")
+        if not isinstance(metadata, dict):
+            raise ValueError(f"{key!r} has no request metadata")
+        try:
+            answers[key] = read_answer(interrupt.get("reason"), metadata, value, who)
+        except ValueError as error:
+            raise ValueError(f"{key!r}: {error}") from error
+    return answers
+
+
+def read_answer(
+    reason: JsonValue,
+    metadata: dict[str, JsonValue],
+    fields: dict[str, JsonValue],
+    who: str,
+) -> Decision | Choice:
+    if reason == REASON:
+        args_hash = metadata["args_hash"]
+        if "args_hash" in fields and fields["args_hash"] != args_hash:
+            raise ValueError("the arguments hash does not match the approval")
+        decision = Decision.model_validate(
+            {**fields, "args_hash": args_hash, "approver": who}, strict=True
+        )
+        if not decision.approved and not (decision.message or "").strip():
+            raise ValueError("a denial needs a reason")
+        return decision
+
+    choice = Choice.model_validate({**fields, "answerer": who}, strict=True)
+    if choice.option_id is None:
+        if not (choice.text or "").strip():
+            raise ValueError("give an option id or non-empty free text")
+    else:
+        options = metadata.get("options")
+        if not isinstance(options, list) or not any(
+            isinstance(option, dict) and option.get("id") == choice.option_id
+            for option in options
+        ):
+            raise ValueError(f"{choice.option_id!r} is not an option of the question")
+        if choice.text is not None:
+            raise ValueError("give an option id or free text")
+    return choice
+
+
+def resume(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -> int:
+    """Answer a LangGraph pause through the same Host.resume as the HTTP API."""
+    try:
+        given = resume_app(argv)
+        if given is None:
+            return 0
+        if not DATABASE.is_file():
+            raise ValueError("the thread has no paused run")
+        backend = Backend(DATABASE)
+        events = backend.outbox.thread(given.thread)
+        if not events:
+            raise ValueError("the thread has no paused run")
+        who = f"shell:{getpass.getuser()}"
+        answers = pause_answers(events[-1], given.fields, who)
+    except CycloptsError:
+        return USAGE_ERROR  # Cyclopts has said why on stderr
+    except (OSError, ValueError) as error:
+        print(f"just resume: {error}", file=sys.stderr)
+        return USAGE_ERROR
+
+    try:
+        started = backend.recordings.started(answers.run_id)
+        if started is None:
+            raise RuntimeError(f"no start record for run {answers.run_id!r}")
+        harness = build(
+            Options(
+                started.agent, "", given.json, given.tools, "langgraph", given.model
+            ),
+            model,
+        )
+        status = asyncio.run(harness.resume(given.thread, answers))
+    except PauseChanged as error:
+        print(f"just resume: {error}", file=sys.stderr)
+        return USAGE_ERROR
+    except (*SETUP_ERRORS, VersionChanged) as error:
+        print(f"just resume: {error}", file=sys.stderr)
+        return EXIT["failed"]
+
+    code = print_result(status, given.thread, as_json=given.json)
+    backend.audit.write(
+        AuditLine(
+            at=time.time(),
+            who=who,
+            tenant_id=started.context.tenant_id,
+            action="just resume",
+            thread_id=given.thread,
+            run_id=status.run_id,
+            outcome=str(code),
+            detail={"answers": list(answers)},
+        )
+    )
+    return code
 
 
 # ---- M2b operations (S8 #51, S9 #128): one function per recipe, as `resume` ----

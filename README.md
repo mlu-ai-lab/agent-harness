@@ -74,7 +74,7 @@ The layer adds the ledger, approvals, skills and permissions extensions an agent
 
 The explicit API is the escape hatch: `make_agent`, `build_registry`, and `PlainHost` / `LangGraphHost`. Pass a `make_agent` Agent to `Harness` and it is used as it is, or build a host from `harness.registry`. To change one decision of the tool loop, subclass `ToolLoopBrain` and override `model_view`, `plan_call`, `render_result`, `on_text_reply` or `stop` (ADR 0017), then name the class in `brain:`.
 
-Run an agent from the shell, without Python: `just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>]` reads the agent files in `./agents` of the folder you run it from, collects every `@tool` function in each `--tools` module, and runs the agent once (D2, ADRs 0065 and 0067). Stdout holds only the answer; with `--json`, one object `{"type": "result", "status", "is_error", "reason", "answer", "cost", "run_id", "thread_id"}`, plus the pending approval `requests` when paused. `status` is `done`, `paused`, `failed` or `stopped`, and is also the exit code: 0, 2, 1 and 3; a usage error exits 64. `reason` says which budget stopped a run (`cost` or `steps`), and `cost` is the spend so far in US dollars, a paused run's included. Defaults: the plain runtime, which never pauses, so pass `--runtime langgraph` for approvals; the model the agent file names; secrets as for `just live` (`doppler run -- just run ...`). An agent naming a tool no `--tools` module provides exits 1 before any model call. Resuming a paused run from the shell is not built yet (#147).
+Run an agent from the shell, without Python: `just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>]` reads the agent files in `./agents` of the folder you run it from, collects every `@tool` function in each `--tools` module, and runs the agent once (D2, ADRs 0065 and 0067). Stdout holds only the answer; with `--json`, one object `{"type": "result", "status", "is_error", "reason", "answer", "cost", "run_id", "thread_id"}`, plus the pending approval and question `requests` when paused. `status` is `done`, `paused`, `failed` or `stopped`, and is also the exit code: 0, 2, 1 and 3; a usage error exits 64. `reason` says which budget stopped a run (`cost` or `steps`), and `cost` is the spend so far in US dollars, a paused run's included. Defaults: the plain runtime, which never pauses, so pass `--runtime langgraph` for approvals; the model the agent file names; secrets as for `just live` (`doppler run -- just run ...`). An agent naming a tool no `--tools` module provides exits 1 before any model call.
 
 ```bash
 cd examples/counter
@@ -82,6 +82,27 @@ just run lead "How many words in 'the quick brown fox'?" --tools examples.counte
 cd gated && just run announcer "Count the words in 'the quick brown fox' and announce the count." \
     --tools examples.counter.demo --runtime langgraph --json --model anthropic-vertex:claude-sonnet-4-6   # exits 2, paused
 ```
+
+From the same folder, use the paused result's `thread_id` and a request's
+`approval_id` or `question_id` to continue the run.
+
+```bash
+just resume "$thread_id" --approve "$approval_id" --json \
+    --tools examples.counter.demo --model anthropic-vertex:claude-sonnet-4-6
+```
+
+Use `--deny "$approval_id" --reason "Wait for review"` to deny a call or
+`--answer "$question_id" "$option_id"` to pick an option. Repeat flags to answer
+several requests, with one `--reason` per `--deny` in the same order. You can also
+pass a JSON object through `--answers` or `--answers-file`, keyed by request ID.
+Use `{"approved": true}` to approve or `{"approved": false, "message": "Wait for review"}`
+to deny. For a question, use `{"option_id": "option", "note": "Optional note"}`
+or `{"text": "My answer"}` for free text.
+
+Pass the same `--tools` and `--model` overrides as for `just run`. Resume uses the
+LangGraph state in `./.harness/` and the same output and exit codes as `just run`.
+An invalid answer exits 64 before applying any answers in the batch. Outstanding
+requests can pause the run again. Answers are recorded as `shell:<user>` (D3, ADR 0082).
 
 Secrets: Doppler (`doppler.yaml`; run commands with `doppler run --`). Models: local Ollama first.
 
