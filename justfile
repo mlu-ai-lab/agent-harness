@@ -141,8 +141,12 @@ langfuse:
 formal-stale:
     uv run python .claude/skills/formal-verify/scripts/formal.py stale
 
+# The glossary, one file per term under docs/glossary/ (ADR 0123): print it all, or `check` its files
+glossary *args:
+    uv run python scripts/glossary.py {{args}}
+
 # Everything CI runs
-check: lint fmt-check typecheck layers formal-stale test crash
+check: lint fmt-check typecheck layers (glossary "check") formal-stale test crash
 
 # Model-check the ledger's side-effect promises with TLC (formal-verify skill; first run downloads a pinned JRE and TLC)
 formal *args:
