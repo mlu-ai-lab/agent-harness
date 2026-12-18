@@ -9,11 +9,16 @@ When a piece needs Pydantic AI messages, `ports/model.py` converts our `Msg`
 """
 
 import asyncio
+import logging
 import os
 import posixpath
 import re
 import shutil
-from collections.abc import Callable, Collection, Mapping, Sequence
+import time
+from collections import OrderedDict
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
@@ -40,14 +45,32 @@ from pydantic_ai_harness.prompt_injection_defender._capability import _flagged
 from pydantic_ai_harness.tool_output_limits import Band, Spill
 from pydantic_ai_harness.tool_output_limits._capability import _select_action
 from pydantic_ai_harness.tool_output_limits._payload import measure
+from pydantic_ai_harness.warn_on_cache_busts._capability import (
+    MIN_MISSED_RATIO,
+    MIN_MISSED_TOKENS,
+)
 
 from contract.memory import MemoryHit, MemoryProvider
 from contract.messages import Msg
 from contract.sandbox import CommandResult, Sandbox, SandboxBackend, SandboxGone
 from contract.spend import SpendStore
 from contract.workspace import COPY_ROOT, FileTools
-from kernel.effects import ToolFailure, ToolSpec, Usage
+from kernel.effects import (
+    ApprovalRequest,
+    CallLLM,
+    Choice,
+    Decision,
+    Effect,
+    EffectResult,
+    Question,
+    ToolFailure,
+    ToolSpec,
+    Usage,
+)
+from kernel.observer import EffectContext, Observer, RunInfo
+from kernel.ports import Finished, RunStatus
 from ports.model import (
+    CACHE_USAGE,
     file_entry,
     tool_refusal,
     workspace,
@@ -740,4 +763,145 @@ def cache_bust_check(
     model); after a collapse the mark re-baselines to what that call established,
     so a moved prefix warns once until a healthy read-back. `retention_s` is the
     provider's cache retention (None: unpublished, so a collapse is "unknown")."""
-    raise NotImplementedError("#222: cache_bust_check (P8)")
+    marks: dict[tuple[str, str], _CacheMark] = {}
+    return [_check_cache(marks, call, retention_s) for call in calls]
+
+
+# Adapted from pydantic-ai 2.82.0's _cache_health.py (MIT), the detector used by
+# pydantic-ai-harness 0.82.0 WarnOnCacheBusts. Calls supply time explicitly so H5
+# and live observers can use the same state transition.
+@dataclass(frozen=True)
+class _CacheMark:
+    at: float
+    established: int
+    alerted: bool
+
+
+def _check_cache(
+    marks: dict[tuple[str, str], _CacheMark],
+    call: CacheCall,
+    retention_s: float | None,
+) -> CacheVerdict | None:
+    key = (call.provider, call.model)
+    previous = marks.get(key, _CacheMark(call.at, 0, False))
+    read, write = call.usage.cache_read, call.usage.cache_write
+    established = previous.established
+    missed = established - read
+    if missed < MIN_MISSED_TOKENS or missed <= established * MIN_MISSED_RATIO:
+        if read or write:
+            marks[key] = _CacheMark(call.at, max(established, read + write), False)
+        return None
+
+    if not read and not write:
+        return CacheVerdict(reason="unreported", warn=False, missed_tokens=missed)
+    if call.compacted:
+        reason = "compacted"
+    elif retention_s is None:
+        reason = "unknown"
+    elif call.at - previous.at > retention_s:
+        reason = "ttl_expired"
+    else:
+        reason = "unexpected"
+    warn = reason in ("unexpected", "unknown") and not previous.alerted
+    marks[key] = _CacheMark(call.at, read + write, previous.alerted or warn)
+    return CacheVerdict(reason=reason, warn=warn, missed_tokens=missed)
+
+
+class CacheObserver(Observer):
+    """Process-local marks, isolated by run, agent effect path, provider and model."""
+
+    def __init__(self):
+        self.runs: OrderedDict[str, dict[tuple[str, ...], _CacheHistory]] = (
+            OrderedDict()
+        )
+
+    @contextmanager
+    def effect_scope(self, ctx: EffectContext, effect: Effect) -> Generator[None]:
+        if not isinstance(effect, CallLLM):
+            yield
+            return
+
+        def observe(
+            provider: str,
+            model: str,
+            usage: Usage,
+            retention_s: float | None,
+            compaction: str | None,
+            model_span: object | None,
+        ) -> None:
+            if not (usage.cache_read or usage.cache_write):
+                return
+            agents = self.runs.setdefault(ctx.run_id, {})
+            self.runs.move_to_end(ctx.run_id)
+            if len(self.runs) > 4096:
+                self.runs.popitem(last=False)
+            history = agents.setdefault(ctx.path[:-1], _CacheHistory())
+            key = (provider, model)
+            call = CacheCall(
+                at=time.monotonic(),
+                usage=usage,
+                provider=provider,
+                model=model,
+                compacted=compaction is not None
+                and history.compactions.get(key) != compaction,
+            )
+            history.compactions[key] = compaction
+            verdict = _check_cache(history.marks, call, retention_s)
+            if verdict is not None and verdict.warn:
+                # Keep OpenTelemetry in its adapter. The provider span is
+                # still current while the model port calls this observer.
+                from ports.otel import cache_bust_event
+
+                logging.getLogger(__name__).warning(
+                    "Prompt cache hit collapsed for %s/%s (%s, %d missed tokens)",
+                    provider,
+                    model,
+                    verdict.reason,
+                    verdict.missed_tokens,
+                )
+                cache_bust_event(
+                    model_span, provider, model, verdict.reason, verdict.missed_tokens
+                )
+
+        token = CACHE_USAGE.set(observe)
+        try:
+            yield
+        finally:
+            CACHE_USAGE.reset(token)
+
+    def run_started(self, run: RunInfo) -> None:
+        pass
+
+    def effect_started(self, ctx: EffectContext, effect: Effect) -> None:
+        pass
+
+    def effect_finished(
+        self, ctx: EffectContext, effect: Effect, result: EffectResult, usage: Usage
+    ) -> None:
+        pass
+
+    def human_requested(
+        self, ctx: EffectContext, request: ApprovalRequest | Question
+    ) -> None:
+        pass
+
+    def human_resolved(
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
+    ) -> None:
+        pass
+
+    def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
+        if isinstance(outcome, Finished):
+            self.runs.pop(run.run_id, None)
+
+    def run_raised(self, run: RunInfo, error_type: str, message: str) -> None:
+        self.runs.pop(run.run_id, None)
+
+
+class _CacheHistory:
+    def __init__(self):
+        self.marks: dict[tuple[str, str], _CacheMark] = {}
+        self.compactions: dict[tuple[str, str], str | None] = {}

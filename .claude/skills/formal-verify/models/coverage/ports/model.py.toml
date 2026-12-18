@@ -10,6 +10,8 @@
 
 "ANSWERED" = "edcb92b27164ade2051aac901d410fbc3d77a30b705389d6c784a319a51a89dc"
 
+"CACHE_USAGE" = "f61db952e2db1e768e6ead43b670d158f4dacee7e951ce3d91a4399841a30ccf"
+
 "FINISH_REASONS" = "b2f55c8c56be558db7a1386bccba59211d6c9786982ed9f88d6aba2b4dd3ded1"
 
 "FRAMING" = "1eda718ef23f96e3289e72e48bf337d3a0efd7633d5bc43522ee46f0f2de8882"
@@ -32,9 +34,9 @@
 
 "PydanticAIModel.<doc>" = "c24791a8bae98775c93289b169b81db56f6a94598cff9d47d3128d27d8c323bc"
 
-"PydanticAIModel.__init__" = "c87ee06563269b086d4a47d949caa554c066aeb19175aed5345b597ed17483b1"
+"PydanticAIModel.__init__" = "f5280acfcf798498df2af90cf658f330e44e5b22b64767996aecca43fa9564b3"
 
-"PydanticAIModel._chain" = "0e94cbb0a226e23928009cdc6a6c9db4fcecc07443a17c2f1f822b91a4ff23dc"
+"PydanticAIModel._chain" = "2a43c16ed55d03ce3efdcdadb789fcc7d14e910432fc576d9efd9945f4bed40f"
 
 "PydanticAIModel._instrumented" = "ac3c832ae077ac5eff6ff1948574bae94ba6b105c7ae455541cecc2772fca2a5"
 
@@ -44,7 +46,9 @@
 
 "PydanticAIModel.ceiling" = "50d5f3d4d620b31af5e19cde05c6a12c14459e0750ea63d05c763fafcd7931c7"
 
-"PydanticAIModel.complete" = "7cec7d564da2bdb6942562b539995c26b2c3b28452018d01dfed73bbb61048ae"
+"PydanticAIModel.complete" = "95eaa34a417e0fa9fe4e77453f4f465788fabf3456edb7b501446c5cba126cfe"
+
+"PydanticAIModel.recording_cache" = "977ff880a14c8fac01e4452c2396dfff7ae50e9be9bb30fc9f32aea1ee4636e4"
 
 "RAW" = "e04e50a5a7b90d36da378ec7c3cac06b2c22159ba7c953b99bcdf3640d805834"
 
@@ -64,9 +68,13 @@
 
 "_Named.<doc>" = "09d7477899ea5a964e28d74db4e01214c20f117c5855a2fe5c060502b0e37c70"
 
-"_Named.__init__" = "e2a46a4d5856cca3639ef6bbd4a59883c533a3be127ef2f941eaa43488f371c3"
+"_Named.__init__" = "15e37998deff5bb6b255e968dd2816a69fa033ba74fbab2e1f6ac7df70475ed5"
 
-"_Named.request" = "cebb418be0a945b3975f6ad8d0e022b30682f2ba7239a237c373b853728f86ce"
+"_Named.cache_setting" = "0d9d2b5a8d999866c3bb7d54db60df753970da58429e8256005a7f24886a9448"
+
+"_Named.request" = "8d57e9ae94086e4e66445961e90d40121489c5c9b4d292a1e95d2c5252aa96b2"
+
+"_Named.supports_caching" = "bbae932c83f156e9823445e50bbbf4645e6ed1804b061f9e8567cecdbaf7b739"
 
 "_build" = "ae935d599b49c7524c8e65030f28d7b1a580f610830069339034c0768147166a"
 
@@ -110,6 +118,8 @@
 
 "_tool" = "18c947c9f2635c882c771827506cb9eca279019f3f76f312ec3f090e7dfc0106"
 
+"_usage" = "daebf8918a7e84a1adabf9e00cab28380499ae6ae718427e9a9772b614eb16fb"
+
 "file_entry" = "0c78998127734c956d8902f6c1dd935934e8ee7d506f4dfcde55edbce6f98025"
 
 "from anthropic" = "efdd732a832d33d7e8239bb9b8b5fe5ee4df0bbac6d72eae7963ff9ea098ec92"
@@ -117,6 +127,8 @@
 "from base64" = "a94763c294bf67dda31455ae4d00975aea79ba13211b1e3991545e59337d4dab"
 
 "from collections.abc" = "3b7c166715fd2fb9be3e7e6dc8920def92d3468f821a77dcc2e5ba9394b1d5cf"
+
+"from contextlib" = "74494dc56372da3335890cfa11402961ec7a586b1bd4e6b87e8e1b9497c94a3c"
 
 "from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
 
@@ -172,6 +184,10 @@
 
 "from pydantic_ai#2" = "f0bf625a8128156f5a5be331a7ca5336850d7862b50f62bbbbfd182c0219266c"
 
+"from pydantic_ai._cache_health" = "b5eabd7905b54b53d2a4f209adbcfccff2cd6f24721f5e39afb3bbe090afbcfb"
+
+"from pydantic_ai._instrumentation" = "6e0d56c970d7b38f33f9ea53cd82ce92dadb5091432437b2b326292583656aa5"
+
 "from pydantic_ai.direct" = "1202e826b8dea4ca4a506659f37bac4a3176b74d7d9fdef63ed9d9cdccbaf6b9"
 
 "from pydantic_ai.exceptions" = "954d2919e522577f24015ea05f5bb7df964dda0be577fe7aafb3126afb7b699f"
@@ -200,7 +216,15 @@
 
 "from pydantic_ai.messages" = "30563b17658ab5ce7fc96f19993ecd9e3209c2b3f6b5385693ef5c381dec7349"
 
-"from pydantic_ai.models" = "c5b789f626f36298ad90ecbe80bfe9d823434a2c92b8fd6d594bb04ba23f2e47"
+"from pydantic_ai.models" = "43b66bf1c9fdfe4ac12f70c491200da0769d1398e42b9aed1c0c521aca6e5041"
+
+"from pydantic_ai.models import Model" = "a218e1f82db370fb9928adf153e9d605906e88fb5895690d9a8924bb844a5f45"
+
+"from pydantic_ai.models import ModelRequestContext" = "3bbdf1fd4b20678ff9b82fd986f688d5b3255a6891f867c49f709f9cb78f0f6b"
+
+"from pydantic_ai.models import ModelRequestParameters" = "bb6f4471695088734bbad800e0cf1b1070f273972aa8024ea6b5f415a792db66"
+
+"from pydantic_ai.models import infer_model" = "9716c13670178258560306c224436313154470441257ba1170e402ca0547acd8"
 
 "from pydantic_ai.models.anthropic" = "8b70c55beddf1e24459b611646070ce3e6e512de833723d379fda6f85bf71f74"
 

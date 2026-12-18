@@ -36,6 +36,7 @@ import json
 import os
 from base64 import b64decode, b64encode
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import replace
 from decimal import Decimal
@@ -46,6 +47,8 @@ from anthropic import AsyncAnthropicVertex
 from pydantic import JsonValue
 from pydantic_ai import ConcurrencyLimiter, ModelSettings, Tool, ToolDefinition
 from pydantic_ai import messages as pai
+from pydantic_ai._cache_health import _cache_retention, _compaction_state
+from pydantic_ai._instrumentation import include_content_ctx
 from pydantic_ai.direct import model_request
 from pydantic_ai.exceptions import (
     AgentRunError,
@@ -61,7 +64,12 @@ from pydantic_ai.exceptions import (
     UserError,
 )
 from pydantic_ai.messages import ModelMessage
-from pydantic_ai.models import Model, ModelRequestParameters, infer_model
+from pydantic_ai.models import (
+    Model,
+    ModelRequestContext,
+    ModelRequestParameters,
+    infer_model,
+)
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
 from pydantic_ai.models.fallback import FallbackModel
@@ -112,6 +120,13 @@ TRACE_CONTENT: ContextVar[tuple[object, ...]] = ContextVar(
 )
 
 
+# Set by the cache observer for the current durable effect. The callback runs
+# before the model span closes and sees only metadata and token counts.
+CACHE_USAGE: ContextVar[
+    Callable[[str, str, Usage, float | None, str | None, object | None], None] | None
+] = ContextVar("harness_cache_usage", default=None)
+
+
 class PydanticAIModel(ModelPort, CallCeiling):
     """`model`, e.g. "anthropic-vertex:claude-sonnet-5-5"; `CallLLM.settings["model"]`,
     when set, picks the model per call. A Pydantic AI `Model` instance stands in for
@@ -148,8 +163,7 @@ class PydanticAIModel(ModelPort, CallCeiling):
         | None = None,  # a TracerProvider for Pydantic AI's model spans
         cache: bool = True,  # P8: Pydantic AI's `cache` setting where supported
     ):
-        if not cache:
-            raise NotImplementedError("#222: PydanticAIModel(cache=False) (P8)")
+        self.cache = cache
         self.instrument = instrument
         # One settings object per content choice, both on the given provider.
         self._traced = (
@@ -167,7 +181,7 @@ class PydanticAIModel(ModelPort, CallCeiling):
         self._stand_ins: dict[int, tuple[object, InstrumentationSettings]] = {}
         self.strict = strict
         self.strict_off = strict_off()
-        self._fallback = [_Named(f, self.strict_off) for f in fallback]
+        self._fallback = [_Named(f, self.strict_off, cache) for f in fallback]
         self._name = model if isinstance(model, str) else model.model_name
         self._limiter = ConcurrencyLimiter(max_concurrency) if max_concurrency else None
         self._default = self._chain(model)
@@ -198,13 +212,7 @@ class PydanticAIModel(ModelPort, CallCeiling):
             raise _failure(error) from error
         answered = (response.metadata or {}).get(ANSWERED, response.model_name)
         [message] = from_pydantic_ai([response])
-        tokens = response.usage
-        usage = Usage(
-            input=tokens.input_tokens,
-            output=tokens.output_tokens,
-            cache_read=tokens.cache_read_tokens,
-            cache_write=tokens.cache_write_tokens,
-        )
+        usage = _usage(response)
         return ModelResult(
             message=message.model_dump(mode="json"),
             finish_reason=response.finish_reason,
@@ -268,8 +276,25 @@ class PydanticAIModel(ModelPort, CallCeiling):
                 raise ModelFailure("permanent", f"model {name!r}: {error}") from error
         return self._picked[name]
 
+    def recording_cache(self, settings: dict[str, JsonValue]) -> JsonValue:
+        """Cache settings for the candidates of this logical request, in fallback order."""
+        try:
+            chain = self._pick(settings.get("model"))
+        except ModelFailure:
+            return None  # the request selected no valid model
+        if isinstance(chain, ConcurrencyLimitedModel):
+            chain = chain.wrapped
+        assert isinstance(chain, FallbackModel)
+        return [
+            [model.name, model.cache_setting(settings.get("cache", True))]
+            for model in chain.models
+            if isinstance(model, _Named) and model.supports_caching
+        ] or None
+
     def _chain(self, model: str | Model) -> Model:
-        chain = FallbackModel(_Named(model, self.strict_off), *self._fallback)
+        chain = FallbackModel(
+            _Named(model, self.strict_off, self.cache), *self._fallback
+        )
         if self._limiter is None:
             return chain
         return ConcurrencyLimitedModel(chain, limiter=self._limiter)
@@ -357,12 +382,26 @@ class _Named(WrapperModel):
     so `complete` knows which model of a fallback chain answered. With `strict`
     off, its tools go without strict schemas, whatever the port asked."""
 
-    def __init__(self, model: str | Model, strict_off: Sequence[str]):
+    def __init__(self, model: str | Model, strict_off: Sequence[str], cache: bool):
         super().__init__(_build(model))
+        self.cache = cache
         self.name = model if isinstance(model, str) else model.model_name
         self.strict = not any(
             self.name == off or self.name.startswith(f"{off}:") for off in strict_off
         )
+
+    @property
+    def supports_caching(self) -> bool:
+        # OpenAI and Gemini models can cache implicitly even when their profile
+        # has no configurable cache controls. Ollama has neither.
+        if self.system in {"openai", "google", "google-cloud"}:
+            return True
+        with suppress(NotImplementedError):
+            return self.wrapped.profile.get("supports_cache", False)
+        return False
+
+    def cache_setting(self, setting: JsonValue = True) -> JsonValue:
+        return setting if self.cache else False
 
     async def request(
         self,
@@ -376,12 +415,50 @@ class _Named(WrapperModel):
                 model_request_parameters,
                 function_tools=[replace(t, strict=False) for t in tools],
             )
+        settings = (model_settings or {}).copy()
+        if self.cache and self.supports_caching:
+            settings.setdefault("cache", True)
+        elif not self.cache and "cache" in (self.wrapped.settings or {}):
+            settings["cache"] = False  # override an explicit model default
+        else:
+            settings.pop("cache", None)
         response = await self.wrapped.request(
-            messages, model_settings, model_request_parameters
+            messages, settings or None, model_request_parameters
         )
+        observe = CACHE_USAGE.get()
+        if observe is not None and self.cache and settings.get("cache"):
+            # A diagnostic failure must never affect a provider response.
+            with suppress(Exception):
+                context = ModelRequestContext(
+                    model=self.wrapped,
+                    messages=messages,
+                    model_settings=settings,
+                    model_request_parameters=model_request_parameters,
+                )
+                retention = _cache_retention(context)
+                _, compaction = _compaction_state(context, response)
+                policy = include_content_ctx.get()
+                observe(
+                    response.provider_name or self.system,
+                    response.model_name or self.wrapped.model_name,
+                    _usage(response),
+                    retention.total_seconds() if retention is not None else None,
+                    compaction,
+                    policy.span if policy is not None else None,
+                )
         return replace(
             response, metadata={**(response.metadata or {}), ANSWERED: self.name}
         )
+
+
+def _usage(response: pai.ModelResponse) -> Usage:
+    tokens = response.usage
+    return Usage(
+        input=tokens.input_tokens,
+        output=tokens.output_tokens,
+        cache_read=tokens.cache_read_tokens,
+        cache_write=tokens.cache_write_tokens,
+    )
 
 
 def _failure(error: Exception) -> ModelFailure:

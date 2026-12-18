@@ -651,3 +651,20 @@ def _messages(role: str, value: JsonValue) -> str:
     """One GenAI message (`gen_ai.input.messages` / `gen_ai.output.messages`)."""
     text = value if isinstance(value, str) else _json(value)
     return _json([{"role": role, "parts": [{"type": "text", "content": text}]}])
+
+
+def cache_bust_event(
+    span: object | None, provider: str, model: str, reason: str, missed_tokens: int
+) -> None:
+    """Report a cache warning on the provider call's current model span."""
+    if not isinstance(span, trace.Span):
+        return
+    span.add_event(
+        "harness.cache_bust",
+        {
+            "provider": provider,
+            "model": model,
+            "reason": reason,
+            "missed_tokens": missed_tokens,
+        },
+    )
