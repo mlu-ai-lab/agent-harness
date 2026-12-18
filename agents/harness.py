@@ -122,6 +122,7 @@ from kernel.ports import (
     ToolContext,
     ToolPort,
 )
+from kernel.subagents import merge
 from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
 from ports.harness import (
@@ -580,7 +581,7 @@ class Harness:
             started,
             started.finished,
             self._recordings.effects(run_id),
-            self._ledger.side_effects(scope),
+            merge([started.finished.side_effects, self._ledger.side_effects(scope)]),
             [stamp for path in sorted(stamps) for stamp in stamps[path]],
             self._redactors or ((HarnessRedactor(),) if started.redact else ()),
         )
