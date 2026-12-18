@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
-from kernel.approval import approval_of, args_hash, review
+from kernel.approval import args_hash, choice_problem, request_id, review
 from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
 from kernel.brain import Brain, Pins, servers
 from kernel.charges import ChargedFailure, MeteredCall, step_cost
@@ -19,12 +19,14 @@ from kernel.effects import (
     AskHuman,
     CallLLM,
     CallTool,
+    Choice,
     Decision,
     Done,
     Effect,
     EffectResult,
     ErrorKind,
     ModelFailure,
+    Question,
     RunAgent,
     ToolFailure,
     ToolSpec,
@@ -450,10 +452,13 @@ class _Gate(Runtime):
         """One brain batch: siblings, then one ask, then the approved calls (C2).
 
         A gated call becomes a kernel-issued AskHuman that joins the batch's
-        other questions in one ask, after its siblings finish. A stale answer is
-        asked again under the next ask number, which depends only on the
-        runtime's saved answers, so replay numbers it the same. Approved calls
-        run together once every question of the batch is settled.
+        other questions in one ask, after its siblings finish. A brain's own
+        question (F9) joins the same ask, stamped with its run scope and id by
+        the kernel, never by the brain. A stale answer is asked again under the
+        next ask number, which depends only on the runtime's saved answers, so
+        replay numbers it the same. Approved calls run together once every
+        question of the batch is settled; a question's answer, a `Choice`, is
+        the brain's result for it: advice, never control.
         """
         effect_ids = check_batch(effects)
         self.order, self.usages = effect_ids, {}
@@ -463,7 +468,8 @@ class _Gate(Runtime):
                     self.scope, self._path(effect.effect_id), effect
                 )
         results: dict[str, EffectResult] = {}
-        held: dict[str, tuple[CallTool, int, ApprovalRequest]] = {}
+        held: dict[str, tuple[CallTool | AskHuman, int, ApprovalRequest | Question]]
+        held = {}
         first: list[Effect] = []
         for effect in effects:
             if isinstance(effect, CallTool):
@@ -476,22 +482,39 @@ class _Gate(Runtime):
                 if isinstance(outcome, ApprovalRequest):
                     held[effect.effect_id] = (effect, 0, outcome)
                     effect = _ask(effect, 0, outcome)
+            elif isinstance(effect, AskHuman) and isinstance(effect.request, Question):
+                question = self._question(effect, 0)
+                held[effect.effect_id] = (effect, 0, question)
+                effect = _ask(effect, 0, question)
             elif isinstance(effect, AskHuman):  # the run scope is the kernel's
                 scope = child_scope(self.scope, effect.effect_id)
                 request = effect.request.model_copy(update={"scope": scope})
                 effect = effect.model_copy(update={"request": request})
             first.append(effect)
-        approval_ids = [
-            approval_of(e.request).approval_id for e in first if isinstance(e, AskHuman)
-        ]
-        if len(set(approval_ids)) != len(approval_ids):  # answers apply by approval id
-            raise BrainError(f"Duplicate approval ids in one batch: {approval_ids}")
+        asked_ids = [request_id(e.request) for e in first if isinstance(e, AskHuman)]
+        if len(set(asked_ids)) != len(asked_ids):  # answers apply by request id
+            raise BrainError(f"Duplicate approval ids in one batch: {asked_ids}")
         answers = {r.effect_id: r for r in await run_batch(first, self)}
         approved: list[CallTool] = []
         while held:
-            stale: dict[str, tuple[CallTool, int, ApprovalRequest]] = {}
+            stale: dict[
+                str, tuple[CallTool | AskHuman, int, ApprovalRequest | Question]
+            ] = {}
             for effect_id, (effect, number, request) in held.items():
                 answer = answers.pop(ask_id(effect.effect_id, number))
+                if isinstance(effect, AskHuman):  # a question: its type is Question
+                    assert isinstance(request, Question)
+                    choice = _choice(answer, request)
+                    if choice is None:
+                        asked = self._question(effect, number + 1)
+                        stale[effect_id] = (effect, number + 1, asked)
+                    else:
+                        value = choice.model_dump(mode="json")
+                        results[effect_id] = EffectResult(
+                            effect_id=effect_id, value=value
+                        )
+                    continue
+                assert isinstance(request, ApprovalRequest)
                 decision = _decision(answer)
                 review_outcome = (
                     "stale" if decision is None else review(request, decision)
@@ -512,6 +535,21 @@ class _Gate(Runtime):
             answers |= {r.effect_id: r for r in await run_batch(approved, self)}
         merged = answers | results
         return [merged[effect_id] for effect_id in effect_ids]
+
+    def _question(self, effect: AskHuman, number: int) -> Question:
+        """A brain's question, stamped by the kernel (F9): its run scope is the
+        asking effect's (so the asking agent's path), and its id
+        `<effect path>/ask:<n>`, unique across parallel sub-agents as an
+        approval id is. The host stamps its expiry when it first emits it."""
+        scope = child_scope(self.scope, effect.effect_id)
+        assert isinstance(effect.request, Question)
+        return effect.request.model_copy(
+            update={
+                "scope": scope,
+                "question_id": ask_id("/".join(scope.path), number),
+                "expires_at": None,
+            }
+        )
 
     def _request(self, effect: CallTool, number: int, reason: str) -> ApprovalRequest:
         """The question for one exact call, bound to its arguments and run scope.
@@ -599,9 +637,24 @@ async def _ready(result: EffectResult) -> EffectResult:
     return result
 
 
-def _ask(effect: CallTool, number: int, request: ApprovalRequest) -> AskHuman:
-    """The kernel-issued question for a gated call; its effect id is positional."""
+def _ask(
+    effect: CallTool | AskHuman, number: int, request: ApprovalRequest | Question
+) -> AskHuman:
+    """The kernel-issued question for a gated call or a brain's question; its
+    effect id is positional."""
     return AskHuman(effect_id=ask_id(effect.effect_id, number), request=request)
+
+
+def _choice(answer: EffectResult, question: Question) -> Choice | None:
+    """The typed Choice that answers `question` in an ask's result; anything
+    else (stale, untyped or not one of its options) is asked again."""
+    if answer.error_kind is not None:
+        return None
+    try:
+        choice = Choice.model_validate(answer.value, strict=True)
+    except ValidationError:
+        return None
+    return None if choice_problem(question, choice) else choice
 
 
 def _decision(answer: EffectResult) -> Decision | None:

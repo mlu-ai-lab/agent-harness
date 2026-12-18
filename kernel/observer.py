@@ -26,7 +26,15 @@ from typing import Annotated, Protocol, runtime_checkable
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
 from kernel.context import RunContext
-from kernel.effects import ApprovalRequest, Decision, Effect, EffectResult, Usage
+from kernel.effects import (
+    ApprovalRequest,
+    Choice,
+    Decision,
+    Effect,
+    EffectResult,
+    Question,
+    Usage,
+)
 from kernel.ids import RunScope
 from kernel.ports import RunStatus
 from kernel.version import VersionStamp
@@ -99,11 +107,16 @@ class Observer(Protocol):
     def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
         raise NotImplementedError
 
-    def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None:
+    def human_requested(
+        self, ctx: EffectContext, request: ApprovalRequest | Question
+    ) -> None:
         raise NotImplementedError
 
     def human_resolved(
-        self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
     ) -> None:
         raise NotImplementedError
 
@@ -178,15 +191,15 @@ class HumanWaits(Protocol):
     """
 
     def human_asked(
-        self, ctx: EffectContext, request: ApprovalRequest, at: float
+        self, ctx: EffectContext, request: ApprovalRequest | Question, at: float
     ) -> None:
         raise NotImplementedError
 
     def human_answered(
         self,
         ctx: EffectContext,
-        request: ApprovalRequest,
-        decision: Decision,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
         at: float,
     ) -> None:
         raise NotImplementedError
@@ -266,7 +279,10 @@ class Observers(
                 _call(observer, "run_raised", (run, error_type, message))
 
     def human_asked(
-        self, ctx: EffectContext, request: ApprovalRequest, at: float | None = None
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest | Question,
+        at: float | None = None,
     ) -> None:
         """`at` is when the host stamped the question; now if it can't tell."""
         args = (ctx, request, time.time() if at is None else at)
@@ -277,8 +293,8 @@ class Observers(
     def human_answered(
         self,
         ctx: EffectContext,
-        request: ApprovalRequest,
-        decision: Decision,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
         at: float | None = None,
     ) -> None:
         """`at` is when the answer arrived; now if the host can't tell."""
@@ -295,11 +311,16 @@ class Observers(
                     stack.enter_context(_Scope(observer, ctx, effect))
             yield
 
-    def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None:
+    def human_requested(
+        self, ctx: EffectContext, request: ApprovalRequest | Question
+    ) -> None:
         self._each("human_requested", ctx, request)
 
     def human_resolved(
-        self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
     ) -> None:
         self._each("human_resolved", ctx, request, decision)
 
