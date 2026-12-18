@@ -19,8 +19,10 @@ untrusted notes (invariant 12): it reaches the model as a tool result, and a
 tool it names is still refused by the allowlist (invariant 11).
 """
 
+from collections.abc import Awaitable
 from typing import Literal
 
+from contract.fence import StaleFence
 from contract.memory import (
     MAX_TEXT,
     PIN_LIMIT,
@@ -140,13 +142,15 @@ class _MemoryTools(ToolPort):
         pin = self.extension.pinned(ctx.scope)
         if pin is None:
             raise ToolFailure("permanent", "This run has no memory pin")
-        provider = self.extension.provider
         if call.name == REMEMBER.name:
             text = call.args.get("text")
             if not isinstance(text, str) or not 0 < len(text) <= MAX_TEXT:
                 raise _invalid(f"remember needs a text of 1 to {MAX_TEXT} characters")
-            await provider.remember(
-                pin.scope, text, idempotency_key=ctx.idempotency_key
+            await _guarded(
+                self.extension.provider.remember(
+                    pin.scope, text, idempotency_key=ctx.idempotency_key
+                ),
+                wrote=True,
             )
             return "Remembered."
         query, limit = call.args.get("query"), call.args.get("limit", 5)
@@ -156,7 +160,30 @@ class _MemoryTools(ToolPort):
             raise _invalid(f"recall's limit is 1 to {MAX_RECALL}")
         if pin.memories is not None:  # built-in: what the run started with
             return shown(ranked(pin.memories, query, limit=limit))
-        return shown(await provider.recall(pin.scope, query, limit=limit))
+        provider = self.extension.provider
+        hits = await _guarded(provider.recall(pin.scope, query, limit=limit))
+        return shown(hits)
+
+
+async def _guarded[T](call: Awaitable[T], *, wrote: bool = False) -> T:
+    """A provider call as the ledger expects one (K5): this block sits above the
+    kernel's boundary, so it turns any other exception into a ToolFailure, as
+    the sandbox block does. A remember that raised may have landed; a recall
+    changed nothing. The message names the type only: memory text is never
+    copied into an error."""
+    try:
+        return await call
+    except ToolFailure, StaleFence:
+        raise
+    except Exception as error:
+        name = type(error).__name__
+        if wrote:
+            raise ToolFailure(
+                "unknown_outcome", f"The memory provider raised {name}"
+            ) from error
+        raise ToolFailure(
+            "retryable", f"The memory provider raised {name}", nothing_sent=True
+        ) from error
 
 
 def shown(hits: list[MemoryHit]) -> str:

@@ -161,3 +161,28 @@ async def test_other_tools_pass_through_and_a_run_with_no_pin_fails(tmp_path):
     with pytest.raises(ToolFailure) as failure:
         await tools.run(*call("recall", {"query": "x"}, other, RECALL))
     assert failure.value.kind == "permanent"
+
+
+class Broken(Provider):
+    """A provider whose every call raises, as a provider down or full would."""
+
+    async def recall(self, scope, query, *, limit=5):
+        raise ConnectionError("provider down: Alice likes green tea")
+
+    async def remember(self, scope, text, *, idempotency_key):
+        raise ConnectionError("provider down")
+
+
+async def test_a_provider_error_reaches_the_ledger_as_a_tool_failure(tmp_path):
+    """The block sits above the kernel's boundary, so it turns a provider's
+    exception into a ToolFailure itself (K5), as the sandbox block does: a
+    remember that raised may have landed (unknown_outcome); a recall changed
+    nothing. The message names the error's type, never what it carried."""
+    tools, _, agent = wired(tmp_path, Broken(pinned=False), None)
+    with pytest.raises(ToolFailure) as wrote:
+        await tools.run(*call("remember", {"text": "x"}, agent, REMEMBER))
+    assert wrote.value.kind == "unknown_outcome"
+    with pytest.raises(ToolFailure) as read:
+        await tools.run(*call("recall", {"query": "tea"}, agent, RECALL))
+    assert (read.value.kind, read.value.nothing_sent) == ("retryable", True)
+    assert "green tea" not in str(read.value)
