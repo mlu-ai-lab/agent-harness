@@ -104,6 +104,14 @@
 
 "PostgresLedgerStore.under" = "0e40e5208c581e2f8ad4e1bf39f02037f3011f9da0b7b6a4609c612daf1a7515"
 
+"PostgresMCPTokenRows" = "362508b338f8abfcc80ab12515506e59377d40a0f31a2400c3abe03f64b39c50"
+
+"PostgresMCPTokenRows.<doc>" = "3325a66cbec168e156e44a1b596d8cec92896ccf8506d6c6a043a67d594fc21b"
+
+"PostgresMCPTokenRows.get" = "45eef2723312e2d7ecc7ad2f6445e9d431284ac5828967cd6b3763e49eafce19"
+
+"PostgresMCPTokenRows.put" = "958fc20cb1f6e15424537ec8e57acfa682a5c7bc01f78f49734837216802113f"
+
 "PostgresOutboxStore" = "98457ac83246cd28c9c834445fa444de4693f68d25ee078f3a72dfd9ee43b080"
 
 "PostgresOutboxStore.<doc>" = "200b5c39d2635f148d54b53c7c3a6db3431aec9ebcbff8ac9a8c0ddeec64228f"
@@ -238,7 +246,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "213b5e068a493a18379bc6658bb269f3f279115ed90d617c4e9182a85b4515bf"
+"_LATER" = "2cac372a9d8a0c2a5cf41deb83d0004c47ae069b8e96a9ccd452d7a5bc1fb3cb"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -363,6 +371,8 @@
 "from contract.sandbox" = "c88e3932acceeef9d02e0c6aa5ece38d6e0b0d29d9613ab65f417038c857d330"
 
 "from contract.tenancy" = "af1d9133674c799fab3ba62885b4f2e35757b0c0a94f13b7c4c105028bbe6de6"
+
+"from contract.tokens" = "86cb474941ef246952b938231cd8a8a0492b604448eed78e25d1b2ca4e346211"
 
 "from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
 

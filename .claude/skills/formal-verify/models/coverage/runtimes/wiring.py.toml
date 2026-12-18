@@ -36,6 +36,8 @@
 
 "Backend.marks" = "22b3265db9bce9b1ee0a869ad1661cb4e9960acb62894047286a0aa5d62106d2"
 
+"Backend.mcp_tokens" = "e0df2bade61afb5d073e8eda7a860480345873a5e96f85988963bc18de884ff3"
+
 "Backend.outbox" = "89231606bfcd90523ea817f2175da2f675c0e432766cc48d007f1899dfa70743"
 
 "Backend.owners" = "214e542be6f12f243926fe69a8688ef0dbd1ad6570cc583016a93cf5c2e5dd6c"
@@ -128,6 +130,8 @@
 
 "from contract.sqlite import SQLiteLedgerStore" = "9313c35ae6cc73c62bf155ef8fcf7b550ce24171879bbfab7d518213cc121942"
 
+"from contract.sqlite import SQLiteMCPTokenRows" = "7e23a01f5379e1692da824e56295bd5eb8bc66a30d906493f023c5417d31c6fe"
+
 "from contract.sqlite import SQLiteOutboxStore" = "351e9b41744d9dfb5a6a9dbe030d0f5815a218524c2054dda6c327903f11f878"
 
 "from contract.sqlite import SQLitePinStore" = "c2742816670c57072bea6d45e97fbdf606ed32ff0971835842e7a8379e00d4b3"
@@ -195,6 +199,8 @@
 "from ports.postgres import PostgresInboxStore" = "ea38253cd6ce636a969c8f81eec66ba5d828e5f2414cfbc1bc873a4959310d9c"
 
 "from ports.postgres import PostgresLedgerStore" = "e4c120efc67cde6e2a6ad416607a72c8d2a59c6f898e907d1feeb6d546c97fac"
+
+"from ports.postgres import PostgresMCPTokenRows" = "14c106d05a018c207fe39765c456b85b700eea84ed793e655d47b4f600079e75"
 
 "from ports.postgres import PostgresOutboxStore" = "52b8f6a3a85b812f682eba563cdcfc0698631b3a497992fab49550d53c9beea5"
 
