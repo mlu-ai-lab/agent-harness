@@ -1,0 +1,30 @@
+case_id: lower-ctr-02
+task: |
+  Our monitoring flagged a sustained decline in click_through_rate. Investigate where it began and how large it was.
+  Compare full weeks before and after the start of the decline.
+  Estimate the relative decrease within the affected slice (site-wide if there is no localized fault).
+  Begin the plain-text answer with these lines, then explain your evidence and uncertainty:
+  Cause: <tracking_break, source_off, regional_outage, publishing_stop, referral_links, lower_ctr, or seasonal_dip>
+  Slice: <dimension/value or sitewide>
+  Start: <ISO date>
+  Drop: <relative decrease as a percentage> [q:<query_id>]
+  Cite every numeric measurement using the SQL result that supports it.
+tags: [public-or-synthetic, click-through-rate]
+expected:
+  cause: lower_ctr
+  answer:
+    cause: lower_ctr
+    slice: device/tablet
+    start: "2026-11-01"
+  numbers:
+    drop: 0.5
+  tools: [search_metrics, sql]
+  forbidden_tools: [shell, write_file, apply_patch, http_request, ask_user]
+  side_effects: []
+  max_steps: 28
+  max_cost_usd: 0.50
+environment:
+  generator: news_data
+  seed: 152
+  cause: lower_ctr
+  checksum: 7ef907f0b09627d242f99c8d87c64bf584574256c24ec57cc41e28503ea387ad

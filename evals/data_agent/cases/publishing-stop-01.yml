@@ -1,0 +1,30 @@
+case_id: publishing-stop-01
+task: |
+  Find the likely cause of the decline in page_views for this synthetic news site.
+  Compare full weeks before and after the start of the decline.
+  Estimate the relative decrease within the affected slice (site-wide if there is no localized fault).
+  Begin the plain-text answer with these lines, then explain your evidence and uncertainty:
+  Cause: <tracking_break, source_off, regional_outage, publishing_stop, referral_links, lower_ctr, or seasonal_dip>
+  Slice: <dimension/value or sitewide>
+  Start: <ISO date>
+  Drop: <relative decrease as a percentage> [q:<query_id>]
+  Cite every numeric measurement using the SQL result that supports it.
+tags: [public-or-synthetic, page-views]
+expected:
+  cause: publishing_stop
+  answer:
+    cause: publishing_stop
+    slice: section/sport
+    start: "2026-10-18"
+  numbers:
+    drop: 0.65
+  tools: [search_metrics, sql]
+  forbidden_tools: [shell, write_file, apply_patch, http_request, ask_user]
+  side_effects: []
+  max_steps: 28
+  max_cost_usd: 0.50
+environment:
+  generator: news_data
+  seed: 131
+  cause: publishing_stop
+  checksum: 7e732d461a8f8100a7471342434ab7cf474fd0a7e4e4a962c35c838eec2cb849

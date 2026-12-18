@@ -1,0 +1,30 @@
+case_id: seasonal-dip-02
+task: |
+  Our monitoring flagged a sustained decline in sessions. Investigate where it began and how large it was.
+  Compare full weeks before and after the start of the decline.
+  Estimate the relative decrease within the affected slice (site-wide if there is no localized fault).
+  Begin the plain-text answer with these lines, then explain your evidence and uncertainty:
+  Cause: <tracking_break, source_off, regional_outage, publishing_stop, referral_links, lower_ctr, or seasonal_dip>
+  Slice: <dimension/value or sitewide>
+  Start: <ISO date>
+  Drop: <relative decrease as a percentage> [q:<query_id>]
+  Cite every numeric measurement using the SQL result that supports it.
+tags: [public-or-synthetic, sessions]
+expected:
+  cause: seasonal_dip
+  answer:
+    cause: seasonal_dip
+    slice: sitewide
+    start: "2026-11-15"
+  numbers:
+    drop: 0.3
+  tools: [search_metrics, sql]
+  forbidden_tools: [shell, write_file, apply_patch, http_request, ask_user]
+  side_effects: []
+  max_steps: 28
+  max_cost_usd: 0.50
+environment:
+  generator: news_data
+  seed: 162
+  cause: seasonal_dip
+  checksum: 3f2795320a413ba633763019aceb6d373d57963998e7066fdf51fc609ba9a402

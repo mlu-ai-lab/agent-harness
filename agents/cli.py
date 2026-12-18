@@ -828,9 +828,11 @@ def evals(argv: Sequence[str] | None = None) -> int:
         scorers = importlib.import_module(f"evals.{agent}.scorers")
         project = root / "examples" / agent
         files = project / "agents"
-        model = load_agent_file(files / f"{agent}.md").model
+        model = load_agent_file(files / f"{agent}.md").model or getattr(
+            scorers, "MODEL", None
+        )
         if model is None:
-            raise ValueError(f"{agent} names no model in its agent file")
+            raise ValueError(f"{agent} names no model in its agent file or eval suite")
         tools = (
             tools_in(f"examples.{agent}.tools")
             if (project / "tools.py").is_file()
@@ -845,10 +847,15 @@ def evals(argv: Sequence[str] | None = None) -> int:
         )
         observer = OpenTelemetryObserver.configured(provider)
         try:
+            model_port = PydanticAIModel(model, instrument=provider)
+            build_scorers = getattr(scorers, "build_scorers", None)
+            graders = (
+                scorers.SCORERS if build_scorers is None else build_scorers(model_port)
+            )
             with TemporaryDirectory(prefix="harness-eval-cli-") as home:
                 harness = Harness.from_dir(
                     files,
-                    model=PydanticAIModel(model, instrument=provider),
+                    model=model_port,
                     tools=tools,
                     home=home,
                     observers=() if observer is None else (observer,),
@@ -858,7 +865,7 @@ def evals(argv: Sequence[str] | None = None) -> int:
                         run_trials(
                             harness,
                             cases,
-                            scorers.SCORERS,
+                            graders,
                             agent=agent,
                             trials=trials,
                             split=split,
