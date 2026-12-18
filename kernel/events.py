@@ -111,7 +111,7 @@ class Events:
     ) -> M:
         """The step's outcome as first saved, before events about it are written:
         `first()` the first time, the value it saved (through `parse`) after."""
-        if self.keep is None:
+        if self.sink is None or self.keep is None:
             return await first()
 
         async def saved() -> JsonValue:
