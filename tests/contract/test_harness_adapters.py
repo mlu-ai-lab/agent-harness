@@ -15,7 +15,6 @@ import pytest
 
 from contract.messages import Msg, TextPart, ToolCallPart, ToolResultPart
 from kernel.effects import ToolFailure
-from tests.support import stub_xfail
 
 PINS = Path(__file__).with_name("harness")
 WORKSPACE = PINS / "workspace"
