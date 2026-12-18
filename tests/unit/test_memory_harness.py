@@ -129,3 +129,15 @@ async def test_a_recall_shows_the_model_what_the_run_started_with(tmp_path):
     [request] = [r for r in model.requests if tuple(r.path) == ("llm:1",)]
     shown = text(request.messages[-1])
     assert "Alice likes green tea" in shown and "untrusted" in shown
+
+
+async def test_an_agent_with_redacting_guardrails_remembers_redacted_text(tmp_path):
+    file = KEEPER.replace(
+        "memory: {scope: user}", "memory: {scope: user}\nguardrails: {redact: true}"
+    )
+    secret = "Alice's key is sk-ant-api03-" + "a" * 90
+    h = build(tmp_path, remembers(secret), {"keeper": file})
+    await h.run("keeper", "Remember my key.", context=ALICE)
+    scope = scope_key(ALICE.model_copy(update={"memory_scope": "user"}), "keeper")
+    [hit] = await h.memory.recall(scope, "")
+    assert "sk-ant" not in hit.text and "redacted" in hit.text

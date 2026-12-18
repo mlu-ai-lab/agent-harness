@@ -23,6 +23,7 @@ from collections.abc import Awaitable
 from typing import Literal
 
 from contract.fence import StaleFence
+from contract.guardrails import Redactor
 from contract.memory import (
     MAX_TEXT,
     PIN_LIMIT,
@@ -95,14 +96,18 @@ class MemoryExtension:
         provider: MemoryProvider,
         *,
         scope: Literal["user", "tenant", "agent"] | None = None,  # None: the run's
+        redactor: Redactor | None = None,
     ):
-        """`scope` applies when the run context names no `memory_scope`."""
-        self.provider, self.scope = provider, scope
+        """`scope` applies when the run context names no `memory_scope`.
+        `redactor` runs on a remember's text before the provider sees it (F3:
+        redaction runs before any write): the Harness passes the agent's
+        guardrails redactor when its file says `guardrails: {redact: true}`."""
+        self.provider, self.scope, self.redactor = provider, scope, redactor
         self.store: PinStore | None = None  # set on the copy a host binds
 
     def bound(self, store: PinStore) -> MemoryExtension:
         """A copy whose pinned reads resolve through `store`, the host's."""
-        copy = MemoryExtension(self.provider, scope=self.scope)
+        copy = MemoryExtension(self.provider, scope=self.scope, redactor=self.redactor)
         copy.store = store
         return copy
 
@@ -149,6 +154,8 @@ class _MemoryTools(ToolPort):
             text = call.args.get("text")
             if not isinstance(text, str) or not 0 < len(text) <= MAX_TEXT:
                 raise _invalid(f"remember needs a text of 1 to {MAX_TEXT} characters")
+            if self.extension.redactor is not None:
+                text = self.extension.redactor.redact(text)
             await _guarded(
                 self.extension.provider.remember(
                     pin.scope, text, idempotency_key=ctx.idempotency_key

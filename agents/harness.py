@@ -812,7 +812,14 @@ class Harness:
             )
             added += [workspace, workspace.copy_in]
         if file is not None and file.memory is not None and "memory" not in have:
-            added.append(MemoryExtension(self.memory, scope=file.memory.scope))
+            redacts = file.guardrails is not None and file.guardrails.redact
+            added.append(
+                MemoryExtension(
+                    self.memory,
+                    scope=file.memory.scope,
+                    redactor=HarnessRedactor() if redacts else None,
+                )
+            )
         if file is not None and file.guardrails and "guardrails" not in have:
             # Last, so it wraps closer to the tool than `outputs`: an output is
             # redacted before it is cut and saved (ADR 0109).

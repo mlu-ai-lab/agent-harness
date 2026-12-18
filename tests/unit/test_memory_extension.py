@@ -194,3 +194,27 @@ async def test_an_mcp_tool_that_shares_a_name_is_never_answered_from_memory(tmp_
     routed = ctx.model_copy(update={"mcp_server": "notes"})
     assert await tools.run(call_, routed) == "passed"
     assert inner.calls == ["recall"]
+
+
+class Upper:
+    """A Redactor double: replaces the word "secret"."""
+
+    def redact(self, text):
+        return text.replace("secret", "[redacted]")
+
+
+async def test_a_redactor_runs_before_the_write(tmp_path):
+    """F3: redaction runs before any write; the Harness passes the agent's
+    guardrails redactor when its file says `guardrails: {redact: true}`."""
+    provider = Provider(pinned=True)
+    store = SQLitePinStore(tmp_path / "pins.sqlite")
+    agent = RunScope(thread_id="t", run_id="r", path=("agent:0.0",))
+    store.put(
+        RunScope(thread_id="t", run_id="r", path=("agent:0.0", "pin")),
+        Pins(memory=MemoryPin(scope=SCOPE, memories={})),
+    )
+    block = MemoryExtension(provider, scope="user", redactor=Upper()).bound(store)
+    tools = block.wrap_tools(Passthrough())
+    args = {"text": "my secret is 42"}
+    await tools.run(*call("remember", args, agent, REMEMBER))
+    assert provider.calls == [("remember", SCOPE, "my [redacted] is 42", "idem")]
