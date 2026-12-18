@@ -1,0 +1,66 @@
+# Scheduling the retention job (S9)
+
+The harness has no scheduler of its own (ADR 0087). The retention job runs once per call, and something outside runs it every night. It deletes the contents of every run that ended more than its tenant's window ago and keeps a retention stub per run: its ledger keys, cost total and audit lines (ADR 0089, ADR 0121). Running it again changes nothing, so a retried or doubled schedule does no harm.
+
+## Windows
+
+`HARNESS_RETENTION_DAYS` holds the window overrides as a JSON object of tenant id to days. Any other tenant gets 30 days.
+
+```sh
+export HARNESS_RETENTION_DAYS='{"tenant-a": 7, "tenant-b": 90}'
+```
+
+The server's `POST /retention` route and `just retention` read the same variable, so give both the same value.
+
+## Two ways to run it
+
+- `just retention [--dry-run]` on a machine that can reach the database. It reads `HARNESS_DATABASE` (a `postgresql://` URL or a SQLite file). `--dry-run` lists the runs past their window and deletes nothing.
+- `POST /retention` on the server, with any valid caller's credentials (an API key or an OIDC token). It returns `{"deleted": n}` and writes one audit line. It deletes only what each tenant's window already allows, so whoever calls it can't delete anything early.
+
+A run whose thread is busy at that moment is left for the next night.
+
+## Cloud Scheduler
+
+Calling the route with an API key kept in Secret Manager:
+
+```sh
+gcloud scheduler jobs create http harness-retention \
+  --schedule="30 3 * * *" --time-zone="Etc/UTC" \
+  --uri="https://harness.example.internal/retention" --http-method=POST \
+  --headers="X-API-Key=$(gcloud secrets versions access latest --secret=harness-retention-key)"
+```
+
+When the server accepts Google-signed OIDC tokens for its audience, use `--oidc-service-account-email` and `--oidc-token-audience` instead of a header.
+
+## Kubernetes CronJob
+
+Running `just retention` in the harness image, against the production database:
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: harness-retention
+spec:
+  schedule: "30 3 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: retention
+              image: harness:latest
+              command: ["just", "retention"]
+              env:
+                - name: HARNESS_DATABASE
+                  valueFrom: {secretKeyRef: {name: harness-db, key: url}}
+                - name: HARNESS_RETENTION_DAYS
+                  value: '{"tenant-a": 7}'
+```
+
+## Encryption at rest
+
+Run data isn't encrypted by the application. The database's own encryption at rest covers it, and the redaction guardrail (F6) strips secrets before anything is saved (ADR 0089).
