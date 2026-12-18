@@ -1,5 +1,7 @@
 """#132: `just run --json` shows a paused question with what answering it needs."""
 
+from typing import Any, cast
+
 from agents.cli import result, why
 from kernel.effects import ApprovalRequest, Option, Question
 from kernel.ids import RunScope
@@ -29,7 +31,8 @@ APPROVAL = ApprovalRequest(
 
 def test_a_paused_question_shows_its_id_text_and_options():
     paused = Paused(run_id="r", segment=0, requests=[QUESTION, APPROVAL])
-    question, approval = result(paused, "t")["requests"]
+    shown = cast(dict[str, Any], result(paused, "t"))
+    question, approval = shown["requests"]
     assert question["question_id"] == "tool:0.0/ask:0"
     assert question["text"] == "Which store?" and question["recommended"] == "a"
     assert [o["id"] for o in question["options"]] == ["a", "b"]
