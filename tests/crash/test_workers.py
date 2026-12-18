@@ -17,7 +17,7 @@ from contract.sandbox import sandbox_name
 from tests.blocks import FakeSandboxBackend
 from tests.contract.test_stores import rows
 from tests.scenario import ANSWER, TASK
-from tests.support import FakeService, read_spans, stub_xfail
+from tests.support import FakeService, read_spans
 from tests.workers import approvals
 from tests.workers_scenario import COUNTER_ANSWER, SANDBOX_ANSWER, SLOW_ANSWER
 
@@ -148,7 +148,6 @@ async def test_X7_a_stalled_holder_writes_nothing_after_the_takeover(worker_pool
     one_holder_at_a_time(pool, "slow")
 
 
-@stub_xfail("#56")
 async def test_X19_a_draining_worker_killed_mid_run_is_replaced_by_its_own_version(
     worker_pool,
 ):
