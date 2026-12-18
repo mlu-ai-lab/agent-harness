@@ -23,6 +23,6 @@ Status: proposed for Mi's review in the #132 PR, 2026-12-18. Builds on ADR 0076 
 
 Open edges:
 
-1. L3 and L5 answer only approvals (`finished` reads `approval_id`), so a live model that asks a question fails them; they need a `Choice` for each question (protected tests, Mi's call).
-2. `Host.cancel` (K10, #177) must end a paused run's open questions as cancelled; how a cancelled question reaches the model (a `permanent` error like a denial, or a `Choice`) is not decided.
-3. An A2UI client's `answer`, `approve` or `deny` event has no server route yet: S2 takes `Choice` and `Decision` fields or AG-UI resume entries, so a client maps the event's context itself.
+1. L3 and L5 answer only approvals (`finished` reads `approval_id`), so a live model that asks a question fails them; they need a `Choice` for each question (protected tests, Mi's call): #255.
+2. `Host.cancel` (K10, #177) must end a paused run's open questions as cancelled; how a cancelled question reaches the model (a `permanent` error like a denial, or a `Choice`) is not decided: #177.
+3. An A2UI client's `answer`, `approve` or `deny` event has no server route yet: S2 takes `Choice` and `Decision` fields or AG-UI resume entries, so a client maps the event's context itself: #256.
