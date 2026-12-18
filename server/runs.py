@@ -187,6 +187,21 @@ class Runs:
         status = await self.status(thread_id, run_id, tenant_id=tenant_id)
         return {"run_id": run_id, "status": status}
 
+    async def fork(
+        self, thread_id: str, from_step: int, *, into: str, tenant_id: str
+    ) -> dict[str, JsonValue]:
+        """Fork the thread's latest run from step `from_step` onto thread `into`
+        (`Harness.fork`, S8): -> {thread_id, run_id, status}, once the fork's
+        run has started."""
+        run_id = await self._launch(
+            into,
+            lambda: self.harness.fork(thread_id, from_step=from_step, into=into),
+            after=0,
+            tenant_id=tenant_id,
+        )
+        status = await self.status(into, run_id, tenant_id=tenant_id)
+        return {"thread_id": into, "run_id": run_id, "status": status}
+
     async def resume(
         self,
         thread_id: str,
