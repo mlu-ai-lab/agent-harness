@@ -520,3 +520,28 @@ async def test_an_answer_delivered_in_one_run_never_answers_the_next(tmp_path, k
     assert request_id(second.requests[0]) == request_id(first.requests[0])
     still = await h.resume(second, {})  # nothing answered in this run
     assert isinstance(still, Paused)
+
+
+async def test_a_final_answer_beside_ask_user_waits_for_the_users_answer(tmp_path):
+    """The model asked and answered in one turn: its answer is set aside, and
+    the model answers again once it has read the user's choice (F9)."""
+    model = ScriptedModel(
+        {
+            ("llm:0",): response(
+                calls=[
+                    ("c0", ASK_USER, {"question": "Which day?"}),
+                    ("c1", "final_answer", {"answer": "early"}),
+                ]
+            ),
+            ("llm:1",): final("after the choice"),
+        }
+    )
+    h = blocks_harness(tmp_path, lead(), model)
+    paused = await h.run("lead", "Plan.", thread="t")
+    [question] = paused.requests
+    done = await h.resume(
+        paused, {question.question_id: Choice(text="Tue", answerer="M")}
+    )
+    assert isinstance(done, Finished) and done.result.answer == "after the choice"
+    seen = text(requests_at(model, ("llm:1",))[0].messages[-1])
+    assert "Tue" in seen

@@ -23,7 +23,8 @@ output type's fields (`output=`, a Pydantic model; the answer is their
 `model_dump(mode="json")`), or `{answer: string}` without one (the answer is the
 string). A final answer that comes with other calls waits for them: if every one
 is ok, the next decision is `Done` with that answer and no model call; otherwise
-the answer is discarded and the model sees every result. An invalid answer is
+the answer is discarded and the model sees every result. Beside an `ask_user`
+call it is set aside too, so the model reads the user's answer first. An invalid answer is
 a failed call: its tool message is the validation error, and the model may try
 again `answer_retries` times in the run. A reply with no tool calls gets a nudge
 to call `final_answer`, `text_nudges` times in the run. Once either limit is
@@ -148,6 +149,10 @@ NUDGE = "Your reply did not end your run. To finish, call final_answer."
 DISCARDED = (
     "Final answer discarded: another call in the same turn did not succeed."
     " Review the results, then answer again."
+)
+ASKED = (
+    "Final answer set aside: you asked the user in the same turn."
+    " Read their answer, then answer again."
 )
 
 
@@ -453,11 +458,13 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         plan: list[Planned],
         results: Mapping[str, EffectResult],
     ) -> ToolLoopState:
-        """Answer every call of the turn in call order; keep the final answer if all ok."""
+        """Answer every call of the turn in call order; keep the final answer if all
+        ok and nothing asked the user, whose answer the model must read first (F9)."""
         failed = any(
             p.failed or (p.effect and results[p.effect.effect_id].status != "ok")
             for p in plan
         )
+        asked = any(isinstance(p.effect, AskHuman) for p in plan)
         answer = next((p.answer for p in plan if p.answer is not None), None)
         invalid = [p.answer_error for p in plan if p.answer_error is not None]
         replies = []
@@ -483,7 +490,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
                 content = self.render_result(p.effect, result)
                 is_error = result.status != "ok"
             elif p.answer is not None:
-                content = DISCARDED if failed else ACCEPTED
+                content = DISCARDED if failed else ASKED if asked else ACCEPTED
             else:
                 content = p.reply
             text = [TextPart(text=content)]
@@ -499,7 +506,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         return state.model_copy(
             update={
                 "messages": [*state.messages, Msg(role="tool", parts=replies)],
-                "answer": None if failed else answer,
+                "answer": None if failed or asked else answer,
                 **counted,
             }
         )
