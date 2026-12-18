@@ -385,8 +385,9 @@ def create_app(
     ) -> dict[str, JsonValue]:
         """Host.fork -> {thread_id, run_id, status}; the new thread is the caller's
         tenant's, and the fork's source goes in the audit trail (S8)."""
+        # The host claims the new thread for the source's tenant (the caller's,
+        # by OWNED) only once the fork is valid, so a refused fork leaves no row.
         into = str(uuid4())
-        await claim(into, who)
         request.state.audit_detail = {
             "fork": {"thread_id": into, "from_step": body.from_step}
         }

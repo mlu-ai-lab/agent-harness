@@ -19,7 +19,7 @@ from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.forks import ForkLog, ForkSource
 from contract.inbox import InboxEntry, InboxStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
-from contract.migrations import Migration, migrate
+from contract.migrations import Migration, migrate, version
 from contract.outbox import (
     OutboxStore,
     StoredEvent,
@@ -1265,6 +1265,13 @@ _CHANGES = [
         start=1,
     )
 ]
+
+
+def schema_version(path: Path) -> int:
+    """The version the SQLite file at `path` is at, read on a read-only
+    connection, so nothing is created or migrated (the inspector, #51)."""
+    with closing(sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)) as db:
+        return version(db)
 
 
 def migrations() -> list[Migration]:

@@ -32,7 +32,7 @@ from contract.forks import ForkLog, ForkSource
 from contract.inbox import InboxEntry, InboxStore
 from contract.leases import Clock, Lease, LeaseStore
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
-from contract.migrations import Migration, advisory_key, migrate
+from contract.migrations import Migration, advisory_key, migrate, version
 from contract.outbox import (
     OutboxStore,
     StoredEvent,
@@ -1258,6 +1258,12 @@ _CHANGES = [
         start=1,
     )
 ]
+
+
+def schema_version(url: str, *, pool: ConnectionPool | None = None) -> int:
+    """The version the database at `url` is at, only read (the inspector, #51)."""
+    with _connection(url, pool) as db:
+        return version(db)
 
 
 def migrations() -> list[Migration]:

@@ -11,6 +11,7 @@ from agents.tools import tool
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.outbox import StoredEvent
 from kernel.effects import EffectResult
+from tests.server import database_text
 from tests.support import ScriptedModel, final, response
 
 
@@ -102,6 +103,23 @@ def test_inspect_needs_a_database_that_is_there(folder, capsys):
     assert not (folder / ".harness").exists()  # inspecting created nothing
 
 
+def test_inspect_never_migrates_a_database_behind_the_code(folder, capsys):
+    """Opening a store migrates; inspecting an older database would be a write."""
+    from contract.sqlite import connect, migrations
+
+    path = folder / ".harness" / "harness.sqlite"
+    db = connect(path)
+    try:
+        for change in migrations()[:5]:
+            db.execute(change.sql)
+    finally:
+        db.close()
+    before = path.read_bytes()
+    assert inspect(["orig"]) == 1
+    assert "behind" in capsys.readouterr().err
+    assert path.read_bytes() == before
+
+
 async def test_inspect_says_so_for_a_thread_with_no_runs(folder, capsys):
     await ran(folder)
     assert inspect(["nobody"]) == 1
@@ -178,5 +196,7 @@ async def test_the_fork_route_starts_the_fork_on_a_thread_of_the_callers_tenant(
         }
     }
 
+    owned = database_text(api.database)["threads"]
     bad = await alice.post(f"/threads/{thread}/fork", json={"from_step": 5})
     assert bad.status_code == 422, bad.text
+    assert database_text(api.database)["threads"] == owned  # no orphan thread

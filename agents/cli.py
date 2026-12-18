@@ -529,11 +529,18 @@ def database() -> Path | str:
 
 
 def _stores(where: Path | str) -> Backend:
-    """`where`'s stores, refusing a SQLite file that isn't there: opening one
-    would create it."""
+    """`where`'s stores, refusing a SQLite file that isn't there (opening one
+    would create it) and a database behind this code's migrations."""
     if isinstance(where, Path) and not where.is_file():
         raise ValueError(f"no database at {where}")
-    return Backend(where)
+    stores = Backend(where)
+    shown = "HARNESS_DATABASE" if isinstance(where, str) else where  # no password
+    if not stores.current():  # opening a store would migrate it: a write
+        raise ValueError(
+            f"the database at {shown} is behind this code: open it with the"
+            " harness (just run) first; inspecting never migrates"
+        )
+    return stores
 
 
 inspector = App(

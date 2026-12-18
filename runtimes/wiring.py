@@ -50,6 +50,8 @@ from contract.sqlite import (
     SQLiteThreadOwners,
     SQLiteTimeline,
 )
+from contract.sqlite import migrations as sqlite_migrations
+from contract.sqlite import schema_version as sqlite_version
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins, servers
 from kernel.context import CredentialResolver, RunContext
@@ -93,6 +95,8 @@ from ports.postgres import (
     PostgresThreadOwners,
     PostgresTimeline,
 )
+from ports.postgres import migrations as postgres_migrations
+from ports.postgres import schema_version as postgres_version
 
 
 class Backend:
@@ -194,6 +198,16 @@ class Backend:
     @cached_property
     def retention(self):
         return self._open(SQLiteRetentionStore, PostgresRetentionStore)
+
+    def current(self) -> bool:
+        """Whether the database is at this code's last migration, read without
+        opening a store (opening one migrates): the inspector's check (#51)."""
+        database = self.database
+        if isinstance(database, str):
+            return postgres_version(database, pool=self.pool) >= len(
+                postgres_migrations()
+            )
+        return sqlite_version(database) >= len(sqlite_migrations())
 
     @cached_property
     def spend(self) -> SpendStore:
