@@ -17,9 +17,6 @@ import pytest
 from contract.evals import Score
 from ports.braintrust import BraintrustExporter
 from tests.m3 import STAMP, run_record
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#225")
 
 SCORES = [
     Score(

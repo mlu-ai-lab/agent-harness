@@ -39,6 +39,7 @@ dependencies = [
 [project.optional-dependencies]
 google-secrets = ["google-cloud-secret-manager==2.34.0"]
 aws-secrets = ["boto3==1.45.3"]
+braintrust = ["braintrust==0.58.0"]
 
 [dependency-groups]
 dev = [
@@ -56,6 +57,7 @@ dev = [
     # S4 (#103): the secret managers' optional extras, so ty and SM1 see their SDKs.
     "google-cloud-secret-manager==2.34.0",
     "boto3==1.45.3",
+    "braintrust==0.58.0",  # BT1 drives the optional adapter against a local HTTP fake.
 ]
 
 [tool.pytest.ini_options]
