@@ -55,7 +55,7 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
-from agents.agentfile import AgentFile, load_agent_file, resolve
+from agents.agentfile import AgentFile, Compaction, load_agent_file, resolve
 from agents.agentfile import Sandbox as SandboxConfig
 from agents.records import build_record
 from agents.toolloop import ToolLoopBrain, delegate_spec
@@ -305,7 +305,7 @@ class Harness:
                 max_cost_usd = item.max_cost_usd
                 item = _markdown_brain(item, pool, described)
             given = list(extensions.get(name, ()))
-            blocks = self._blocks(info.file, given)
+            blocks = self._blocks(info.file, given, _compaction(info.file, item))
             info.added = [*self._required(item, [*blocks, *given]), *blocks]
             built.append(
                 make_agent(
@@ -686,8 +686,14 @@ class Harness:
             added.append(PermissionsExtension(brain.tools, servers=servers(brain)))
         return added
 
-    def _blocks(self, file: AgentFile | None, given: Sequence[Extension]) -> list[Any]:
-        """The building blocks `file` turns on that `given` doesn't provide."""
+    def _blocks(
+        self,
+        file: AgentFile | None,
+        given: Sequence[Extension],
+        compaction: Compaction | None = None,
+    ) -> list[Any]:
+        """The building blocks `file` (or a Python brain's `compaction`) turns on
+        that `given` doesn't provide."""
         have = {capability for e in given for capability in e.provides}
         added: list[Any] = []
         if file is not None and file.data is not None and "data" not in have:
@@ -705,8 +711,8 @@ class Harness:
                     timeout_s=config.timeout_s,
                 )
             )
-        if file is not None and file.compaction and "compaction" not in have:
-            settings = file.compaction
+        if compaction is not None and "compaction" not in have:
+            settings = compaction
             added.append(
                 CompactionExtension(
                     **settings.model_dump(), trim=harness_trims(settings.trims)
@@ -977,12 +983,17 @@ class _ReplayHarness(Harness):
     def _inspect_mcp(self, inspection: RunContext | None) -> dict[str, Any]:
         return {}  # replay uses only the recorded catalogues
 
-    def _blocks(self, file: AgentFile | None, given: Sequence[Extension]) -> list[Any]:
+    def _blocks(
+        self,
+        file: AgentFile | None,
+        given: Sequence[Extension],
+        compaction: Compaction | None = None,
+    ) -> list[Any]:
         # The recording holds each tool's result after the blocks' wrappers: a
         # shortened output, and what each read_output returned (F5). A block
         # still provides its capability, so its tools pass the build's checks.
         replayed = []
-        for block in super()._blocks(file, given):
+        for block in super()._blocks(file, given, compaction):
             hooks = _replayed(block)
             hooks.provides = block.provides
             replayed.append(hooks)
@@ -1128,6 +1139,15 @@ def _markdown_brain(
     if isinstance(brain, ToolLoopBrain) and not _is_brain(named):
         brain.prompt_hash = file.prompts.hash  # the file is its prompt (A2, K9)
     return brain
+
+
+def _compaction(file: AgentFile | None, brain: Any) -> Compaction | None:
+    """The compaction settings an agent runs with: its file's, or those a Python
+    ToolLoopBrain was built with, whose trims need the extension too (F4)."""
+    if file is not None:
+        return file.compaction
+    found = getattr(brain, "compaction", None)
+    return found if isinstance(found, Compaction) else None
 
 
 # Each building block's agent-file key, and the ticket that builds it (#155).

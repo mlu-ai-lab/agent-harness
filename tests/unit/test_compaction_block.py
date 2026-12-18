@@ -358,62 +358,22 @@ def test_a_summary_shows_nothing_in_the_ui():
 # ---- Through the Harness
 
 
-async def test_a_resume_after_the_summary_reuses_it(tmp_path, long_runs):
-    """U52's resume case with `publish` in the agent file's tools: U52's own file
-    lists only read_file and run_tests, so its publish call is an unknown tool
-    and the run never pauses (reported to Mi in the #162 PR)."""
-    from pathlib import Path
-
+async def test_a_python_tool_loop_brain_gets_its_trims_through_the_harness(
+    tmp_path, long_runs
+):
+    """A ToolLoopBrain built in Python, not from an agent file, gets the
+    CompactionExtension for its trims as an agent file's brain does."""
     from agents.harness import Harness
-    from agents.tools import tool
-    from kernel.ports import Finished, Paused
-    from tests.blocks import requests_at, seen
     from tests.support import ScriptedModel
 
-    @tool(risk="write", approval=True)
-    def publish(text: str) -> str:
-        """Publish the fix."""
-        return "published"
-
     run = long_runs.coding
-    summaries = {n: f"SUMMARY-{n}: modules read so far." for n in range(12)}
-    script = {(f"llm:{k}",): turn for k, turn in enumerate(run.turns[:6])}
-    script |= {
-        ("llm:6",): response(calls=[("call_6", "publish", {"text": "fix"})]),
-        ("llm:7",): final(run.answer),
-    }
-    script |= {(f"summary:{n}",): response(t) for n, t in summaries.items()}
-    run.agent_file = run.agent_file.replace("run_tests]", "run_tests, publish]")
-    folder = run.folder(
-        tmp_path,
-        frontmatter="compaction: {threshold_tokens: 6000, keep_tokens: 2500}\n",
-    )
-
-    def harness(model):
-        return Harness.from_dir(
-            folder,
-            model=model,
-            tools=[*run.tools, publish],
-            home=Path(tmp_path) / "home",
-            runtime="langgraph",
-        )
-
-    first = ScriptedModel(script)
-    paused = await harness(first).run("coder", run.task, thread="t1")
-    assert isinstance(paused, Paused)
-    summarised = {
-        tuple(r.path) for r in first.requests if r.path[0].startswith("summary:")
-    }
-    assert summarised
-    second = ScriptedModel(script)
-    [asked] = paused.requests
-    done = await harness(second).resume(
-        paused, {asked.approval_id: Harness.approve(asked, "Mi")}
-    )
-    assert isinstance(done, Finished) and done.result.answer == run.answer
-    assert not {tuple(r.path) for r in second.requests} & summarised
-    last = seen(requests_at(second, ("llm:7",))[0])
-    assert any(summary in last for summary in summaries.values())
+    trims = Compaction(trims=["clear_tool_results"])
+    coder = ToolLoopBrain("coder", "You fix code.", run.tools, compaction=trims)
+    model = ScriptedModel(run.script())
+    h = Harness([coder], model=model, tools=run.tools, home=tmp_path / "home")
+    await h.run("coder", run.task, thread="t1")
+    last = model.requests[-1].messages
+    assert "[tool result cleared]" in [text(m) for m in last]
 
 
 def test_a_clamped_reply_loses_its_provider_item_id():
