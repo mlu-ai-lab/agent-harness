@@ -13,4 +13,7 @@ Status: proposed for Mi's review in the #165 PR, 2026-12-18. Builds on ADR 0075;
 - `OpenTelemetryObserver(redactor=...)` redacts each piece of content it exports. For model spans, it puts a redacting stand-in for its provider in `TRACE_CONTENT`. The stand-in names the provider as `stands_for`, and `PydanticAIModel` sends that call's spans through it. Every string a span is given passes through the redactor first: attributes, events, status descriptions and exception messages. Recorded exceptions lose their stack trace. Reason: Pydantic AI writes the model spans, and only the observer's module may import OpenTelemetry (invariant 18).
 - The chat assistant and the coding agent turn on `guardrails: {redact: true, injection: warn}` in their agent files. The chat's notes gain a contact with a mobile number and an email address.
 
-Open edges: none beyond #165.
+Open edges:
+
+1. A result that a tool-stage extension answers itself never reaches the redact stage. That covers `run_command`, the workspace file tools, `apply_changes` and `read_skill` (#205). Until #205 lands, the coding agent's guardrails cover only `check_python`.
+2. A file read back with a placeholder can't be edited around its secret with `edit_file`, whose `old_text` must match the real bytes. A whole-file `write_file` would write the placeholder, though the approval's patch shows that change (issue to be opened with the PR).
