@@ -93,8 +93,7 @@ def wired(tmp_path, provider, memories):
         RunScope(thread_id="t", run_id="r", path=("agent:0.0", "pin")),
         Pins(memory=MemoryPin(scope=SCOPE, memories=memories)),
     )
-    block = MemoryExtension(provider, scope="user")
-    block.attach(store)
+    block = MemoryExtension(provider, scope="user").bound(store)
     inner = Passthrough()
     return block.wrap_tools(inner), inner, agent
 

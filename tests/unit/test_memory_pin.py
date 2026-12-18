@@ -32,8 +32,10 @@ class Index:
         self.calls.append((context.user_id, agent))
         return MemoryPin(scope=f"user:{context.user_id}", memories=self.memories)
 
-    def attach(self, store):
-        self.store = store
+    def bound(self, store):
+        copy = Index(self.memories)
+        copy.calls, copy.store = self.calls, store
+        return copy
 
 
 def test_a_pin_saved_before_memory_still_loads():
@@ -90,7 +92,7 @@ async def test_the_pin_step_runs_for_memory_with_no_skill_library(tmp_path):
     store = SQLitePinStore(tmp_path / "pins.sqlite")
     index = Index({"k": "Alice likes tea"})
     plain, brain = host(tmp_path, index, pinner=Pinner(None, store))
-    assert index.store is store  # pinned reads resolve through the host's store
+    assert index.store is None  # the host binds a copy per runtime, never the block
     alice = RunContext(user_id="alice")
     await plain.start("t", "keeper", "hi", context=alice)
     assert index.calls == [("alice", "keeper")]
@@ -98,3 +100,17 @@ async def test_the_pin_step_runs_for_memory_with_no_skill_library(tmp_path):
     assert pins.memory == MemoryPin(
         scope="user:alice", memories={"k": "Alice likes tea"}
     )
+
+
+def test_two_hosts_sharing_one_agent_each_read_their_own_pins(tmp_path):
+    """An Agent object can serve two hosts (a harness and its replay): binding
+    the block to one host's pin store must not move the other's."""
+    from runtimes.wiring import bound_extensions
+
+    index = Index()
+    first, second = (SQLitePinStore(tmp_path / f"{n}.sqlite") for n in (1, 2))
+    [one] = bound_extensions([index], first)
+    [two] = bound_extensions([index], second)
+    assert (one.store, two.store, index.store) == (first, second, None)
+    plain = object()
+    assert bound_extensions([plain], first) == [plain]

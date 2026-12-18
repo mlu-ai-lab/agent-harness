@@ -22,7 +22,7 @@ from pydantic import JsonValue, ValidationError
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.forks import ForkSource, reusable
-from contract.pinning import Pinner, PinStore, memory_index
+from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index
 from contract.recording import RunRecords
 from contract.runs import RunRequest, RunRequests, Stamped, StampLog
 from contract.spend import SpendStore
@@ -60,6 +60,7 @@ from kernel.context import CredentialResolver, RunContext
 from kernel.events import Events, Keep
 from kernel.ids import PIN, RunScope, child_scope, parent_scope
 from kernel.observer import AgentSpan, Observer, Observers
+from kernel.pipeline import Extension
 from kernel.ports import (
     ArgsValidator,
     EventSink,
@@ -377,7 +378,6 @@ class HostBase:
                 continue
             if pinner is None:  # built-in reads are pinned (invariant 10, F3)
                 raise FailClosed("Agents with memory need a Pinner (invariant 10)")
-            index.attach(pinner.store)
         self.registry = registry
         self.model = model
         self.tools = tools
@@ -549,6 +549,12 @@ class HostBase:
         return Pins.model_validate(await self._saved(scope, body))
 
 
+def bound_extensions(extensions: Sequence[Extension], store: PinStore) -> list:
+    """`extensions` with each memory block bound to the host's pin store (F3): a
+    copy per runtime, so one Agent can serve two hosts."""
+    return [e.bound(store) if isinstance(e, MemoryIndex) else e for e in extensions]
+
+
 def new_trace_id() -> str:
     """A random trace id, generated once when a run starts (P4)."""
     while int(trace_id := secrets.token_hex(16), 16) == 0:
@@ -585,9 +591,12 @@ class AgentRuntime:
             agent.brain,
             mark=host.marks,
         )
+        extensions = agent.extensions
+        if memory_index(extensions) is not None and host.pinner is not None:
+            extensions = bound_extensions(extensions, host.pinner.store)
         self.tools = ToolStep(
             host.tools,
-            agent.extensions,
+            extensions,
             host.observers,
             host.events,
             context=context,

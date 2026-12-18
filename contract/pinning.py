@@ -41,8 +41,10 @@ class MemoryIndex(Protocol):
         provider's scope holds now. Raises FailClosed for a scope missing ids."""
         raise NotImplementedError
 
-    def attach(self, store: PinStore) -> None:
-        """Pinned reads (recall) resolve a run's pin through this store."""
+    def bound(self, store: PinStore) -> MemoryIndex:
+        """A copy whose pinned reads (recall) resolve a run's pin through
+        `store`, the host's; the block itself is never changed, so one Agent can
+        serve two hosts (a harness and its replay)."""
         raise NotImplementedError
 
 

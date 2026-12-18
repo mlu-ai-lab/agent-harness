@@ -98,11 +98,13 @@ class MemoryExtension:
     ):
         """`scope` applies when the run context names no `memory_scope`."""
         self.provider, self.scope = provider, scope
-        self.store: PinStore | None = None  # attached by the host's Pinner
+        self.store: PinStore | None = None  # set on the copy a host binds
 
-    def attach(self, store: PinStore) -> None:
-        """Pinned reads resolve a run's pin through this store (the host's)."""
-        self.store = store
+    def bound(self, store: PinStore) -> MemoryExtension:
+        """A copy whose pinned reads resolve through `store`, the host's."""
+        copy = MemoryExtension(self.provider, scope=self.scope)
+        copy.store = store
+        return copy
 
     def scope_for(self, context: RunContext, agent: str) -> str:
         """The scope `agent`'s run under `context` reads and writes; raises
