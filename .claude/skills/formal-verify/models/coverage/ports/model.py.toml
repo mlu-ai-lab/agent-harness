@@ -20,11 +20,19 @@
 
 "PART_FIELDS" = "dbaee0321d5bcde23251f3eb2345996d6ea6d719c46e6de43374a71d6e7a9187"
 
+"PydanticAIEmbedder" = "cb32aed5845c8d09c63ab41c913ba8464f55adf4ad5d703791f2daa9672149a7"
+
+"PydanticAIEmbedder.<doc>" = "e3f325f25d2b5edf9b50cbf0961c213b492808c02e9cc3de124b7fa878eeb406"
+
+"PydanticAIEmbedder.__init__" = "81e37b744b2d348d71249e8c7ac1dcec0b7f649b62ab4b0b62ac8b501effb833"
+
+"PydanticAIEmbedder.embed" = "7c3b16c24e755e90bc3bf9d5acc2d5e0019771b2e2787f4c5d523f12e49ec398"
+
 "PydanticAIModel" = "cb3d2603766bb4d3493d3204c0cd2143566c3a93fb9daef0a51a497e0da0eea4"
 
-"PydanticAIModel.<doc>" = "7ce5b71badf0bbc9b45dd8e00529551641b8fc6576d5b845a1ef11f3295a7304"
+"PydanticAIModel.<doc>" = "c24791a8bae98775c93289b169b81db56f6a94598cff9d47d3128d27d8c323bc"
 
-"PydanticAIModel.__init__" = "fc8360ef74df0111ccab051cff40e37b3e363e43aa6593dbc5f49c0496dc22c6"
+"PydanticAIModel.__init__" = "c87ee06563269b086d4a47d949caa554c066aeb19175aed5345b597ed17483b1"
 
 "PydanticAIModel._chain" = "0e94cbb0a226e23928009cdc6a6c9db4fcecc07443a17c2f1f822b91a4ff23dc"
 
@@ -112,7 +120,9 @@
 
 "from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
 
-"from contract.messages" = "47534b64ec4d0967aab7d21a172f939ff0fc32d15f134f9108e312b516fce412"
+"from contract.embeddings" = "2ff12beb79ba46628d1c59bbdad52073fd70dbcd95b3f94aa053095138304283"
+
+"from contract.messages" = "74559183077e73a07d6d20caac84a8e10ef2c88240853c9ed3541290a8b057e4"
 
 "from contract.messages import Citation" = "84a86bd23e42481055144977cc52181df42e149555d6a890db4a3e1d4de4fb57"
 

@@ -42,4 +42,4 @@ Status: proposed for Mi's review in the M3 T0 PR (#216), 2026-12-18
 - The data agent is `examples/data_agent/agents/data_agent.md` and its sub-agents, answering in text; the news site's metric files are `examples/data_agent/metrics/` (written by #221). A3 and J6 play it generically: the lead is whichever agent has `ask_*` tools. Reason: the tests must script it before #228 names its sub-agents.
 - CI2's shape test and G7 are in `tests/arch/`, X20 runs on SQLite. Reason: they check the repository, as G6 does; the spend crash suite's Postgres leg is #223's to add with its store.
 
-Open edges: #223 confirms the spend hook (section 7 says so); `expected` in a Braintrust row has no way through `RecordSink.export(record, scores)` and is not pinned (an open edge issue).
+Open edges: #223 confirms the spend hook (section 7 says so); `expected` in a Braintrust row has no way through `RecordSink.export(record, scores)` and is not pinned (#236).

@@ -52,6 +52,8 @@
 
 "Backend.segments" = "fb4c3d0d12fd3d78daafaa7f2e3736e07a815618c4eabeb87c5d1b4292d022c4"
 
+"Backend.spend" = "f25d2f829852dcda50343b7a2d41ab76b9bd7bad57df1e7afc09eba2d344e301"
+
 "Backend.stamps" = "3bebcc341c1dde5738cafe2e643e2d30dcc21bf26088430940f98318fcac8b29"
 
 "Backend.threads" = "516f2698acbfc9ca9391543bfb24544783ac0537fa68c1a6617283946b46f1d2"
@@ -140,6 +142,8 @@
 
 "from contract.sqlite import SQLiteSegmentStore" = "69c92a23ec675ec2573e85a0cfc615838cb75f067be6fb07a815d474b5d40a78"
 
+"from contract.sqlite import SQLiteSpendStore" = "fb04f300eeeffdfb8549115383ca05cc5e11b3f8b4bf1cbd565cfb7f4ea6459d"
+
 "from contract.sqlite import SQLiteStampLog" = "ddcbb0e17744f68dd45bc755f5ed2a5cda0d41782fb99b34fabec13d5cdbaa1e"
 
 "from contract.sqlite import SQLiteThreadLock" = "d91e73e8f2e4deddca34462a2de8178f18a0f116bc60c4560db0ff2aff217462"
@@ -169,6 +173,8 @@
 "from kernel.version" = "28c2c130cd13c01f3bf5059cb11f1bbbb95596e3d2d16c463f1ec567d67f330f"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
+
+"from ports.harness" = "4d4bb258d23146338a86044ef0360596c774f4ad81442ff8cf94eecf6f183f88"
 
 "from ports.postgres" = "2566e30e79c963656d2f6b038f3b8e8034f573359e776041989065dd0e8a76b4"
 
