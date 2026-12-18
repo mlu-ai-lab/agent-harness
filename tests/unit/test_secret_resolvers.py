@@ -3,6 +3,7 @@
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import ClassVar
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -190,8 +191,8 @@ async def test_aws_raises_other_errors():
 
 
 class Doppler(BaseHTTPRequestHandler):
-    secrets: dict[str, str] = {}
-    seen: list[tuple[dict, str]] = []
+    secrets: ClassVar[dict[str, str]] = {}
+    seen: ClassVar[list[tuple[dict, str]]] = []
 
     def do_GET(self):
         query = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
@@ -209,7 +210,7 @@ class Doppler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
 

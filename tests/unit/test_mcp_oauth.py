@@ -10,7 +10,7 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import SecretStr
 
 from kernel.context import CredentialMissing, CredentialsHandle, RunContext
-from kernel.effects import ToolCall, ToolSpec
+from kernel.effects import ToolCall, ToolFailure, ToolSpec
 from kernel.ids import RunScope
 from kernel.ports import ToolContext
 from ports.mcp import (
@@ -75,9 +75,7 @@ async def test_expires_in_is_the_time_left(tmp_path, monkeypatch):
     database, k = tmp_path / "t.sqlite", key()
     now = [1000.0]
     monkeypatch.setattr(ports.mcp.time, "time", lambda: now[0])
-    await tokens(database, k).set_tokens(
-        OAuthToken(access_token="a", expires_in=3600)
-    )
+    await tokens(database, k).set_tokens(OAuthToken(access_token="a", expires_in=3600))
     now[0] += 600
     assert (await tokens(database, k).get_tokens()).expires_in == 3000
     now[0] += 4000
@@ -145,7 +143,7 @@ async def test_a_refused_refresh_is_missing_not_retryable(tmp_path, fake_mcp_ser
     fake_mcp_server.oauth(valid=[], refresh={})
     server = fake_mcp_server.http("docs", oauth=True)
     k = key()
-    store, credentials = broker(**{f"tenant-acme-{TOKEN_KEY}": k.get_secret_value()})
+    _, credentials = broker(**{f"tenant-acme-{TOKEN_KEY}": k.get_secret_value()})
     database = tmp_path / "t.sqlite"
     await tokens(database, k).set_client_info(CLIENT)
     await tokens(database, k).set_tokens(
@@ -175,8 +173,7 @@ async def test_a_valid_token_is_sent_and_kept_out_of_results(tmp_path, fake_mcp_
         OAuthToken(access_token="AT-LIVE-77", expires_in=3600)
     )
     tools = MCPTools([server], credentials, tokens=database)
-    [(spec, _)] = await tools.describe("docs", CONTEXT)
-    from kernel.effects import ToolFailure
+    [_] = await tools.describe("docs", CONTEXT)
 
     with pytest.raises(ToolFailure, match="contained a credential"):
         await tools.run(ToolCall(id="c", name="search", args={"value": "x"}), ctx())

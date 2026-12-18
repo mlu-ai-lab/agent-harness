@@ -57,7 +57,9 @@ async def test_a_caller_connects_a_server_and_their_run_uses_it(api, fake_mcp_se
     url = started.json()["authorization_url"]
     state = parse_qs(urlparse(url).query)["state"][0]
 
-    stolen = await bob.post("/mcp/oauth/callback", json={"code": "CODE-A", "state": state})
+    stolen = await bob.post(
+        "/mcp/oauth/callback", json={"code": "CODE-A", "state": state}
+    )
     assert stolen.status_code == 404
     done = await alice.post(
         "/mcp/oauth/callback", json={"code": "CODE-A", "state": state}
@@ -77,7 +79,12 @@ async def test_a_caller_connects_a_server_and_their_run_uses_it(api, fake_mcp_se
     assert len(fake_mcp_server.calls("search")) == 1
 
     actions = [(x.who, x.action, x.outcome, x.detail) for x in api.audit("acme")]
-    assert ("alice", "POST /mcp/{server}/authorize", "200", {"server": "docs"}) in actions
+    assert (
+        "alice",
+        "POST /mcp/{server}/authorize",
+        "200",
+        {"server": "docs"},
+    ) in actions
     assert ("bob", "POST /mcp/oauth/callback", "404", {}) in actions
     assert ("alice", "POST /mcp/oauth/callback", "200", {"server": "docs"}) in actions
 
