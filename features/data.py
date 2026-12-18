@@ -18,17 +18,32 @@ are MetricFlow YAML (`load_metrics`), read through the one `yaml` module
 (`features/skills.py`).
 """
 
+import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 
+from pydantic import JsonValue
+
 from contract.data import MetricDefinition, QueryEngine
 from contract.embeddings import Embedder
+from kernel.effects import ToolCall, ToolFailure, ToolSpec
 from kernel.pipeline import Stage
-from kernel.ports import ToolPort
+from kernel.ports import ToolContext, ToolPort
+
+SQL = ToolSpec(
+    name="sql",
+    description="Run one read-only SELECT over the configured data views and return citable rows.",
+    input_schema={
+        "type": "object",
+        "properties": {"query": {"type": "string", "minLength": 1}},
+        "required": ["query"],
+        "additionalProperties": False,
+    },
+)
 
 
 class DataExtension:
-    stage = Stage.REDACT
+    stage = Stage.TOOL
     provides = frozenset({"data"})
 
     def __init__(
@@ -40,10 +55,43 @@ class DataExtension:
         max_rows: int = 200,
         timeout_s: float = 30,
     ):
-        raise NotImplementedError("#219: DataExtension (A4)")
+        self.engine = engine
+        self.max_rows = max_rows
+        self.timeout_s = timeout_s
 
     def wrap_tools(self, tools: ToolPort) -> ToolPort:
-        raise NotImplementedError("#219: DataExtension.wrap_tools (A4)")
+        return _DataTools(tools, self)
+
+
+class _DataTools(ToolPort):
+    def __init__(self, inner: ToolPort, extension: DataExtension):
+        self.inner = inner
+        self.extension = extension
+
+    async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
+        if call.name != SQL.name:
+            return await self.inner.run(call, ctx)
+        query = call.args.get("query")
+        if (
+            set(call.args) != {"query"}
+            or not isinstance(query, str)
+            or not query.strip()
+        ):
+            raise ToolFailure("invalid_args", "sql requires a query string")
+        try:
+            result = await asyncio.to_thread(
+                self.extension.engine.query,
+                query,
+                max_rows=self.extension.max_rows,
+                timeout_s=self.extension.timeout_s,
+            )
+            return result.model_dump(mode="json")
+        except ValueError as exc:
+            raise ToolFailure("invalid_args", str(exc)) from exc
+        except TimeoutError as exc:
+            raise ToolFailure("permanent", "SQL query timed out") from exc
+        except Exception as exc:
+            raise ToolFailure("permanent", f"SQL query failed: {exc}") from exc
 
 
 def load_metrics(folder: Path) -> list[MetricDefinition]:
