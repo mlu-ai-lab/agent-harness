@@ -1563,7 +1563,7 @@ def server_step(variant, scratch, op, url, *args):
                 json={"message": STEER, "kind": "steer"},
             )
         )
-        return {"code": sent.status_code}
+        return {"code": sent.status_code, "message": STEER}
     if op == "cancel":
         return {
             "code": checked(

@@ -1356,6 +1356,7 @@ def server_journey(run_id, variant, opts):
         r.check("the steer is accepted", steered.get("code") == 200, steered)
         if r.stub:
             return r.finish()
+        message = steered.get("message")
         (folder / "open").touch()
         until("the run goes on", lambda: log_count("llm /llm:2") == 1)
         (folder / "open").unlink()
@@ -1395,13 +1396,12 @@ def server_journey(run_id, variant, opts):
             rest.get("code") == 200 and [dropped, *rest.get("events", [])] == whole,
         )
         views = {tuple(x["path"]): x["text"] for x in seen()}
-        from tests.server_app import STEER
-
         r.check(
             "the steer reached the next model call, once",
-            STEER not in views.get(("llm:0",), "")
-            and STEER not in views.get(("llm:1",), "")
-            and views.get(("llm:2",), "").count(STEER) == 1,
+            bool(message)
+            and message not in views.get(("llm:0",), "")
+            and message not in views.get(("llm:1",), "")
+            and views.get(("llm:2",), "").count(message) == 1,
         )
 
         other = step("start-second", "start", "Publish again")
