@@ -6,7 +6,7 @@
 
 This plan covers the **harness**: kernel, contract extensions, feature extensions, ports and runtime adapters. These tests are deterministic (scripted models, test doubles) and answer one question: *does the harness keep its promises whatever the model says?*
 
-**Agent behaviour is evaluated separately with evals** (cases and scorers in `evals/<agent>/`, run on Braintrust). This plan tests only the eval building blocks the harness provides (E1–E5): run records, record and replay, the trial runner and scorers.
+**Agent behaviour is evaluated separately with evals** (cases and scorers in `evals/<agent>/`, run and scored by Pydantic Evals in CI, a sample sent to Braintrust, ADR 0112). This plan tests only the eval building blocks the harness provides (E1–E5): run records, record and replay, the trial runner and scorers.
 
 ## 1. Principles
 
@@ -39,7 +39,7 @@ tests/
 
 ## 3. Interface first
 
-Tests import the public interface agreed in each milestone's grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox) "Public interface (M1a)" (message parts, model port, prices, structured answers, version stamps, record and replay, cost cap) "Public interface (M1b)" (Postgres stores, fencing, run context and credentials, OpenTelemetry observer, MCP, Ollama) and "Public interface (building blocks)" (the `contained` risk level, questions, sandbox, run files, memory, guardrails, the block extensions and their agent-file keys) and "Public interface (M2)" (the server's routes, `Host.send_input`, `Host.cancel`, `Host.fork`, the inbox, leases, migrations, retention and the new `just` commands). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
+Tests import the public interface agreed in each milestone's grilling session: `prd.md` section 7, "Public interface (M0)" (module paths and signatures for effects, `Brain`, `make_agent`, `run_batch`, ports, ledger, approvals, skills, outbox) "Public interface (M1a)" (message parts, model port, prices, structured answers, version stamps, record and replay, cost cap) "Public interface (M1b)" (Postgres stores, fencing, run context and credentials, OpenTelemetry observer, MCP, Ollama) and "Public interface (building blocks)" (the `contained` risk level, questions, sandbox, run files, memory, guardrails, the block extensions and their agent-file keys) and "Public interface (M2)" (the server's routes, `Host.send_input`, `Host.cancel`, `Host.fork`, the inbox, leases, migrations, retention and the new `just` commands) and "Public interface (M3)" (the spend hook and limits, the data block's `sql` and `search_metrics`, embeddings, citations, run records, cases, scorers and the trial runner). **T0 creates stub modules with those signatures that raise `NotImplementedError`**, so every test imports cleanly and fails for the right reason. Implementers replace the stubs; they don't change the signatures without a spec change.
 
 ## 4. Shared fixtures (adapt from `reference/prototype/step8`)
 
@@ -66,7 +66,12 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | `fake_secret_manager` | (M2a) A `CredentialResolver` backend that serves secrets by path, logs each lookup, and can be told a secret is missing | — |
 | `previous_schema` | (M2a) Every store's tables as the last tagged release created them, with sample rows, on SQLite and on a fresh Postgres schema | — |
 | `worker_pool` | (M2b) N worker processes on one Postgres database, each with a code version; any can be killed (`os._exit(9)`) at a `CRASH_AT` label; counts claims per run | `crash_runner` |
-| `fake_clock` | (M2b) A clock the lease table, the worker and the retention job read, so lease expiry and retention windows are tested without waiting | — |
+| `fake_clock` | (M2b) A clock the lease table, the worker and the retention job read, so lease expiry and retention windows are tested without waiting; from M3 the spend windows read it too | — |
+| `news_data` | (M3) A small dataset from `scripts/news_data.py` with a given seed and planted cause (or none), written to a temp folder, with its `truth.json` | `scripts/recommender_data.py` (pattern) |
+| `spend_store` | (M3) A spend store on SQLite and on a fresh Postgres schema (Harness's `PostgresSpendStore`), parametrised by backend | `tmp_stores` |
+| `local_embedder` | (M3) `PydanticAIEmbedder` on the small pinned sentence-transformers model, cached in CI; no key, and no network once cached | — |
+| `fake_braintrust` | (M3) An in-process HTTP server standing in for Braintrust's API: records every row it is sent, and can be told to fail | — |
+| `cited_answers` | (M3) Fixed `sql` results and answers over them: fully cited, uncited, citing an unknown query, a miscopied number, a rounded percentage, dates and task numbers | — |
 
 ## 5. Catalogue
 
@@ -145,7 +150,19 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | U69 | (M2b) Inspector (#51): `just inspect <thread> --json` and its route give a timeline of each run's steps (effect paths, status, attempts), tool calls (name, arguments hash, ledger status), costs (usage and lost-call charges), approvals and questions (who, when), version stamps and the trace id; every `unknown_outcome` side effect is listed; inspecting changes no row in any store | S8, K11 | new |
 | U70 | (M2b) Fork from step k (#51), on PlainHost and LangGraphHost: `just fork <thread> --from k` starts a new thread and run id with the same run context; the root agent's turns up to k (their sub-agents included) are served from the saved steps or recording with no model call and no tool call (`fake_service` counts unchanged); later turns run live, on the current code, with a new version stamp and new ledger keys; the original thread's rows are unchanged; the fork's source is in the audit trail. This is E2's replay from step k: only steps after k re-run | S8, E2 | new |
 | U71 | (M2b) Retention (#128), with `fake_clock`: `just retention` deletes, from every store (checkpoints, ledger results, approvals and answers, outbox, pins, attempts, `model_call_marks`, recordings, inbox, feedback comments), the contents of runs that ended more than their tenant's window ago (default 30 days, one tenant overridden), and leaves a retention stub with the ledger keys, cost total and audit lines; a tool call retried with a stubbed key still doesn't run; runs inside their window, paused runs and other tenants' runs are untouched; running it twice changes nothing | S9, C1 | new |
+| U72 | (M3) Synthetic news-site data (#217): `scripts/news_data.py` with one seed writes byte-identical files twice; the files hold daily traffic, clicks, sections, devices, regions and marketing sources over the fixed range; the baseline has no drop beyond its noise band; for every cause kind in `CAUSES` the planted dataset drops the target metric from the start date in `truth.json`, only in its slice, and the reference query in `truth.json` isolates it; every other slice's share stays within its noise band; user-level fields hold only fake names, `example.com` addresses and fiction-range numbers | A4, E3 | new |
+| U73 | (M3) GA4 slice (#218): the committed slice, or the slice the nightly job fetched, matches its manifest (dataset, date range, columns, row count, sha256); it holds only the public sample's columns; `DuckDBEngine` reads it with the same `sql` tool; the licence note is beside it. With no committed slice, the loader runs on a tiny synthetic file in the GA4 schema | A4 | new |
+| U74 | (M3) `sql` (#219), with `DataExtension` over `news_data`: the tool is `read`; a `SELECT` returns `query_id`, `tables`, `at`, `columns`, `rows`, `row_count` and `truncated`; the same SQL (whitespace aside) on the same files gives the same `query_id`, and changing either changes it; `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `DROP`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `SET`, `PRAGMA`, `EXPORT`, two statements, a file reader outside the folder and a URL are each `invalid_args` and change nothing; more than `max_rows` rows come back cut with the full `row_count`; a query past `timeout_s` is `permanent`; a replay serves the result with no DuckDB call; the agent file's `data:` key turns the block on and an agent without it is unchanged | A4, K5, E2 | new |
+| U75 | (M3) `search_metrics` (#221): MetricFlow YAML (semantic models with entities, dimensions and measures; simple, ratio, derived and cumulative metrics) loads from the agent's `metrics:` folder; a malformed file, and a metric naming an unknown measure, fail the build naming file and field; the tool is `read` and each hit gives `metric:<name>`, label, description, type, measures, the resolved SQL expression, the table and the source file; with `local_embedder` a fixed query ranks a fixed catalogue in a pinned order, and without an embedder keyword match ranks it; a replay serves the hits with no embedding call | A4, P7, E2 | new |
+| U76 | (M3) Prompt caching (#222), with `FunctionModel`: every request carries Pydantic AI's `cache` setting by default for a provider that supports caching, none with `cache=False` or for one that doesn't; across a run's turns, also after a pause and resume and with compaction on, the cacheable prefix (tools, system prompt, skills catalogue) is byte-identical; a scripted usage sequence whose cache reads collapse gives one cache-bust warning per collapse, logged and as a `harness.cache_bust` span event; a run with a warning gives the same answer and effects as without | P8, F4, inv 18 | new |
+| U77 | (M3) Spend accounting (#223), with `spend_store`, `fake_clock` and a scripted model at a fixed cost per call: each call's `step_cost` is added once to the user's and the tenant's day and month windows, inside the model step; a step re-run after a kill adds its lost-call charge and never the same call twice; windows roll at UTC day and month boundaries; two tenants and two users never share a window; a limit whose scope id the run context lacks fails closed at start; a replay adds nothing; with no limits configured U40 and U41 still pass unchanged | F8, K11, K6 | new |
+| U78 | (M3) Spend pause (#223), on LangGraph: with a day limit reached, the run pauses before its next model call with one question naming the window, the spend, the limit and the allowance, with options allow and stop; allow records the allowance once and the call goes ahead, and the next pause comes when it is spent; stop ends the run `stopped`, error `spend limit reached`, and `just run --json` gives `reason` `spend`; at the hard ceiling (2x by default) the run stops with that error and no question, whatever was allowed; a sub-agent's spend question joins the run's one pause beside an approval; the question is stored and answered through `Host.resume` like any other and expires like one; a replay serves the answer with no pause | F8, F9, C2, K3 | new |
+| U79 | (M3) Strict citations (#224), with `cited_answers`: a fully cited answer, each number matching its query's result at the precision shown, is accepted and its citations list each query's id, tables and time; an uncited number, a citation to a query the run didn't run, and a number its query doesn't hold each send the problems (number, position, reason) back to the model, and a corrected answer passes; after 2 failed tries the run ends `failed`, error `citations failed`, naming the last problems; `[metric:<name>]` cites a definition `search_metrics` returned; dates, times and numbers from the task are exempt; a replay gives the same verdicts with no live call; `CitationGrader` scores a run record 1.0 when all are cited and match and the share of good numbers otherwise | F10, A3, E5, inv 2 | new |
+| U80 | (M3) Run record and export (#225): `Harness.record(run_id)` for a run with a tool call, a sub-agent, an approval and a cited answer holds the input, answer, citations, every effect (arguments, result, attempts, cost), the ledger's outcome, the version stamps, the trace id and the run context's ids; with `guardrails: {redact: true}` and `secret_sentinels` in a tool result, no sentinel is in the record or in what a sink receives; each `RecordSink` receives each finished run once, also after a pause and resume; a sink that raises changes nothing in the run | E1, F6, inv 18 | new |
+| U81 | (M3) Scorers (#226): each code grader on fixed run records (exact and numeric tolerance, schema, required and forbidden tools, argument correctness, step and cost budgets, outcome against the ledger) gives a `Score` with value, pass, reason, grader name and version; the rubric judge on a scripted model runs as an agent run, so its calls are effects and spans of its own run, and its `Score` names the judge model and the rubric's hash; `compare` returns a `Preference` with a reason; a grader that raises gives a failed `Score` and the run is unchanged | E5, inv 18 | new |
+| U82 | (M3) Trial runner (#227): `run_trials` runs each trial on a fresh thread, stores and data, so two trials share no thread, ledger row, memory or file; `write` and `irreversible` tools are swapped for fakes (`fake_service` counts no real call) and a tool with no fake fails the case at build; `split="dev"` never loads a `held-out` case; pass@k and pass^k match a hand-computed table; a paired comparison gives the mean difference with a 95% interval; an environment whose checksum doesn't match fails its case; `Case.from_recording` replays a recorded run's tool results as the frozen environment; the report is Pydantic Evals' report with our scores as its evaluators' results | E3, E2, E5 | new |
 | A1 | Full investigation scenario on the plain runtime: correct answer, one side effect, valid AG-UI stream | K2, K4, A1, C5 | prototype |
+| A3 | (M3) The data agent end to end on the plain runtime with a scripted model (#228): on a planted case (a marketing source switched off), it searches the metrics, measures the drop with `sql`, delegates the dimension breakdowns to sub-agents, and answers with the planted cause, every number cited and accepted by the checker; a personal-data sentinel in the data reaches neither the answer, the events nor the recordings; requests carry the `cache` setting; `Harness.record` holds the citations | B4, A4, F10, F6, P8, E1 | new |
 | A2 | (M2a) The M2a journey over HTTP only (#179), with `fake_oidc` and a scripted model: start a run, stream it, answer its approval, send a steer that reaches the next model call, resume a paused run, cancel a second run mid-tool-batch; the stream holds every event once, also after a dropped connection | S1–S3, K10 | new |
 
 ### Crash scenarios: `tests/crash/` (M0 on SQLite; from M1b on SQLite and Postgres)
@@ -166,6 +183,7 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | X18 (M2a) | Right after a steer was saved in the inbox, before the step boundary read it; again right after the read step's result was saved; and right after a cancel was saved, during a tool call | The steer reaches the model exactly once in each case; after the cancel the resumed run settles the killed tool call as C1 does (the same key again if the tool is idempotent, otherwise `unknown_outcome`), calls no model, and stops at that boundary with error `cancelled`; no model call ran twice | K10, C1, C6 |
 | X19 (M2b) | A v1 worker draining its runs is killed mid-run while a v1 and a v2 worker are idle | Only the v1 worker takes the run, after the lease expires; the v2 worker never claims it, before or after; the run finishes with the uninterrupted answer | S7 |
 | X7 (M2b) | With `worker_pool` on Postgres: kill the worker holding a run mid-run (during a tool batch and, in a second case, during a contained sandbox command) while a second worker is idle | The second worker claims the run once the lease expires, with a higher fencing number, and finishes it; same result as X0; nothing finished re-runs; every write the first worker's fence attempts after the takeover raises `StaleFence`; no thread is ever held by two workers; the sandbox is reattached by name, or rebuilt from its saved commands when gone (option D); spans from both workers share one trace id | S7, C6, F7, R1 |
+| X20 (M3) | A run with a day spend limit, killed (a) right after the spend store added a model call's cost, before the step's result was saved; (b) while the spend question waits; (c) right after the allowance was saved, before the run continued | (a) the window holds that call once, plus its lost-call charge after the re-run; (b) and (c) the question is asked once and the allowance applied once; the run finishes with the uninterrupted answer; `just formal`'s spend property reports no expected break | F8, K11, F9 |
 | X8 (M1b) | Run X1 and X3 with the OpenTelemetry adapter and an in-memory exporter, on both backends | Replayed completed steps emit no spans; the in-flight step emits a second span with `harness.attempt` = 2; every span of the run, before and after the kill, shares one trace id and has the right parent; a pause for approval leaves no open span | P4 |
 | X12 (Building blocks) | A run with sandbox commands, killed during its third contained command; the sandbox is left running | Resume reattaches to the same sandbox by name; the first two commands don't run again; the killed command returns `unknown_outcome`; no model call ran twice | F7, C1 |
 | X13 (Building blocks) | As X12, but the sandbox is deleted while the process is down | Resume creates a fresh sandbox, replays the two finished commands into it in finish order, and the run finishes with X12's answer; no model call ran twice | F7 |
@@ -196,7 +214,7 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | DB6 | Recording store and run records: `put` is idempotent per (thread, run, path, attempt); `run` returns a run's recordings in order; `begin`, `started`, `decide` and `decisions` round-trip | SQLite and Postgres recording stores | M1b |
 | DB7 | The LangGraph host's tables (#80): the stamp log's `begin`, `put` (idempotent per index), `latest`, and the `waiting` paths a clean pause saves; the segment store's first and next segment; the answer store keeps typed answers and their arrival times until their question closes | `contract/runs.py` on SQLite and Postgres | M1b |
 | DB8 | Fencing: a second `acquire` while the thread is held raises `ThreadBusy`; tokens grow by one per acquire; on Postgres, after the holder's lock connection is terminated (`pg_terminate_backend`) and a second execution acquires, every write under the first fence, to each store and to the checkpointer, raises `StaleFence` and leaves every row unchanged; on SQLite a held fence never goes stale | `SQLiteThreadLock`, `PostgresThreadLock`, every store | M1b |
-| RR1 | Run record (spec E1): schema round-trips; outcome equals the ledger's committed side effects; version stamp present | run record export | M3 |
+| RR1 | Run record (spec E1): schema round-trips; outcome equals the ledger's committed side effects; version stamp present; citations present; `RunRecord`'s JSON Schema equals the pinned `contract/records.schema.json`, so a change to the public contract fails until its schema version and pin move | `contract/records.py`, `Harness.record` | M3 |
 | O1 | Observers: callbacks arrive in order with effect paths; after a kill mid-step, the re-run's `EffectContext.attempt` is 2 (`RecordingObserver`, M0); an observer or exporter that raises doesn't change the result, retries or checkpoints; a human wait produces `approval.requested` and `approval.resolved` sharing the approval id; the OpenTelemetry adapter's spans carry the GenAI and `harness.*` attributes, and model spans carry them via the span processor (M1b) | test observer, OpenTelemetry adapter | M0 / M1b |
 | O2 | Tracing content: with defaults, no exported span attribute or event carries the prompt, a model response, a tool argument or a tool result (sentinel strings checked over every span); with `content=True` they appear | OpenTelemetry adapter | M1b |
 | M1 | Memory provider: write then read; no duplicate after replay; tenant isolation; delete deletes | built-in (SQLite and Postgres) and mem0 (`mem0_local`) | Building blocks |
@@ -211,6 +229,12 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | DB10 | Pooled stores: with one shared `psycopg_pool` pool, DB1–DB8 pass; a store given a pool opens no connection of its own; no connection goes back to the pool holding a session lock or an open transaction; closing the pool closes every connection | Postgres stores, `PostgresThreadLock`, the LangGraph host's checkpointer | M2a |
 | SM1 | Secret managers: each resolver returns fixed secrets by handle and name through its path template and raises `CredentialMissing` for an absent one; each backend is skipped while its credentials are unset | Google Secret Manager, AWS Secrets Manager and Doppler resolvers | M2a |
 | DB11 | Leases: N workers claiming at once never take the same run; a renewed lease isn't taken; an expired lease is taken with a higher fencing number, after which the old holder's `renew` and every write under its fence raise `StaleFence`; a paused run holds no lease and an answer queues it again; a worker claims only runs of its code version | `PostgresLeaseStore`, `Worker` | M2b |
+| DQ1 | DuckDB engine: fixed Parquet and CSV files give pinned results for a fixed set of queries (dates, decimals, nulls, joins); the read-only refusals hold through DuckDB's own settings with the parser check bypassed; a DuckDB bump that changes a result fails | `ports/duckdb.py` | M3 |
+| EM1 | Embeddings: with `local_embedder`, fixed texts give vectors of the pinned dimension, the same on two calls; a fixed query ranks fixed texts in a pinned order; an unknown model is a clear error | `ports/model.py` `PydanticAIEmbedder` | M3 |
+| MF1 | MetricFlow format: the dbt docs' example semantic model and metrics (fixtures, with attribution) load into `MetricDefinition`s; each of the data agent's metric files validates against `dbt-semantic-interfaces`' JSON schema | `features/data.py` `load_metrics` | M3 |
+| H5 | Harness cache-bust check: fixed usage sequences (stable, collapse, TTL expiry, compaction, unreported) give pinned verdicts | `ports/harness.py` `cache_bust_check` | M3 |
+| BT1 | Braintrust export, against `fake_braintrust`: a record with scores becomes one row of the pinned shape (input, output, expected, scores, metadata with the version stamp and the Langfuse trace URL); `sample` sends only the sampled rows; a failing endpoint is logged and never raises | `ports/braintrust.py` | M3 |
+| PE1 | Pydantic Evals adapter: a fixed dataset of three cases with fixed outputs and our graders gives a pinned report (case names, scores, assertions); a Pydantic Evals bump that changes it fails | `ports/evals.py` | M3 |
 | WH1 | Webhooks: `verify_webhook` accepts the Standard Webhooks library's valid test vectors and refuses its invalid ones (bad signature, stale timestamp, missing header) | `ports/webhooks.py` | M2b |
 
 ### Architecture: `tests/arch/`
@@ -223,6 +247,7 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | G4 | Only `runtimes/langgraph.py` calls LangGraph `invoke`/`stream` (sync or async), and every call passes `durability="sync"` | R1 |
 | G5 | (Developer tools, #145) Layer rule: `lint-imports`, as `just check` runs it, passes on the tree; the contract in `pyproject.toml` covers exactly `kernel`, `contract`, `features`, `ports`, `runtimes` and `agents`, in the order `kernel` ← `contract` ← {`features`, `ports`} ← `runtimes` ← `agents` with `features` and `ports` independent; on a temporary copy of the tree, a module under `ports/` that imports `agents`, or one under `features/` that imports `ports`, makes it fail | D1, inv 1 |
 | G6 | (Building blocks) Each `examples/<agent>/` folder of a reference agent holds only markdown agent files, `@tool` modules and data; a tool module imports `agents.tools`, the standard library and the libraries its tools call, never `kernel`, `contract`, `features`, `ports` or `runtimes` | B1–B3, ADR 0068 |
+| G7 | (M3) `evals/data_agent/` holds at least 20 cases, each with a task, an expected cause and labels, tags and a frozen environment (a generator seed and cause whose checksum matches, or a recorded run); between 20% and 30% are tagged `held-out`; its scorers sit beside them; no case or fixture holds company data (only `example.com` addresses and the GA4 public sample) | E3, ADR 0111, ADR 0112 |
 
 ### Live: `tests/live/` (from M1a; nightly in CI from M1b)
 
@@ -233,6 +258,7 @@ Tests import the public interface agreed in each milestone's grilling session: `
 | L3 | (Building blocks) The coding reference agent on a real model makes a toy project's failing test pass, in a fresh copy; skipped while no provider key is set |
 | L4 | (Building blocks) The recommender reference agent on a real model recommends only real items new to a fixed user, and answers one fixed question about the synthetic data correctly; skipped while no provider key is set |
 | L5 | (Building blocks) The chat reference agent on a real model uses a fact from turn 1 correctly in turn 3 of one thread; skipped while no provider key is set |
+| L6 | (M3, #229) The data agent on a real model finds the planted cause in one fixed synthetic case, and answers one fixed question on the GA4 slice, with every number cited and accepted by the checker; skipped while no provider key is set |
 
 ### Verify journeys (building blocks, M2)
 
@@ -245,12 +271,14 @@ Each reference agent gets a journey in the verify-agent-harness skill, driven wi
 | J3 | `chat`: three turns on one thread, with a kill between turns |
 | J4 | (M2a, #179) `server`: a real server process, driven over HTTP: start, stream, approve, steer, cancel and resume, with the server killed and restarted between steps |
 | J5 | (M2b, #53) `workers`: two worker processes on Postgres; one is killed mid-run and the other finishes the run |
+| J6 | (M3, #229) `data_agent`: the data agent in fresh processes on LangGraph with a scripted model: investigates a planted drop under a day spend limit, pauses at the limit, is answered with `just resume --answer <id> allow`, is killed and resumed mid-investigation, and finishes with a cited answer |
 
-### CI checks (M1b)
+### CI checks (M1b, M3)
 
 | ID | Check |
 |---|---|
 | CI1 | `.github/workflows/nightly.yml` runs `just live` every night and on manual dispatch: each provider's live checks run when its key is a repository secret (L2 on Ollama in Docker with Gemini), skipping the rest, and Vertex runs once its Workload Identity Federation variables exist, with no key file. Done when one run is green on a key (#55, ADR 0064) |
+| CI2 | (M3, #229) `.github/workflows/evals.yml`: on PRs that change `examples/data_agent/`, `evals/`, `features/data.py`, `features/citations.py` or the eval code, `just evals --split dev --trials 1` runs the development cases on a provider key (skipped with a note while it is unset, as CI1) and reports without blocking; nightly and on dispatch, `just evals --split all --trials 3 --braintrust` runs every case, held-out included, and sends the run to Braintrust with Langfuse trace links. Done when one nightly run is green and visible in Braintrust (ADR 0112) |
 
 ### M1a owning areas
 
@@ -337,6 +365,26 @@ Each M2b test ID belongs to exactly one ticket; T0 (#180) comes first and blocks
 | #51 Inspector and fork from step k (S8, E2, arena) | U69, U70 |
 | #128 Retention (S9) | U71 |
 
+### M3 owning areas
+
+Each M3 test ID belongs to exactly one ticket; T0 (#216) comes first and blocks them all. #223 also waits for #132 (questions), and #225 and #228 for #165 (redaction).
+
+| Ticket | Test IDs |
+|---|---|
+| #217 Synthetic news-site data | U72 |
+| #218 GA4 public sample slice | U73 |
+| #219 DuckDB `sql` tool (A4) | U74, DQ1 |
+| #220 Embeddings (P7) | EM1 |
+| #221 Metric definitions, `search_metrics` (A4) | U75, MF1 |
+| #222 Prompt caching (P8) | U76, H5 |
+| #223 Spend limits (F8, arena) | U77, U78, X20; a `just formal` spend property |
+| #224 Strict citations (F10, arena) | U79 |
+| #225 Run record and Braintrust export (E1) | RR1, U80, BT1 |
+| #226 Scorers (E5) | U81 |
+| #227 Trial runner on Pydantic Evals (E3) | U82, PE1 |
+| #228 Data agent v1 (B4) | A3 |
+| #229 Eval suite, journey and GA4 demo | G7, J6, L6, CI2 |
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
@@ -361,6 +409,10 @@ For every guarantee, ask how each of these could break it, and add an outer test
 | Input or a cancel mid-run | Can a steer, follow-up or cancel arrive mid-step and break a batch, skip the ledger, lose input or apply it twice? | U60, U61, X18 |
 | A trigger fired twice | Can a schedule or webhook delivered twice start two runs? | U68 |
 | Old and new code | Can a deploy make a run in flight resume on code it didn't start with? | U67, X19 |
+| Runaway spend across runs | Can many runs, a careless allowance or a kill push a user's or tenant's day or month past its ceiling, or count a call twice? | U77, U78, X20 |
+| An invented number | Can the data agent report a number no query produced, cite a query it didn't run, or round a figure its query doesn't hold? | U79, A3 |
+| A query that writes | Can a `sql` call change the data, read outside its folder or reach the network? | U74, DQ1 |
+| Eval code that acts | Can a scorer, a sink or a cache warning change a run, or a trial reach a real side effect? | U76, U80, U81, U82 |
 
 ## 6. Tickets
 
@@ -379,11 +431,10 @@ For every guarantee, ask how each of these could break it, and add an outer test
 - **Developer tools** (after M1b): in the catalogue above (G5, U45–U47, X11). `just resume` (D3, #147) was grilled with M2: U65.
 - **Building blocks:** in the catalogue above (U48–U58, X12–X17, SB1, M1, H1–H4, O3, UI1, G6, L3–L5, J1–J3).
 - **M2a** (a run as a service): in the catalogue above (U59–U66, A2, X18, DB9, DB10, SM1, J4). Migrations are tested on a fresh database and on the previous release's schema, on both backends (DB9).
-- **M3 features** (F8's per-period budgets, F10, A4, P7): their tests are added to this catalogue in the M3 grilling session, before its T0. The same applies to any Later component when it is scheduled.
+- **M3** (data agent v1): in the catalogue above (U72–U82, A3, X20, RR1, DQ1, EM1, MF1, H5, BT1, PE1, G7, J6, L6, CI2). Any Later component gets its tests in the grilling that schedules it.
 - **Eval building blocks** get tests in their milestone:
-  - E2 (M1a): U37 and U38. E2 (M2b): replay from step k re-runs only steps after k (U70, as S8's fork). E2 (M3): a production run promoted to an eval case replays in E3.
-  - E3 (M3): an eval trial never reaches a real side-effect tool; two trials of one case share no state; pass@k and pass^k computed correctly on a fixed set of outcomes.
-  - E5 (M3): code graders on known run records; every score carries the grader and judge versions; a rubric judge's calls appear as effects in the trace.
+  - E2 (M1a): U37 and U38. E2 (M2b): replay from step k re-runs only steps after k (U70, as S8's fork). E2 (M3): a recorded public or synthetic run promoted to an eval case replays in E3 (U82).
+  - E3 (M3): U82 and PE1. E5 (M3): U81, and the citation grader in U79. E1 (M3): RR1, U80, BT1.
   - Later: E6 adapters pass the same `Scorer` conformance test; E7 simulated approvers go through C2 like real ones.
 - **M2b** (operations): in the catalogue above (U67–U71, X7, X19, DB11, WH1, J5). Editing a paused run's state in place and deleting a tenant or thread on request get tests when they are decided (prd.md open questions 6 and 7).
 - **A2A (later):** S6 maps `input-required` to our interrupts and a replay sends no duplicate task updates; A6 resumes the same remote task after a crash (crash scenario with a fake A2A server).
