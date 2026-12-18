@@ -12,6 +12,7 @@ dependencies = [
     "pyyaml>=6",
     "jsonschema==4.26.0",
     "pydantic-ai-slim[openai,google]==2.82.0",  # openai: the Ollama provider (#54); google: Gemini (ADR 0064)
+    "pydantic-evals==2.82.0",  # E3 (ADR 0112); imported only in ports/evals.py.
     # Building blocks (ADR 0069): requires pydantic-ai-slim 2.82.0 exactly; imported only in ports/harness.py.
     "pydantic-ai-harness[e2b,prompt-injection-defender]==0.82.0",
     "anthropic[vertex]==2.3.0",

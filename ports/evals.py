@@ -9,9 +9,18 @@ holds both (ADR 0117). It returns Pydantic Evals' `EvaluationReport` as it is.
 """
 
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
 
-from contract.evals import Case, Scorer
+from pydantic_evals import Case as DatasetCase
+from pydantic_evals import Dataset
+from pydantic_evals.evaluators import (
+    EvaluationReason,
+    EvaluatorContext,
+    EvaluatorOutput,
+    FunctionEvaluator,
+)
+from pydantic_evals.reporting import EvaluationReport
+
+from contract.evals import Case, Scorer, safe_score
 from contract.records import RunRecord
 
 
@@ -22,5 +31,26 @@ async def run_dataset(
     scorers: Sequence[Scorer],
     *,
     trials: int = 1,
-) -> Any:  # pydantic_evals.reporting.EvaluationReport
-    raise NotImplementedError("#227: run_dataset (E3)")
+) -> EvaluationReport[Case, RunRecord, None]:
+    dataset = Dataset[Case, RunRecord, None](
+        name=name,
+        cases=[DatasetCase(name=case.case_id, inputs=case) for case in cases],
+        evaluators=[_evaluator(scorer) for scorer in scorers],
+    )
+    # A model port or fake can have its own rate or ordering constraints.
+    return await dataset.evaluate(
+        task, name=name, repeat=trials, max_concurrency=1, progress=False
+    )
+
+
+def _evaluator(scorer: Scorer) -> FunctionEvaluator[Case, RunRecord, None]:
+    async def evaluate(ctx: EvaluatorContext[Case, RunRecord, None]) -> EvaluatorOutput:
+        score = await safe_score(scorer, ctx.output, ctx.inputs.expected)
+        return {
+            scorer.name: EvaluationReason(score.value, score.reason),
+            f"{scorer.name}.passed": EvaluationReason(score.passed, score.reason),
+        }
+
+    return FunctionEvaluator(
+        evaluate, evaluation_name=scorer.name, version=scorer.version
+    )
