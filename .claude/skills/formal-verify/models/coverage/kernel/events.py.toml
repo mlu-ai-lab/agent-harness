@@ -4,7 +4,7 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"<doc>" = "58e94ee8b21617c938e570cbade559111a18a83cad8ce8f156429536a6b12bf0"
+"<doc>" = "d038f06e371968aaef2a602cb70fde36ce43e1d3a745b2c1cb78158f7f96a0f1"
 
 "<typealias>" = "bf4bfee07d6777679f2aa8bfa846a2235257074bfa5535f105f9c8bd349f74ec"
 
@@ -20,6 +20,8 @@
 
 "Events.announce_effect" = "ba9f9523ef44ac6c69d60846eee032a005378949ee3a294f769e0d72f148bb0d"
 
+"Events.asked" = "ed84e9ad4d817529cbd7b011a18dabd973fd7c0bd2238deb74717c3f7806256d"
+
 "Events.kept" = "db796e7dcf48d1b20b122d9206120d0b4042f2b636102fce83bf87a5b217df7f"
 
 "Events.model_said" = "1cc8b5f018f889b3780e95643ea2c870d72010488225550d8d21816d9391b83d"
@@ -30,7 +32,7 @@
 
 "Events.run_finished" = "309218181bbda795c72569429b29b8a18c023562cc92c57f003a39f8dffc1268"
 
-"Events.run_paused" = "90ba3ee05343ac7ec57966d2a190f43589fda2294613618ec38da9c7c53f83bd"
+"Events.run_paused" = "d15354756e2c8810fa2456dad9626890a19bd4dcc9c3b15652bdce56d4b67869"
 
 "Events.run_started" = "0f1c5e500f78e9ec9c1e0c45f8f473394985cea65b058acc141a2e8e44060e7b"
 
@@ -60,7 +62,9 @@
 
 "from collections.abc" = "262bb7510c0a51b4c6fb7744b5cdb8e4791c9e88de23ed6cfd2010f8dab059e8"
 
-"from kernel.brain" = "cb87eb97344dd82473636ece132edb6dccb5e112d6f69544e6f73f436cb49185"
+"from kernel.approval" = "9c83d4cf77c9ea3a0a488ada2ea4c7f73e0f8eea8528bcedcd0f749501035180"
+
+"from kernel.brain" = "71505d0fdab0a421185052cf2ce0f4fbc6569a50a68e1731ae23b45484e449af"
 
 "from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
 
@@ -71,6 +75,8 @@
 "from kernel.effects import CallTool" = "dd5795fe35506bce75f290548f1219201642e198a05a5605531fd74a3693fb17"
 
 "from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
+
+"from kernel.effects import Question" = "318bbe3df5c54cad83cc54d9a32727b5cf766b720f0727d679eecd9b2baf92d0"
 
 "from kernel.effects import RunAgent" = "c9fb2fc741c54b1780656ffca522b8cac00dd6da5f1259f13b074c293fde6c96"
 

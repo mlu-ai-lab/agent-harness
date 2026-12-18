@@ -28,13 +28,13 @@
 
 "PostgresApprovalStore" = "dc99bced28bcf2be2188181d3b0bd3ec9a554085b586051053ed113c47d38c25"
 
-"PostgresApprovalStore.<doc>" = "abedc8b719de2ae94a36ad5eb2673cc9569a6ccd41a1f13b34889a744399828f"
+"PostgresApprovalStore.<doc>" = "12c2512868dca14683a13d63422f614d2bf15c6ae9e460b46e02cea378192bab"
 
 "PostgresApprovalStore.SCHEMA" = "dcf2ddfbcaff605b917d692fbd03ce33e203df64b44fa1b9ff0e4fc0b5d090c4"
 
-"PostgresApprovalStore.get" = "c580e76344ce55668992dee145fdef3d09b3e0c756d7e87d9672cde54700e3fa"
+"PostgresApprovalStore.get" = "18cbb190f9cf0ec6b9c7a31caec5d14d70e78c8217b4198f97a0cb9c333ef391"
 
-"PostgresApprovalStore.put" = "9e04b2713861d68df002bc7b2579309b07901a87d7d09b8b2351da61a03ac350"
+"PostgresApprovalStore.put" = "a8681c464f69a5b018edc0c9e5782acf788c3e41f8c45620b0d827f391657c1b"
 
 "PostgresAttemptStore" = "93f64b99e511a17f9ec765740091bee25871066ebf73850d3c1403c9517776a6"
 
@@ -238,7 +238,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "590d7745a0b6cb16816867ea4509fba5e33a8d92accb43603284383aadd8c5d1"
+"_LATER" = "213b5e068a493a18379bc6658bb269f3f279115ed90d617c4e9182a85b4515bf"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -276,7 +276,7 @@
 
 "from contextlib" = "d50edff9791cfc4370347c3bb472f027ab32cff5a6514b8f4e86dba686791275"
 
-"from contract.approvals" = "7ae2a870d49d4717cab1343ae01d40f39ed4e873800dfb0bd757d46dc53d19ef"
+"from contract.approvals" = "025c035d2e18e03b0fd8dfcd13e7b218be0625bad3ab43169e84c2d8cf985b50"
 
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
@@ -329,6 +329,10 @@
 "from contract.rows import answer_rows" = "d3e8a715809d01f42094c9db596b674f042365c6fba3d1a47b1bc1d98e707d5e"
 
 "from contract.rows import api_key" = "b79e6a868e352e9779a54acf86fa064d03fdd59140e21364b1b9b48c2784c829"
+
+"from contract.rows import approval_answer" = "6d5a996fa2dfe2023a5ef77e05b79dbe090fe5a847f0efff454fe19bdae8932a"
+
+"from contract.rows import approval_row" = "742ba5a8be2ffd87350faeabd66527ec1bd99a32e63c28b2cf0d9a1dc1ac81da"
 
 "from contract.rows import audit_line" = "5f5a19debe94d61e4bf93040b6618443dd4f5a5c58ee2b3e88895dfbf149a325"
 

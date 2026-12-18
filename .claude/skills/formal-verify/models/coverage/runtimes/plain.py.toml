@@ -26,13 +26,13 @@
 
 "_PlainRuntime.<doc>" = "f45daacf65a549cc210dd5051b903785009c03eba5304ff6bd702bd00884a879"
 
-"_PlainRuntime.__init__" = "0f3a1347e0f6e8ce65c1ce272104263d4faddca22eea30e8a9b0135223ff0e96"
+"_PlainRuntime.__init__" = "5fc412ffd14c15894cf721de022326de4848243e23bd9f8cc9cc3aeede940678"
 
 "_PlainRuntime._begin" = "35e315e00c48562c826037644da4c211953460a84011d4543aebd7319fd912a2"
 
 "_PlainRuntime.agent" = "2befdfc1613cc0f4573e4538be5f7676f44e8f9f7549be8f726084f34b65d640"
 
-"_PlainRuntime.ask" = "292594d1c7ef37293fa489d5f17531da10e09c61f7c253c11b2825158a680372"
+"_PlainRuntime.ask" = "85f0345ce29cd3e813b85b409f5ba50a8c54aa09c5f6526bbba67cc53646f9c5"
 
 "_PlainRuntime.is_control_flow" = "58e62275f22e27c2748c68e0b6c8f78f5e15f48a5c31449cf71b6d7a09f94446"
 
@@ -50,7 +50,7 @@
 
 "from kernel.agent" = "326e3bb8106810939acd9f3bee12c0c06f62e17f42996033ae9462ac3bd72047"
 
-"from kernel.approval" = "236ef26c7b2f6bf478ac7263ec0276d0e4b7709e674282328bc018f883fbd498"
+"from kernel.approval" = "2343de383c843b5ec0f2f10976d345d6bc81bb36cf7c6095065e12cf892a0034"
 
 "from kernel.context" = "a94d2e5abc872ec10925c3f84d9c0fd6167c45c323a61ff9a643ba2e075f195f"
 
