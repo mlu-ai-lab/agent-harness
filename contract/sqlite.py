@@ -1187,7 +1187,7 @@ class SQLiteForkLog(_Store, ForkLog):
 
 class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
     """The retention job's stubs, one per retained run, and the deletes that make
-    them (S9, ADR 0121): plain SQL per table, one fenced transaction per run.
+    them (S9, ADR 0140): plain SQL per table, one fenced transaction per run.
 
     The stubs' last outbox numbers keep a deleted number from being reused (C5)."""
 
@@ -1492,7 +1492,7 @@ _LATER = (
     " key TEXT NOT NULL, request TEXT NOT NULL, thread_id TEXT NOT NULL,"
     " after_seq INTEGER NOT NULL, run_id TEXT, claimed_at REAL NOT NULL,"
     " PRIMARY KEY (tenant_id, key))",
-    # S9 (#128, ADR 0121): when each event was stored, so a run's end has a time;
+    # S9 (#128, ADR 0140): when each event was stored, so a run's end has a time;
     # events stored before count as stored when this change ran. Then the stubs,
     # each with its run's last outbox number.
     "ALTER TABLE outbox ADD COLUMN at REAL",

@@ -88,7 +88,7 @@
 
 "PostgresLeaseStore.__init__" = "59877460f169c4c07b7110251fcdd9a54f01297b119c8478603725cb54c7f156"
 
-"PostgresLeaseStore.claim" = "2b86041e8859cb81f227074518225a477a1cb6f7ee01e3c3cecd70cd1fd3e588"
+"PostgresLeaseStore.claim" = "65967a8e497760116bba36b9bc1e58d197a18392d9e5ef5036febdbab9be7fd6"
 
 "PostgresLeaseStore.enqueue" = "9cbf1caaa71ceb6cce0b543e43a6545e70d6aeda85756481a3d712a7e1f06482"
 
@@ -124,11 +124,11 @@
 
 "PostgresOutboxStore" = "98457ac83246cd28c9c834445fa444de4693f68d25ee078f3a72dfd9ee43b080"
 
-"PostgresOutboxStore.<doc>" = "200b5c39d2635f148d54b53c7c3a6db3431aec9ebcbff8ac9a8c0ddeec64228f"
+"PostgresOutboxStore.<doc>" = "c6e600354cbe73f122c8c326008e8050ce23b1ff3e55157fe1d8beb4a78fa4a2"
 
 "PostgresOutboxStore.SCHEMA" = "da3697706bd80937a99afea2d27c21ebd5458cbe9715a4053afdfc159997bd90"
 
-"PostgresOutboxStore.append" = "516e7628695d12b7a62e3f2bfcabdddac25494899167b0c1c9d5ff95ab5e4192"
+"PostgresOutboxStore.append" = "45e070f8593d6b19ad8d7f2662f426ab15003d373d89941b18e2c9e89e9aa453"
 
 "PostgresOutboxStore.read" = "9310ffe11b10a6a2bf31134908e73448223fdc103ca9c34f52508395fb9bad79"
 
@@ -172,15 +172,17 @@
 
 "PostgresRecordingStore.trace" = "b615363c679d1cb46ed1b7b06587ebbbd729e730cb7b43b7b4286e3d16734429"
 
-"PostgresRetentionStore" = "774dea91c71d5056693f59ea6efa7d30ce076ed5c0acd1f09b6fd3a9c94216af"
+"PostgresRetentionStore" = "9d8d7b27aa8f702cef33bd74c8bca7219c01aa6dc36fe37ec336f3e4ad32f56b"
 
-"PostgresRetentionStore.<doc>" = "7f99794e1b42aba1ebea32b9d459008c4e1a04e1e75852af5b96953a2d1e0083"
+"PostgresRetentionStore.<doc>" = "10e35b9cd7135ce29aea814a98eb9585364d0395d0ce20849e38649b3ac6d826"
 
-"PostgresRetentionStore.__init__" = "77b7081ef6515d1992b6ecf76a75d6220564c9dac2d7f0095453d4ec3cd4288d"
+"PostgresRetentionStore.ended" = "b60b0be0928f6a154541090d984e9cec439a27b492bbfc36a88759508dbb01e6"
 
-"PostgresRetentionStore.get" = "bd174649b2652de236e39b4c1a03c2bc00ba7fd5c376f1cce2bc99026c105523"
+"PostgresRetentionStore.forget" = "8224b79d276045ed9924cd2891e821a8e5bfe2aef80db15b0cd69e595f7b3c0b"
 
-"PostgresRetentionStore.put" = "db5cc8b16c5d7f7a9f718fb669a0e4079023bd14cfa948e1073ef67f21fa39a8"
+"PostgresRetentionStore.get" = "72dc3c2605cbb78afe581710d02094db416b2d23f8d44db18c8cbb4d87362a3d"
+
+"PostgresRetentionStore.put" = "42090bbc12682b0ebb03265dfe5e04e620cd76bede48ad240b81219c452b3557"
 
 "PostgresRunFiles" = "dfbd8dc4d08f1f21d8ee9d9d8def46ad611b4551d9f7208d37550bbf1163e209"
 
@@ -268,13 +270,13 @@
 
 "PostgresThreadLock.<doc>" = "b0ca7a4b9179a9206a88191df07aa49c534794d06020c116877cee2df39fdc75"
 
-"PostgresThreadLock.__init__" = "9c794cd0b3cf5644c0088bc27898d3ed3f3042f38c7c853c9f2aa19b60142b12"
+"PostgresThreadLock.__init__" = "839758617631a3feb7e5fc5e13681db9383308b99b379d535be4e62e3088b269"
 
 "PostgresThreadLock._give_back" = "d8526381d43d940e907afa91f13b06b20e17627f9c50323883f0b2b0067cd689"
 
 "PostgresThreadLock._take" = "0556568cd138184aef46efcb42ede33463c57f67f9fc46b3e7f802892823b19b"
 
-"PostgresThreadLock.acquire" = "4d64d102bb3cd6dbbc5481e6008a710d15561f385d35bb53c8c1c78e0e9cab95"
+"PostgresThreadLock.acquire" = "ff257ada92a6938a9e2a37c5e70977cb1ac5ca5860c44fbd3e35cee359f9124d"
 
 "PostgresThreadLock.release" = "aeec8157e1c0dfb1c16ec4d1ea797e99bd01b126f53c630c488bb0e0aa302bd6"
 
@@ -306,7 +308,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "d293256b52af0fdf1c25af8b722d2de046e2126089f71a6e0bd1af1d10603a8e"
+"_LATER" = "59804bc3d33359be9462fd756a8ff0cce838e7d06ac79ed614fce0f6993ff600"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -350,9 +352,13 @@
 
 "_locked" = "2ca5ff45e91dcda0d6f2b6ac58219d8a6efa4962055c05726e08c698fe09580e"
 
+"_put_stub" = "224263ea221179dceeeaca136e3766f97b1c02df9dc5e83114786a53404957d1"
+
 "_schema" = "fc99324647b77e6124f6c87121620e5703382bcc45880beb230c90c4cf2fbea3"
 
 "_shared" = "9db92c0c5b7e71290e46ba6333690203825ebcce4f385314a77a1c32d710888a"
+
+"_stub" = "a585cef7c72924d6049e9ae37d19168fa7282a2c5a7946c5286dfc365832b860"
 
 "_unlock" = "cb9661c68fe2d09a213135c4d1d4113b0a95359f67bef957b76b971dac55e572"
 
@@ -412,7 +418,29 @@
 
 "from contract.records" = "d49e8151668632a5434fe32c0d79623e6b99adc4200f62fd6191fa4865f3c280"
 
-"from contract.retention" = "5fe3f5b43c822d38df8b792c57d6316bb88fb9a6f2e6896e0251d14b46ad7108"
+"from contract.retention" = "fc1e66eeeb17d40284c045a51b7bad54981a3c9e6a34555ab242a6f034f4d7ca"
+
+"from contract.retention import EndedRun" = "abb18bace7755ab1850f266ab70377c183cd39786a4e3861fceda0549a4c7382"
+
+"from contract.retention import POSTGRES_RUN_TABLES" = "ff1b07a0149dd0c05e7da968f8576eb6e1ad895568702bc0087332d64ce9e3d0"
+
+"from contract.retention import RUN_TABLES" = "3fe1bc33895361bbdc92e42d4582fe655b48c771902f413879c0553cd49f63be"
+
+"from contract.retention import RetentionStore" = "ff808a5cc6a51d4a3a8907629f263bc9b367568c40ef435880a51f80e3f24547"
+
+"from contract.retention import RetentionStub" = "51ad8c95dcc958f44736710a22ca9099f9bf85c319256c96dc95c223a3f5c0fe"
+
+"from contract.retention import RunContents" = "eb5b5b9401e3f7fb8df3c3ecc9f6e5b78e4cdd45184a9aa57ea01447276385c2"
+
+"from contract.retention import THREAD_TABLES" = "c9ad7af3b7becd8a5943ff31435dbb7b944304f7f1c9e806f64b2f1b1bf459bc"
+
+"from contract.retention import ended_run" = "1de8792fcb1c62a9d8fb622c11d7c4a1d2ca95d14c6e2f4a594ca5d70ef093b3"
+
+"from contract.retention import latest_runs" = "491f54c111dab5950d0a066134aa4e4ab572d1a19525f9a50bc9d02203391c89"
+
+"from contract.retention import run_prefix" = "21e30e435feb58a8a9f0aace6bdc6e9651e89c7f977af319ff82a8d026c89675"
+
+"from contract.retention import spent" = "76ca060a6df234da01945d4f54b7ed94778a7233ec8da6c27414c4072d1d22c6"
 
 "from contract.rows" = "3f8c2f99c2002320ed1ca5fc3059025357c5587d27f4326bfaae9307f5c8d9d6"
 
@@ -495,6 +523,8 @@
 "from kernel.spend" = "b9fb3f83bedcf2cf9f2921b5350f40007462e9d6bd50453349f0ec715b1a375c"
 
 "from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
+
+"from psycopg" = "40241945de3028cb3f09bcdfde876486d4cafcaa0a5bf36818abc4e44bccf630"
 
 "from psycopg.rows" = "e65b4d9c656c40dfb99ab69ffedcc7bf25019d01909f8aa9b141c7852db43d33"
 

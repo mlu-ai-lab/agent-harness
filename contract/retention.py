@@ -1,4 +1,4 @@
-"""Retention (S9, #128, ADR 0089, ADR 0121): a window per tenant and a stub per run.
+"""Retention (S9, #128, ADR 0089, ADR 0140): a window per tenant and a stub per run.
 
 The retention job deletes the contents of every run that ended more than its
 tenant's window ago (30 days by default) from every store, call marks included,
@@ -7,15 +7,17 @@ runs its side effect again (invariant 6), and its cost total. The run's audit
 lines stay in the audit table. Paused runs haven't ended, so they are kept.
 Running the job twice changes nothing.
 
-As built (ADR 0121):
+As built (ADR 0140):
 
 - A run ended when its last outbox event is a `RUN_FINISHED` with a result
   (done, stopped or failed), the run API's own reading (ADR 0100); it ended at
   the time that event was stored (`outbox.at`).
 - Each run is forgotten under its thread's fence (C6), so no execution of the
-  thread runs meanwhile; a thread that is busy is left for the next night.
+  thread runs meanwhile; busy threads and Postgres threads with queued or
+  leased runs are left for the next night.
 - One transaction per run deletes its rows from every table in `RUN_TABLES`, its
-  outbox events and its `ledger_scopes`, rewrites its ledger results to a spent
+  outbox events, its queued request on Postgres and its `ledger_scopes`,
+  rewrites its ledger results to a spent
   `unknown_outcome` that holds no content, and writes its stub. The thread's own
   state (`THREAD_TABLES` and the checkpointer's checkpoints and writes) goes with
   the thread's latest run only: a later run on the thread continues from it
@@ -52,6 +54,7 @@ RUN_TABLES = (
     "timeline",
     "forks",
 )
+POSTGRES_RUN_TABLES = ("run_requests",)
 # A thread's own state, deleted by thread_id with the thread's latest run.
 THREAD_TABLES = ("langgraph_runs", "langgraph_segments", "langgraph_answers")
 # Deleted per run, but not by (thread_id, run_id) alone: the outbox by its key's
@@ -61,6 +64,8 @@ KEYED_TABLES = ("outbox", "ledger_scopes")
 # rewritten (`spent`); thread_fences must keep growing (C6); `sandboxes` is the
 # sandbox sweeper's index; `mcp_tokens` are a user's sealed MCP OAuth tokens (S4),
 # not a run's. The spend tables hold shared window totals and replay markers.
+# Start keys keep request hashes and run references so repeat deliveries can't
+# start a second run after the first run's contents expire (S5).
 # SQLite's outbox_floor preserves the counter from before ADR 0122.
 KEPT_TABLES = (
     "ledger",
@@ -75,7 +80,9 @@ KEPT_TABLES = (
     "spend_counters",
     "spend_tokens",  # SQLite
     "spend_dedup",  # Postgres
+    "start_keys",
     "outbox_floor",  # SQLite
+    "run_leases",  # Postgres; one scheduling slot per thread
 )
 
 SPENT = (
@@ -174,10 +181,13 @@ def retain(
     `stores`: a `runtimes.wiring.Backend`, or any object with its `retention`
     (`RunContents`) and `threads` (`ThreadLock`), and optionally `checkpoints`
     (`Checkpoints`) for the LangGraph host's (`runtimes.langgraph.LangGraphStores`);
-    without it, no checkpoint is deleted (PlainHost keeps none).
+    without it, no checkpoint is deleted (PlainHost keeps none). If present,
+    `retention_threads` takes the fence only when no worker owns queued work
+    for the thread.
     """
     contents: RunContents = cast(Any, stores).retention
-    threads: ThreadLock = cast(Any, stores).threads
+    backend = cast(Any, stores)
+    threads: ThreadLock = getattr(backend, "retention_threads", None) or backend.threads
     checkpoints: Checkpoints | None = getattr(stores, "checkpoints", None)
     deleted = 0
     for run in due(stores, now=now, windows=windows, default_days=default_days):

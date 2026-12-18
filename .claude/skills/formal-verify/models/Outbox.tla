@@ -19,7 +19,7 @@
 (* commits (Commit); SQLite's write lock is held in between. On Postgres   *)
 (* the transaction's LOCK TABLE outbox IN EXCLUSIVE MODE is that lock, and *)
 (* a new row takes one more than MAX(seq) and the retention stubs' last    *)
-(* numbers (ADR 0121). SQLite also includes outbox_floor (ADR 0122). A read *)
+(* numbers (ADR 0140). SQLite also includes outbox_floor (ADR 0122). A read *)
 (* is one SELECT over committed rows.                                     *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets

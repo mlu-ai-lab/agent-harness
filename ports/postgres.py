@@ -52,6 +52,7 @@ from contract.recording import (
 )
 from contract.records import EffectRecord
 from contract.retention import (
+    POSTGRES_RUN_TABLES,
     RUN_TABLES,
     THREAD_TABLES,
     EndedRun,
@@ -943,8 +944,11 @@ class PostgresThreadLock(_Store, ThreadLock):
     failed goes back closed, and the pool replaces it.
     """
 
-    def __init__(self, url: str, *, pool: ConnectionPool | None = None):
+    def __init__(
+        self, url: str, *, pool: ConnectionPool | None = None, idle_only: bool = False
+    ):
         super().__init__(url, pool=pool)
+        self.idle_only = idle_only
         # Each fence's lock connection and key, until its release.
         self.held: dict[tuple[str, int], tuple[psycopg.Connection, int]] = {}
 
@@ -962,6 +966,17 @@ class PostgresThreadLock(_Store, ThreadLock):
             self._give_back(db)
             raise
         try:
+            # Retention must leave queued and recoverable runs alone. Claims
+            # take this advisory lock while they publish the lease token.
+            if (
+                self.idle_only
+                and db.execute(
+                    "SELECT 1 FROM run_leases WHERE thread_id = %s"
+                    " AND (queued OR token IS NOT NULL)",
+                    (thread_id,),
+                ).fetchone()
+            ):
+                raise ThreadBusy(f"Thread {thread_id!r} is queued or leased")
             row = db.execute(_BUMP, (thread_id,)).fetchone()
         except BaseException:
             _unlock(db, key)
@@ -1416,7 +1431,7 @@ _LATER: tuple[LiteralString, ...] = (
     " key TEXT NOT NULL, request TEXT NOT NULL, thread_id TEXT NOT NULL,"
     " after_seq BIGINT NOT NULL, run_id TEXT, claimed_at DOUBLE PRECISION NOT NULL,"
     " PRIMARY KEY (tenant_id, key))",
-    # S9 (#128, ADR 0121): when each event was stored, so a run's end has a time;
+    # S9 (#128, ADR 0140): when each event was stored, so a run's end has a time;
     # events stored before count as stored when this change ran. Then the stubs,
     # each with its run's last outbox number, which new numbers start above.
     "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS at DOUBLE PRECISION",
@@ -1524,7 +1539,7 @@ class PostgresForkLog(_Store, ForkLog):
 
 class PostgresRetentionStore(_Store, RetentionStore, RunContents):
     """The retention job's stubs and deletes, as SQLiteRetentionStore makes them
-    (S9, ADR 0121). `forget` locks the outbox as `append` does and keeps the
+    (S9, ADR 0140). `forget` locks the outbox as `append` does and keeps the
     run's last outbox number in its stub, so no number is handed out twice."""
 
     def put(self, stub: RetentionStub) -> None:
@@ -1583,7 +1598,7 @@ class PostgresRetentionStore(_Store, RetentionStore, RunContents):
                     "UPDATE ledger SET result = %s WHERE key = %s AND status = 'done'",
                     [(spent(path), key) for key, path in keys],
                 )
-            for table in (*RUN_TABLES, "ledger_scopes"):
+            for table in (*RUN_TABLES, *POSTGRES_RUN_TABLES, "ledger_scopes"):
                 db.execute(
                     sql.SQL(
                         "DELETE FROM {} WHERE thread_id = %s AND run_id = %s"
@@ -1712,6 +1727,13 @@ class PostgresLeaseStore(_Store, LeaseStore):
             if row is None:
                 return None
             thread_id, run_id = row
+            if not _fetched(
+                db.execute(
+                    "SELECT pg_try_advisory_xact_lock(%s)",
+                    (_lock_key(db, "thread", thread_id),),
+                )
+            ):
+                return None
             bumped = db.execute(_BUMP, (thread_id,)).fetchone()
             assert bumped is not None  # an upsert always returns its row
             lease = Lease(

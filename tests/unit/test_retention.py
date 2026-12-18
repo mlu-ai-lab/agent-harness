@@ -1,4 +1,4 @@
-"""Retention (S9, #128, ADR 0121), beyond U71.
+"""Retention (S9, #128, ADR 0140), beyond U71.
 
 U71 also needs mid-run input (#177) and feedback (#178); these tests run its
 scenario without them, and the edges U71 leaves out: a thread whose later run
@@ -18,6 +18,7 @@ from contract.ledger import LedgerExtension
 from contract.retention import (
     KEPT_TABLES,
     KEYED_TABLES,
+    POSTGRES_RUN_TABLES,
     RUN_TABLES,
     THREAD_TABLES,
     due,
@@ -256,6 +257,41 @@ async def test_forget_under_a_stale_fence_writes_nothing(api_client):
     assert holding(api.database, "SENT-stale")
 
 
+@pytest.mark.parametrize("tmp_stores", ["postgres"], indirect=True)
+async def test_retention_waits_for_workers_and_forgets_run_requests(api_client):
+    from contract.runs import RunRequest
+    from ports.postgres import PostgresLeaseStore
+
+    api = await api_client(FILES, model(), auth="header", tools=[note_tool()])
+    alice = api.client("alice", "acme")
+    thread, old = await approved_run(api, alice, "SENT-worker")
+    stores = LangGraphStores(api.database)
+    stores.requests.put(
+        thread,
+        RunRequest(run_id=old, agent="lead", task="SENT-worker", code_version="v1"),
+    )
+    leases = PostgresLeaseStore(api.database)
+    leases.enqueue(thread, "later", code_version="v1")
+    [run] = stores.retention.ended()
+    now = run.ended_at + 31 * 86400
+
+    assert retain(stores, now=now, windows={}) == 0
+    fence = stores.threads.acquire(thread)
+    try:
+        assert leases.claim("worker", code_version="v1", ttl_s=30) is None
+    finally:
+        stores.threads.release(fence)
+    lease = leases.claim("worker", code_version="v1", ttl_s=30)
+    assert lease is not None
+    assert retain(stores, now=now, windows={}) == 0
+    leases.renew(lease, ttl_s=30)
+    leases.release(lease)
+
+    assert retain(stores, now=now, windows={}) == 1
+    assert stores.requests.get(thread, old) is None
+    assert holding(api.database, "SENT-worker") == []
+
+
 @BOTH
 async def test_the_route_runs_the_job(api_client, monkeypatch):
     api = await api_client(FILES, model(), auth="header", tools=[note_tool()])
@@ -332,16 +368,18 @@ def test_parse_windows():
 @BOTH
 def test_every_table_is_deleted_or_kept(tmp_path, tmp_stores):
     """A store that adds a table lists it in contract/retention.py: deleted per
-    run, per thread, or kept. Every table with a run_id is deleted per run."""
+    run, per thread, or kept. Tables with a run_id need an explicit exception
+    to per-run deletion."""
     database = tmp_stores.database if tmp_stores.backend == "postgres" else None
     stores = LangGraphStores(database or tmp_path / "all.sqlite")
     stores.retention  # noqa: B018 - opening one store migrates every table
     stores.checkpoints.forget("nobody")  # and LangGraph's, made on first use
     found = tables(stores.database)
-    listed = {*RUN_TABLES, *THREAD_TABLES, *KEYED_TABLES, *KEPT_TABLES}
+    per_run = {*RUN_TABLES, *(POSTGRES_RUN_TABLES if database else ())}
+    listed = per_run | set(THREAD_TABLES) | set(KEYED_TABLES) | set(KEPT_TABLES)
     assert set(found) - CHECKPOINTER <= listed, set(found) - CHECKPOINTER - listed
     with_run = {t for t, columns in found.items() if "run_id" in dict(columns)}
-    # The audit trail and the stubs name runs and stay; langgraph_runs is per thread.
-    kept = {"audit", "langgraph_runs", "retention_stubs"}
-    assert with_run - CHECKPOINTER - kept <= {*RUN_TABLES, *KEYED_TABLES}
-    assert set(RUN_TABLES) <= with_run
+    # Start keys name runs and must survive a repeat trigger after expiry.
+    kept = {"audit", "langgraph_runs", "retention_stubs", "run_leases", "start_keys"}
+    assert with_run - CHECKPOINTER - kept <= per_run | set(KEYED_TABLES)
+    assert per_run <= with_run

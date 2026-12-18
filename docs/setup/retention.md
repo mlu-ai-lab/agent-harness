@@ -1,6 +1,6 @@
 # Scheduling the retention job (S9)
 
-The harness has no scheduler of its own (ADR 0087). The retention job runs once per call, and something outside runs it every night. It deletes the contents of every run that ended more than its tenant's window ago and keeps a retention stub per run: its ledger keys, cost total and audit lines (ADR 0089, ADR 0121). Running it again changes nothing, so a retried or doubled schedule does no harm.
+The harness has no scheduler of its own (ADR 0087). The retention job runs once per call, and something outside runs it every night. It deletes the contents of every run that ended more than its tenant's window ago and keeps a retention stub per run: its ledger keys, cost total and audit lines (ADR 0089, ADR 0140). Running it again changes nothing, so a retried or doubled schedule does no harm.
 
 ## Windows
 

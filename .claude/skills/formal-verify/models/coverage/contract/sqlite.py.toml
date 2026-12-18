@@ -116,11 +116,11 @@
 
 "SQLiteOutboxStore" = "153bba8016e154b67426f9970a882f01e8c07b289f02990ba3ccb504d835bf76"
 
-"SQLiteOutboxStore.<doc>" = "441cb025e5c96d01b248414e3fa3673853831b8a936259155043fe5f604d46ff"
+"SQLiteOutboxStore.<doc>" = "f2134aa4ff10a08f4f76d9cc5db049fd14ad7a1e6cb8d50e46edb0740fd9fc5a"
 
 "SQLiteOutboxStore.SCHEMA" = "a5214ccebf1c69b2980ce6adeedc7d98f4f5f5abfeb656762279b1e4522f0da0"
 
-"SQLiteOutboxStore.append" = "e9bc2cc9905fb36a941c5e6b90adb321ac77d10a9ec7c98b7a7cb4d7b8a00885"
+"SQLiteOutboxStore.append" = "c5a08fb24eec3658b9235706c60b1b406a79abd5e251d6b42bbf3ba22c6b345e"
 
 "SQLiteOutboxStore.read" = "d4dea81e16966fd6e0be780188fd5c80ca8debeddb4f63baec6246d0bdc7ff53"
 
@@ -164,15 +164,17 @@
 
 "SQLiteRecordingStore.trace" = "facbbb3f58032306ee27c38fb5858edb0d98a4a40103e0c96fa48b8125120f0e"
 
-"SQLiteRetentionStore" = "f72a57894e921ef79104e94696b743f3e5a642feaa1ed0091bd60102bf990f92"
+"SQLiteRetentionStore" = "43d8be58b2738fd0f72c2f194c5c0bdc6e81c7b2e4e15cad5267bbeeb1ad9e57"
 
-"SQLiteRetentionStore.<doc>" = "7f99794e1b42aba1ebea32b9d459008c4e1a04e1e75852af5b96953a2d1e0083"
+"SQLiteRetentionStore.<doc>" = "c8c520272f859cc7658a0917b867d0971cb6a09dd3b7457f4ed3fdea4f7719d6"
 
-"SQLiteRetentionStore.__init__" = "47069011de18f831c610bd19333e1fe268cfbfefe0fe0c335fc3d388b3f29c00"
+"SQLiteRetentionStore.ended" = "2693da592063304c38cf29d83fe075779710266467580b1010af1e159b216400"
 
-"SQLiteRetentionStore.get" = "8d8d415d8b6e233fc1fb0fd26493ff94e1bef2a961d7192c7e2f8d935b577a7d"
+"SQLiteRetentionStore.forget" = "804ef4a29fde54dc1f13896baf502949c6575e22b43aeb3054a05cb00d03e9c0"
 
-"SQLiteRetentionStore.put" = "7245d1394d40974e0365307dde015395102a56aab25413f93c9a557f4396042b"
+"SQLiteRetentionStore.get" = "495aaaaddf3b40c89b0d8cf7fedc4e4f06d7c102e69a3f07559e466f21204673"
+
+"SQLiteRetentionStore.put" = "42090bbc12682b0ebb03265dfe5e04e620cd76bede48ad240b81219c452b3557"
 
 "SQLiteRunFiles" = "0b77d0f3b48d29922186b6fdd7410ace6bd033e21fcb0b765ab7af1038af3278"
 
@@ -292,7 +294,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "a6044ea1d939375e94edb67f77435b82bcad09f10111237d5b33947e906bb7f1"
+"_LATER" = "a85533a4b6f4e08469750cd68e66124317dc1631ef3ac676f64a7be6e6596fbe"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -305,6 +307,10 @@
 "_Store._db" = "4d40d735213b4aa95e40b8d9f68cc65519ad357a07460bef936c9504d4cde433"
 
 "_Store._fenced" = "558ab48d805d816bf6d3312627b643bca49cdad8170f94c810d108633a4f38fc"
+
+"_put_stub" = "fe63210bbf1dc72137223ade33e2a59dc40386f67d947379e4e398633ab42a89"
+
+"_stub" = "a585cef7c72924d6049e9ae37d19168fa7282a2c5a7946c5286dfc365832b860"
 
 "connect" = "e2d96bc8af3dc118e9a48ca9ce71c0b63e3962fbcffccc76ceb33d43f8196267"
 
@@ -362,7 +368,27 @@
 
 "from contract.records" = "d49e8151668632a5434fe32c0d79623e6b99adc4200f62fd6191fa4865f3c280"
 
-"from contract.retention" = "5fe3f5b43c822d38df8b792c57d6316bb88fb9a6f2e6896e0251d14b46ad7108"
+"from contract.retention" = "fc1e66eeeb17d40284c045a51b7bad54981a3c9e6a34555ab242a6f034f4d7ca"
+
+"from contract.retention import EndedRun" = "abb18bace7755ab1850f266ab70377c183cd39786a4e3861fceda0549a4c7382"
+
+"from contract.retention import RUN_TABLES" = "3fe1bc33895361bbdc92e42d4582fe655b48c771902f413879c0553cd49f63be"
+
+"from contract.retention import RetentionStore" = "ff808a5cc6a51d4a3a8907629f263bc9b367568c40ef435880a51f80e3f24547"
+
+"from contract.retention import RetentionStub" = "51ad8c95dcc958f44736710a22ca9099f9bf85c319256c96dc95c223a3f5c0fe"
+
+"from contract.retention import RunContents" = "eb5b5b9401e3f7fb8df3c3ecc9f6e5b78e4cdd45184a9aa57ea01447276385c2"
+
+"from contract.retention import THREAD_TABLES" = "c9ad7af3b7becd8a5943ff31435dbb7b944304f7f1c9e806f64b2f1b1bf459bc"
+
+"from contract.retention import ended_run" = "1de8792fcb1c62a9d8fb622c11d7c4a1d2ca95d14c6e2f4a594ca5d70ef093b3"
+
+"from contract.retention import latest_runs" = "491f54c111dab5950d0a066134aa4e4ab572d1a19525f9a50bc9d02203391c89"
+
+"from contract.retention import run_prefix" = "21e30e435feb58a8a9f0aace6bdc6e9651e89c7f977af319ff82a8d026c89675"
+
+"from contract.retention import spent" = "76ca060a6df234da01945d4f54b7ed94778a7233ec8da6c27414c4072d1d22c6"
 
 "from contract.rows" = "3f8c2f99c2002320ed1ca5fc3059025357c5587d27f4326bfaae9307f5c8d9d6"
 
