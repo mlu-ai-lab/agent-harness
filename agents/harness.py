@@ -16,7 +16,9 @@ For an agent it builds (a markdown file or a bare Brain), the layer adds each of
 these unless your own extensions for that agent already provide the capability:
 - `LedgerExtension` when a tool isn't `read` (invariants 6 and 9). It also lists
   side effects, which a delegate with such tools needs (K4).
-- `ApprovalsExtension` when a tool requires approval (invariants 7 and 9).
+- `ApprovalsExtension` when a tool requires approval (invariants 7 and 9), or
+  when the agent asks questions (`ask_user`, F9): their answers are saved in
+  the same store, so a crashed run never asks again.
 - `SkillsExtension` when the agent has skills (C3). The host then gets a Pinner,
   and `skills=` must name the sources: the layer never invents one.
 - `PermissionsExtension` with the brain's tools, always (C4).
@@ -55,7 +57,7 @@ from agents.agentfile import AgentFile, load_agent_file, resolve
 from agents.agentfile import Sandbox as SandboxConfig
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
-from contract.approvals import ApprovalDesk, ApprovalsExtension
+from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
 from contract.ledger import LedgerExtension
 from contract.memory import MemoryProvider
 from contract.outbox import Outbox
@@ -541,7 +543,10 @@ class Harness:
     def _required(self, brain: Brain, given: Sequence[Extension]) -> list[Any]:
         """The extensions `brain` needs that `given` doesn't provide."""
         have = {capability for e in given for capability in e.provides}
-        needed = (required_capabilities(brain.tools) | self._mcp_policy(brain)) - have
+        needed = required_capabilities(brain.tools) | self._mcp_policy(brain)
+        if any(t.name == ASK_USER for t in getattr(brain, "model_tools", ()) or ()):
+            needed |= {"approvals"}  # a question's answer is saved there (F9)
+        needed -= have
         added: list[Any] = []
         if "ledger" in needed:
             added.append(self._ledger)
@@ -907,7 +912,7 @@ def _markdown_brain(
     if _is_brain(named):  # a prebuilt instance carries its own tools and settings
         carried = [
             k
-            for k in ("tools", "delegates", "skills", "model", "mcp")
+            for k in ("tools", "delegates", "skills", "model", "mcp", "ask_user")
             if getattr(file, k)
         ]
         if carried:
@@ -932,6 +937,8 @@ def _markdown_brain(
         }
         if file.mcp:
             answers["mcp"] = file.mcp
+        if file.ask_user:  # F9: the brain answers ask_user itself
+            answers["ask_user"] = file.ask_user
         brain = named(
             name=file.name,
             prompt=file.prompt,
@@ -953,7 +960,6 @@ def _markdown_brain(
 _BLOCKS = {
     "compaction": "#162",
     "memory": "#164",
-    "ask_user": "#132",
     "timeout_s": "#177",
 }
 

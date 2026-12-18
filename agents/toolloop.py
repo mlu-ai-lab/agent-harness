@@ -11,6 +11,13 @@ every other call a `CallTool` (`tool:<turn>.<i>`), unknown names included, since
 the kernel answers those (K7). The brain answers two kinds of call itself, as
 they become no effect: `final_answer`, and a delegate call without a task string.
 
+With `ask_user` on (F9), the model also sees the `ask_user` tool, which the brain
+handles itself like `final_answer`: a valid call becomes an `AskHuman` question
+(`tool:<turn>.<i>`), which pauses the run in the same pause as the batch's
+approvals; a malformed one is an `invalid_args` reply naming each broken rule,
+with no pause. The answer, a `Choice`, is the call's tool result: advice the
+model weighs, never control. The kernel stamps the question's scope and id.
+
 The run ends with a valid `final_answer` call (A1, A3). Its arguments are the
 output type's fields (`output=`, a Pydantic model; the answer is their
 `model_dump(mode="json")`), or `{answer: string}` without one (the answer is the
@@ -102,15 +109,18 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from agents.agentfile import AskUser, Compaction
 from contract.messages import Msg, TextPart, ToolCallPart, ToolResultPart
+from features.ask import ASK_USER, ask_user_spec, question_of, render_choice
 from features.skills import READ_SKILL, SkillsExtension
 from kernel.brain import Brain, Pins
 from kernel.effects import (
     AgentResult,
+    AskHuman,
     CallLLM,
     CallTool,
     Done,
     Effect,
     EffectResult,
+    Question,
     RunAgent,
     ToolCall,
     ToolSpec,
@@ -173,7 +183,7 @@ class Planned:
     """
 
     call: ToolCall
-    effect: CallTool | RunAgent | None = None
+    effect: CallTool | RunAgent | AskHuman | None = None
     reply: str = ""
     failed: bool = False
     answer: JsonValue = None  # a valid final answer
@@ -209,8 +219,6 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         """
         if compaction is not None:
             raise NotImplementedError("#162: ToolLoopBrain(compaction) (F4)")
-        if ask_user:
-            raise NotImplementedError("#132: ToolLoopBrain(ask_user) (F9)")
         self.mcp = tuple(mcp)  # MCP server names, like `skills` (P3)
         limits = {"answer_retries": answer_retries, "text_nudges": text_nudges}
         for limit, value in limits.items():
@@ -231,10 +239,20 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         names = [tool.name for tool in self.tools]
         if FINAL_ANSWER in names:
             raise ValueError(f"{FINAL_ANSWER!r} is the brain's own tool")
+        # F9: ask_user, the brain's own too when on; its TTL is the question's.
+        self.asks: tuple[ToolSpec, ...] = ()
+        if ask_user:
+            if ASK_USER in names:
+                raise ValueError(f"{ASK_USER!r} is the brain's own tool")
+            ttl = ask_user.ttl_s if isinstance(ask_user, AskUser) else None
+            spec = ask_user_spec()
+            if ttl is not None:
+                spec = spec.model_copy(update={"approval_ttl_s": ttl})
+            self.asks = (spec,)
         missing = sorted(set(self.delegates) - set(names))
         if missing:
             raise ValueError(f"Delegate tools with no tool spec: {missing}")
-        self.model_tools = [*self.tools, _answer_spec(output)]
+        self.model_tools = [*self.tools, *self.asks, _answer_spec(output)]
         # final_answer's schema, for the version stamp (K9, ADR 0043).
         self.answer_schema = self.model_tools[-1].input_schema
 
@@ -273,7 +291,12 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             CallLLM(
                 effect_id=llm_id(state.turn),
                 messages=[m.model_dump(mode="json") for m in self.model_view(state)],
-                tools=[*self.tools, *state.mcp_tools, self.model_tools[-1]],
+                tools=[
+                    *self.tools,
+                    *state.mcp_tools,
+                    *self.asks,
+                    self.model_tools[-1],
+                ],
                 settings=self.settings,
             )
         ]
@@ -306,10 +329,10 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         answers = [_shown(p.answer) for p in plan if p.answer is not None]
         return Shown(
             text="\n\n".join(t for t in (_text(reply), *answers) if t),
-            calls=[
+            calls=[  # a question leaves as an interrupt and a card, not a call
                 ShownCall(effect_id=p.effect.effect_id, call=p.call)
                 for p in plan
-                if p.effect
+                if isinstance(p.effect, (CallTool, RunAgent))
             ],
         )
 
@@ -356,8 +379,11 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             return Planned(call, effect=effect)
         return Planned(call, effect=CallTool(effect_id=tool_id(turn, index), call=call))
 
-    def render_result(self, effect: CallTool | RunAgent, result: EffectResult) -> str:
-        """The tool message the model sees for one effect's result."""
+    def render_result(
+        self, effect: CallTool | RunAgent | AskHuman, result: EffectResult
+    ) -> str:
+        """The tool message the model sees for one effect's result; a question's
+        is the user's answer (F9)."""
         return _content(effect, result)
 
     def on_text_reply(self, state: ToolLoopState, reply: Msg) -> ToolLoopState:
@@ -391,9 +417,21 @@ class ToolLoopBrain(Brain[ToolLoopState]):
                 else:
                     has_answer = True
                     planned.append(Planned(call, answer=answer))
+            elif call.name == ASK_USER and self.asks:
+                planned.append(self._question(turn, index, call))
             else:
                 planned.append(self.plan_call(turn, index, call))
         return planned
+
+    def _question(self, turn: int, index: int, call: ToolCall) -> Planned:
+        """An `ask_user` call: a question to pause for, or an `invalid_args` reply
+        naming each broken rule, which the model can fix (F9)."""
+        question = question_of(call.args)
+        if isinstance(question, list):
+            text = _error(f"{ASK_USER} was not asked: " + "; ".join(question))
+            return Planned(call, reply=text, failed=True)
+        effect = AskHuman(effect_id=tool_id(turn, index), request=question)
+        return Planned(call, effect=effect)
 
     def _validate(self, args: dict[str, JsonValue]) -> tuple[JsonValue, str | None]:
         """A final answer's arguments: (the answer as JSON, None) or (None, why not).
@@ -502,9 +540,11 @@ def _shown(answer: JsonValue) -> str:
     return answer if isinstance(answer, str) else _json(answer)
 
 
-def _content(effect: CallTool | RunAgent, result: EffectResult) -> str:
+def _content(effect: CallTool | RunAgent | AskHuman, result: EffectResult) -> str:
     if result.error_kind is None:
         value = result.value
+        if isinstance(effect, AskHuman) and isinstance(effect.request, Question):
+            return render_choice(effect.request, value)
         if isinstance(effect, RunAgent):
             value = AgentResult.model_validate(value).answer
         return value if isinstance(value, str) else _json(value)
