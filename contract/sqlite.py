@@ -65,7 +65,7 @@ from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import SpendEntry, SpendStore, Spent
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from kernel.brain import Pins
-from kernel.effects import Decision, EffectResult
+from kernel.effects import AgentResult, Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
@@ -422,22 +422,28 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recordings (thread_id, run_id, path, attempt,"
-                " kind, request_hash, result, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
+                " kind, request_hash, result, effect, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     *scope_key(scope),
                     recording.attempt,
                     recording.kind,
                     recording.request_hash,
                     json_text(recording.result),
+                    None
+                    if recording.effect is None
+                    else recording.effect.model_dump_json(),
                     recording.thread_id,
                 ),
             )
 
     def run(self, run_id: str) -> list[Recording]:
+        return [row for row in self.effects(run_id) if row.kind in ("model", "tool")]
+
+    def effects(self, run_id: str) -> list[Recording]:
         with self._db() as db:
             rows = db.execute(
-                "SELECT thread_id, path, attempt, kind, request_hash, result"
+                "SELECT thread_id, path, attempt, kind, request_hash, result, effect"
                 " FROM recordings WHERE run_id=? ORDER BY thread_id, path, attempt",
                 (run_id,),
             ).fetchall()
@@ -447,8 +453,8 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recorded_runs (run_id, thread_id, agent, task,"
-                " max_cost_usd, context, previous, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
+                " max_cost_usd, context, previous, redact, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     run.run_id,
                     run.thread_id,
@@ -457,6 +463,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
                     run.max_cost_usd,
                     run.context.model_dump_json(),
                     None if run.previous is None else json_text(run.previous),
+                    run.redact,
                     run.thread_id,
                 ),
             )
@@ -464,11 +471,28 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
     def started(self, run_id: str) -> RecordedRun | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT thread_id, agent, task, max_cost_usd, context, previous"
+                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact"
                 " FROM recorded_runs WHERE run_id=?",
                 (run_id,),
             ).fetchone()
         return None if row is None else recorded_run(run_id, row)
+
+    def trace(self, run_id: str, trace_id: str) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "UPDATE recorded_runs SET trace_id=? WHERE run_id=? AND trace_id IS NULL",
+                (trace_id, run_id),
+            )
+
+    def finish(self, run_id: str, result: AgentResult) -> bool:
+        with self._fenced() as db:
+            return (
+                db.execute(
+                    "UPDATE recorded_runs SET finished=? WHERE run_id=? AND finished IS NULL",
+                    (result.model_dump_json(), run_id),
+                ).rowcount
+                == 1
+            )
 
     def decide(self, decided: RecordedDecision) -> None:
         scope = RunScope(
@@ -658,6 +682,15 @@ class SQLiteStampLog(_Store, StampLog):
                 (thread_id, run[0]),
             ).fetchall()
         return run[0], stamped(rows)
+
+    def for_run(self, thread_id: str, run_id: str) -> Stamped:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = ?"
+                " AND run_id = ? ORDER BY path, idx",
+                (thread_id, run_id),
+            ).fetchall()
+        return stamped(rows)
 
 
 class SQLiteSegmentStore(_Store, SegmentStore):
@@ -1000,6 +1033,21 @@ _LATER = (
     *TENANCY,
     # F9 (#132, ADR 0110): a question's answer, beside the decisions.
     "ALTER TABLE approvals ADD COLUMN choice TEXT",
+    # E1 (ADR 0135): extend the existing recordings and run rows.
+    "ALTER TABLE recordings RENAME TO recordings_e2",
+    "CREATE TABLE recordings (thread_id TEXT NOT NULL, run_id TEXT NOT NULL,"
+    " path TEXT NOT NULL, attempt INTEGER NOT NULL,"
+    " kind TEXT NOT NULL CHECK (kind IN ('model', 'tool', 'human', 'agent')),"
+    " request_hash TEXT NOT NULL, result TEXT NOT NULL, tenant_id TEXT, effect TEXT,"
+    " PRIMARY KEY (thread_id, run_id, path, attempt))",
+    "INSERT INTO recordings (thread_id, run_id, path, attempt, kind, request_hash,"
+    " result, tenant_id) SELECT thread_id, run_id, path, attempt, kind, request_hash,"
+    " result, tenant_id FROM recordings_e2",
+    "DROP TABLE recordings_e2",
+    "CREATE INDEX recordings_run ON recordings (run_id)",
+    "ALTER TABLE recorded_runs ADD COLUMN trace_id TEXT",
+    "ALTER TABLE recorded_runs ADD COLUMN finished TEXT",
+    "ALTER TABLE recorded_runs ADD COLUMN redact INTEGER DEFAULT 0",
 )
 
 _CHANGES = [
