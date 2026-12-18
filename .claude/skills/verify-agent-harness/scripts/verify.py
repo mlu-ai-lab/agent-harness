@@ -690,9 +690,11 @@ def replay(run_id, variant, opts):
         == sorted([p, 1, "tool" if "tool:" in p else "model"] for p in paths),
         rec.get("recordings"),
     )
-    code, public = step("public-record")
-    if r.stub or not r.check("public record exit 0", code == 0, code) or public is None:
+    executions = Counter((r.scratch / "executions.log").read_text().splitlines())
+    code, same = step("replay")
+    if r.stub or not r.check("replay exit 0", code == 0, code) or same is None:
         return r.finish()
+    public = same.get("public_record") or {}
     r.check(
         "public record matches the finished result",
         public.get("run_id") == rec["status"]["run_id"]
@@ -725,10 +727,6 @@ def replay(run_id, variant, opts):
         stamp_agents == ["helper", "lead"] and len(public.get("trace_id") or "") == 32,
         [stamp_agents, public.get("trace_id")],
     )
-    executions = Counter((r.scratch / "executions.log").read_text().splitlines())
-    code, same = step("replay")
-    if r.stub or not r.check("replay exit 0", code == 0, code) or same is None:
-        return r.finish()
     r.check(
         "the replay gives the recorded result with no live call",
         same.get("report")

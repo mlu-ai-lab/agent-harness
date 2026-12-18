@@ -685,13 +685,14 @@ async def replay(variant, scratch, step):
         runtime=variant,
         home=home,
     )
-    if step == "public-record":
-        return harness.record(run_id).model_dump(mode="json")
     report = await harness.replay(run_id, change=change)
-    return {
+    evidence = {
         "report": report.model_dump(mode="json"),
         "model_requests": len(model.requests),
     }
+    if step == "replay":
+        evidence["public_record"] = harness.record(run_id).model_dump(mode="json")
+    return evidence
 
 
 # ---- cost cap (#49) ----------------------------------------------------------
