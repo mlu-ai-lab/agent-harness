@@ -128,19 +128,23 @@
 
 "SQLiteRecordingStore.SCHEMA" = "569a88e44f580ea3f392cffdfb37a1312e2f27a2015d886dee3269e16b9f7a96"
 
+"SQLiteRecordingStore._put" = "ca509075445f345c785f19bd0818cbed424a49b5ad077b4ee641a8970e274ed2"
+
 "SQLiteRecordingStore.begin" = "eb44a11442f460918e96b8033ef06546b4f6fb34a8b66f8af97f9b53e1c696e8"
 
 "SQLiteRecordingStore.decide" = "fd67a1a5b1f55e89b96b253e238d1aa1424db3e80ecf6ad3f3b9e65368d78dcd"
 
 "SQLiteRecordingStore.decisions" = "9902cf43fe8e48c7ef7cff2cafe78df5b6dec4c7c4ae6e12c80d1e557d780f3f"
 
-"SQLiteRecordingStore.effects" = "d593f306ec3f6663176cc9375ab4921271ebb110b0108d1a772611773a6598bc"
+"SQLiteRecordingStore.effects" = "56db0b6e49605b64abe7edfe7479e95d77aa6c9e5ea94bb98a844604640b1e38"
 
 "SQLiteRecordingStore.finish" = "306ea1522786d8423f9963ee172fd37e8fb5109d30c1dbd2c30e960d8fd961f5"
 
-"SQLiteRecordingStore.put" = "9711435d19128a46dfbd9d0657f9d710c3e706087c757ba66243bb99646b367f"
+"SQLiteRecordingStore.put" = "6042e7867fa7cf7f1cb0314ce8e21b8ce781479ce18ca4b6bee13f9630f36138"
 
-"SQLiteRecordingStore.run" = "7a0ec2536e0cf67dc3bc85eb2bd18497cd48414bfb93bd4fa57f76863623aaaf"
+"SQLiteRecordingStore.put_effect" = "a102832a62e6c0aa5516552030aa23a5b9d93ba5c8536765f10998983cfe6d2f"
+
+"SQLiteRecordingStore.run" = "36565b874c80ac21de3df52e56cf4c7ac1431464e1cc076561d74c9aa7d1443c"
 
 "SQLiteRecordingStore.started" = "5f9333a7152c1d901151b10d96d2f1d1ff98a20fd6a5fecb3eafa44b6854bf5f"
 
@@ -318,6 +322,8 @@
 
 "from contract.recording import RunRecords" = "0247dffd06b049671e7575125e358ab09967870acac3f804bfea84c561e8cd1e"
 
+"from contract.records" = "d49e8151668632a5434fe32c0d79623e6b99adc4200f62fd6191fa4865f3c280"
+
 "from contract.retention" = "5fe3f5b43c822d38df8b792c57d6316bb88fb9a6f2e6896e0251d14b46ad7108"
 
 "from contract.rows" = "3f8c2f99c2002320ed1ca5fc3059025357c5587d27f4326bfaae9307f5c8d9d6"
@@ -379,6 +385,8 @@
 "from kernel.effects" = "67687d6dd6359c98b628d62528e193ef325bf8c4615df369216e112d92df5a69"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.observer" = "460d49df21cf2710d3cfc086a83a92c96bd8f4ca6d51444d291fdb4bbef6726e"
 
 "from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
 
