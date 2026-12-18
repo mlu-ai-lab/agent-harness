@@ -236,10 +236,11 @@ def test_send_score_posts_one_numeric_score_on_the_trace(scores_api):
     }
 
 
-def test_send_score_raises_when_langfuse_refuses_it(scores_api):
-    scores_api(status=500, body={"error": "down"})
+def test_send_score_raises_without_retrying_when_langfuse_refuses_it(scores_api):
+    fake = scores_api(status=500, body={"error": "down"})
     with pytest.raises(ApiError):
         langfuse.send_score(trace_id=TRACE, name="rating", value=1)
+    assert len(fake.requests) == 1
 
 
 def test_send_score_raises_when_the_score_is_rejected(scores_api):

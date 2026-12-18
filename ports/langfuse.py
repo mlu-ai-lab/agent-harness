@@ -44,7 +44,9 @@ def send_score(
         comment=comment,
         data_type="NUMERIC",
     )
-    answer = _client(base, public, secret).scores.create(request=[score])
+    answer = _client(base, public, secret).scores.create(
+        request=[score], request_options={"max_retries": 0}
+    )
     if isinstance(answer, CreateScoreBatchResults) and answer.rejected:
         raise RuntimeError(f"Langfuse rejected the score {name!r}: {answer.errors}")
 

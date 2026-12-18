@@ -10,6 +10,7 @@ ADR 0082 decided feedback on a run: a POST on the run, stored per tenant, sent t
 - The run's trace id is read back from its LangGraph input checkpoint (`LangGraphHost.trace_id`, through `Harness.trace_id`), the one place ADR 0061 saves it. Reason: no new column or store for a value already saved; it only reads, so feedback changes nothing in the run (invariant 18). A host that saves nothing (PlainHost) has none, and its feedback is only stored.
 - The scores go out after the response (FastAPI `BackgroundTasks`), one call per score, each failure logged on its own. Reason: a slow or failing Langfuse never delays or fails the request, and one rejected label doesn't cost the rating.
 - `ports.langfuse.send_score` uses the SDK's generated REST client (`LangfuseAPI().scores.create`), not the `Langfuse` client. Reason: the REST call is synchronous, so a refusal (an HTTP error, or a 207 with the score rejected) raises where the caller logs it; the `Langfuse` client queues scores for a background thread and starts its own OpenTelemetry provider, which our traces don't use (ADR 0090).
+- Each score request sets `max_retries=0`. Reason: delivery is best effort and the SDK otherwise repeats failed submissions.
 - `langfuse` 5.3.0 is an optional extra (`langfuse`), also in the dev group so the adapter's tests run; keys and host come from `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`, the SDK's own names. Reason: only a server with tracing on needs it, and one set of names means one Doppler config.
 
 Open edges: none.
