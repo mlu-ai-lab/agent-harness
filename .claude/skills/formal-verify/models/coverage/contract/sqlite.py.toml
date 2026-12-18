@@ -4,6 +4,8 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
+"FEEDBACK_COLUMNS" = "937600954a4f35c8a3b1537895513359efaf7f98e537442b5de585317a06f41d"
+
 "FENCES" = "270ead6fb04dc52773c4e17d188c595f2b5352b003ade9ffcbd8404047065b08"
 
 "INSPECTION" = "557b1bf3609e0eb95c4f8a421fbfb0a3c75db0b28a4c5ec12b098a608ab15ca9"
@@ -67,6 +69,14 @@
 "SQLiteCallMarks.mark" = "4875ef7c5bf5775e16f4f621689b4483ecf057705a5587bad4e014f8926f49b5"
 
 "SQLiteCallMarks.spend_calls" = "eb829f1fcb7eb74565c33b3fc617bb6e0f4d76e0b968253498c77046f6d79b35"
+
+"SQLiteFeedbackStore" = "c2d443f36363151dc25c0c6305a80b4dc6355b5bfa0457f489ad3c430ccf334f"
+
+"SQLiteFeedbackStore.<doc>" = "d3b286c789fa9786e1f9b02e2a83953a57e15844c06d9cb91bbb5756309fb498"
+
+"SQLiteFeedbackStore.add" = "6a6663ecfee81f0d5d74188f2f365d4251cbfd8b2e158fa66a21c6c087a9bd84"
+
+"SQLiteFeedbackStore.run" = "0c14e1b32839ce5c3fbd5670f3af709aaef9d0d74df39e4b8739a35b7065c3f1"
 
 "SQLiteForkLog" = "60e4620b8c3f8ea931b80e17aa1ff82584cd6520880df3ea963f6006b23dd10a"
 
@@ -300,7 +310,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "17c46801ef8a27a2302b5b3b69fcc530f5e5ac68c86c48b7aaeebcd65156d108"
+"_LATER" = "0fa03479b0299a11e3a7f7592d4343d432785ae562673122b55243b7b963a4cf"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -331,6 +341,8 @@
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
 "from contract.audit" = "03b5837d370657cb7ab8c5e6b49b8c0370dfdcc8dc23dede02efe39b0311427d"
+
+"from contract.feedback" = "5aa863696414d682056dfccb08671983024d2ebc92ac32f2026a906496ccef68"
 
 "from contract.fence" = "896c7fc83e911edebf07579e4ac30ae932796dd1056ad42cc2e98fe94f2a7a07"
 
@@ -427,6 +439,10 @@
 "from contract.rows import audit_line" = "5f5a19debe94d61e4bf93040b6618443dd4f5a5c58ee2b3e88895dfbf149a325"
 
 "from contract.rows import audit_row" = "6582d063e5a7ebd402a41748b1343f653dca45d8441d71c83480c78fc7dd2a74"
+
+"from contract.rows import feedback_entry" = "396110da8956b994c7038580ecb31a69087abf30bb8dccb2ad49bfb97b971694"
+
+"from contract.rows import feedback_row" = "e156a96013497c622940b775cb074b9441414a7f29f96db4a04ca0f34f1ce25a"
 
 "from contract.rows import fork_source" = "7381f0e9fe05c00a363131f0af73dea4d71b8da16fd67642685faabd0a1caf89"
 

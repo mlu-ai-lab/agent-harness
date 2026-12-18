@@ -100,14 +100,23 @@ def just_retention(monkeypatch, api, clock, *argv, days=None):
 
 
 @BOTH
-async def test_retention_without_input_or_feedback(api_client, fake_clock, monkeypatch):
-    """U71's checks, on runs that only pause and get approved."""
+async def test_retention_with_feedback(api_client, fake_clock, monkeypatch):
+    """U71's checks on runs that pause, get approved and receive feedback."""
     scripted = model()
     api = await api_client(FILES, scripted, auth="header", tools=[note_tool()])
     alice, bob = api.client("alice", "acme"), api.client("bob", "globex")
     old = await approved_run(api, alice, "SENT-acme")
     theirs = await approved_run(api, bob, "SENT-globex")
     paused = await approved_run(api, alice, "SENT-paused", finish=False)
+    for client, (thread, run), comment in (
+        (alice, old, "SENT-feedback-acme"),
+        (bob, theirs, "SENT-feedback-globex"),
+    ):
+        feedback = await client.post(
+            f"/threads/{thread}/runs/{run}/feedback",
+            json={"rating": "up", "comment": comment},
+        )
+        assert feedback.status_code == 200, feedback.text
     calls = sum("SENT-acme" in json.dumps(r.messages) for r in scripted.requests)
     database = api.database
     audit = [line for line in api.audit("acme") if line.thread_id == old[0]]
@@ -116,9 +125,12 @@ async def test_retention_without_input_or_feedback(api_client, fake_clock, monke
     fake_clock.days(8)
     assert just_retention(monkeypatch, api, fake_clock, "--dry-run") == 0
     assert len(holding(database, "SENT-acme")) > 5
+    assert holding(database, "SENT-feedback-acme") == ["feedback"]
     assert just_retention(monkeypatch, api, fake_clock) == 0
 
     assert holding(database, "SENT-acme") == []
+    assert holding(database, "SENT-feedback-acme") == []
+    assert holding(database, "SENT-feedback-globex") == ["feedback"]
     marks = database_text(database).get("model_call_marks", "")
     assert old[0] not in marks and old[1] not in marks
     stores = Backend(database)

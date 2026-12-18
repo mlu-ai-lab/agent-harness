@@ -101,6 +101,9 @@ ga4 = [
 google-secrets = [
     { name = "google-cloud-secret-manager" },
 ]
+langfuse = [
+    { name = "langfuse" },
+]
 mem0 = [
     { name = "mem0ai" },
 ]
@@ -114,6 +117,7 @@ dev = [
     { name = "httpx" },
     { name = "hypothesis" },
     { name = "import-linter" },
+    { name = "langfuse" },
     { name = "pydantic-ai-slim" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -143,6 +147,7 @@ requires-dist = [
     { name = "google-cloud-bigquery", marker = "extra == 'ga4'", specifier = "==3.47.2" },
     { name = "google-cloud-secret-manager", marker = "extra == 'google-secrets'", specifier = "==2.34.0" },
     { name = "jsonschema", specifier = "==4.26.0" },
+    { name = "langfuse", marker = "extra == 'langfuse'", specifier = "==5.3.0" },
     { name = "langgraph", specifier = "==1.2.17" },
     { name = "langgraph-checkpoint-postgres", specifier = "==3.2.1" },
     { name = "langgraph-checkpoint-sqlite", specifier = "==3.1.2" },
@@ -162,7 +167,7 @@ requires-dist = [
     { name = "scipy", specifier = "==1.18.1" },
     { name = "standardwebhooks", specifier = "==1.4.2" },
 ]
-provides-extras = ["google-secrets", "aws-secrets", "braintrust", "ga4", "mem0"]
+provides-extras = ["google-secrets", "aws-secrets", "braintrust", "ga4", "mem0", "langfuse"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -173,6 +178,7 @@ dev = [
     { name = "httpx", specifier = "==0.28.1" },
     { name = "hypothesis", specifier = "==6.170.11" },
     { name = "import-linter", specifier = "==2.17" },
+    { name = "langfuse", specifier = "==5.3.0" },
     { name = "pydantic-ai-slim", extras = ["sentence-transformers"], specifier = "==2.82.0" },
     { name = "pytest", specifier = "==9.1.1" },
     { name = "pytest-asyncio", specifier = "==1.4.1" },
@@ -274,6 +280,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/32/44/744169ce3677a541439bc9506ef08bd85674e9d6e3895ebe5a87ff65fb7a/babel-2.19.0.tar.gz", hash = "sha256:fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27", size = 10695455, upload-time = "2026-11-24T20:14:32.427Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/71/3b/ddf4b07be846bfa361683729b5948c9c61a87fbdf09e69540d8e586bb7c5/babel-2.19.0-py3-none-any.whl", hash = "sha256:6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b", size = 10983582, upload-time = "2026-11-24T20:14:30.163Z" },
+]
+
+[[package]]
+name = "backoff"
+version = "2.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/47/d7/5bbeb12c44d7c4f2fb5b56abce497eb5ed9f34d85701de869acedd602619/backoff-2.2.1.tar.gz", hash = "sha256:03f829f5bb1923180821643f8753b0502c3b682293992485b0eef2807afa5cba", size = 17001, upload-time = "2022-10-05T19:19:32.061Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/df/73/b6e24bd22e6720ca8ee9a85a0c4a2971af8497d8f3193fa05390cbd46e09/backoff-2.2.1-py3-none-any.whl", hash = "sha256:63579f9a0628e06278f7e47b7d7d5b6ce20dc65c5e96a6f3ca99a6adca0396e8", size = 15148, upload-time = "2022-10-05T19:19:30.546Z" },
 ]
 
 [[package]]
@@ -1436,6 +1451,26 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/cb/8b/d908d082c3cf5368ddd1816ed114de79c873f979ba7f98b95fab0e841643/langchain_protocol-0.0.20.tar.gz", hash = "sha256:0f5bd002474265648e91161771a9e0438fe9480bd55a416e51af0f60070637ec", size = 6280, upload-time = "2026-10-20T11:13:50.84Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/02/4b/f1c99a0b27c5ff8b4b131c0d6e62012c17cc424089efe213767db927afd2/langchain_protocol-0.0.20-py3-none-any.whl", hash = "sha256:3c935e5e46b0f6f9cb52f45ba7cfa53d1b9fa80c82c4a277d47f03e07f7385b1", size = 7347, upload-time = "2026-10-20T11:13:49.566Z" },
+]
+
+[[package]]
+name = "langfuse"
+version = "5.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "backoff" },
+    { name = "httpx" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+    { name = "packaging" },
+    { name = "pydantic" },
+    { name = "typing-extensions" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bf/34/09a0cecfa40ccd932ec8047f23d1ffefdba38f774b9fd484b71c336a6729/langfuse-5.3.0.tar.gz", hash = "sha256:be20e84c01e4b1fd9a38116160ec5fe1c925f8e79d79006913575a84e08af669", size = 410152, upload-time = "2026-12-02T09:07:02.366Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7c/6a/0c9bc8f9d07b1172203076036728b38e2d605e4e0985b419aec18d366368/langfuse-5.3.0-py3-none-any.whl", hash = "sha256:06a9c8971116227394d44f4d616b3c4c21508213b72d4802f0eaa8da96badbce", size = 713944, upload-time = "2026-12-02T09:07:04.268Z" },
 ]
 
 [[package]]

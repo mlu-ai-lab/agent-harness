@@ -57,6 +57,7 @@ RUN_TABLES = (
     "timeline",
     "forks",
     "run_requests",
+    "feedback",
 )
 # A thread's own state, deleted by thread_id with the thread's latest run.
 THREAD_TABLES = ("langgraph_runs", "langgraph_segments", "langgraph_answers")

@@ -34,6 +34,8 @@
 
 "Backend.current" = "e2c1296292e2f220b4f13c79dc7e10337e8b7d4d68409393a0700c299b652ee1"
 
+"Backend.feedback" = "ce3f383ba210774345919e50dd3248d465656729fe58777aba2bb15cb73c7b22"
+
 "Backend.forks" = "4ef52da2689f9e16bb040580cb340ad3d9537ae14edd0d790fce7777378526dd"
 
 "Backend.inbox" = "c3f2f497fc8d76316f3e55abb59d72150b878d715bd5f0e5a51481dcafb6f93a"
@@ -176,6 +178,8 @@
 
 "from contract.sqlite import SQLiteCallMarks" = "9707823d8333938f6141df4d3d5ebcad6a4f80e188e81f9d3a3bc3efbed81cf6"
 
+"from contract.sqlite import SQLiteFeedbackStore" = "a36fdc483f99020fddc42d363219cd255870463ec2901e4e26932d81c8cc0422"
+
 "from contract.sqlite import SQLiteForkLog" = "50bb2213ba1cd2f68438abc1642c40b8045595a7e3fad726680582d390ba54af"
 
 "from contract.sqlite import SQLiteInboxStore" = "8ac09f93e681c5a3d530b56b5cdaad9a5ffb558a8ee26e1bab732a849cf32527"
@@ -277,6 +281,8 @@
 "from ports.postgres import PostgresAuditLog" = "fa4a6f7d4c00f5c47fa30be93fbe139c4b76ea3ba93573b5955dedfb58608d09"
 
 "from ports.postgres import PostgresCallMarks" = "6b1dc0c33cad9b30c34a8291afbe10ba12e6bd1d7585397fab748d0bfeb08ff4"
+
+"from ports.postgres import PostgresFeedbackStore" = "4f380eb3c6366dd586903083e407de8560b07a4e419ffbfd3f49e6bfe6a330f1"
 
 "from ports.postgres import PostgresForkLog" = "a0aa0aa941e2f0fc1f2091110cbc24e4e8d3b164eeb34a037fc615921cf8a172"
 

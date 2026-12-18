@@ -13,6 +13,7 @@ from pydantic import JsonValue, TypeAdapter
 
 from contract.approvals import SavedChoice
 from contract.audit import AuditLine
+from contract.feedback import Feedback
 from contract.forks import ForkSource
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
@@ -221,6 +222,35 @@ def audit_line(row: Sequence[Any]) -> AuditLine:
         run_id=run_id,
         outcome=outcome,
         detail=json.loads(detail),
+    )
+
+
+def feedback_row(feedback: Feedback) -> tuple[Any, ...]:
+    """A feedback as its (thread_id, run_id, tenant_id, user_id, rating, labels,
+    comment, at) columns."""
+    return (
+        feedback.thread_id,
+        feedback.run_id,
+        feedback.tenant_id,
+        feedback.user_id,
+        feedback.rating,
+        json_text(list[JsonValue](feedback.labels)),
+        feedback.comment,
+        feedback.at,
+    )
+
+
+def feedback_entry(row: Sequence[Any]) -> Feedback:
+    thread_id, run_id, tenant_id, user_id, rating, labels, comment, at = row
+    return Feedback(
+        thread_id=thread_id,
+        run_id=run_id,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        rating=rating,
+        labels=json.loads(labels),
+        comment=comment,
+        at=at,
     )
 
 

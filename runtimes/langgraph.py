@@ -469,6 +469,20 @@ class LangGraphHost(HostBase, Host):
         assert status is not None
         return status
 
+    def trace_id(self, thread_id: str, run_id: str) -> str | None:
+        """The trace id saved in the run's input (ADR 0061); None when the
+        thread has no such run. A run saved before #101 has its derived one.
+
+        Each run's input is its thread's checkpoint with source "input", whose
+        `__start__` channel holds what `_start` saved; a resume's input holds
+        the resume, not a run. Only reads: nothing about the run changes."""
+        with _saver(self.database, self.backend.pool) as saver:
+            for saved in saver.list(_config(thread_id), filter={"source": "input"}):
+                start = saved.checkpoint["channel_values"].get(_START)
+                if isinstance(start, dict) and start.get("run_id") == run_id:
+                    return start.get("trace_id") or derived_trace_id(run_id)
+        return None
+
     async def _start(
         self,
         thread_id: str,
