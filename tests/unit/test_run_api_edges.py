@@ -120,3 +120,56 @@ async def test_a_finished_thread_starts_its_next_run(api_client):
     ]
     second = await api.stream(client, thread, runs[1])
     assert {e.data["runId"] for e in second if "runId" in e.data} == {f"{runs[1]}.0"}
+
+
+async def test_input_and_cancel_target_the_named_run(api_client, tmp_path):
+    api, client, gate = await held(api_client, tmp_path)
+    thread, first, _ = await api.start(client, "lead", "Publish")
+    gate.open()
+    await api.wait(client, thread, first, "paused")
+    first_url = f"/threads/{thread}/runs/{first}"
+    cancelled = await client.post(f"{first_url}/cancel")
+    assert cancelled.status_code == 200, cancelled.text
+    stopped = await api.stream(client, thread, first)
+    assert stopped[-1].data["result"]["error"] == "cancelled"
+
+    started = await client.post(
+        f"/threads/{thread}/runs", json={"agent": "lead", "task": "Publish again"}
+    )
+    assert started.status_code == 200, started.text
+    second = started.json()["run_id"]
+    await api.wait(client, thread, second, "paused")
+    message = {"message": {"detail": "append this"}, "kind": "follow_up"}
+    late = await client.post(f"{first_url}/input", json=message)
+    assert late.status_code == 409, late.text
+    repeated = await client.post(f"{first_url}/cancel")
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json() == {"run_id": first, "status": "stopped"}
+
+    missing = f"/threads/{thread}/runs/unknown"
+    assert (await client.post(f"{missing}/input", json=message)).status_code == 404
+    assert (await client.post(f"{missing}/cancel")).status_code == 404
+    second_url = f"/threads/{thread}/runs/{second}"
+    invalid = await client.post(f"{second_url}/input", json=message | {"kind": "later"})
+    assert invalid.status_code == 422, invalid.text
+    queued = await client.post(f"{second_url}/input", json=message)
+    assert queued.status_code == 200, queued.text
+    assert [run["status"] for run in await api.runs(client, thread)] == [
+        "stopped",
+        "paused",
+    ]
+
+    controls = [
+        (line.run_id, line.action.rsplit("/", 1)[-1], line.outcome, line.who)
+        for line in api.audit("acme")
+        if line.action.endswith(("/input", "/cancel"))
+    ]
+    assert controls == [
+        (first, "cancel", "200", "alice"),
+        (first, "input", "409", "alice"),
+        (first, "cancel", "200", "alice"),
+        ("unknown", "input", "404", "alice"),
+        ("unknown", "cancel", "404", "alice"),
+        (second, "input", "422", "alice"),
+        (second, "input", "200", "alice"),
+    ]

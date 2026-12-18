@@ -32,8 +32,9 @@ from agents.harness import Harness
 from contract.fence import ThreadBusy
 from contract.outbox import StoredEvent
 from kernel.context import RunContext
+from kernel.control import InputKind
 from kernel.effects import Choice, Decision
-from kernel.ports import RunStatus
+from kernel.ports import NoActiveRun, RunStatus
 from kernel.version import VersionChanged
 from ports.agui import REASON, decision_from_resume
 from runtimes.wiring import Backend
@@ -168,6 +169,55 @@ class Runs:
         return status if isinstance(status, str) else "done"
 
     # ---- writes ----------------------------------------------------------------------
+
+    async def _control_status(
+        self, thread_id: str, run_id: str, *, tenant_id: str
+    ) -> str:
+        """Resolve a run-scoped request before calling a thread-scoped host method."""
+        events = await self.events(thread_id, tenant_id=tenant_id)
+        last = next((e for e in reversed(events) if e.run_id == run_id), None)
+        if last is None:
+            raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
+        status = self._status(thread_id, run_id, last.event)
+        if status in ("running", "paused"):
+            # A start in this process may have advanced the thread while we
+            # awaited the outbox read, even before its RUN_STARTED appears.
+            live = self.live.get(thread_id)
+            if events[-1].run_id != run_id or (live and live.run_id != run_id):
+                raise Conflict(f"run {run_id!r} is no longer active")
+        return status
+
+    async def send_input(
+        self,
+        thread_id: str,
+        run_id: str,
+        message: JsonValue,
+        *,
+        kind: InputKind,
+        tenant_id: str,
+    ) -> dict[str, JsonValue]:
+        status = await self._control_status(thread_id, run_id, tenant_id=tenant_id)
+        if status not in ("running", "paused"):
+            raise Conflict(f"run {run_id!r} is {status}, so it cannot accept input")
+        try:
+            await self.harness.host.send_input(thread_id, message, kind=kind)
+        except NoActiveRun as error:
+            raise Conflict(str(error)) from error
+        except ValueError as error:
+            raise Invalid(str(error)) from error
+        return {"run_id": run_id, "status": status}
+
+    async def cancel(
+        self, thread_id: str, run_id: str, *, tenant_id: str
+    ) -> dict[str, JsonValue]:
+        status = await self._control_status(thread_id, run_id, tenant_id=tenant_id)
+        if status in ("running", "paused"):
+            try:
+                await self.harness.host.cancel(thread_id)
+            except (RuntimeError, VersionChanged, ThreadBusy) as error:
+                raise Conflict(str(error)) from error
+            status = await self.status(thread_id, run_id, tenant_id=tenant_id)
+        return {"run_id": run_id, "status": status}
 
     async def start(
         self,

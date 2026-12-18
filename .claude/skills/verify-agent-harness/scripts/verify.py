@@ -1345,6 +1345,13 @@ def server_journey(run_id, variant, opts):
         if not r.check("a run starts", started.get("code") == 200 and run, started):
             return r.finish()
         until("the run reaches its tool", lambda: log_count("tool hold:draft") == 1)
+        dropped = step("stream-drop", "drop", thread, run)
+        if not r.check(
+            "the live stream opens with RUN_STARTED",
+            dropped.get("event") == "RUN_STARTED" and "id" in dropped,
+            dropped,
+        ):
+            return r.finish()
         steered = step("steer", "steer", thread, run)
         r.check("the steer is accepted", steered.get("code") == 200, steered)
         if r.stub:
@@ -1366,20 +1373,12 @@ def server_journey(run_id, variant, opts):
             last.get("outcome", {}).get("type") == "interrupt",
             last,
         )
-        kept = first[: len(first) // 2]
-        rest = step(
-            "stream-reconnect",
-            "stream",
-            thread,
-            run,
-            str(kept[-1]["id"]) if kept else "0",
-        )
-        r.check(
-            "a reconnect gets the rest once", kept + rest.get("events", []) == first
-        )
         approved = step("approve", "approve", thread, run)
         r.check("the approval is accepted", approved.get("code") == 200, approved)
         until("the run finishes", lambda: status_of(thread, run) == "done")
+        r.check(
+            "the approved write ran once", log_count("tool publish:signups +4%") == 1
+        )
 
         restart("done")
         whole = step("stream-done", "stream", thread, run).get("events", [])
@@ -1390,12 +1389,18 @@ def server_journey(run_id, variant, opts):
         r.check(
             "every event once", len({e["id"] for e in whole}) == len(whole), len(whole)
         )
+        rest = step("stream-reconnect", "stream", thread, run, str(dropped["id"]))
+        r.check(
+            "a reconnect gets all remaining events across both segments",
+            rest.get("code") == 200 and [dropped, *rest.get("events", [])] == whole,
+        )
         views = {tuple(x["path"]): x["text"] for x in seen()}
         from tests.server_app import STEER
 
         r.check(
             "the steer reached the next model call, once",
-            STEER not in views.get(("llm:1",), "")
+            STEER not in views.get(("llm:0",), "")
+            and STEER not in views.get(("llm:1",), "")
             and views.get(("llm:2",), "").count(STEER) == 1,
         )
 
@@ -1429,6 +1434,10 @@ def server_journey(run_id, variant, opts):
             e["data"]["toolCallId"] for e in events if e["event"] == "TOOL_CALL_RESULT"
         }
         r.check("the held tool finished", starts == results and bool(starts))
+        result = events[-1]["data"].get("result", {}) if events else {}
+        r.check(
+            "the run ended as cancelled", result.get("error") == "cancelled", result
+        )
         counts = {
             p: log_count(f"llm /{p}") for p in ("llm:0", "llm:1", "llm:2", "llm:3")
         }
@@ -1439,6 +1448,7 @@ def server_journey(run_id, variant, opts):
         )
     finally:
         down()
+    return r.finish()
 
 
 # ---- J5: workers (M2b, #53) ---------------------------------------------------

@@ -23,4 +23,4 @@ M2a's "a run as a service" (S1, S2, K10, ADR 0081, ADR 0082): the FastAPI app fr
 
 ## Status
 
-Added in #174 (M2a T0). PENDING until the routes exist (#175, then #176, #177, #179); #179 owns it.
+Added in #174 (M2a T0) and enabled by #179. A2 uses signed OIDC tokens in process. J4 uses the journey server's test headers over a real connection.

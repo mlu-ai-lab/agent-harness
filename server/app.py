@@ -422,12 +422,15 @@ def create_app(
     async def send_input(
         thread_id: str, run_id: str, body: Input, who: Who
     ) -> dict[str, JsonValue]:
-        """Host.send_input; a 409 when the thread has no unfinished run (NoActiveRun)."""
-        raise NotImplementedError("#179: POST .../input (K10)")
+        """Queue a steer or follow-up for the named unfinished run (K10)."""
+        return await runs.send_input(
+            thread_id, run_id, body.message, kind=body.kind, tenant_id=who.tenant_id
+        )
 
     @app.post("/threads/{thread_id}/runs/{run_id}/cancel", dependencies=OWNED)
     async def cancel(thread_id: str, run_id: str, who: Who) -> dict[str, JsonValue]:
-        raise NotImplementedError("#179: POST .../cancel (K10)")
+        """Request cancellation at the next step boundary (K10)."""
+        return await runs.cancel(thread_id, run_id, tenant_id=who.tenant_id)
 
     @app.post(
         "/threads/{thread_id}/runs/{run_id}/feedback",

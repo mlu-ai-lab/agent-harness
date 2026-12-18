@@ -1573,6 +1573,24 @@ def server_step(variant, scratch, op, url, *args):
     if op == "runs":
         listed = checked(client.get(f"/threads/{thread}/runs"))
         return {"code": listed.status_code, "runs": listed.json()}
+    if op == "drop":
+        with client.stream("GET", f"/threads/{thread}/runs/{run}/stream") as stream:
+            stream.raise_for_status()
+            frame = []
+            for line in stream.iter_lines():
+                if line:
+                    frame.append(line)
+                else:
+                    found = parse_sse("\n".join(frame) + "\n\n")
+                    if found:
+                        [event] = found
+                        return {
+                            "id": event.id,
+                            "event": event.event,
+                            "data": event.data,
+                        }
+                    frame.clear()
+        raise ValueError("the stream ended before its first event")
     if op == "stream":
         code, found = events(thread, run, int(args[2]) if len(args) > 2 else None)
         return {"code": code, "events": found}

@@ -12,7 +12,7 @@ import asyncio
 
 from tests.server import Gate
 from tests.server_app import STEER, journey_harness, seen
-from tests.support import check_stream, stub_xfail
+from tests.support import check_stream
 
 
 class Gates:
@@ -25,7 +25,6 @@ class Gates:
         await self.current.hold()
 
 
-@stub_xfail("#179")
 async def test_A2_the_m2a_journey_over_http(api_client, tmp_path):
     gates = Gates()
     folder = tmp_path / "journey"
