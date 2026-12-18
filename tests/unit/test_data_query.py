@@ -1,0 +1,52 @@
+"""Regression coverage for the A4 query engine and its tool wrapper."""
+
+import pytest
+
+from ports.duckdb import DuckDBEngine
+from tests.data_agent import refusal, sql
+from features.data import DataExtension
+
+
+def test_query_ids_ignore_comments_but_preserve_literal_whitespace(tmp_path):
+    engine = DuckDBEngine(tmp_path)
+
+    def query(statement):
+        return engine.query(statement, max_rows=10, timeout_s=5)
+
+    original = query("SELECT 'a  b'")
+    assert query("/* lead */ SELECT 'a  b'; -- end").query_id == original.query_id
+    assert query("SELECT 'a b'").query_id != original.query_id
+
+
+def test_provenance_resolves_views_and_ignores_cte_names(tmp_path):
+    (tmp_path / "events.csv").write_text("id\n1\n")
+    (tmp_path / "other.csv").write_text("id\n2\n")
+    engine = DuckDBEngine(tmp_path)
+    result = engine.query(
+        "WITH other AS (SELECT * FROM main.EVENTS) SELECT * FROM other",
+        max_rows=10,
+        timeout_s=5,
+    )
+    assert result.rows == [[1]]
+    assert result.tables == ["events"]
+
+
+async def test_query_cannot_read_files_even_inside_data_folder(tmp_path):
+    path = tmp_path / "events.csv"
+    path.write_text("id\n1\n")
+    engine = DuckDBEngine(tmp_path)
+    extension = DataExtension(engine)
+    assert await refusal(extension, f"SELECT * FROM read_csv('{path}')") == "invalid_args"
+    with pytest.raises(Exception) as raised:
+        engine.connection.execute("SELECT * FROM read_csv(?)", [str(path)])
+    assert type(raised.value).__module__.startswith(("duckdb", "_duckdb"))
+    assert (await sql(extension, "SELECT * FROM events"))["rows"] == [[1]]
+
+
+def test_symlinked_data_file_is_outside_the_catalog(tmp_path):
+    folder = tmp_path / "data"
+    folder.mkdir()
+    outside = tmp_path / "secret.csv"
+    outside.write_text("id\n1\n")
+    (folder / "linked.csv").symlink_to(outside)
+    assert DuckDBEngine(folder).tables() == []
