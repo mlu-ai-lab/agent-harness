@@ -27,6 +27,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from string import Formatter
 from typing import Any, Protocol
 
 from pydantic import SecretStr
@@ -35,6 +36,7 @@ from contract.audit import AuditLine, AuditLog
 from kernel.context import CredentialMissing, CredentialResolver, CredentialsHandle
 
 READ_TIMEOUT = 10  # seconds, for each manager's one read
+TENANT_USER_KIND = "tenant-user"
 
 
 class SecretStore(Protocol):
@@ -94,6 +96,15 @@ class SecretManagerCredentials(CredentialResolver):
         if not kind or not id_:
             audit("missing")
             raise CredentialMissing(f"no secret {name!r} without a <kind>:<id> handle")
+        if kind == TENANT_USER_KIND:
+            fields = {
+                field
+                for _, field, spec, conversion in Formatter().parse(self.template)
+                if not spec and conversion is None
+            }
+            if not {"kind", "id"} <= fields:
+                audit("missing")
+                raise CredentialMissing("tenant-user secrets require {kind} and {id}")
         try:
             value = await self.store.read(self.path(kind, id_, name))
         except Exception:
