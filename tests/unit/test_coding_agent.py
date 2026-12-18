@@ -13,6 +13,7 @@ import sys
 
 import pytest
 
+from agents import cli
 from agents.harness import Harness
 from kernel.effects import Choice, Question
 from kernel.ports import Finished, Paused
@@ -59,6 +60,49 @@ def copy(tmp_path, monkeypatch):
 
 def test_the_toy_project_starts_with_a_failing_test(copy):
     assert not suite_passes(copy / "project")
+
+
+def test_the_shell_can_review_and_apply_the_coding_patch(
+    copy, tmp_path, monkeypatch, capsys
+):
+    turn, answer, model = journey_model()
+    monkeypatch.setattr(
+        Harness,
+        "_default_sandbox",
+        lambda *_: FakeSandboxBackend(tmp_path / "sandboxes"),
+    )
+    tools = ["--tools", "examples.coding.tools"]
+    code = cli.main(
+        ["coding", turn["task"], "--thread", "coding-test", "--json", *tools],
+        model=model,
+    )
+    assert code == 2
+    [question] = json.loads(capsys.readouterr().out)["requests"]
+    choice = turn["choices"][question["text"]]["option_id"]
+
+    code = cli.resume(
+        ["coding-test", "--answer", question["question_id"], choice, *tools],
+        model=model,
+    )
+    assert code == 2
+    pause = capsys.readouterr()
+    assert pause.out == ""
+    [line] = [line for line in pause.err.splitlines() if line.startswith("{")]
+    approval = json.loads(line)
+    assert approval["tool"] == "apply_changes"
+    assert (
+        "+    return (ordered[middle - 1] + ordered[middle]) / 2"
+        in approval["args"]["patch"]
+    )
+    assert not suite_passes(copy / "project")
+
+    code = cli.resume(
+        ["coding-test", "--approve", approval["approval_id"], *tools],
+        model=model,
+    )
+    assert code == 0
+    assert capsys.readouterr().out == f"{answer}\n"
+    assert suite_passes(copy / "project")
 
 
 async def test_the_journey_fixes_the_toy_project_through_its_workspace(copy, tmp_path):

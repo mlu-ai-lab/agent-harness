@@ -15,8 +15,10 @@ remembers across calls, as an approval from the shell records `shell:<OS user>`.
 
 Without `--json`, stdout holds only the answer; with it, one result object
 (`result`), shaped after Claude Code's `--output-format json` where the spec's
-names allow it. Either way a run that isn't done says why on stderr. The exit code is the run's status (`EXIT`); a usage error is 64, none of
-them.
+names allow it. A run that isn't done says why on stderr. Without `--json`, a
+pause also prints its requests there so the operator can review and answer them
+with `just resume`. The exit code is the run's status (`EXIT`); a usage error
+is 64, none of them.
 
 `main(argv, model=...)` is the command. The recipe passes no model, so it
 builds the provider's port from `--model` or the agent's own file; a caller
@@ -182,6 +184,9 @@ def print_result(status: RunStatus, thread: str, *, as_json: bool) -> int:
         print(answer if isinstance(answer, str) else json.dumps(answer))
     if note := why(status, thread):
         print(note, file=sys.stderr)
+    if isinstance(status, Paused) and not as_json:
+        for request in status.requests:
+            print(json.dumps(shown(request)), file=sys.stderr)
     return EXIT[str(outcome["status"])]
 
 
