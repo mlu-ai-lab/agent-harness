@@ -1,12 +1,31 @@
-"""mem0 as an external memory provider (F3, ADR 0074): the one module that
-imports `mem0` (G2). Its reads can't be pinned, so each is a saved step,
-recorded for replay. The stub imports nothing from the library yet: #164 does.
+"""mem0 as an external memory provider (F3, ADR 0074, ADR 0108): the one module
+that imports `mem0` (G2), installed with the optional extra `agent-harness[mem0]`.
+
+Its reads can't be pinned, so each `recall` the model makes is a saved step,
+recorded for replay. mem0 has no idempotency key, so `remember` stamps its key
+on the memory as metadata and looks for it first: a step that runs again after
+a kill finds the memory it wrote and adds nothing (invariant 6). The run's
+thread lock keeps two executions from running that step at once (C6). Each
+scope is a mem0 `user_id`; fact extraction is off (`infer=False`), so mem0
+stores the text as given and calls no model.
 """
 
-from collections.abc import Mapping
+import asyncio
+import os
+import threading
+import uuid
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from contract.memory import MemoryHit, MemoryProvider
+
+# mem0 reads this once, at import: nothing leaves for its telemetry unless asked.
+os.environ.setdefault("MEM0_TELEMETRY", "False")
+
+from mem0 import Memory  # after the telemetry default above
+
+# The metadata key that carries a memory's idempotency key.
+KEY = "harness_idempotency_key"
 
 
 class Mem0Memory(MemoryProvider):
@@ -15,15 +34,58 @@ class Mem0Memory(MemoryProvider):
     pinned = False
 
     def __init__(self, config: Mapping[str, Any]):
-        raise NotImplementedError("#164: Mem0Memory (F3)")
+        self.memory = Memory.from_config(dict(config))
+        # mem0's Memory is synchronous and its local stores aren't thread-safe:
+        # one call at a time, off the event loop.
+        self._lock = threading.Lock()
 
     async def recall(
         self, scope: str, query: str, *, limit: int = 5
     ) -> list[MemoryHit]:
-        raise NotImplementedError("#164: Mem0Memory.recall (F3)")
+        """mem0's search in the scope; an empty query lists it (`get_all`)."""
+        scoped = {"user_id": scope}
+        if query.strip():
+            found = await self._call(
+                self.memory.search, query, filters=scoped, top_k=limit
+            )
+        else:
+            found = await self._call(self.memory.get_all, filters=scoped, top_k=limit)
+        return [
+            MemoryHit(key=str(m["id"]), text=m["memory"], score=m.get("score"))
+            for m in found["results"]
+        ][:limit]
 
     async def remember(self, scope: str, text: str, *, idempotency_key: str) -> str:
-        raise NotImplementedError("#164: Mem0Memory.remember (F3)")
+        return await self._call(self._remember, scope, text, idempotency_key)
 
     async def forget(self, scope: str, key: str, *, idempotency_key: str) -> None:
-        raise NotImplementedError("#164: Mem0Memory.forget (F3)")
+        await self._call(self._forget, scope, key)
+
+    def _remember(self, scope: str, text: str, idempotency_key: str) -> str:
+        written = self.memory.get_all(
+            filters={"user_id": scope, KEY: idempotency_key}, top_k=1
+        )["results"]
+        if written:  # this step's write landed before a kill: never twice
+            return str(written[0]["id"])
+        added = self.memory.add(
+            text, user_id=scope, metadata={KEY: idempotency_key}, infer=False
+        )
+        [result] = added["results"]
+        return str(result["id"])
+
+    def _forget(self, scope: str, key: str) -> None:
+        try:
+            uuid.UUID(key)
+        except ValueError:
+            return  # never one of mem0's ids: nothing to delete
+        found = self.memory.get(key)
+        if found is None or found.get("user_id") != scope:
+            return  # gone already, or another scope's: not ours to delete
+        self.memory.delete(key)
+
+    async def _call[T](self, fn: Callable[..., T], *args: Any, **options: Any) -> T:
+        def locked() -> T:
+            with self._lock:
+                return fn(*args, **options)
+
+        return await asyncio.to_thread(locked)
