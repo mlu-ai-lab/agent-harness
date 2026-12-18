@@ -15,8 +15,10 @@ from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, JsonValue
 
+from contract.records import EffectRecord
 from kernel.context import RunContext
-from kernel.effects import Choice, Decision, ToolSpec
+from kernel.effects import AgentResult, Choice, Decision, ToolSpec
+from kernel.observer import EffectContext
 
 
 class Recording(BaseModel):
@@ -56,6 +58,9 @@ class RecordedRun(BaseModel):
     # The final state of the thread's last run, which the root's brain started
     # from; None for a run that started fresh, or one recorded before #184.
     previous: dict[str, JsonValue] | None = None
+    trace_id: str | None = None
+    finished: AgentResult | None = None
+    redact: bool = False
 
 
 class RecordedDecision(BaseModel):
@@ -94,6 +99,23 @@ class RunRecords(Protocol):
 
     def decisions(self, run_id: str) -> list[RecordedDecision]:
         raise NotImplementedError
+
+
+@runtime_checkable
+class RecordDetails(Protocol):
+    """Public record data kept alongside the E2 replay inputs."""
+
+    def put_effect(
+        self, ctx: EffectContext, effect: EffectRecord, recording: Recording | None
+    ) -> None: ...
+
+    def effects(self, run_id: str) -> list[EffectRecord]: ...
+
+    def trace(self, run_id: str, trace_id: str) -> None: ...
+
+    def finish(self, run_id: str, result: AgentResult) -> bool:
+        """Save the first finished result and report whether it was newly saved."""
+        ...
 
 
 def model_request_hash(

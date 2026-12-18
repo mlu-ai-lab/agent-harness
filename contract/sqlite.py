@@ -36,6 +36,7 @@ from contract.recording import (
     RecordingStore,
     RunRecords,
 )
+from contract.records import EffectRecord
 from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
     answer_rows,
@@ -70,8 +71,9 @@ from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
-from kernel.effects import Decision, EffectResult
+from kernel.effects import AgentResult, Decision, EffectResult
 from kernel.ids import RunScope
+from kernel.observer import EffectContext
 from kernel.spend import SpendCall
 from kernel.version import VersionStamp
 
@@ -451,23 +453,43 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
     )
 
     def put(self, recording: Recording) -> None:
-        scope = RunScope(
+        ctx = EffectContext(
             thread_id=recording.thread_id,
             run_id=recording.run_id,
             path=recording.path,
+            attempt=recording.attempt,
         )
+        self._put(ctx, None, recording)
+
+    def put_effect(
+        self, ctx: EffectContext, effect: EffectRecord, recording: Recording | None
+    ) -> None:
+        self._put(ctx, effect, recording)
+
+    def _put(
+        self,
+        ctx: EffectContext,
+        effect: EffectRecord | None,
+        recording: Recording | None,
+    ) -> None:
+        # The legacy discriminator is used only by replay. E1-only rows
+        # carry their actual kind in the effect and never enter the replay view.
+        kind = recording.kind if recording is not None else "tool"
+        scope = RunScope(thread_id=ctx.thread_id, run_id=ctx.run_id, path=ctx.path)
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recordings (thread_id, run_id, path, attempt,"
-                " kind, request_hash, result, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
+                " kind, request_hash, result, effect, replayable, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     *scope_key(scope),
-                    recording.attempt,
-                    recording.kind,
-                    recording.request_hash,
-                    json_text(recording.result),
-                    recording.thread_id,
+                    ctx.attempt,
+                    kind,
+                    "" if recording is None else recording.request_hash,
+                    json_text(None if recording is None else recording.result),
+                    None if effect is None else effect.model_dump_json(),
+                    recording is not None,
+                    ctx.thread_id,
                 ),
             )
 
@@ -475,17 +497,27 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         with self._db() as db:
             rows = db.execute(
                 "SELECT thread_id, path, attempt, kind, request_hash, result"
-                " FROM recordings WHERE run_id=? ORDER BY thread_id, path, attempt",
+                " FROM recordings WHERE run_id=? AND replayable"
+                " ORDER BY thread_id, path, attempt",
                 (run_id,),
             ).fetchall()
         return [recording(run_id, row) for row in rows]
+
+    def effects(self, run_id: str) -> list[EffectRecord]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT effect FROM recordings WHERE run_id=? AND effect IS NOT NULL"
+                " ORDER BY path, attempt",
+                (run_id,),
+            ).fetchall()
+        return [EffectRecord.model_validate_json(row[0]) for row in rows]
 
     def begin(self, run: RecordedRun) -> None:
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recorded_runs (run_id, thread_id, agent, task,"
-                " max_cost_usd, context, previous, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
+                " max_cost_usd, context, previous, redact, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     run.run_id,
                     run.thread_id,
@@ -494,6 +526,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
                     run.max_cost_usd,
                     run.context.model_dump_json(),
                     None if run.previous is None else json_text(run.previous),
+                    run.redact,
                     run.thread_id,
                 ),
             )
@@ -501,11 +534,28 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
     def started(self, run_id: str) -> RecordedRun | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT thread_id, agent, task, max_cost_usd, context, previous"
+                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact"
                 " FROM recorded_runs WHERE run_id=?",
                 (run_id,),
             ).fetchone()
         return None if row is None else recorded_run(run_id, row)
+
+    def trace(self, run_id: str, trace_id: str) -> None:
+        with self._fenced() as db:
+            db.execute(
+                "UPDATE recorded_runs SET trace_id=? WHERE run_id=? AND trace_id IS NULL",
+                (trace_id, run_id),
+            )
+
+    def finish(self, run_id: str, result: AgentResult) -> bool:
+        with self._fenced() as db:
+            return (
+                db.execute(
+                    "UPDATE recorded_runs SET finished=? WHERE run_id=? AND finished IS NULL",
+                    (result.model_dump_json(), run_id),
+                ).rowcount
+                == 1
+            )
 
     def decide(self, decided: RecordedDecision) -> None:
         scope = RunScope(
@@ -723,6 +773,15 @@ class SQLiteStampLog(_Store, StampLog):
                 (thread_id, run[0]),
             ).fetchall()
         return run[0], stamped(rows)
+
+    def for_run(self, thread_id: str, run_id: str) -> Stamped:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = ?"
+                " AND run_id = ? ORDER BY path, idx",
+                (thread_id, run_id),
+            ).fetchall()
+        return stamped(rows)
 
 
 class SQLiteSegmentStore(_Store, SegmentStore):
@@ -1243,6 +1302,12 @@ _LATER = (
     # appending to one thread changes no row another thread's history reads
     # (`sqlite_sequence`); `outbox_floor` keeps the old counter, never reused.
     *OUTBOX_NUMBERING,
+    # E1 (ADR 0135): add public effect data without rewriting existing rows.
+    "ALTER TABLE recordings ADD COLUMN effect TEXT",
+    "ALTER TABLE recordings ADD COLUMN replayable INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE recorded_runs ADD COLUMN trace_id TEXT",
+    "ALTER TABLE recorded_runs ADD COLUMN finished TEXT",
+    "ALTER TABLE recorded_runs ADD COLUMN redact INTEGER DEFAULT 0",
 )
 
 _CHANGES = [

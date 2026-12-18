@@ -41,6 +41,7 @@ dependencies = [
 [project.optional-dependencies]
 google-secrets = ["google-cloud-secret-manager==2.34.0"]
 aws-secrets = ["boto3==1.45.3"]
+braintrust = ["braintrust==0.58.0"]
 
 [dependency-groups]
 dev = [
@@ -62,6 +63,7 @@ dev = [
     # The upstream extra excludes Python 3.14. Install its backend explicitly on 3.14.
     "sentence-transformers==6.3.0",
     "torch==2.16.0",
+    "braintrust==0.58.0",  # BT1 drives the optional adapter against a local HTTP fake.
 ]
 
 [tool.pytest.ini_options]

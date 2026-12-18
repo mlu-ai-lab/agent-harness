@@ -20,7 +20,7 @@ from contract.runs import Stamped, typed
 from contract.tenancy import APIKey
 from contract.timeline import Fact
 from kernel.context import RunContext
-from kernel.effects import Choice, Decision, EffectResult
+from kernel.effects import AgentResult, Choice, Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
@@ -117,9 +117,9 @@ def recording(run_id: str, row: Sequence[Any]) -> Recording:
 
 
 def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
-    """A (thread id, agent, task, cost cap, context JSON or NULL, previous state
-    JSON or NULL) row."""
-    thread_id, agent, task, max_cost_usd, context, previous = row
+    """Decode a recorded run row, including its optional E1 metadata."""
+    thread_id, agent, task, max_cost_usd, context, previous = row[:6]
+    trace, finished, redact = row[6:] or (None, None, False)
     return RecordedRun(
         thread_id=thread_id,
         run_id=run_id,
@@ -130,6 +130,11 @@ def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
         if context is None
         else RunContext.model_validate_json(context),
         previous=None if previous is None else json.loads(previous),
+        trace_id=trace,
+        finished=None
+        if finished is None
+        else AgentResult.model_validate_json(finished),
+        redact=bool(redact),
     )
 
 

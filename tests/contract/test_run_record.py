@@ -14,9 +14,6 @@ from contract.ledger import LedgerExtension
 from contract.records import SCHEMA_VERSION, RunRecord
 from runtimes.wiring import Backend
 from tests.m3 import Q_SOURCES, ROOT, recorded_run
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#225")
 
 PIN = ROOT / "contract" / "records.schema.json"
 

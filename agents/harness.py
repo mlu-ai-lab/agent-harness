@@ -55,6 +55,7 @@ from pydantic import JsonValue
 
 from agents.agentfile import AgentFile, load_agent_file, resolve
 from agents.agentfile import Sandbox as SandboxConfig
+from agents.records import build_record
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
@@ -111,6 +112,7 @@ from kernel.effects import (
     ToolFailure,
     ToolSpec,
 )
+from kernel.ids import RunScope
 from kernel.observer import Observer
 from kernel.pipeline import Extension
 from kernel.ports import (
@@ -123,6 +125,7 @@ from kernel.ports import (
     ToolContext,
     ToolPort,
 )
+from kernel.subagents import merge
 from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
 from ports.duckdb import DuckDBEngine
@@ -218,8 +221,6 @@ class Harness:
         """
         if memory is not None:
             raise NotImplementedError("#164: Harness(memory) (F3)")
-        if record_sinks:
-            raise NotImplementedError("#225: Harness(record_sinks) (E1)")
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.credentials = runtime, credentials
@@ -333,11 +334,21 @@ class Harness:
         # Every run is recorded (E2). The live ports are metered so a replay can
         # count any call that reaches them (ADR 0039). Every run's timeline is
         # noted for the inspector (S8, ADR 0122).
+        self._record_sinks = tuple(record_sinks)
+        self._redactors = tuple(
+            extension.redactor
+            for agent in self.registry.agents.values()
+            for extension in agent.extensions
+            if isinstance(extension, GuardrailsExtension)
+            and extension.redactor is not None
+        )
         self._recorder = Recorder(
             self._recordings,
             model_cache=model.recording_cache
             if isinstance(model, PydanticAIModel)
             else None,
+            redact=bool(self._redactors),
+            completed=self._export_record if self._record_sinks else None,
         )
         self.host: Host = self._host(
             runtime,
@@ -346,6 +357,8 @@ class Harness:
             human=None if human is None else MeteredHuman(human),
             observers=[*observers, self._recorder, TimelineObserver(stores.timeline)],
         )
+        if isinstance(self.host, PlainHost):
+            self._recorder.plain_stamps = stores.stamps
 
     def configure_spend(self, limits: Sequence[SpendLimit]) -> None:
         """Apply server policy before serving runs."""
@@ -391,7 +404,7 @@ class Harness:
         library = self._library
         if pinner is None:
             pinner = Pinner(library, self._pins, mcp=self._mcp)
-        # PlainHost saves nothing, so only the LangGraph host takes the pool.
+        # PlainHost keeps its execution in process, so only LangGraph takes the pool.
         shared: dict[str, Any] = (
             {"pool": self.pool}
             if runtime == "langgraph" and self.pool is not None
@@ -595,7 +608,31 @@ class Harness:
         """The run's record (E1, #225, ADR 0116), built from what it saved (the
         recordings, the ledger and the version stamps); redacted when the Harness
         has a redactor (`guardrails: {redact: true}`)."""
-        raise NotImplementedError("#225: Harness.record (E1)")
+        started = self._recordings.started(run_id)
+        if started is None:
+            raise ValueError(f"There is no recorded run {run_id!r}")
+        if started.finished is None:
+            raise ValueError(f"Run {run_id!r} has no recorded finish")
+        stamps = self._stores.stamps.for_run(started.thread_id, run_id)
+        scope = RunScope(thread_id=started.thread_id, run_id=run_id, path=())
+        return build_record(
+            started,
+            started.finished,
+            self._recordings.effects(run_id),
+            merge([started.finished.side_effects, self._ledger.side_effects(scope)]),
+            [stamp for path in sorted(stamps) for stamp in stamps[path]],
+            self._redactors or ((HarnessRedactor(),) if started.redact else ()),
+        )
+
+    def _export_record(self, run_id: str) -> None:
+        record = self.record(run_id)
+        for sink in self._record_sinks:
+            try:
+                sink.export(record.model_copy(deep=True))
+            except Exception as error:
+                _log.warning(
+                    "Run record sink failed for %s (%s)", run_id, type(error).__name__
+                )
 
     @staticmethod
     def approve(

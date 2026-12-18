@@ -2,6 +2,8 @@
 
 Every run a `Harness` makes is recorded into `<home>/harness.sqlite`: each model and tool result, keyed by thread, run, effect path and attempt, with a hash of its request, plus the run's task and the decisions that answered its questions. `await harness.replay(run_id)` re-runs the recorded agent on a fresh thread from those recordings and returns a `ReplayReport`: the same `AgentResult`, `first_divergence=None` and `live_calls=0`. `harness.replay(run_id, change=[path/to/helper.md])` swaps in a changed agent and stops at the first effect whose request differs, reporting its path with `result=None`. A replay never calls the model or a tool function, writes nothing to `home`, and is not recorded (E2, ADR 0026, ADR 0039, #48).
 
+A fresh Harness also reads the public E1 record with `harness.record(run_id)`. The journey checks the result, effects, version stamps, trace and committed ledger outcome.
+
 ## Sub-features
 
 - `replay-plain`: a run with a tool call (`lookup`), a sub-agent (`helper`) and an approved write (`publish`) recorded on `PlainHost` with an `AutoHuman`, then replayed unchanged and with the helper's prompt changed, each step in a fresh process.
@@ -22,7 +24,7 @@ Preconditions:
 
 - **Plain.** Run `$V drive replay --variant plain`. Expect `PASS replay.plain`.
 - **LangGraph.** Run `$V drive replay --variant langgraph`. Expect `PASS replay.langgraph`.
-- **Proof.** `$VERIFY_ROOT/<run-id>/evidence/replay.<variant>/verdict.json`; `step-01-record.json` holds the recorded status and recordings, `step-02-replay.json` and `step-03-change.json` the reports. `scratch/.harness/harness.sqlite.json` holds the `recordings`, `recorded_runs` and `recorded_decisions` rows.
+- **Proof.** `$VERIFY_ROOT/<run-id>/evidence/replay.<variant>/verdict.json`; `step-01-record.json` holds the recorded status and recordings, `step-02-replay.json` holds the E1 record and the unchanged replay report, and `step-03-change.json` holds the changed replay report. `scratch/.harness/harness.sqlite.json` holds the `recordings`, `recorded_runs` and `recorded_decisions` rows.
 
 ## Gotchas
 

@@ -142,17 +142,27 @@
 
 "SQLiteRecordingStore.SCHEMA" = "569a88e44f580ea3f392cffdfb37a1312e2f27a2015d886dee3269e16b9f7a96"
 
-"SQLiteRecordingStore.begin" = "c24dc1e5a1d5f60cf4265bec1b22cbf4a1616cf791ab731b1162e1fec53a83e0"
+"SQLiteRecordingStore._put" = "8f5f17f22648c8ac554c7772be0598cd76afb7f7388551a66844a9ad7a30dcce"
+
+"SQLiteRecordingStore.begin" = "eb44a11442f460918e96b8033ef06546b4f6fb34a8b66f8af97f9b53e1c696e8"
 
 "SQLiteRecordingStore.decide" = "fd67a1a5b1f55e89b96b253e238d1aa1424db3e80ecf6ad3f3b9e65368d78dcd"
 
 "SQLiteRecordingStore.decisions" = "9902cf43fe8e48c7ef7cff2cafe78df5b6dec4c7c4ae6e12c80d1e557d780f3f"
 
-"SQLiteRecordingStore.put" = "40472652594ca3ab5eda320d64e73f0b724c7ffae13e9c7b7b24596c13c365c8"
+"SQLiteRecordingStore.effects" = "56db0b6e49605b64abe7edfe7479e95d77aa6c9e5ea94bb98a844604640b1e38"
 
-"SQLiteRecordingStore.run" = "2b5379615b3587c3fe21e7dd3f67f3c8959fe54b126eeb30fc255fe8754a486b"
+"SQLiteRecordingStore.finish" = "306ea1522786d8423f9963ee172fd37e8fb5109d30c1dbd2c30e960d8fd961f5"
 
-"SQLiteRecordingStore.started" = "ddb856e6aff0c0c61b6571f9af9a6aa63c0e27ad1f2d6731bcb9a04ccc208520"
+"SQLiteRecordingStore.put" = "6042e7867fa7cf7f1cb0314ce8e21b8ce781479ce18ca4b6bee13f9630f36138"
+
+"SQLiteRecordingStore.put_effect" = "a102832a62e6c0aa5516552030aa23a5b9d93ba5c8536765f10998983cfe6d2f"
+
+"SQLiteRecordingStore.run" = "6044215d76fcc9e7dd9409e48438c91ef237737f88d66ce462c75ded254ce4a1"
+
+"SQLiteRecordingStore.started" = "5f9333a7152c1d901151b10d96d2f1d1ff98a20fd6a5fecb3eafa44b6854bf5f"
+
+"SQLiteRecordingStore.trace" = "facbbb3f58032306ee27c38fb5858edb0d98a4a40103e0c96fa48b8125120f0e"
 
 "SQLiteRetentionStore" = "f72a57894e921ef79104e94696b743f3e5a642feaa1ed0091bd60102bf990f92"
 
@@ -224,6 +234,8 @@
 
 "SQLiteStampLog.begin" = "c1101c9c2e1e39003376653a2b5daa56c35cfd7090a57f4d9271c362134e112b"
 
+"SQLiteStampLog.for_run" = "057b41bd3c59d4ada07e075f9af6abad0200e731ec3201f0eefce6aa113e1f8b"
+
 "SQLiteStampLog.latest" = "dfb1bbbc497e781952cf2a5673caa102c9b39912946e1855d52e729b1bf5cc63"
 
 "SQLiteStampLog.paused" = "4a58348c5970836aae982e312d82c20a9175d7e46744d6428968051cc53bc7f3"
@@ -266,7 +278,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "80a25b8c2c9ff0c97690d656b23098ff3192db55c505cf134b7999cf5a926159"
+"_LATER" = "32799821a67cdca84fb09b29e4894a8dabe219b3c5ebc76973d95d9dc1b2815c"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -334,6 +346,8 @@
 
 "from contract.recording import RunRecords" = "0247dffd06b049671e7575125e358ab09967870acac3f804bfea84c561e8cd1e"
 
+"from contract.records" = "d49e8151668632a5434fe32c0d79623e6b99adc4200f62fd6191fa4865f3c280"
+
 "from contract.retention" = "5fe3f5b43c822d38df8b792c57d6316bb88fb9a6f2e6896e0251d14b46ad7108"
 
 "from contract.rows" = "3f8c2f99c2002320ed1ca5fc3059025357c5587d27f4326bfaae9307f5c8d9d6"
@@ -398,9 +412,11 @@
 
 "from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
 
-"from kernel.effects" = "5f00628a7babc40b57c0e6a40dfedb8f827c3460a8d780cd7687fa17ad62fdb6"
+"from kernel.effects" = "67687d6dd6359c98b628d62528e193ef325bf8c4615df369216e112d92df5a69"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.observer" = "460d49df21cf2710d3cfc086a83a92c96bd8f4ca6d51444d291fdb4bbef6726e"
 
 "from kernel.spend" = "b9fb3f83bedcf2cf9f2921b5350f40007462e9d6bd50453349f0ec715b1a375c"
 
