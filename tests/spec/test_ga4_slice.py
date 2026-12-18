@@ -13,7 +13,6 @@ import json
 import pytest
 
 from tests.m3 import ROOT, is_ga4_column, tiny_ga4
-from tests.support import stub_xfail
 
 GA4 = ROOT / "examples" / "data_agent" / "ga4"
 DATASET = "bigquery-public-data.ga4_obfuscated_sample_ecommerce"
@@ -24,7 +23,6 @@ def slice_files(folder):
     return sorted(p for p in folder.iterdir() if p.suffix in DATA)
 
 
-@stub_xfail("#218")
 def test_U73_a_manifest_describes_its_files_and_catches_a_changed_byte(tmp_path):
     from scripts.ga4_slice import check, write_manifest
 
@@ -47,7 +45,6 @@ def test_U73_a_manifest_describes_its_files_and_catches_a_changed_byte(tmp_path)
         check(folder)
 
 
-@stub_xfail("#218")
 def test_U73_a_column_beyond_the_public_samples_is_refused(tmp_path):
     from scripts.ga4_slice import check, write_manifest
 
@@ -62,7 +59,6 @@ def test_U73_a_column_beyond_the_public_samples_is_refused(tmp_path):
         check(folder)
 
 
-@stub_xfail("#218")
 def test_U73_the_committed_or_fetched_slice_matches_its_manifest():
     from scripts.ga4_slice import check
 
@@ -85,7 +81,6 @@ def test_U73_the_committed_or_fetched_slice_matches_its_manifest():
     assert "ga4_obfuscated_sample_ecommerce" in text and "http" in text
 
 
-@stub_xfail("#218")
 def test_U73_the_same_sql_tool_reads_the_slice(tmp_path):
     from features.data import DataExtension
     from ports.duckdb import DuckDBEngine
