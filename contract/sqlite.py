@@ -23,6 +23,7 @@ from contract.outbox import (
     OutboxStore,
     StoredEvent,
     ThreadEvents,
+    key_thread,
     stored_event,
     thread_prefix,
 )
@@ -37,6 +38,9 @@ from contract.recording import (
 from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
     answer_rows,
+    api_key,
+    audit_line,
+    audit_row,
     json_text,
     ledger_entry,
     ledger_records,
@@ -56,15 +60,61 @@ from contract.runs import (
     StampLog,
 )
 from contract.sandbox import SandboxIndex, SandboxLog
+from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from kernel.brain import Pins
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
+# A row's tenant (S3): its thread owner's, looked up in the row's own INSERT
+# from the thread id given as the statement's last parameter; NULL when nobody
+# owns the thread. A ledger row finds its thread through its `ledger_scopes` row,
+# which the ledger records before it starts the key.
+TENANT = "(SELECT tenant_id FROM threads WHERE thread_id = ?)"
+LEDGER_TENANT = (
+    "(SELECT t.tenant_id FROM ledger_scopes s JOIN threads t"
+    " ON t.thread_id = s.thread_id WHERE s.key = ?)"
+)
+
 # The token of each thread's latest acquire (C6): the one every write checks.
 FENCES = (
     "CREATE TABLE IF NOT EXISTS thread_fences (thread_id TEXT PRIMARY KEY,"
     " token INTEGER NOT NULL)"
+)
+
+
+# S3 (#176, ADR 0105): the tables auth and tenancy add, then a `tenant_id` on
+# every table a run writes (`TENANT`). The same list, in the same order, on Postgres.
+TENANT_TABLES = (
+    "approvals",
+    "pins",
+    "outbox",
+    "ledger",
+    "ledger_scopes",
+    "recordings",
+    "recorded_runs",
+    "recorded_asks",
+    "attempts",
+    "model_call_marks",
+    "langgraph_runs",
+    "langgraph_stamps",
+    "langgraph_segments",
+    "langgraph_answers",
+    "run_files",
+    "sandbox_log",
+    "sandboxes",
+)
+TENANCY = (
+    "CREATE TABLE IF NOT EXISTS threads (thread_id TEXT PRIMARY KEY,"
+    " tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS api_keys (key_id TEXT PRIMARY KEY,"
+    " digest TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, tenant_id TEXT NOT NULL,"
+    " created_at REAL NOT NULL, revoked_at REAL)",
+    "CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY AUTOINCREMENT,"
+    " at REAL NOT NULL, who TEXT, tenant_id TEXT, action TEXT NOT NULL,"
+    " thread_id TEXT, run_id TEXT, outcome TEXT NOT NULL, detail TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS audit_tenant ON audit (tenant_id, seq)",
+    *(f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT" for table in TENANT_TABLES),
 )
 
 
@@ -176,13 +226,16 @@ class SQLiteApprovalStore(_Store, ApprovalStore):
     def put(self, scope: RunScope, decision: Decision) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT OR IGNORE INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO approvals (thread_id, run_id, path, args_hash,"
+                " approved, approver, message, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     *scope_key(scope),
                     decision.args_hash,
                     int(decision.approved),
                     decision.approver,
                     decision.message,
+                    scope.thread_id,
                 ),
             )
 
@@ -206,8 +259,9 @@ class SQLitePinStore(_Store, PinStore):
     def put(self, scope: RunScope, pins: Pins) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT OR IGNORE INTO pins VALUES (?, ?, ?, ?)",
-                (*scope_key(scope), pins.model_dump_json()),
+                "INSERT OR IGNORE INTO pins (thread_id, run_id, path, pins, tenant_id)"
+                " VALUES (?, ?, ?, ?, " + TENANT + ")",
+                (*scope_key(scope), pins.model_dump_json(), scope.thread_id),
             )
 
 
@@ -236,8 +290,9 @@ class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
             row = db.execute("SELECT seq FROM outbox WHERE key=?", (key,)).fetchone()
             if row is None:
                 row = db.execute(
-                    "INSERT INTO outbox (key, event) VALUES (?, ?) RETURNING seq",
-                    (key, encoded),
+                    "INSERT INTO outbox (key, event, tenant_id)"
+                    " VALUES (?, ?, " + TENANT + ") RETURNING seq",
+                    (key, encoded, key_thread(key)),
                 ).fetchone()
         return row[0]
 
@@ -248,14 +303,17 @@ class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
             ).fetchall()
         return [json.loads(event) for (event,) in rows]
 
-    def thread(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
+    def thread(
+        self, thread_id: str, after: int = 0, *, tenant_id: str | None = None
+    ) -> list[StoredEvent]:
         """By the stored key's prefix, compared exactly (no LIKE wildcards)."""
         prefix = thread_prefix(thread_id)
         with self._db() as db:
             rows = db.execute(
                 "SELECT seq, key, event FROM outbox"
-                " WHERE seq > ? AND substr(key, 1, ?) = ? ORDER BY seq",
-                (after, len(prefix), prefix),
+                " WHERE seq > ? AND substr(key, 1, ?) = ?"
+                " AND (? IS NULL OR tenant_id = ?) ORDER BY seq",
+                (after, len(prefix), prefix, tenant_id, tenant_id),
             ).fetchall()
         return [stored_event(*row) for row in rows]
 
@@ -292,7 +350,11 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
     def start(self, key: str) -> None:
         with self._fenced() as db:
             try:
-                db.execute("INSERT INTO ledger VALUES (?, 'started', NULL)", (key,))
+                db.execute(
+                    "INSERT INTO ledger (key, status, result, tenant_id)"
+                    " VALUES (?, 'started', NULL, " + LEDGER_TENANT + ")",
+                    (key, key),
+                )
             except sqlite3.IntegrityError:
                 raise KeyError(key) from None
 
@@ -310,8 +372,9 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
     def record(self, key: str, scope: RunScope, tool: str) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT OR IGNORE INTO ledger_scopes VALUES (?, ?, ?, ?, ?)",
-                (key, *scope_key(scope), tool),
+                "INSERT OR IGNORE INTO ledger_scopes (key, thread_id, run_id, path,"
+                " tool, tenant_id) VALUES (?, ?, ?, ?, ?, " + TENANT + ")",
+                (key, *scope_key(scope), tool, scope.thread_id),
             )
 
     def under(self, scope: RunScope) -> list[LedgerRecord]:
@@ -356,13 +419,16 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         )
         with self._fenced() as db:
             db.execute(
-                "INSERT OR IGNORE INTO recordings VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO recordings (thread_id, run_id, path, attempt,"
+                " kind, request_hash, result, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     *scope_key(scope),
                     recording.attempt,
                     recording.kind,
                     recording.request_hash,
                     json_text(recording.result),
+                    recording.thread_id,
                 ),
             )
 
@@ -379,7 +445,8 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recorded_runs (run_id, thread_id, agent, task,"
-                " max_cost_usd, context, previous) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                " max_cost_usd, context, previous, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     run.run_id,
                     run.thread_id,
@@ -388,6 +455,7 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
                     run.max_cost_usd,
                     run.context.model_dump_json(),
                     None if run.previous is None else json_text(run.previous),
+                    run.thread_id,
                 ),
             )
 
@@ -408,14 +476,15 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO recorded_asks (thread_id, run_id, path,"
-                " approval_id, args_hash, decision, stale)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                " approval_id, args_hash, decision, stale, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     *scope_key(scope),
                     decided.approval_id,
                     decided.args_hash,
                     None if decision is None else decision.model_dump_json(),
                     decided.stale,
+                    decided.thread_id,
                 ),
             )
 
@@ -441,9 +510,10 @@ class SQLiteAttemptStore(_Store, AttemptStore):
     def increment(self, scope: RunScope) -> int:
         with self._fenced() as db:
             row = db.execute(
-                "INSERT INTO attempts VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE"
+                "INSERT INTO attempts (thread_id, run_id, path, attempt, tenant_id)"
+                " VALUES (?, ?, ?, 1, " + TENANT + ") ON CONFLICT DO UPDATE"
                 " SET attempt = attempt + 1 RETURNING attempt",
-                scope_key(scope),
+                (*scope_key(scope), scope.thread_id),
             ).fetchone()
         return row[0]
 
@@ -460,9 +530,10 @@ class SQLiteCallMarks(_Store, CallMarks):
     def mark(self, scope: RunScope) -> int:
         with self._fenced() as db:
             row = db.execute(
-                "INSERT INTO model_call_marks VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE"
+                "INSERT INTO model_call_marks (thread_id, run_id, path, calls,"
+                " tenant_id) VALUES (?, ?, ?, 1, " + TENANT + ") ON CONFLICT DO UPDATE"
                 " SET calls = calls + 1 RETURNING calls",
-                scope_key(scope),
+                (*scope_key(scope), scope.thread_id),
             ).fetchone()
         return row[0]
 
@@ -534,9 +605,10 @@ class SQLiteStampLog(_Store, StampLog):
     def begin(self, thread_id: str, run_id: str) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO langgraph_runs VALUES (?, ?, '[]') ON CONFLICT (thread_id)"
+                "INSERT INTO langgraph_runs (thread_id, run_id, waiting, tenant_id)"
+                " VALUES (?, ?, '[]', " + TENANT + ") ON CONFLICT (thread_id)"
                 " DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
-                (thread_id, run_id),
+                (thread_id, run_id, thread_id),
             )
 
     def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
@@ -558,7 +630,8 @@ class SQLiteStampLog(_Store, StampLog):
     def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO langgraph_stamps VALUES (?, ?, ?, ?, ?) ON CONFLICT"
+                "INSERT INTO langgraph_stamps (thread_id, run_id, path, idx, stamp,"
+                " tenant_id) VALUES (?, ?, ?, ?, ?, " + TENANT + ") ON CONFLICT"
                 " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
                 (
                     scope.thread_id,
@@ -566,6 +639,7 @@ class SQLiteStampLog(_Store, StampLog):
                     stamp_path(scope),
                     index,
                     stamp.model_dump_json(),
+                    scope.thread_id,
                 ),
             )
 
@@ -605,9 +679,10 @@ class SQLiteSegmentStore(_Store, SegmentStore):
     def _run(self, thread_id: str, update: Literal["0", "segment + 1"]) -> int:
         with self._fenced() as db:
             (segment,) = db.execute(
-                "INSERT INTO langgraph_segments VALUES (?, 0) ON CONFLICT (thread_id)"
+                "INSERT INTO langgraph_segments (thread_id, segment, tenant_id)"
+                " VALUES (?, 0, " + TENANT + ") ON CONFLICT (thread_id)"
                 " DO UPDATE SET segment = " + update + " RETURNING segment",
-                (thread_id,),
+                (thread_id, thread_id),
             ).fetchone()
         return segment
 
@@ -635,10 +710,11 @@ class SQLiteAnswerStore(_Store, AnswerStore):
         rows = answer_rows(thread_id, given, now)
         with self._fenced() as db:  # one transaction
             db.executemany(
-                "INSERT INTO langgraph_answers VALUES (?, ?, ?, ?) ON CONFLICT"
-                " (thread_id, approval_id) DO UPDATE SET answer = excluded.answer,"
-                " received_at = excluded.received_at",
-                rows,
+                "INSERT INTO langgraph_answers (thread_id, approval_id, answer,"
+                " received_at, tenant_id) VALUES (?, ?, ?, ?, " + TENANT + ")"
+                " ON CONFLICT (thread_id, approval_id) DO UPDATE SET"
+                " answer = excluded.answer, received_at = excluded.received_at",
+                [(*row, thread_id) for row in rows],
             )
             saved = db.execute(
                 "SELECT approval_id, answer, received_at FROM langgraph_answers"
@@ -663,9 +739,9 @@ class SQLiteSandboxLog(_Store, SandboxLog, SandboxIndex):
     def append(self, scope: RunScope, command: JsonValue) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT OR IGNORE INTO sandbox_log (thread_id, run_id, path, command)"
-                " VALUES (?, ?, ?, ?)",
-                (*scope_key(scope), json_text(command)),
+                "INSERT OR IGNORE INTO sandbox_log (thread_id, run_id, path, command,"
+                " tenant_id) VALUES (?, ?, ?, ?, " + TENANT + ")",
+                (*scope_key(scope), json_text(command), scope.thread_id),
             )
 
     def commands(self, thread_id: str, run_id: str) -> list[JsonValue]:
@@ -677,13 +753,21 @@ class SQLiteSandboxLog(_Store, SandboxLog, SandboxIndex):
             ).fetchall()
         return [json.loads(command) for (command,) in rows]
 
-    def track(self, name: str, backend: str, expires_at: float) -> None:
+    def track(
+        self,
+        name: str,
+        backend: str,
+        expires_at: float,
+        *,
+        thread_id: str | None = None,
+    ) -> None:
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO sandboxes (name, backend, expires_at) VALUES (?, ?, ?)"
+                "INSERT INTO sandboxes (name, backend, expires_at, tenant_id)"
+                " VALUES (?, ?, ?, " + TENANT + ")"
                 " ON CONFLICT (name) DO UPDATE SET backend = excluded.backend,"
                 " expires_at = excluded.expires_at, built = 0",
-                (name, backend, expires_at),
+                (name, backend, expires_at, thread_id),
             )
 
     def built(self, name: str) -> None:
@@ -737,9 +821,10 @@ class SQLiteRunFiles(_Store, RunFiles):
         saved = RunFile(path=file_path(scope), size=len(data))
         with self._fenced() as db:
             db.execute(
-                "INSERT INTO run_files VALUES (?, ?, ?, ?) ON CONFLICT"
+                "INSERT INTO run_files (thread_id, run_id, path, data, tenant_id)"
+                " VALUES (?, ?, ?, ?, " + TENANT + ") ON CONFLICT"
                 " (thread_id, run_id, path) DO UPDATE SET data = excluded.data",
-                (scope.thread_id, scope.run_id, saved.path, data),
+                (scope.thread_id, scope.run_id, saved.path, data, scope.thread_id),
             )
         return saved
 
@@ -783,17 +868,85 @@ class SQLiteInboxStore(InboxStore):
         raise NotImplementedError("#177: SQLiteInboxStore.cancelled (K10)")
 
 
-class SQLiteAuditLog(AuditLog):
+class SQLiteAuditLog(_Store, AuditLog):
     """`audit(...)`: one row per line, never rewritten (S3)."""
 
-    def __init__(self, path: Path):
-        self.path = path
-
     def write(self, line: AuditLine) -> None:
-        raise NotImplementedError("#176: SQLiteAuditLog.write (S3)")
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO audit (at, who, tenant_id, action, thread_id, run_id,"
+                " outcome, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                audit_row(line),
+            )
 
     def lines(self, *, tenant_id: str | None = None) -> list[AuditLine]:
-        raise NotImplementedError("#176: SQLiteAuditLog.lines (S3)")
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT at, who, tenant_id, action, thread_id, run_id, outcome,"
+                " detail FROM audit WHERE ? IS NULL OR tenant_id = ? ORDER BY seq",
+                (tenant_id, tenant_id),
+            ).fetchall()
+        return [audit_line(row) for row in rows]
+
+
+class SQLiteThreadOwners(_Store, ThreadOwners):
+    """`threads(thread_id, tenant_id, user_id, created_at)`: each thread's owner,
+    set once by the first claim (S3)."""
+
+    def claim(self, thread_id: str, *, tenant_id: str, user_id: str) -> str:
+        with self._db() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO threads (thread_id, tenant_id, user_id,"
+                " created_at) VALUES (?, ?, ?, ?)",
+                (thread_id, tenant_id, user_id, time.time()),
+            )
+            (owner,) = db.execute(
+                "SELECT tenant_id FROM threads WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+        return owner
+
+    def owner(self, thread_id: str) -> str | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT tenant_id FROM threads WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+        return None if row is None else row[0]
+
+
+class SQLiteAPIKeys(_Store, APIKeyRows):
+    """`api_keys(...)`: each key's record and its secret's digest, never the secret."""
+
+    def add(self, key: APIKey, digest: str) -> None:
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO api_keys (key_id, digest, user_id, tenant_id, created_at,"
+                " revoked_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    key.key_id,
+                    digest,
+                    key.user_id,
+                    key.tenant_id,
+                    key.created_at,
+                    key.revoked_at,
+                ),
+            )
+
+    def find(self, digest: str) -> APIKey | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT key_id, user_id, tenant_id, created_at, revoked_at"
+                " FROM api_keys WHERE digest = ?",
+                (digest,),
+            ).fetchone()
+        return None if row is None else api_key(row)
+
+    def revoke(self, key_id: str, at: float) -> None:
+        with self._db() as db:
+            db.execute(
+                "UPDATE api_keys SET revoked_at = ?"
+                " WHERE key_id = ? AND revoked_at IS NULL",
+                (at, key_id),
+            )
 
 
 class SQLiteRetentionStore(RetentionStore):
@@ -827,6 +980,8 @@ _LATER = (
     " built INTEGER NOT NULL DEFAULT 0)",
     # ADR 0095 (#184): the state a run that continued its thread started from.
     "ALTER TABLE recorded_runs ADD COLUMN previous TEXT",
+    # S3 (#176): thread owners, API keys, the audit trail, and every run row's tenant.
+    *TENANCY,
 )
 
 _CHANGES = [

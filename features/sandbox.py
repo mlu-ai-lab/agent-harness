@@ -167,7 +167,12 @@ class SandboxExtension:
                 await self.backend.delete(name)
             if index is not None:  # before it exists, so a kill mid-create
                 expires = time.time() + self.ttl_s  # leaves it swept
-                index.track(name, backend_kind(self.backend), expires)
+                index.track(
+                    name,
+                    backend_kind(self.backend),
+                    expires,
+                    thread_id=scope.thread_id,
+                )
             box = await self.backend.create(name, network=self.network)
             changed = await _replay(
                 box, self.log.commands(scope.thread_id, scope.run_id)

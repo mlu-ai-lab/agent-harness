@@ -4,7 +4,21 @@
 database) over HTTP. Every route needs a caller `auth` verifies (S3, #176): the
 caller's user and tenant fill the run context, another tenant's thread or run is
 a 404, and each request writes one audit line. In M2a each run runs in a task of
-the server's own process (M2b's workers take over, #53).
+the server's own process (M2b's workers take over, #53). At shutdown the app
+stops waiting for those tasks, then closes the harness and its pool (#197).
+
+Tenancy (ADR 0105): a thread belongs to the tenant of the caller who created it
+(`POST /threads`) or first started a run on it (`Backend.owners`). Every route
+on a thread checks that owner first, so another tenant's thread, or one nobody
+owns, is a 404 before the route does anything; the same answer as a thread that
+doesn't exist, so a 404 tells nothing. Every row a run writes carries that
+tenant, and the run reads filter by it.
+
+Audit: `Audited` writes one line per request, as its response starts (or a
+500 if none started): the caller and tenant (None when auth refused it), the
+route's template, the path's thread and run ids, and the status code. A resume
+also names the questions it answered. A line that fails to write is logged; the
+response still goes out, since what it did is already done.
 
 A run's stream is its AG-UI events as Server-Sent Events, read from the outbox
 (C5): each event's `id` is its outbox sequence number, its `event` the AG-UI
@@ -33,9 +47,12 @@ Routes copied from LangGraph Agent Server (names, paths, the `thread_id` and
 and we answer the paused run itself (ADR 0100). `runs.Runs` runs and reads them.
 """
 
+import asyncio
+import logging
+import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, Request
@@ -44,9 +61,14 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, JsonValue
 
 from agents.harness import Harness
+from contract.audit import AuditLine, AuditLog
+from contract.tenancy import ThreadOwners
 from kernel.context import RunContext
-from server.auth import Auth, Caller
-from server.runs import RunError, Runs
+from runtimes.wiring import Backend
+from server.auth import Auth, Caller, Unauthorized
+from server.runs import NotFound, RunError, Runs
+
+logger = logging.getLogger(__name__)
 
 
 class StartRun(BaseModel):
@@ -88,9 +110,11 @@ class WebhookSource(BaseModel):
 
 
 def caller(request: Request) -> Caller:
-    """The verified caller of this request (S3)."""
+    """The verified caller of this request (S3), kept for its audit line."""
     auth: Auth = request.app.state.auth
-    return auth.authenticate(request.headers)
+    who = auth.authenticate(request.headers)
+    request.state.caller = who
+    return who
 
 
 # A route's verified caller (S3).
@@ -104,9 +128,71 @@ def runs_of(request: Request) -> Runs:
 type Served = Annotated[Runs, Depends(runs_of)]
 
 
-async def known_run(thread_id: str, run_id: str, runs: Served) -> None:
+async def owned(thread_id: str, who: Who, request: Request) -> None:
+    """A 404 unless the caller's tenant owns the thread (S3)."""
+    owners: ThreadOwners = request.app.state.owners
+    if await asyncio.to_thread(owners.owner, thread_id) != who.tenant_id:
+        raise NotFound(f"no thread {thread_id!r}")
+
+
+async def known_run(thread_id: str, run_id: str, who: Who, runs: Served) -> None:
     """A 404 before a stream starts, while the status code can still change."""
-    await runs.status(thread_id, run_id)
+    await runs.status(thread_id, run_id, tenant_id=who.tenant_id)
+
+
+# Every route on a thread: its owner checked before anything else.
+OWNED = [Depends(owned)]
+
+
+class Audited:
+    """ASGI middleware: one audit line per HTTP request (S3)."""
+
+    def __init__(self, app: Any, audit: AuditLog):
+        self.app, self.audit = app, audit
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        written = False
+
+        async def write(status: int) -> None:
+            nonlocal written
+            written = True
+            line = audit_line(scope, status)
+            try:
+                await asyncio.to_thread(self.audit.write, line)
+            except Exception:
+                logger.exception("audit line not written: %s", line)
+
+        async def sending(message: Any) -> None:
+            if message["type"] == "http.response.start" and not written:
+                await write(message["status"])
+            await send(message)
+
+        try:
+            await self.app(scope, receive, sending)
+        finally:
+            if not written:
+                await write(500)
+
+
+def audit_line(scope: Any, status: int) -> AuditLine:
+    state = scope.get("state") or {}
+    who: Caller | None = state.get("caller")
+    route = scope.get("route")
+    template = getattr(route, "path", None) or scope["path"]
+    params = scope.get("path_params") or {}
+    return AuditLine(
+        at=time.time(),
+        who=None if who is None else who.user_id,
+        tenant_id=None if who is None else who.tenant_id,
+        action=f"{scope['method']} {template}",
+        thread_id=params.get("thread_id"),
+        run_id=params.get("run_id"),
+        outcome=str(status),
+        detail=state.get("audit_detail") or {},
+    )
 
 
 def create_app(
@@ -118,24 +204,47 @@ def create_app(
 ) -> FastAPI:
     """`webhooks`: the senders `POST /webhooks/{source}` accepts, by source (S5)."""
     runs = Runs(harness)
+    stores = Backend(harness.database, pool=harness.pool)
+    owners: ThreadOwners = stores.owners
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         yield
         await runs.close()
+        harness.close()
 
     app = FastAPI(title="agent-harness", lifespan=lifespan)
     app.state.harness, app.state.auth, app.state.scores = harness, auth, scores
     app.state.webhooks = dict(webhooks or {})
-    app.state.runs = runs
+    app.state.runs, app.state.owners = runs, owners
+    app.add_middleware(Audited, audit=stores.audit)
 
     @app.exception_handler(RunError)
     async def run_error(request: Request, error: RunError) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=error.status_code)
 
+    @app.exception_handler(Unauthorized)
+    async def unauthorized(request: Request, error: Unauthorized) -> JSONResponse:
+        logger.info("401 on %s %s: %s", request.method, request.url.path, error)
+        return JSONResponse(
+            {"detail": "Not authenticated"},
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    async def claim(thread_id: str, who: Caller) -> None:
+        """Make the thread the caller's tenant's unless another tenant owns it."""
+        owner = await asyncio.to_thread(
+            owners.claim, thread_id, tenant_id=who.tenant_id, user_id=who.user_id
+        )
+        if owner != who.tenant_id:
+            raise NotFound(f"no thread {thread_id!r}")
+
     @app.post("/threads")
     async def create_thread(who: Who) -> dict[str, str]:
-        return {"thread_id": str(uuid4())}
+        thread_id = str(uuid4())
+        await claim(thread_id, who)
+        return {"thread_id": thread_id}
 
     @app.post("/threads/{thread_id}/runs")
     async def start_run(
@@ -153,6 +262,9 @@ def create_app(
             raise NotImplementedError(
                 "#181: POST /threads/{thread_id}/runs with an Idempotency-Key (S5)"
             )
+        # A thread nobody owns yet becomes the caller's tenant's, as LangGraph
+        # Agent Server's `if_not_exists="create"` makes it.
+        await claim(thread_id, who)
         return await runs.start(
             thread_id,
             body.agent,
@@ -162,15 +274,15 @@ def create_app(
             timeout_s=body.timeout_s,
         )
 
-    @app.get("/threads/{thread_id}/runs")
+    @app.get("/threads/{thread_id}/runs", dependencies=OWNED)
     async def list_runs(thread_id: str, who: Who) -> list[dict[str, JsonValue]]:
         """The thread's runs, oldest first: each {run_id, agent, status, ...}."""
-        return await runs.runs(thread_id)
+        return await runs.runs(thread_id, tenant_id=who.tenant_id)
 
     @app.get(
         "/threads/{thread_id}/runs/{run_id}/stream",
         response_class=EventSourceResponse,
-        dependencies=[Depends(known_run)],
+        dependencies=[*OWNED, Depends(known_run)],
     )
     async def stream(
         thread_id: str,
@@ -178,54 +290,63 @@ def create_app(
         who: Who,
         last_event_id: Annotated[int, Header(ge=0)] = 0,
     ) -> AsyncIterator[ServerSentEvent]:
-        async for stored in runs.follow(thread_id, run_id, last_event_id):
+        async for stored in runs.follow(
+            thread_id, run_id, last_event_id, tenant_id=who.tenant_id
+        ):
             yield ServerSentEvent(
                 id=str(stored.seq), event=str(stored.event["type"]), data=stored.event
             )
 
-    @app.post("/threads/{thread_id}/runs/{run_id}/resume")
+    @app.post("/threads/{thread_id}/runs/{run_id}/resume", dependencies=OWNED)
     async def resume(
-        thread_id: str, run_id: str, body: Resume, who: Who
+        thread_id: str, run_id: str, body: Resume, who: Who, request: Request
     ) -> dict[str, JsonValue]:
-        """-> {run_id, status}, as starting a run returns."""
+        """-> {run_id, status}, as starting a run returns. Its audit line names
+        the questions answered, whatever the outcome."""
+        named = [
+            *(body.answers or {}),
+            *(e.get("interruptId") for e in body.resume or []),
+        ]
+        request.state.audit_detail = {"answers": [str(n) for n in named]}
         return await runs.resume(
             thread_id,
             run_id,
             body.answers or {},
             body.resume or [],
             caller=who.user_id,
+            tenant_id=who.tenant_id,
         )
 
-    @app.post("/threads/{thread_id}/runs/{run_id}/input")
+    @app.post("/threads/{thread_id}/runs/{run_id}/input", dependencies=OWNED)
     async def send_input(
         thread_id: str, run_id: str, body: Input, who: Who
     ) -> dict[str, JsonValue]:
         """Host.send_input; a 409 when the thread has no unfinished run (NoActiveRun)."""
         raise NotImplementedError("#179: POST .../input (K10)")
 
-    @app.post("/threads/{thread_id}/runs/{run_id}/cancel")
+    @app.post("/threads/{thread_id}/runs/{run_id}/cancel", dependencies=OWNED)
     async def cancel(thread_id: str, run_id: str, who: Who) -> dict[str, JsonValue]:
         raise NotImplementedError("#179: POST .../cancel (K10)")
 
-    @app.post("/threads/{thread_id}/runs/{run_id}/feedback")
+    @app.post("/threads/{thread_id}/runs/{run_id}/feedback", dependencies=OWNED)
     async def give_feedback(
         thread_id: str, run_id: str, body: Feedback, who: Who
     ) -> dict[str, JsonValue]:
         raise NotImplementedError("#178: POST .../feedback (E4)")
 
-    @app.get("/threads/{thread_id}/runs/{run_id}/feedback")
+    @app.get("/threads/{thread_id}/runs/{run_id}/feedback", dependencies=OWNED)
     async def list_feedback(
         thread_id: str, run_id: str, who: Who
     ) -> list[dict[str, JsonValue]]:
         """The run's feedback, oldest first: each {rating, labels, comment, user_id, at}."""
         raise NotImplementedError("#178: GET .../feedback (E4)")
 
-    @app.get("/threads/{thread_id}/inspect")
+    @app.get("/threads/{thread_id}/inspect", dependencies=OWNED)
     async def inspect(thread_id: str, who: Who) -> dict[str, JsonValue]:
         """The inspector's JSON, as `just inspect <thread> --json` prints it (S8)."""
         raise NotImplementedError("#51: GET /threads/{thread_id}/inspect (S8)")
 
-    @app.post("/threads/{thread_id}/fork")
+    @app.post("/threads/{thread_id}/fork", dependencies=OWNED)
     async def fork(thread_id: str, body: Fork, who: Who) -> dict[str, JsonValue]:
         """Host.fork -> {thread_id, run_id, status}; the new thread is the caller's
         tenant's, and the fork's source goes in the audit trail (S8)."""

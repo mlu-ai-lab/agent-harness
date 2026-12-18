@@ -11,6 +11,10 @@ A run's status: `running` while its task runs here (or no segment has finished),
 `paused` when its last segment ended in interrupts, else its result's status
 (`done`, `stopped` or `failed`); `failed` too once its task raised.
 
+Every read is scoped to the caller's tenant (S3): the outbox is read through
+`Outbox.thread(..., tenant_id=)`, so another tenant's events are never read,
+even for a thread id the route already checked.
+
 Resume answers are checked against the open `Interrupt`s of the run's pause
 before anything is applied (D3, invariant 7): an id that isn't open, or an
 answer that isn't a strict `Decision` (or `Choice`), is `Invalid`. The approver
@@ -75,13 +79,19 @@ class Runs:
 
     # ---- reads ---------------------------------------------------------------------
 
-    async def events(self, thread_id: str, after: int = 0) -> list[StoredEvent]:
-        return await asyncio.to_thread(self.harness.outbox.thread, thread_id, after)
+    async def events(
+        self, thread_id: str, after: int = 0, *, tenant_id: str
+    ) -> list[StoredEvent]:
+        return await asyncio.to_thread(
+            self.harness.outbox.thread, thread_id, after, tenant_id=tenant_id
+        )
 
-    async def runs(self, thread_id: str) -> list[dict[str, JsonValue]]:
+    async def runs(
+        self, thread_id: str, *, tenant_id: str
+    ) -> list[dict[str, JsonValue]]:
         """The thread's runs, oldest first (by their first event)."""
         last: dict[str, dict[str, JsonValue]] = {}
-        for stored in await self.events(thread_id):
+        for stored in await self.events(thread_id, tenant_id=tenant_id):
             last[stored.run_id] = stored.event
         listed: list[dict[str, JsonValue]] = []
         for run_id, event in last.items():
@@ -96,14 +106,15 @@ class Runs:
             )
         return listed
 
-    async def status(self, thread_id: str, run_id: str) -> str:
-        mine = [e for e in await self.events(thread_id) if e.run_id == run_id]
+    async def status(self, thread_id: str, run_id: str, *, tenant_id: str) -> str:
+        events = await self.events(thread_id, tenant_id=tenant_id)
+        mine = [e for e in events if e.run_id == run_id]
         if not mine:
             raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
         return self._status(thread_id, run_id, mine[-1].event)
 
     async def follow(
-        self, thread_id: str, run_id: str, after: int = 0
+        self, thread_id: str, run_id: str, after: int = 0, *, tenant_id: str
     ) -> AsyncIterator[StoredEvent]:
         """The run's events after `after`, until it is paused or over here.
 
@@ -112,7 +123,7 @@ class Runs:
         cursor = after
         while True:
             running = self._running(thread_id) == run_id
-            batch = await self.events(thread_id, cursor)
+            batch = await self.events(thread_id, cursor, tenant_id=tenant_id)
             for stored in batch:
                 if stored.run_id == run_id:
                     yield stored
@@ -156,7 +167,10 @@ class Runs:
     ) -> dict[str, JsonValue]:
         if agent not in self.harness.registry.agents:
             raise Invalid(f"no agent {agent!r}")
-        before = await self.events(thread_id)
+        if context.tenant_id is None:
+            raise ValueError("A run started over HTTP acts for a tenant (S3)")
+        tenant_id = context.tenant_id
+        before = await self.events(thread_id, tenant_id=tenant_id)
         run_id = await self._launch(
             thread_id,
             lambda: self.harness.run(
@@ -168,8 +182,10 @@ class Runs:
                 timeout_s=timeout_s,
             ),
             after=before[-1].seq if before else 0,
+            tenant_id=tenant_id,
         )
-        return {"run_id": run_id, "status": await self.status(thread_id, run_id)}
+        status = await self.status(thread_id, run_id, tenant_id=tenant_id)
+        return {"run_id": run_id, "status": status}
 
     async def resume(
         self,
@@ -179,10 +195,11 @@ class Runs:
         entries: Sequence[Mapping[str, JsonValue]],
         *,
         caller: str,
+        tenant_id: str,
     ) -> dict[str, JsonValue]:
         """Answer the run's pause by approval or question id, or with AG-UI
         `ResumeEntry`s, then continue it through `Harness.resume` (`Host.resume`)."""
-        events = await self.events(thread_id)
+        events = await self.events(thread_id, tenant_id=tenant_id)
         mine = [e for e in events if e.run_id == run_id]
         if not mine:
             raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
@@ -197,8 +214,10 @@ class Runs:
             thread_id,
             lambda: self.harness.resume(thread_id, given),
             after=events[-1].seq,
+            tenant_id=tenant_id,
         )
-        return {"run_id": run_id, "status": await self.status(thread_id, run_id)}
+        status = await self.status(thread_id, run_id, tenant_id=tenant_id)
+        return {"run_id": run_id, "status": status}
 
     async def _launch(
         self,
@@ -206,6 +225,7 @@ class Runs:
         segment: Callable[[], Awaitable[RunStatus]],
         *,
         after: int,
+        tenant_id: str,
     ) -> str:
         """Run one segment in a task here; its run id once it started.
 
@@ -222,7 +242,7 @@ class Runs:
         live = _Live(asyncio.create_task(run()))
         self.live[thread_id] = live
         try:
-            live.run_id = await self._started(thread_id, live.task, after)
+            live.run_id = await self._started(thread_id, live.task, after, tenant_id)
         except BaseException:
             if self.live.get(thread_id) is live:
                 del self.live[thread_id]
@@ -231,11 +251,11 @@ class Runs:
         return live.run_id
 
     async def _started(
-        self, thread_id: str, task: asyncio.Task[RunStatus], after: int
+        self, thread_id: str, task: asyncio.Task[RunStatus], after: int, tenant_id: str
     ) -> str:
         while True:
             done = task.done()  # before the read: a run that started shows in it
-            for stored in await self.events(thread_id, after):
+            for stored in await self.events(thread_id, after, tenant_id=tenant_id):
                 if stored.event.get("type") == "RUN_STARTED":
                     return stored.run_id
             if done:
