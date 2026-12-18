@@ -20,7 +20,7 @@ from contract.attempts import AttemptStore
 from contract.pinning import Pinner
 from contract.runs import Carried, previous_state
 from kernel.agent import Agent, FailClosed, Registry, run_cap
-from kernel.approval import approval_of
+from kernel.approval import request_id
 from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
     AskHuman,
@@ -176,6 +176,7 @@ class _PlainRuntime(AgentRuntime):
         self.human = host.human
         self.attempts = host.attempts
         self.observers = host.observers
+        self.events = host.events
 
     def _begin(self, effect_id: str) -> tuple[RunScope, int]:
         """The step's scope and attempt; without a store every step is attempt 1."""
@@ -209,6 +210,9 @@ class _PlainRuntime(AgentRuntime):
             self.observers.effect_started(watch[effect.effect_id], effect)
         now = time.time()
         open_ = [await self.desk.show(self.desk.stamp(e, now)) for e in effects]
+        for effect in open_:  # each request's card (F9), as a pausing host writes it
+            scope = child_scope(self.scope, effect.effect_id)
+            self.events.asked(scope, effect.request)
         results: dict[str, EffectResult] = {}
         answers: Mapping[str, object] = {}
         asked = False
@@ -216,7 +220,7 @@ class _PlainRuntime(AgentRuntime):
             now = time.time()
             waiting = []
             for effect in open_:
-                answer = answers.get(approval_of(effect.request).approval_id)
+                answer = answers.get(request_id(effect.request))
                 result = await self.desk.decide(effect, answer, now)
                 if result is None:
                     waiting.append(effect)
@@ -228,12 +232,12 @@ class _PlainRuntime(AgentRuntime):
             if not waiting:
                 return [results[effect.effect_id] for effect in effects]
             if asked and len(waiting) == len(open_):
-                ids = [approval_of(effect.request).approval_id for effect in waiting]
+                ids = [request_id(effect.request) for effect in waiting]
                 raise FailClosed(f"HumanPort left approvals unanswered: {ids}")
             if self.human is None:
                 raise FailClosed("PlainHost requires a HumanPort for AskHuman")
             for effect in waiting:
-                request = approval_of(effect.request)
+                request = effect.request
                 self.observers.human_requested(watch[effect.effect_id], request)
                 if not asked:  # asked again later rounds: not a new question
                     at = self.desk.asked_at(request)

@@ -1240,6 +1240,7 @@ async def reference(name, variant, scratch, step):
 
     from agents.harness import Harness
     from kernel.context import RunContext
+    from kernel.effects import Choice, Question
     from kernel.ports import Paused
     from tests.blocks import FakeSandboxBackend, reference_agent, reference_tools, seen
     from tests.blocks_scenario import CrashObserver
@@ -1282,10 +1283,14 @@ async def reference(name, variant, scratch, step):
         status = await harness.run(name, turn["task"], thread=thread, context=context)
     elif action == "approve":
         paused = Paused.model_validate_json(saved.read_text())
-        approvals = {
-            r.approval_id: Harness.approve(r, "verify") for r in paused.requests
-        }
-        status = await harness.resume(thread, approvals)
+        answers = {}
+        for request in paused.requests:
+            if isinstance(request, Question):
+                fields = turn["choices"][request.text]
+                answers[request.question_id] = Choice(answerer="verify", **fields)
+            else:
+                answers[request.approval_id] = Harness.approve(request, "verify")
+        status = await harness.resume(thread, answers)
     else:
         status = await harness.resume(thread, {})
     saved.write_text(status.model_dump_json())

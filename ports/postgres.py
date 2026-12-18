@@ -23,7 +23,7 @@ from psycopg.rows import tuple_row
 from psycopg_pool import ConnectionPool
 from pydantic import JsonValue
 
-from contract.approvals import ApprovalStore
+from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
@@ -52,6 +52,8 @@ from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
     answer_rows,
     api_key,
+    approval_answer,
+    approval_row,
     audit_line,
     audit_row,
     json_text,
@@ -263,7 +265,8 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
 
 
 class PostgresApprovalStore(_Store, ApprovalStore):
-    """One decision per run scope; the first one recorded is kept."""
+    """One answer per run scope, a decision or a question's saved choice (F9); the
+    first one recorded is kept."""
 
     SCHEMA = (
         "CREATE TABLE IF NOT EXISTS approvals (thread_id TEXT NOT NULL,"
@@ -273,34 +276,23 @@ class PostgresApprovalStore(_Store, ApprovalStore):
         " PRIMARY KEY (thread_id, run_id, path))",
     )
 
-    def get(self, scope: RunScope) -> Decision | None:
+    def get(self, scope: RunScope) -> Decision | SavedChoice | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT args_hash, approved, approver, message FROM approvals"
+                "SELECT args_hash, approved, approver, message, choice FROM approvals"
                 " WHERE thread_id=%s AND run_id=%s AND path=%s",
                 scope_key(scope),
             ).fetchone()
-        if row is None:
-            return None
-        return Decision(
-            args_hash=row[0], approved=row[1], approver=row[2], message=row[3]
-        )
+        return None if row is None else approval_answer(row)
 
-    def put(self, scope: RunScope, decision: Decision) -> None:
+    def put(self, scope: RunScope, decision: Decision | SavedChoice) -> None:
         with self._fenced() as db:
             db.execute(
                 "INSERT INTO approvals (thread_id, run_id, path, args_hash, approved,"
-                " approver, message, tenant_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
+                " approver, message, choice, tenant_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
                 " ON CONFLICT DO NOTHING",
-                (
-                    *scope_key(scope),
-                    decision.args_hash,
-                    decision.approved,
-                    decision.approver,
-                    decision.message,
-                    scope.thread_id,
-                ),
+                (*scope_key(scope), *approval_row(decision), scope.thread_id),
             )
 
 
@@ -1087,6 +1079,8 @@ _LATER: tuple[LiteralString, ...] = (
     "ALTER TABLE run_files ADD COLUMN IF NOT EXISTS tenant_id TEXT",
     "ALTER TABLE sandbox_log ADD COLUMN IF NOT EXISTS tenant_id TEXT",
     "ALTER TABLE sandboxes ADD COLUMN IF NOT EXISTS tenant_id TEXT",
+    # F9 (#132, ADR 0110): a question's answer, beside the decisions.
+    "ALTER TABLE approvals ADD COLUMN IF NOT EXISTS choice TEXT",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

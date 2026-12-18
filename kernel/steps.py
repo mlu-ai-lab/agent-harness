@@ -28,7 +28,6 @@ from kernel.agent import (
     Registry,
     run_agent,
 )
-from kernel.approval import approval_of
 from kernel.brain import Brain, Pins
 from kernel.charges import (
     ChargedFailure,
@@ -44,9 +43,11 @@ from kernel.effects import (
     AskHuman,
     CallLLM,
     CallTool,
+    Choice,
     Decision,
     EffectResult,
     ModelFailure,
+    Question,
     RunAgent,
     ToolCall,
     ToolFailure,
@@ -435,11 +436,16 @@ def report_settled(
 
     Hosts call this inside the ask step with the request as the human saw it
     and `at`, when the answer arrived (None: unknown, so now). A stale or
-    expired answer has no decision, so only its result is reported.
+    expired answer has no decision, so only its result is reported. A
+    question's answer is its `Choice` (F9).
     """
     if result.error_kind is None:
-        decision = Decision.model_validate(result.value)
-        request = approval_of(effect.request)
-        observers.human_resolved(watch, request, decision)
-        observers.human_answered(watch, request, decision, at)
+        request = effect.request
+        answer: Decision | Choice = (
+            Choice.model_validate(result.value)
+            if isinstance(request, Question)
+            else Decision.model_validate(result.value)
+        )
+        observers.human_resolved(watch, request, answer)
+        observers.human_answered(watch, request, answer, at)
     observers.effect_finished(watch, effect, result, Usage())

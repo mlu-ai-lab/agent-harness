@@ -12,7 +12,6 @@ from pydantic import TypeAdapter
 
 from kernel.effects import ApprovalRequest, Option, Question
 from kernel.ids import RunScope
-from tests.support import stub_xfail
 
 PINS = Path(__file__).with_name("a2ui")
 SCOPE = RunScope(thread_id="t1", run_id="r1", path=("tool:0.2", "ask:0"))
@@ -68,7 +67,6 @@ def schema():
     return TypeAdapter(AgentToRendererMessage)
 
 
-@stub_xfail("#132")
 @pytest.mark.parametrize(
     ("name", "request_"),
     [

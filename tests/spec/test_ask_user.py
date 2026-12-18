@@ -21,7 +21,7 @@ from kernel.effects import ApprovalRequest, Choice, Option, Question
 from kernel.ids import RunScope
 from kernel.ports import Finished, Paused
 from tests.blocks import blocks_harness, requests_at
-from tests.support import ScriptedModel, final, response, stub_xfail, text
+from tests.support import ScriptedModel, final, response, text
 
 LEAD = """---
 description: Plans a launch
@@ -115,7 +115,6 @@ def answers_for(paused):
     }
 
 
-@stub_xfail("#132")
 async def test_U57_questions_and_approvals_share_one_pause_answered_by_id(tmp_path):
     model = ScriptedModel(pause_script())
     h = build(tmp_path, model)
@@ -149,7 +148,6 @@ async def test_U57_questions_and_approvals_share_one_pause_answered_by_id(tmp_pa
     assert report.result.answer == "planned"
 
 
-@stub_xfail("#132")
 @pytest.mark.parametrize(
     ("broken", "rule"),
     [
@@ -180,7 +178,6 @@ async def test_U57_a_malformed_question_is_invalid_args_naming_the_rule(
     assert refused.startswith("Error (invalid_args)") and rule in refused
 
 
-@stub_xfail("#132")
 async def test_U57_an_answer_after_expiry_is_stale_and_asked_again(tmp_path):
     model = ScriptedModel(
         {("llm:0",): response(calls=[ask("call_0", NAME)]), ("llm:1",): final("named")}
@@ -222,7 +219,6 @@ DECISION = Question(
 )
 
 
-@stub_xfail("#132")
 def test_U57_validate_question_names_each_broken_rule():
     assert validate_question(DECISION) == []
     assert (
@@ -245,7 +241,6 @@ def test_U57_validate_question_names_each_broken_rule():
     assert any("quality" in p for p in validate_question(stray))
 
 
-@stub_xfail("#132")
 async def test_U58_each_request_in_a_pause_is_written_once_as_a2ui(tmp_path):
     from ports.a2ui import to_a2ui
 
@@ -275,7 +270,6 @@ async def test_U58_each_request_in_a_pause_is_written_once_as_a2ui(tmp_path):
         assert word in decision
 
 
-@stub_xfail("#132")
 def test_U58_the_text_renderer_shows_options_marks_and_scores_in_order():
     shown = render_text(DECISION)
     lines = shown.splitlines()

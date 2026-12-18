@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-from contract.approvals import ApprovalStore
+from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLine, AuditLog
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
@@ -39,6 +39,8 @@ from contract.retention import RetentionStore, RetentionStub
 from contract.rows import (
     answer_rows,
     api_key,
+    approval_answer,
+    approval_row,
     audit_line,
     audit_row,
     json_text,
@@ -195,7 +197,8 @@ def connect(path: Path) -> sqlite3.Connection:
 
 
 class SQLiteApprovalStore(_Store, ApprovalStore):
-    """One decision per run scope; the first one recorded is kept and never rewritten.
+    """One answer per run scope, a decision or a question's saved choice (F9); the
+    first one recorded is kept and never rewritten.
 
     The scope is the whole key, so a decision from another thread, run or effect
     path is never found; `args_hash` is kept so a reader can check the arguments.
@@ -210,31 +213,29 @@ class SQLiteApprovalStore(_Store, ApprovalStore):
         " PRIMARY KEY (thread_id, run_id, path))",
     )
 
-    def get(self, scope: RunScope) -> Decision | None:
+    def get(self, scope: RunScope) -> Decision | SavedChoice | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT args_hash, approved, approver, message FROM approvals"
+                "SELECT args_hash, approved, approver, message, choice FROM approvals"
                 " WHERE thread_id=? AND run_id=? AND path=?",
                 scope_key(scope),
             ).fetchone()
-        if row is None:
-            return None
-        return Decision(
-            args_hash=row[0], approved=bool(row[1]), approver=row[2], message=row[3]
-        )
+        return None if row is None else approval_answer(row)
 
-    def put(self, scope: RunScope, decision: Decision) -> None:
+    def put(self, scope: RunScope, decision: Decision | SavedChoice) -> None:
+        args_hash, approved, approver, message, choice = approval_row(decision)
         with self._fenced() as db:
             db.execute(
                 "INSERT OR IGNORE INTO approvals (thread_id, run_id, path, args_hash,"
-                " approved, approver, message, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
+                " approved, approver, message, choice, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
                 (
                     *scope_key(scope),
-                    decision.args_hash,
-                    int(decision.approved),
-                    decision.approver,
-                    decision.message,
+                    args_hash,
+                    int(approved),
+                    approver,
+                    message,
+                    choice,
                     scope.thread_id,
                 ),
             )
@@ -982,6 +983,8 @@ _LATER = (
     "ALTER TABLE recorded_runs ADD COLUMN previous TEXT",
     # S3 (#176): thread owners, API keys, the audit trail, and every run row's tenant.
     *TENANCY,
+    # F9 (#132, ADR 0110): a question's answer, beside the decisions.
+    "ALTER TABLE approvals ADD COLUMN choice TEXT",
 )
 
 _CHANGES = [

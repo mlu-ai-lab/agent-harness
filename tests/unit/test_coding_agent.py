@@ -14,6 +14,7 @@ import sys
 import pytest
 
 from agents.harness import Harness
+from kernel.effects import Choice, Question
 from kernel.ports import Finished, Paused
 from tests.blocks import FakeSandboxBackend, reference_agent, reference_tools
 from tests.support import ROOT, ScriptedModel, response
@@ -40,7 +41,7 @@ def journey_model():
         )
         for path, reply in turn["script"].items()
     }
-    return turn["task"], spec["answer"], ScriptedModel(script)
+    return turn, spec["answer"], ScriptedModel(script)
 
 
 @pytest.fixture
@@ -61,7 +62,7 @@ def test_the_toy_project_starts_with_a_failing_test(copy):
 
 
 async def test_the_journey_fixes_the_toy_project_through_its_workspace(copy, tmp_path):
-    task, answer, model = journey_model()
+    turn, answer, model = journey_model()
     harness = Harness.from_dir(
         copy / "agents",
         model=model,
@@ -70,7 +71,14 @@ async def test_the_journey_fixes_the_toy_project_through_its_workspace(copy, tmp
         home=tmp_path / "home",
         sandbox=FakeSandboxBackend(tmp_path / "sandboxes"),
     )
-    status = await harness.run("coding", task)
+    status = await harness.run("coding", turn["task"])
+    assert isinstance(status, Paused)
+    [question] = status.requests
+    assert isinstance(question, Question)
+    status = await harness.resume(
+        status,
+        {question.question_id: Choice(answerer="Mi", **turn["choices"][question.text])},
+    )
     assert isinstance(status, Paused)  # apply_changes waits for a person
     assert not suite_passes(copy / "project")  # the fix is only in the copy
     [request] = status.requests
@@ -84,7 +92,7 @@ async def test_the_journey_fixes_the_toy_project_through_its_workspace(copy, tmp
     assert isinstance(done, Finished)
     assert (done.result.status, done.result.answer) == ("done", answer)
     assert suite_passes(copy / "project")
-    assert len(model.requests) == 6
+    assert len(model.requests) == 7
 
 
 def test_the_agent_uses_the_workspace_and_sandbox_through_its_file():

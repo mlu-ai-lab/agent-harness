@@ -29,6 +29,8 @@ dependencies = [
     "fastapi==0.168.1",
     # S3 (#176, ADR 0105): OIDC token verification (`jwt.PyJWKClient`), in server/auth.py only.
     "pyjwt[crypto]==2.15.1",
+    # F9 (#132, ADR 0110): A2UI cards for questions and approvals; imported only in ports/a2ui.py.
+    "a2ui-agent-sdk==0.14.1",
 ]
 
 [dependency-groups]
@@ -44,7 +46,6 @@ dev = [
     "httpx==0.28.1",
     "uvicorn==0.56.0",  # tests/server_app.py: the server in its own process (J4)
     "mem0ai==2.2.1",
-    "a2ui-agent-sdk==0.14.1",
 ]
 
 [tool.pytest.ini_options]

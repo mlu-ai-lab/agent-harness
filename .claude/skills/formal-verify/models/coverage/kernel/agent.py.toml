@@ -4,6 +4,8 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
+"<typealias>" = "f95510507e97445e8e9ba4f46a9b44875b510705f923cd2cadba3e56a17feb6e"
+
 "Agent" = "7d8dc0c20e5600824259e5bcf0145a2df276f0272b8efe88c9ecb458679d4be1"
 
 "Agent.brain" = "626317d1f14b4f09e657d2aabd7c7bffd32809f96de43338650750043f865f09"
@@ -56,6 +58,8 @@
 
 "_Gate._path" = "72fa9f66669f60a369b9b3f192cf37a7ba2cb2dff92c0170cdd662686b4af429"
 
+"_Gate._question" = "9cec9e4707f11200e4e2a246cec1f5ab1c6024c73d09e2472302f601c661733f"
+
 "_Gate._request" = "e6f2cbe0506d66770f41181fba5dbf3635b27d790426d7689b519fce7e6df86c"
 
 "_Gate._screen" = "f68c77ad4a411c5caf27417fb5360079b56c2c77f8070885ed26da947c732689"
@@ -74,7 +78,7 @@
 
 "_Gate.plan" = "f672cd2dc6f655da86a9f3ad6c9e784cf67e792774623e7779c5cb252592c0a3"
 
-"_Gate.run" = "694b366c153748078fcea33646ceb250ff7001a0133ba7784d513bc073d4c4d0"
+"_Gate.run" = "4df770d87ebdc8329aba6adbd21da78b9ca87ca6086dc05314a793efcc461a8f"
 
 "_Gate.settle" = "d8a26c020de84d165850d8ef6f6d14e7255c9067e223d8cc8909999e5c29c792"
 
@@ -84,7 +88,9 @@
 
 "_NEEDS" = "b99d30439897eb07ce18e21bf825d9a595a6b3bd557d0ec7b7f23c309475ae52"
 
-"_ask" = "b9469b0327f75cd10750b319491f00d057213bdbdef41f86c3211d357322c12a"
+"_ask" = "57f12a5b5e89e6647e19fe289964e8cde6f767ef207d269ba7b2bd0f6eed23ec"
+
+"_choice" = "bb28cd2d0d6171b0d785594664f4b37add87c5ef04011668fa4e9673fcdaa7b2"
 
 "_cycle" = "f4e19d3f16bb012e8112b8183cd4becc8f3112a675daaf60e78d9a81dd9e0773"
 
@@ -112,7 +118,7 @@
 
 "from decimal" = "e6ae592e05300440faa2a876bad69afedbb8e88e2d815b257b79dff6238fbc66"
 
-"from kernel.approval" = "9dc2ec3d70b39ebea0765bcc7d1071865e7d2fc5f20dec3aa9ecc6d90439d8bf"
+"from kernel.approval" = "3a0d3f07fbb6d67b152f129d2cff44632d2849e83a8db72d8b4c21af1ca063a8"
 
 "from kernel.batch" = "5b67ee6b278975a538f2ffdb7b05fbc95cf0143c0e6d4fc354247de8d3229c5f"
 
@@ -134,6 +140,8 @@
 
 "from kernel.effects import CallTool" = "dd5795fe35506bce75f290548f1219201642e198a05a5605531fd74a3693fb17"
 
+"from kernel.effects import Choice" = "05336261496df007b46f66669553e95cab83d138236fbedff001fa1e296ae50c"
+
 "from kernel.effects import Decision" = "c7efe502043b3559ab28fd4fde90f8a39e6f19958175601396ab62d6a146e28a"
 
 "from kernel.effects import Done" = "79a7711a997ece465f8d96f0944a076ff5fe47eccbb10110cdede91bf31aa028"
@@ -145,6 +153,8 @@
 "from kernel.effects import ErrorKind" = "60079cee901df0378f5f7437c65674b0c18478e38ea9deb12db467ca9adab105"
 
 "from kernel.effects import ModelFailure" = "181d230b70223893bf5d17767501ff2896186026fc1829c0dae903c7c118c5f8"
+
+"from kernel.effects import Question" = "318bbe3df5c54cad83cc54d9a32727b5cf766b720f0727d679eecd9b2baf92d0"
 
 "from kernel.effects import RunAgent" = "c9fb2fc741c54b1780656ffca522b8cac00dd6da5f1259f13b074c293fde6c96"
 

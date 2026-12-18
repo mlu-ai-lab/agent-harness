@@ -28,13 +28,13 @@
 
 "SQLiteApprovalStore" = "c91f8369047ea9b371359d57f323d14725af53930cd53ac0e84b5357229b7bbc"
 
-"SQLiteApprovalStore.<doc>" = "206b39936e4e9025caa556ad3a8e691ea88e540e19e97a7107ad68a4b24185a4"
+"SQLiteApprovalStore.<doc>" = "b49928acd31a18cc495d7f449f4c3426ee96c903bf0aefa845722059f2f2a2af"
 
 "SQLiteApprovalStore.SCHEMA" = "fab15e89cb4b206e5f71c19453bf6e9dc7d38e48cfcae66fd766ae12276fc266"
 
-"SQLiteApprovalStore.get" = "514fe0951d379c9d5af96dd000eb66ebd82d7d3197658d9b37b07f67a4d19464"
+"SQLiteApprovalStore.get" = "13cc1f956adcf99ec6f9f499b5227b97f9c574c8cbcbc798756f60d4ee559fb4"
 
-"SQLiteApprovalStore.put" = "37e44d46020a2d42a14efbcdf5c36e4057aa3309bcc5d13e740df26487523e68"
+"SQLiteApprovalStore.put" = "2cb787f041c8b508f61c8b79d069963d06665591ed78e5f32492e37458314b3d"
 
 "SQLiteAttemptStore" = "d885cf0199b0eb18dad28f03e2e22c7cd49e0383ce775deffd5a6821000221a0"
 
@@ -226,7 +226,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "1a5e45ba0e671b857d109d43eb3107f6cddc4a13593661c29558686c49b9b727"
+"_LATER" = "133acbadd22aa032c4068bf3ce77e2b8b2caba0412e410cb2355785be4492085"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -248,7 +248,7 @@
 
 "from contextlib" = "e67ab528ebcce9a4e3276309dcea6d88cd7f1c07212aa444e264a9cdaf98d7d1"
 
-"from contract.approvals" = "7ae2a870d49d4717cab1343ae01d40f39ed4e873800dfb0bd757d46dc53d19ef"
+"from contract.approvals" = "025c035d2e18e03b0fd8dfcd13e7b218be0625bad3ab43169e84c2d8cf985b50"
 
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
@@ -299,6 +299,10 @@
 "from contract.rows import answer_rows" = "d3e8a715809d01f42094c9db596b674f042365c6fba3d1a47b1bc1d98e707d5e"
 
 "from contract.rows import api_key" = "b79e6a868e352e9779a54acf86fa064d03fdd59140e21364b1b9b48c2784c829"
+
+"from contract.rows import approval_answer" = "6d5a996fa2dfe2023a5ef77e05b79dbe090fe5a847f0efff454fe19bdae8932a"
+
+"from contract.rows import approval_row" = "742ba5a8be2ffd87350faeabd66527ec1bd99a32e63c28b2cf0d9a1dc1ac81da"
 
 "from contract.rows import audit_line" = "5f5a19debe94d61e4bf93040b6618443dd4f5a5c58ee2b3e88895dfbf149a325"
 

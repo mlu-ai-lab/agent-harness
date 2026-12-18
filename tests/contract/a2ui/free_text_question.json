@@ -1,0 +1,107 @@
+[
+  {
+    "version": "v0.9",
+    "createSurface": {
+      "surfaceId": "r1/q-name",
+      "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "v0.9",
+    "updateDataModel": {
+      "surfaceId": "r1/q-name",
+      "path": "/",
+      "value": {
+        "request": {
+          "question_id": "q-name",
+          "scope": {
+            "thread_id": "t1",
+            "run_id": "r1",
+            "path": [
+              "tool:0.2",
+              "ask:0"
+            ]
+          },
+          "text": "What should the report be called?",
+          "options": [],
+          "recommended": null,
+          "qualities": [],
+          "scores": {}
+        },
+        "answer": {
+          "option_id": [],
+          "text": "",
+          "note": ""
+        }
+      }
+    }
+  },
+  {
+    "version": "v0.9",
+    "updateComponents": {
+      "surfaceId": "r1/q-name",
+      "components": [
+        {
+          "component": "Text",
+          "id": "root__text",
+          "text": "What should the report be called?",
+          "variant": "h3"
+        },
+        {
+          "component": "TextField",
+          "id": "root__free_text",
+          "label": "Your answer",
+          "value": {
+            "path": "/answer/text"
+          },
+          "variant": "longText"
+        },
+        {
+          "component": "Text",
+          "id": "root__answer_label",
+          "text": "Answer",
+          "variant": "body"
+        },
+        {
+          "component": "Button",
+          "id": "root__answer",
+          "child": "root__answer_label",
+          "variant": "primary",
+          "action": {
+            "event": {
+              "name": "answer",
+              "context": {
+                "question_id": "q-name",
+                "option_id": {
+                  "path": "/answer/option_id"
+                },
+                "text": {
+                  "path": "/answer/text"
+                },
+                "note": {
+                  "path": "/answer/note"
+                }
+              }
+            }
+          }
+        },
+        {
+          "component": "Column",
+          "id": "root__body",
+          "children": [
+            "root__text",
+            "root__free_text",
+            "root__answer"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Card",
+          "id": "root",
+          "child": "root__body"
+        }
+      ]
+    }
+  }
+]

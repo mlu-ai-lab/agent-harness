@@ -67,9 +67,11 @@ from kernel.effects import (
     ApprovalRequest,
     CallLLM,
     CallTool,
+    Choice,
     Decision,
     Effect,
     EffectResult,
+    Question,
     RunAgent,
     Usage,
 )
@@ -275,18 +277,26 @@ class OpenTelemetryObserver(
 
     # Human waits: the spans come from `HumanWaits`, at the host's times
 
-    def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None:
+    def human_requested(
+        self, ctx: EffectContext, request: ApprovalRequest | Question
+    ) -> None:
         pass  # every time the question is asked; `human_asked` only the first
 
     def human_resolved(
-        self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
     ) -> None:
         pass  # `human_answered` follows, with the time the answer arrived
 
     def human_asked(
-        self, ctx: EffectContext, request: ApprovalRequest, at: float
+        self, ctx: EffectContext, request: ApprovalRequest | Question, at: float
     ) -> None:
         attributes = self._approval(ctx, request)
+        if isinstance(request, Question):  # F9: a question, not a gated call
+            self._point("question.requested", _key(ctx), attributes, at)
+            return
         if self.content:
             attributes["gen_ai.tool.call.arguments"] = self._shown(_json(request.args))
         self._point("approval.requested", _key(ctx), attributes, at)
@@ -294,15 +304,23 @@ class OpenTelemetryObserver(
     def human_answered(
         self,
         ctx: EffectContext,
-        request: ApprovalRequest,
-        decision: Decision,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
         at: float,
     ) -> None:
         attributes = self._approval(ctx, request)
+        if isinstance(decision, Choice):  # what was answered stays out of traces
+            attributes["harness.picked"] = decision.option_id is not None
+            self._point("question.answered", _key(ctx), attributes, at)
+            return
         attributes["harness.approved"] = decision.approved
         self._point("approval.resolved", _key(ctx), attributes, at)
 
-    def _approval(self, ctx: EffectContext, request: ApprovalRequest) -> Attributes:
+    def _approval(
+        self, ctx: EffectContext, request: ApprovalRequest | Question
+    ) -> Attributes:
+        if isinstance(request, Question):
+            return {**_common(_key(ctx)), "harness.question_id": request.question_id}
         return {
             **_common(_key(ctx)),
             "gen_ai.tool.name": request.tool,

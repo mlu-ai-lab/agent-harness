@@ -68,8 +68,6 @@
 
 "from kernel.agent import run_agent" = "219ebd8f24207638de532ba9727b2fedbf5101d4ee7b20a68391b4f259e4d831"
 
-"from kernel.approval" = "236ef26c7b2f6bf478ac7263ec0276d0e4b7709e674282328bc018f883fbd498"
-
 "from kernel.brain" = "71505d0fdab0a421185052cf2ce0f4fbc6569a50a68e1731ae23b45484e449af"
 
 "from kernel.charges" = "acd61c8cf8c52c984d280989cde85141ddf310e82e66761683608c1c7aa24d83"
@@ -98,11 +96,15 @@
 
 "from kernel.effects import CallTool" = "dd5795fe35506bce75f290548f1219201642e198a05a5605531fd74a3693fb17"
 
+"from kernel.effects import Choice" = "05336261496df007b46f66669553e95cab83d138236fbedff001fa1e296ae50c"
+
 "from kernel.effects import Decision" = "c7efe502043b3559ab28fd4fde90f8a39e6f19958175601396ab62d6a146e28a"
 
 "from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
 
 "from kernel.effects import ModelFailure" = "181d230b70223893bf5d17767501ff2896186026fc1829c0dae903c7c118c5f8"
+
+"from kernel.effects import Question" = "318bbe3df5c54cad83cc54d9a32727b5cf766b720f0727d679eecd9b2baf92d0"
 
 "from kernel.effects import RunAgent" = "c9fb2fc741c54b1780656ffca522b8cac00dd6da5f1259f13b074c293fde6c96"
 
@@ -150,4 +152,4 @@
 
 "import json" = "261a9112a2918e2aba03e19a2f221a027ab4b6f9e946a6c39814f54e18e07dfc"
 
-"report_settled" = "c5f14b329741a975fb4966371f1475c445a0964ad41718c066c6ce58117e0c14"
+"report_settled" = "70c5d7330691d9940987054661f9cc5000e0765324c9969d4d08d05c3ff3c1f5"

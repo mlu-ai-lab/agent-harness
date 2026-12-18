@@ -135,7 +135,6 @@ def entries(folder, scenario):
     return [h for h in hits if h.text == "Alice likes green tea"]
 
 
-@stub_xfail("#132")
 def test_X17_kills_while_waiting_and_after_answers_ask_nothing_again(tmp_path):
     _, paused = run_blocks(tmp_path, "questions", "start")
     requests = paused["status"]["requests"]

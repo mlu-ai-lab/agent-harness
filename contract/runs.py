@@ -11,7 +11,7 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from kernel.context import RunContext
-from kernel.effects import Decision
+from kernel.effects import Choice, Decision
 from kernel.ids import RunScope
 from kernel.version import VersionStamp
 
@@ -68,13 +68,23 @@ class Answer(Decision):
     model_config = ConfigDict(strict=True, title="Decision")
 
 
-def typed(answer: object) -> Answer | None:
-    """`answer` read strictly as a decision, or None when it isn't one."""
+class ChoiceAnswer(Choice):
+    """A delivered answer to a question (F9): our `Choice`, validated strictly,
+    as a decision is. The LangGraph host asks each question with it."""
+
+    model_config = ConfigDict(strict=True, title="Choice")
+
+
+def typed(answer: object) -> Answer | ChoiceAnswer | None:
+    """`answer` read strictly as a decision or a question's choice, or None when
+    it is neither. The two never overlap: each requires a field the other lacks."""
     wire = answer.model_dump(mode="json") if isinstance(answer, BaseModel) else answer
-    try:
-        return Answer.model_validate(wire)
-    except ValidationError:
-        return None
+    for kind in (Answer, ChoiceAnswer):
+        try:
+            return kind.model_validate(wire)
+        except ValidationError:
+            continue
+    return None
 
 
 class AnswerStore(Protocol):

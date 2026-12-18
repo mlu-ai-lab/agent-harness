@@ -1,0 +1,152 @@
+[
+  {
+    "version": "v0.9",
+    "createSurface": {
+      "surfaceId": "r1/tool:0.1/ask:0",
+      "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "v0.9",
+    "updateDataModel": {
+      "surfaceId": "r1/tool:0.1/ask:0",
+      "path": "/",
+      "value": {
+        "request": {
+          "approval_id": "tool:0.1/ask:0",
+          "scope": {
+            "thread_id": "t1",
+            "run_id": "r1",
+            "path": [
+              "tool:0.1",
+              "ask:0"
+            ]
+          },
+          "target_call_id": "call_1",
+          "tool": "publish",
+          "args": {
+            "text": "Signups fell 12%"
+          },
+          "args_hash": "3f2a",
+          "reason": "publish needs approval"
+        },
+        "answer": {
+          "message": ""
+        }
+      }
+    }
+  },
+  {
+    "version": "v0.9",
+    "updateComponents": {
+      "surfaceId": "r1/tool:0.1/ask:0",
+      "components": [
+        {
+          "component": "Text",
+          "id": "root__text",
+          "text": "Approve publish?",
+          "variant": "h3"
+        },
+        {
+          "component": "Text",
+          "id": "root__reason",
+          "text": "publish needs approval",
+          "variant": "caption"
+        },
+        {
+          "component": "Text",
+          "id": "root__arg_0",
+          "text": "text: Signups fell 12%",
+          "variant": "body"
+        },
+        {
+          "component": "TextField",
+          "id": "root__message",
+          "label": "Message",
+          "value": {
+            "path": "/answer/message"
+          },
+          "variant": "shortText"
+        },
+        {
+          "component": "Text",
+          "id": "root__approve_label",
+          "text": "Approve",
+          "variant": "body"
+        },
+        {
+          "component": "Button",
+          "id": "root__approve",
+          "child": "root__approve_label",
+          "variant": "primary",
+          "action": {
+            "event": {
+              "name": "approve",
+              "context": {
+                "approval_id": "tool:0.1/ask:0",
+                "args_hash": "3f2a",
+                "message": {
+                  "path": "/answer/message"
+                },
+                "approved": true
+              }
+            }
+          }
+        },
+        {
+          "component": "Text",
+          "id": "root__deny_label",
+          "text": "Deny",
+          "variant": "body"
+        },
+        {
+          "component": "Button",
+          "id": "root__deny",
+          "child": "root__deny_label",
+          "variant": "default",
+          "action": {
+            "event": {
+              "name": "deny",
+              "context": {
+                "approval_id": "tool:0.1/ask:0",
+                "args_hash": "3f2a",
+                "message": {
+                  "path": "/answer/message"
+                },
+                "approved": false
+              }
+            }
+          }
+        },
+        {
+          "component": "Row",
+          "id": "root__buttons",
+          "children": [
+            "root__approve",
+            "root__deny"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Column",
+          "id": "root__body",
+          "children": [
+            "root__text",
+            "root__reason",
+            "root__arg_0",
+            "root__message",
+            "root__buttons"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Card",
+          "id": "root",
+          "child": "root__body"
+        }
+      ]
+    }
+  }
+]

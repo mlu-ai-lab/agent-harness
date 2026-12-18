@@ -14,8 +14,12 @@ they are the same on every replay:
 - `messageId`: `<run_id>/<model step path>`; a tool result's is `<toolCallId>/result`.
   A tool call has no `parentMessageId`: R1 compares hosts' streams with every
   runtime-generated id normalised but that one, and it is optional in AG-UI.
-- `Interrupt.id`: the approval id (`<tool effect path>/ask:<n>`), which is what
+- `Interrupt.id`: the approval id (`<tool effect path>/ask:<n>`), or a
+  question's id (the same form, under the asking call's path), which is what
   `Host.resume` keys answers by.
+
+Each request in a pause also leaves as a `CUSTOM` event named `a2ui` whose value
+is `to_a2ui(request)` (F9, ADR 0110), the card any A2UI client can draw.
 """
 
 import json
@@ -44,20 +48,23 @@ from ag_ui.core import (
     ToolCallResultEvent,
     ToolCallStartEvent,
 )
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from contract.outbox import Outbox
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
+    Choice,
     Decision,
     EffectResult,
     Question,
 )
 from kernel.ids import RunScope
 from kernel.ports import EventSink
+from ports.a2ui import to_a2ui
 
 REASON = "tool_approval"
+QUESTION = "question"  # a question's interrupt reason (F9)
 
 
 def _join(run_id: str, path: Sequence[str]) -> str:
@@ -89,12 +96,27 @@ def to_interrupt(request: ApprovalRequest | Question) -> dict[str, JsonValue]:
     open request.
 
     Its `toolCallId` is the stream's id for the gated call, and `metadata` carries
-    the tool, arguments and their hash, which a resume's payload must echo.
+    the tool, arguments and their hash, which a resume's payload must echo. A
+    question's interrupt has reason `question`, its text as the message, a
+    `Choice` as the response schema and the question's data as `metadata`; it
+    names no tool call, since the brain answers `ask_user` itself.
     """
-    if isinstance(request, Question):
-        raise NotImplementedError("#132: to_interrupt for a Question (F9)")
     run_id, path = request.scope.run_id, request.scope.path
     expires = request.expires_at
+    expires_at = None if expires is None else _iso(expires)
+    if isinstance(request, Question):
+        question = Interrupt(
+            id=request.question_id,
+            reason=QUESTION,
+            message=request.text,
+            subagent_run_id=subagent_run_id(run_id, path[:-1]),
+            response_schema=Choice.model_json_schema(),
+            expires_at=expires_at,
+            metadata=request.model_dump(
+                mode="json", include={"options", "recommended", "qualities", "scores"}
+            ),
+        )
+        return question.model_dump(mode="json", by_alias=True)
     interrupt = Interrupt(
         id=request.approval_id,
         reason=REASON,
@@ -102,9 +124,7 @@ def to_interrupt(request: ApprovalRequest | Question) -> dict[str, JsonValue]:
         tool_call_id=tool_call_id(run_id, path, request.target_call_id),
         subagent_run_id=subagent_run_id(run_id, path[:-1]),
         response_schema=Decision.model_json_schema(),
-        expires_at=None
-        if expires is None
-        else datetime.fromtimestamp(expires, UTC).isoformat(),
+        expires_at=expires_at,
         metadata={
             "tool": request.tool,
             "args": request.args,
@@ -112,6 +132,10 @@ def to_interrupt(request: ApprovalRequest | Question) -> dict[str, JsonValue]:
         },
     )
     return interrupt.model_dump(mode="json", by_alias=True)
+
+
+def _iso(timestamp: float) -> str:
+    return datetime.fromtimestamp(timestamp, UTC).isoformat()
 
 
 def decision_from_resume(entry: dict[str, JsonValue]) -> Decision:
@@ -143,6 +167,10 @@ def decision_from_resume(entry: dict[str, JsonValue]) -> Decision:
 
 # Facts to AG-UI events. Each mapper gets (run id, thread id, fact).
 
+_REQUEST: TypeAdapter[ApprovalRequest | Question] = TypeAdapter(
+    ApprovalRequest | Question
+)
+
 type _Mapper = Callable[[str, str, dict[str, Any]], BaseModel]
 
 
@@ -165,7 +193,7 @@ def _run(run_id: str, fact: dict[str, Any]) -> str:
 
 def _run_finished(run_id: str, thread_id: str, fact: dict[str, Any]) -> BaseModel:
     if "interrupts" in fact:
-        requests = [ApprovalRequest.model_validate(r) for r in fact["interrupts"]]
+        requests = [_REQUEST.validate_python(r) for r in fact["interrupts"]]
         outcome = RunFinishedInterruptOutcome(
             interrupts=[Interrupt.model_validate(to_interrupt(r)) for r in requests]
         )
@@ -266,6 +294,13 @@ _MAPPING: dict[str, _Mapper] = {
     "SUBAGENT_FINISHED": _subagent_finished,
     "SUBAGENT_ERROR": _subagent_error,
     "CUSTOM": lambda run, thread, fact: CustomEvent(
-        name=fact["name"], value=fact["value"], subagent_run_id=_owner(run, fact)
+        name=fact["name"], value=_custom(fact), subagent_run_id=_owner(run, fact)
     ),
 }
+
+
+def _custom(fact: dict[str, Any]) -> Any:
+    """A custom event's value: a paused request's A2UI card (F9), or as given."""
+    if "request" in fact:
+        return to_a2ui(_REQUEST.validate_python(fact["request"]))
+    return fact["value"]

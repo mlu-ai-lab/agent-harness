@@ -81,17 +81,24 @@ from langgraph.errors import GraphBubbleUp, GraphInterrupt, is_invalid_resume
 from langgraph.func import entrypoint, task
 from langgraph.pregel import Pregel
 from langgraph.types import Command, Interrupt, StateSnapshot, interrupt
-from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from contract.attempts import AttemptStore
 from contract.fence import ThreadBusy, fenced
 from contract.migrations import SCHEMA_SETUP
 from contract.pinning import Pinner
-from contract.runs import Answer, Carried, StampLog, carried, previous_state
+from contract.runs import (
+    Answer,
+    Carried,
+    ChoiceAnswer,
+    StampLog,
+    carried,
+    previous_state,
+)
 from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
-from kernel.approval import approval_of
+from kernel.approval import request_id
 from kernel.charges import ChargedFailure, model_failure, model_result
 from kernel.context import CredentialResolver, RunContext
 from kernel.effects import (
@@ -104,6 +111,7 @@ from kernel.effects import (
     Decision,
     EffectResult,
     ModelFailure,
+    Question,
     RunAgent,
 )
 from kernel.ids import RunScope, child_scope
@@ -213,7 +221,8 @@ class LangGraphHost(HostBase, Host):
         *,
         accept_new_version: bool = False,
     ) -> RunStatus:
-        """Continue a paused or killed run; answers apply by approval id.
+        """Continue a paused or killed run; answers apply by approval id or
+        question id (a question's answer is a `Choice`, F9).
 
         An answer for an id that isn't open is ignored, so sending the same
         answers twice is harmless. Unanswered questions are asked again. Typed
@@ -228,10 +237,7 @@ class LangGraphHost(HostBase, Host):
         changes nothing (K9). A run started before version stamps is refused,
         accepted or not (ADR 0043).
         """
-        if any(isinstance(answer, Choice) for answer in answers.values()):
-            raise NotImplementedError("#132: resume with a Choice (F9)")
-        decisions = cast(Mapping[str, Decision], answers)
-        return await _drained(self._resume(thread_id, decisions, accept_new_version))
+        return await _drained(self._resume(thread_id, answers, accept_new_version))
 
     async def _start(
         self,
@@ -282,7 +288,7 @@ class LangGraphHost(HostBase, Host):
             )
 
     async def _resume(
-        self, thread_id: str, answers: Mapping[str, Decision], accept: bool
+        self, thread_id: str, answers: Mapping[str, Decision | Choice], accept: bool
     ) -> RunStatus:
         with self._execution(thread_id) as graph:
             state = await graph.aget_state(_config(thread_id))
@@ -292,8 +298,13 @@ class LangGraphHost(HostBase, Host):
             # A killed segment leaves its answered questions in the saved state,
             # so only a pause this host saw end its segment names who waits.
             self._resumed(thread_id, self.backend.stamps.waiting(thread_id), accept)
-            ids = {_request(i).approval_id: i.id for i in state.interrupts}
-            given = {key: value for key, value in answers.items() if key in ids}
+            pending = [(_request(i), i.id) for i in state.interrupts]
+            ids = {_delivery(request): pause for request, pause in pending}
+            given = {
+                _delivery(request): answers[request_id(request)]
+                for request, _ in pending
+                if request_id(request) in answers
+            }
             saved = self.backend.answers.deliver(thread_id, ids, given, time.time())
             resume = {ids[key]: _wire(value) for key, value in given.items()}
             resume |= {ids[key]: answer for key, (answer, _) in saved.items()}
@@ -304,7 +315,7 @@ class LangGraphHost(HostBase, Host):
                 _Execution(
                     segment=self.backend.segments.next(thread_id),
                     received={key: at for key, (_, at) in saved.items()},
-                    asked_before=frozenset(ids),
+                    asked_before=frozenset(request_id(r) for r, _ in pending),
                 ),
             )
 
@@ -532,7 +543,7 @@ class _Runtime(AgentRuntime):
                     for i in asked
                     if _request(i).scope.path[:-1] == scope.path
                 ]
-                ids = [r.approval_id for r in sorted(own, key=_order)]
+                ids = [request_id(r) for r in sorted(own, key=_order)]
                 self.host.events.subagent_suspended(scope, segment, ids)
                 raise
             return result.model_dump(mode="json")
@@ -551,7 +562,9 @@ class _Runtime(AgentRuntime):
 
         async def stamp() -> JsonValue:
             stamped = self.desk.stamp(effect, time.time())
-            return (await self.desk.show(stamped)).model_dump(mode="json")
+            shown = await self.desk.show(stamped)
+            self.host.events.asked(scope, shown.request)  # its card (F9)
+            return shown.model_dump(mode="json")
 
         async def body(attempt: int) -> JsonValue:
             watch = EffectContext.at(scope, attempt)
@@ -560,22 +573,24 @@ class _Runtime(AgentRuntime):
             emitted = AskHuman.model_validate(
                 await _task((*scope.path, "stamp"), stamp)
             )
-            request = emitted.request.model_dump(mode="json")
-            answer: Decision | None = None
+            asking = emitted.request
+            request = asking.model_dump(mode="json")
+            # A question's answer is a Choice (F9), an approval's a Decision.
+            schema = ChoiceAnswer if isinstance(asking, Question) else Answer
+            answer: Decision | Choice | None = None
             # The store answers first; an untyped answer leaves the question open.
-            arrived = received.get(approval_of(emitted.request).approval_id)
+            arrived = received.get(_delivery(asking))
             while (
                 result := await self.desk.decide(
                     emitted, answer, arrived or time.time()
                 )
             ) is None:
                 try:
-                    answer = interrupt(request, response_schema=Answer)
+                    answer = interrupt(request, response_schema=schema)
                 except GraphInterrupt as pause:
                     asked.update((i.id, i) for i in pause.args[0])
-                    asking = approval_of(emitted.request)
                     observers.human_requested(watch, asking)
-                    if asking.approval_id not in execution.asked_before:
+                    if request_id(asking) not in execution.asked_before:
                         at = self.desk.asked_at(asking)
                         observers.human_asked(watch, asking, at)
                     raise
@@ -817,8 +832,23 @@ def _raised(state: StateSnapshot) -> bool:
     return any(task.error for task in state.tasks)
 
 
-def _request(pause: Interrupt) -> ApprovalRequest:
-    return ApprovalRequest.model_validate(pause.value)
+def _request(pause: Interrupt) -> ApprovalRequest | Question:
+    """An interrupt's request: an approval, or a question (F9)."""
+    return _REQUEST.validate_python(pause.value)
+
+
+_REQUEST: TypeAdapter[ApprovalRequest | Question] = TypeAdapter(
+    ApprovalRequest | Question
+)
+
+
+def _delivery(request: ApprovalRequest | Question) -> str:
+    """The key a delivered answer is kept under: the run's id and the request's.
+
+    A thread's later run asks at the same ids, so an answer kept for one run
+    must never settle another's (invariant 7: thread, run and effect path).
+    """
+    return f"{request.scope.run_id}/{request_id(request)}"
 
 
 def _wire(answer: object) -> object:
@@ -826,7 +856,7 @@ def _wire(answer: object) -> object:
     return answer.model_dump(mode="json") if isinstance(answer, BaseModel) else answer
 
 
-def _order(request: ApprovalRequest) -> list[str | int]:
-    """Positional order of approval ids: `tool:0.2` before `tool:0.10`."""
-    parts = re.split(r"(\d+)", request.approval_id)
+def _order(request: ApprovalRequest | Question) -> list[str | int]:
+    """Positional order of approval and question ids: `tool:0.2` before `tool:0.10`."""
+    parts = re.split(r"(\d+)", request_id(request))
     return [int(part) if part.isdigit() else part for part in parts]

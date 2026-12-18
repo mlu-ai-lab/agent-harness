@@ -259,8 +259,10 @@ class HostBase:
         raise NotImplementedError("#177: Host.cancel (K10)")
 
     def _desk(self, agent: Agent) -> ApprovalDesk:
-        """The C2 rules `agent`'s ask step settles its questions by."""
-        return ApprovalDesk.of(agent.extensions, agent.tools)
+        """The C2 rules `agent`'s ask step settles its questions by: its tools'
+        TTLs, and those of the tools only its model sees (`ask_user`, F9)."""
+        shown = getattr(agent.brain, "model_tools", ()) or ()
+        return ApprovalDesk.of(agent.extensions, [*agent.tools, *shown])
 
     async def stamps(self, thread_id: str) -> dict[tuple[str, ...], list[VersionStamp]]:
         """The version stamps the thread's latest run recorded, by agent path,

@@ -2,7 +2,15 @@
 
 from pydantic import BaseModel
 
-from kernel.effects import ApprovalRequest, Decision, Effect, EffectResult, Usage
+from kernel.effects import (
+    ApprovalRequest,
+    Choice,
+    Decision,
+    Effect,
+    EffectResult,
+    Question,
+    Usage,
+)
 from kernel.observer import EffectContext, Observer, RunInfo
 from kernel.ports import RunStatus
 
@@ -45,11 +53,16 @@ class RecordingObserver(Observer):
     def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
         self._record("run_finished", run=run, outcome=outcome)
 
-    def human_requested(self, ctx: EffectContext, request: ApprovalRequest) -> None:
+    def human_requested(
+        self, ctx: EffectContext, request: ApprovalRequest | Question
+    ) -> None:
         self._record("human_requested", ctx=ctx, request=request)
 
     def human_resolved(
-        self, ctx: EffectContext, request: ApprovalRequest, decision: Decision
+        self,
+        ctx: EffectContext,
+        request: ApprovalRequest | Question,
+        decision: Decision | Choice,
     ) -> None:
         self._record("human_resolved", ctx=ctx, request=request, decision=decision)
 

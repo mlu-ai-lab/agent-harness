@@ -51,6 +51,7 @@ name = "agent-harness"
 version = "0.0.1"
 source = { virtual = "." }
 dependencies = [
+    { name = "a2ui-agent-sdk" },
     { name = "ag-ui-protocol" },
     { name = "anthropic", extra = ["vertex"] },
     { name = "cyclopts" },
@@ -74,7 +75,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "a2ui-agent-sdk" },
     { name = "httpx" },
     { name = "hypothesis" },
     { name = "import-linter" },
@@ -88,6 +88,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "a2ui-agent-sdk", specifier = "==0.14.1" },
     { name = "ag-ui-protocol", specifier = "==1.0.0" },
     { name = "anthropic", extras = ["vertex"], specifier = "==2.3.0" },
     { name = "cyclopts", specifier = "==5.7.6" },
@@ -111,7 +112,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "a2ui-agent-sdk", specifier = "==0.14.1" },
     { name = "httpx", specifier = "==0.28.1" },
     { name = "hypothesis", specifier = "==6.170.11" },
     { name = "import-linter", specifier = "==2.17" },
