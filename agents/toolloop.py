@@ -109,8 +109,10 @@ from itertools import groupby
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from agents.agentfile import AskUser, Compaction
+from contract.data import Citation
 from contract.messages import Msg, TextPart, ToolCallPart, ToolResultPart
 from features.ask import ASK_USER, ask_user_spec, question_of, render_choice
+from features.citations import CitationEvidence
 from features.skills import READ_SKILL, SkillsExtension
 from kernel.brain import Brain, Pins
 from kernel.effects import (
@@ -154,6 +156,22 @@ ASKED = (
     "Final answer set aside: you asked the user in the same turn."
     " Read their answer, then answer again."
 )
+STRICT_ANSWER = (
+    " Put [q:<query_id>] immediately after each reported number, using a value"
+    " returned by sql at the precision you show. For a number in a metric"
+    " definition use [metric:<name>] from search_metrics. Dates, times and"
+    " numbers copied from the task may stand alone. Write numeric claims with"
+    " digits and use % for percentages shown from query fractions."
+)
+
+
+class _StrictCitations(BaseModel):
+    task: str
+    retries: int
+    evidence: CitationEvidence = Field(default_factory=CitationEvidence)
+    failures: int = 0
+    error: str | None = None
+    sources: list[Citation] = Field(default_factory=list)
 
 
 class ToolLoopState(BaseModel):
@@ -168,6 +186,9 @@ class ToolLoopState(BaseModel):
     invalid_answers: int = 0  # settled model turns whose final answer was invalid
     answer_error: str | None = None  # the last invalid answer's validation error
     text_replies: int = 0  # model replies with no tool calls
+    strict_citations: _StrictCitations | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class _TextAnswer(BaseModel):
@@ -229,15 +250,18 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         """
         if compaction is not None:
             raise NotImplementedError("#162: ToolLoopBrain(compaction) (F4)")
-        if citations or citation_retries != 2:
-            raise NotImplementedError("#224: ToolLoopBrain(citations) (F10)")
         self.mcp = tuple(mcp)  # MCP server names, like `skills` (P3)
-        limits = {"answer_retries": answer_retries, "text_nudges": text_nudges}
+        limits = {
+            "answer_retries": answer_retries,
+            "text_nudges": text_nudges,
+            "citation_retries": citation_retries,
+        }
         for limit, value in limits.items():
             if type(value) is not int or value < 0:
                 raise ValueError(f"{limit} must be an int >= 0, not {value!r}")
         self.output = output
         self.answer_retries, self.text_nudges = answer_retries, text_nudges
+        self.citations, self.citation_retries = citations, citation_retries
         self.answer_type: type[BaseModel] = _TextAnswer if output is None else output
         self.name, self.prompt, self.description = name, prompt, description
         # The version stamp's prompt hash (K9). A loader that read the prompt from
@@ -264,7 +288,12 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         missing = sorted(set(self.delegates) - set(names))
         if missing:
             raise ValueError(f"Delegate tools with no tool spec: {missing}")
-        self.model_tools = [*self.tools, *self.asks, _answer_spec(output)]
+        answer_spec = _answer_spec(output)
+        if citations:
+            answer_spec = answer_spec.model_copy(
+                update={"description": answer_spec.description + STRICT_ANSWER}
+            )
+        self.model_tools = [*self.tools, *self.asks, answer_spec]
         # final_answer's schema, for the version stamp (K9, ADR 0043).
         self.answer_schema = self.model_tools[-1].input_schema
 
@@ -280,6 +309,11 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             catalogue=SkillsExtension.catalogue(pins),
             mcp_tools=[tool for name in self.mcp for tool in pins.mcp.get(name, [])],
             messages=[Msg(role="user", parts=[TextPart(text=task)])],
+            strict_citations=(
+                _StrictCitations(task=task, retries=self.citation_retries)
+                if self.citations
+                else None
+            ),
         )
 
     def continue_thread(
@@ -340,7 +374,11 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         plan = self._plan(int(effect_id.removeprefix("llm:")), reply)
         answers = [_shown(p.answer) for p in plan if p.answer is not None]
         return Shown(
-            text="\n\n".join(t for t in (_text(reply), *answers) if t),
+            # The model step runs before the answer check. The checked answer
+            # is published by the run's finished event.
+            text=""
+            if self.citations
+            else "\n\n".join(t for t in (_text(reply), *answers) if t),
             calls=[  # a question leaves as an interrupt and a card, not a call
                 ShownCall(effect_id=p.effect.effect_id, call=p.call)
                 for p in plan
@@ -353,6 +391,9 @@ class ToolLoopBrain(Brain[ToolLoopState]):
     def stop(self, state: ToolLoopState) -> Done | None:
         """The `Done` that ends the run now, or None to go on: by default, the
         answer, or a failed `Done` once `answer_retries` or `text_nudges` is spent."""
+        citations = state.strict_citations
+        if citations is not None and citations.failures > citations.retries:
+            return Done(answer=None, error=citations.error or "citations failed")
         last = f"the last final answer was invalid: {state.answer_error}"
         if state.invalid_answers > self.answer_retries:
             error = f"answer_retries ({self.answer_retries}) spent: {last}"
@@ -474,6 +515,24 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         asked = any(isinstance(p.effect, AskHuman) for p in plan)
         answer = next((p.answer for p in plan if p.answer is not None), None)
         invalid = [p.answer_error for p in plan if p.answer_error is not None]
+        citations = state.strict_citations
+        citation_error = None
+        if citations is not None:
+            citations = self._citation_evidence(citations, plan, results)
+            if answer is not None and not failed and not asked:
+                report = citations.evidence.inspect(answer, task=citations.task)
+                if report.problems:
+                    citation_error = f"citations failed: {report.problems_text()}"
+                    citations = citations.model_copy(
+                        update={
+                            "failures": citations.failures + 1,
+                            "error": citation_error,
+                        }
+                    )
+                else:
+                    citations = citations.model_copy(
+                        update={"sources": list(report.sources.values())}
+                    )
         replies = []
         for p in plan:
             is_error = p.failed
@@ -497,7 +556,13 @@ class ToolLoopBrain(Brain[ToolLoopState]):
                 content = self.render_result(p.effect, result)
                 is_error = result.status != "ok"
             elif p.answer is not None:
-                content = DISCARDED if failed else ASKED if asked else ACCEPTED
+                if citation_error is not None:
+                    content = _error(
+                        f"{citation_error}. Fix these citations and call final_answer again."
+                    )
+                    is_error = True
+                else:
+                    content = DISCARDED if failed else ASKED if asked else ACCEPTED
             else:
                 content = p.reply
             text = [TextPart(text=content)]
@@ -513,10 +578,38 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         return state.model_copy(
             update={
                 "messages": [*state.messages, Msg(role="tool", parts=replies)],
-                "answer": None if failed or asked else answer,
+                "answer": None if failed or asked or citation_error else answer,
+                "strict_citations": citations,
                 **counted,
             }
         )
+
+    @staticmethod
+    def _citation_evidence(
+        citations: _StrictCitations,
+        plan: list[Planned],
+        results: Mapping[str, EffectResult],
+    ) -> _StrictCitations:
+        # Collect at the transcript join, from successful, settled effects
+        # before rendering. Model views and compaction can omit the tool text.
+        tools = [
+            p.effect
+            for p in plan
+            if isinstance(p.effect, CallTool)
+            and p.effect.call.name in {"sql", "search_metrics"}
+            and results[p.effect.effect_id].status == "ok"
+        ]
+        if not tools:
+            return citations
+        evidence = citations.evidence.model_copy(
+            update={
+                "queries": dict(citations.evidence.queries),
+                "metrics": dict(citations.evidence.metrics),
+            }
+        )
+        for effect in tools:
+            evidence.add_result(effect.call.name, results[effect.effect_id].value)
+        return citations.model_copy(update={"evidence": evidence})
 
 
 def _answer_spec(output: type[BaseModel] | None) -> ToolSpec:
