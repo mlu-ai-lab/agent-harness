@@ -30,7 +30,7 @@ from contract.fence import Fence, StaleFence, ThreadBusy, ThreadLock, check, in_
 from contract.files import RunFile, RunFiles, check_window, file_path
 from contract.forks import ForkLog, ForkSource
 from contract.inbox import InboxEntry, InboxStore
-from contract.leases import Clock, Lease, LeaseStore
+from contract.leases import Clock, Lease, LeaseStore, check_held
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.migrations import Migration, advisory_key, migrate, version
 from contract.outbox import (
@@ -217,6 +217,7 @@ def _check_fence(db: psycopg.Connection) -> None:
                 (fence.thread_id,),
             ).fetchone()
         check(fence, None if row is None else row[0])
+        check_held(fence)
 
 
 class SpendPool(_Store):

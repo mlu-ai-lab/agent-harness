@@ -12,7 +12,7 @@ from contract.migrations import advisory_key
 from kernel.ports import Finished
 from ports.postgres import PostgresLeaseStore
 from server.worker import Worker, answer, submit
-from tests.contract.test_stores import blocking_harness
+from tests.contract.test_stores import blocking_harness, rows
 from tests.support import ScriptedModel, backends, final
 
 pytestmark = pytest.mark.parametrize("tmp_stores", backends(None)[1:], indirect=True)
@@ -160,3 +160,48 @@ async def test_draining_is_56s(tmp_path, tmp_stores, fake_clock):
     worker = Worker(greeter(tmp_path, tmp_stores.database), store, code_version="v1")
     with pytest.raises(NotImplementedError, match="#56"):
         await worker.serve(drain=True)
+
+
+class Unrenewable:
+    """A lease store whose renewals fail, as with a database the worker can't
+    reach for them: it keeps claiming and releasing through `inner`."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def enqueue(self, thread_id, run_id, *, code_version):
+        self.inner.enqueue(thread_id, run_id, code_version=code_version)
+
+    def claim(self, worker, *, code_version, ttl_s):
+        return self.inner.claim(worker, code_version=code_version, ttl_s=ttl_s)
+
+    def renew(self, lease, *, ttl_s):
+        raise ConnectionError("renewals can't reach the database")
+
+    def release(self, lease):
+        self.inner.release(lease)
+
+
+async def test_a_worker_that_cant_renew_stops_writing_once_its_lease_ends(
+    tmp_path, tmp_stores, fake_clock
+):
+    url = tmp_stores.database
+    store = PostgresLeaseStore(url, clock=fake_clock)
+    harness, entered, release = blocking_harness(tmp_path, url)
+    worker = Worker(harness.host, Unrenewable(store), code_version="v1", ttl_s=1.0)
+    worker.renew_s = 0.1
+    serving = asyncio.create_task(worker.serve())
+    try:
+        await submit(harness.host, store, "t", "lead", "Send x", code_version="v1")
+        await asyncio.wait_for(entered.wait(), 30)
+        await asyncio.sleep(1.5)  # past ttl_s with no renewal, nobody took over
+        snapshot = rows(url)
+        release.set()  # its tool returns: the step's result is not saved
+        await asyncio.sleep(1.0)
+        assert rows(url) == snapshot  # not even the step's error: the run lives on
+    finally:
+        serving.cancel()
+        await asyncio.gather(serving, return_exceptions=True)
+    fake_clock.advance(2.0)  # the lease, never released, expires
+    _, status = await run_leased(harness.host, store, "w2")
+    assert isinstance(status, Finished) and status.result.answer == "done"

@@ -30,12 +30,13 @@ fenced write (it counts its attempt), and a takeover bumps the thread's token.
 
 import asyncio
 import logging
+import time
 from collections.abc import Mapping
 from typing import Protocol, cast
 from uuid import uuid4
 
 from contract.fence import StaleFence
-from contract.leases import Lease, LeaseStore, leased
+from contract.leases import Hold, Lease, LeaseStore, leased
 from contract.runs import RunRequest
 from kernel.context import RunContext
 from kernel.effects import Choice, Decision
@@ -74,6 +75,7 @@ class Worker:
             raise ValueError("a worker's ttl_s and renew_s are seconds above 0")
         name = f"worker-{uuid4().hex[:12]}"
         while True:
+            until = time.monotonic() + self.ttl_s  # before the claim is sent
             try:
                 lease = await asyncio.to_thread(
                     self.leases.claim,
@@ -87,34 +89,44 @@ class Worker:
             if lease is None:
                 await asyncio.sleep(POLL_S)
             else:
-                await self._run(lease)
+                await self._run(lease, until)
 
-    async def _run(self, lease: Lease) -> None:
-        renewing = asyncio.create_task(self._renew(lease))
-        try:
-            with leased(lease):
+    async def _run(self, lease: Lease, until: float) -> None:
+        with leased(lease, until=until) as hold:
+            renewing = asyncio.create_task(self._renew(hold))
+            settled = True
+            try:
                 await self.host.resume(lease.thread_id, {})
-        except StaleFence:
-            return  # taken over: the new holder's lease isn't ours to release
-        except Exception:
-            _log.exception("run %s of thread %s raised", lease.run_id, lease.thread_id)
-        finally:
-            renewing.cancel()
-            await asyncio.gather(renewing, return_exceptions=True)
-        await asyncio.to_thread(self.leases.release, lease)
+            except StaleFence:
+                # Taken over, or not renewed in time: the lease isn't ours to
+                # release; it expires, and its next holder resumes the run.
+                settled = False
+            except Exception:
+                _log.exception(
+                    "run %s of thread %s raised", lease.run_id, lease.thread_id
+                )
+            finally:
+                renewing.cancel()
+            if settled:
+                # At once, with no await before it: whoever saw the run pause
+                # may look for its lease next, and a paused run holds none.
+                self.leases.release(hold.lease)
+        await asyncio.gather(renewing, return_exceptions=True)
 
-    async def _renew(self, lease: Lease) -> None:
+    async def _renew(self, hold: Hold) -> None:
         while True:
             await asyncio.sleep(self.renew_s)
+            until = time.monotonic() + self.ttl_s  # before the renewal is sent
             try:
-                lease = await asyncio.to_thread(
-                    self.leases.renew, lease, ttl_s=self.ttl_s
+                hold.lease = await asyncio.to_thread(
+                    self.leases.renew, hold.lease, ttl_s=self.ttl_s
                 )
+                hold.until = until
             except StaleFence:
                 return  # taken over: the run's next write raises StaleFence
             except Exception:
                 _log.warning(
-                    "can't renew the lease on %s", lease.thread_id, exc_info=True
+                    "can't renew the lease on %s", hold.lease.thread_id, exc_info=True
                 )
 
 
