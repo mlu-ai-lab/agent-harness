@@ -113,6 +113,21 @@ from contract.data import Citation
 from contract.messages import Msg, TextPart, ToolCallPart, ToolResultPart
 from features.ask import ASK_USER, ask_user_spec, question_of, render_choice
 from features.citations import CitationEvidence
+from features.compaction import (
+    COMPACT,
+    COMPACT_REPLY,
+    COMPACT_SPEC,
+    Summary,
+    cleared,
+    cut_point,
+    estimate_tokens,
+    is_summary,
+    last_turn,
+    summary_id,
+    summary_instructions,
+    tracked,
+    user_messages,
+)
 from features.skills import READ_SKILL, SkillsExtension
 from kernel.brain import Brain, Pins
 from kernel.effects import (
@@ -148,6 +163,7 @@ FINAL_ANSWER_SPEC = ToolSpec(
 ACCEPTED = "Final answer accepted."
 INVALID = "Invalid final answer: {}. Call final_answer again with an answer that matches its schema."
 NUDGE = "Your reply did not end your run. To finish, call final_answer."
+BRAIN_TEXTS = frozenset({NUDGE})  # user messages the brain writes, not the user
 DISCARDED = (
     "Final answer discarded: another call in the same turn did not succeed."
     " Review the results, then answer again."
@@ -175,7 +191,7 @@ class _StrictCitations(BaseModel):
 
 
 class ToolLoopState(BaseModel):
-    v: int = 2
+    v: int = 3
     turn: int = 0  # model calls folded; the next one is llm:<turn>
     prompt: str = ""  # the prompt text at start; the run finishes on it (ADR 0025)
     catalogue: str = ""  # the pinned skills' catalogue, fixed at start (C3)
@@ -189,6 +205,11 @@ class ToolLoopState(BaseModel):
     strict_citations: _StrictCitations | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # F4 (ADR 0107): the transcript above is never rewritten; these change the view.
+    summary: Summary | None = None  # the latest summary, carried across a thread
+    cleared: int = 0  # messages before it show their tool results cleared
+    summaries: int = 0  # summary steps folded this run; the next is summary:<n>
+    compact: str | None = None  # a pending `compact` call's focus ("" for none)
 
 
 class _TextAnswer(BaseModel):
@@ -248,8 +269,6 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         `sql` results before accepting it (F10), sending the problems back up to
         `citation_retries` times before the run ends failed, "citations failed".
         """
-        if compaction is not None:
-            raise NotImplementedError("#162: ToolLoopBrain(compaction) (F4)")
         self.mcp = tuple(mcp)  # MCP server names, like `skills` (P3)
         limits = {
             "answer_retries": answer_retries,
@@ -270,7 +289,14 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         self.settings = dict(settings or {})
         self.skills = tuple(skills)
         self.delegates = dict(delegates or {})
-        self.upgrades = {1: self._upgrade_v1}
+        self.upgrades = {1: self._upgrade_v1, 2: self._upgrade_v2}
+        # Summaries (F4): a threshold, the `compact` tool, or neither. Trims are
+        # the CompactionExtension's, on the view this brain sends.
+        self.compaction = compaction
+        self.compact_tool = compaction is not None and compaction.compact_tool
+        self.summarises = self.compact_tool or (
+            compaction is not None and compaction.threshold_tokens is not None
+        )
         self.tools = (*tools, READ_SKILL) if self.skills else tuple(tools)
         names = [tool.name for tool in self.tools]
         if FINAL_ANSWER in names:
@@ -293,7 +319,11 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             answer_spec = answer_spec.model_copy(
                 update={"description": answer_spec.description + STRICT_ANSWER}
             )
-        self.model_tools = [*self.tools, *self.asks, answer_spec]
+        # `compact`, like final_answer, is answered by the brain itself.
+        own = [COMPACT_SPEC] if self.compact_tool else []
+        if own and COMPACT in names:
+            raise ValueError(f"{COMPACT!r} is the brain's own tool with compact_tool")
+        self.model_tools = [*self.tools, *self.asks, *own, answer_spec]
         # final_answer's schema, for the version stamp (K9, ADR 0043).
         self.answer_schema = self.model_tools[-1].input_schema
 
@@ -322,8 +352,9 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         """A run on the thread of `previous`, a done run of this agent (ADR 0095):
         this run's start, after the previous run's transcript."""
         fresh = self.start(task, pins)
+        carried = {"summary": previous.summary, "cleared": previous.cleared}
         return fresh.model_copy(
-            update={"messages": [*previous.messages, *fresh.messages]}
+            update={"messages": [*previous.messages, *fresh.messages], **carried}
         )
 
     def decide(self, state: ToolLoopState) -> list[Effect]:
@@ -333,16 +364,15 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         last = state.messages[-1]
         if last.role == "assistant":  # its calls are pending (fold answered the rest)
             return [p.effect for p in self._plan(state.turn - 1, last) if p.effect]
+        summary = self._summary_call(state)
+        if summary is not None:
+            return [summary]
+        own = self.model_tools[len(self.tools) :]  # ask_user, compact, final_answer
         return [
             CallLLM(
                 effect_id=llm_id(state.turn),
                 messages=[m.model_dump(mode="json") for m in self.model_view(state)],
-                tools=[
-                    *self.tools,
-                    *state.mcp_tools,
-                    *self.asks,
-                    self.model_tools[-1],
-                ],
+                tools=[*self.tools, *state.mcp_tools, *own],
                 settings=self.settings,
             )
         ]
@@ -353,6 +383,8 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         effects: list[Effect],
         results: list[EffectResult],
     ) -> ToolLoopState:
+        if len(effects) == 1 and is_summary(effects[0].effect_id):
+            return self._summarised(state, results[0])
         if len(effects) == 1 and isinstance(effects[0], CallLLM):
             reply = _reply(ModelResult.model_validate(results[0].value).message)
             state = state.model_copy(
@@ -369,7 +401,10 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         return self._settled(state, plan, {r.effect_id: r for r in results})
 
     def show(self, effect_id: str, message: JsonValue) -> Shown:
-        """The message a model step returned, as a UI shows it (ADR 0014)."""
+        """The message a model step returned, as a UI shows it (ADR 0014). A
+        summary is the brain's own bookkeeping: it shows nothing."""
+        if is_summary(effect_id):
+            return Shown(text="", calls=[])
         reply = _reply(message)
         plan = self._plan(int(effect_id.removeprefix("llm:")), reply)
         answers = [_shown(p.answer) for p in plan if p.answer is not None]
@@ -409,9 +444,10 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         return Done(answer=state.answer) if state.answer is not None else None
 
     def model_view(self, state: ToolLoopState) -> list[Msg]:
-        """The next model call's messages: the prompt and catalogue, then the transcript."""
+        """The next model call's messages: the prompt and catalogue, then the
+        transcript as compaction shows it (F4)."""
         system = "\n\n".join(part for part in (state.prompt, state.catalogue) if part)
-        return [Msg(role="system", parts=[TextPart(text=system)]), *state.messages]
+        return [Msg(role="system", parts=[TextPart(text=system)]), *_compacted(state)]
 
     def plan_call(self, turn: int, index: int, call: ToolCall) -> Planned:
         """What one tool call, other than `final_answer`, becomes.
@@ -454,6 +490,70 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         messages = [_v1_msg(m) for m in state["messages"]]
         return {**state, "v": 2, "prompt": self.prompt, "messages": messages}
 
+    def _upgrade_v2(self, state: dict) -> dict:
+        """ToolLoopState v2 -> v3: compaction's fields, empty: nothing summarised."""
+        return {**state, "v": 3}
+
+    # Summaries (F4, ADR 0107). Pure, and called again on replay like the rest.
+
+    def _cut(self, state: ToolLoopState) -> int | None:
+        """Where a summary now would end (the first message it keeps verbatim),
+        or None when no summary is due: no `compact` call is pending, and the
+        view is under `threshold_tokens` or has nothing new to summarise."""
+        compaction = self.compaction
+        if compaction is None or not self.summarises:
+            return None
+        start = max(state.summary.upto if state.summary else 0, state.cleared)
+        cut = cut_point(state.messages, start, compaction.keep_tokens)
+        if state.compact is not None:  # asked for: compact even what would fit
+            return max(cut, last_turn(state.messages, start))
+        threshold = compaction.threshold_tokens
+        if threshold is None or cut <= start:
+            return None
+        size = sum(estimate_tokens(m) for m in self.model_view(state))
+        return cut if size > threshold else None
+
+    def _summary_call(self, state: ToolLoopState) -> CallLLM | None:
+        """The summary step due now, if any: the summary prompt, then the
+        conversation as the model sees it, ending with its newest message; no tools."""
+        cut = self._cut(state)
+        if cut is None:
+            return None
+        instructions = summary_instructions(
+            update=state.summary is not None,
+            kept=len(state.messages) - cut,
+            focus=state.compact,
+        )
+        messages = [Msg(role="system", parts=[TextPart(text=instructions)])]
+        messages += _compacted(state)
+        return CallLLM(
+            effect_id=summary_id(state.summaries),
+            messages=[m.model_dump(mode="json") for m in messages],
+            tools=[],
+            settings=self.settings,
+        )
+
+    def _summarised(self, state: ToolLoopState, result: EffectResult) -> ToolLoopState:
+        """A summary step's reply folded: the new summary, or, when there is none
+        (the call failed, or came back empty or cut off at its length limit), the
+        old tool results up to the cut cleared instead (F4)."""
+        cut = self._cut(state)
+        assert cut is not None  # the same state decided the call
+        answered = ModelResult.model_validate(result.value)
+        text = _text(_reply(answered.message)).strip()
+        update: dict[str, object] = {"summaries": state.summaries + 1, "compact": None}
+        if not text or answered.finish_reason == "length":
+            update["cleared"] = max(cut, state.cleared)
+        else:
+            previous = state.summary
+            start = previous.upto if previous else 0
+            read, modified = tracked(previous, state.messages[start:cut])
+            upto = max(cut, start)
+            update["summary"] = Summary(
+                text=text, upto=upto, read_files=read, modified_files=modified
+            )
+        return state.model_copy(update=update)
+
     def _plan(self, turn: int, reply: Msg) -> list[Planned]:
         planned: list[Planned] = []
         has_answer = False
@@ -472,6 +572,8 @@ class ToolLoopBrain(Brain[ToolLoopState]):
                     planned.append(Planned(call, answer=answer))
             elif call.name == ASK_USER and self.asks:
                 planned.append(self._question(turn, index, call))
+            elif call.name == COMPACT and self.compact_tool:
+                planned.append(Planned(call, reply=COMPACT_REPLY))
             else:
                 planned.append(self.plan_call(turn, index, call))
         return planned
@@ -575,6 +677,10 @@ class ToolLoopBrain(Brain[ToolLoopState]):
                 "invalid_answers": state.invalid_answers + 1,
                 "answer_error": invalid[-1],
             }
+        asked = [p.call for p in plan if p.call.name == COMPACT and self.compact_tool]
+        if asked:  # the next decision is a summary step (F4)
+            focus = asked[-1].args.get("focus")
+            counted["compact"] = focus if isinstance(focus, str) else ""
         return state.model_copy(
             update={
                 "messages": [*state.messages, Msg(role="tool", parts=replies)],
@@ -610,6 +716,24 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         for effect in tools:
             evidence.add_result(effect.call.name, results[effect.effect_id].value)
         return citations.model_copy(update={"evidence": evidence})
+
+
+def _compacted(state: ToolLoopState) -> list[Msg]:
+    """The transcript as the model sees it (F4): with a summary, the user's own
+    messages it covers verbatim, then the summary, then the messages after it;
+    tool results before `cleared` show as cleared. The transcript is untouched."""
+    summary, messages = state.summary, state.messages
+    start = summary.upto if summary else 0
+    head = (
+        [*user_messages(messages[:start], BRAIN_TEXTS), summary.message()]
+        if summary
+        else []
+    )
+    rest = [
+        cleared(m) if i < state.cleared else m
+        for i, m in enumerate(messages[start:], start)
+    ]
+    return [*head, *rest]
 
 
 def _answer_spec(output: type[BaseModel] | None) -> ToolSpec:

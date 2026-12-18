@@ -49,6 +49,7 @@ from pydantic_ai import ConcurrencyLimiter, ModelSettings, Tool, ToolDefinition
 from pydantic_ai import messages as pai
 from pydantic_ai._cache_health import _cache_retention, _compaction_state
 from pydantic_ai._instrumentation import include_content_ctx
+from pydantic_ai.capabilities import CompactionModelRequest, CompactionRequest
 from pydantic_ai.direct import model_request
 from pydantic_ai.embeddings import Embedder as AIEmbedder
 from pydantic_ai.exceptions import (
@@ -783,6 +784,38 @@ def _item_back(item: object) -> TextPart | ImagePart | DocumentPart:
                 media_type=item.media_type, url=item.url, title=item._identifier
             )
     raise ValueError(f"Pydantic AI content {type(item).__name__} has no message part")
+
+
+# ---- Compaction requests, for ports/harness.py's trims (F4, ADR 0107)
+
+
+def trim_request(messages: Sequence[ModelMessage]) -> CompactionRequest:
+    """The request a Harness trim's `compact_history` reads `messages` from.
+
+    Trims read only the messages; no trim calls a model, so the conversation
+    request names none. A Harness upgrade that reads it fails H1.
+    """
+    unused = CompactionModelRequest(
+        model=cast(Model, None), settings=None, parameters=ModelRequestParameters()
+    )
+    return CompactionRequest(
+        reason="manual", messages=list(messages), conversation_request=unused
+    )
+
+
+def without_notes(messages: Sequence[ModelMessage]) -> list[ModelMessage]:
+    """`messages` without Harness's `CompactionPart` notes ("3 tool results
+    cleared"), and without a request left empty by them: the placeholders say it."""
+    kept: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, pai.ModelRequest):
+            parts = [p for p in message.parts if not isinstance(p, pai.CompactionPart)]
+            if not parts:
+                continue
+            if len(parts) < len(message.parts):
+                message = replace(message, parts=parts)
+        kept.append(message)
+    return kept
 
 
 # ---- Workspaces, for ports/harness.py's sandbox backends (F7, ADR 0069, ADR 0096)

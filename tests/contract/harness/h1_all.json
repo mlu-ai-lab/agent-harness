@@ -1,0 +1,212 @@
+[
+  {
+    "role": "user",
+    "parts": [
+      {
+        "type": "text",
+        "text": "Fix the failing test. Never edit tests/.",
+        "citations": []
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "assistant",
+    "parts": [
+      {
+        "type": "tool_call",
+        "id": "call_0",
+        "name": "read_file",
+        "args": {
+          "path": "src/a.py"
+        }
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "tool",
+    "parts": [
+      {
+        "type": "tool_result",
+        "call_id": "call_0",
+        "parts": [
+          {
+            "type": "text",
+            "text": "[tool result cleared]",
+            "citations": []
+          }
+        ],
+        "is_error": false
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "assistant",
+    "parts": [
+      {
+        "type": "tool_call",
+        "id": "call_1",
+        "name": "read_file",
+        "args": {
+          "path": "src/b.py"
+        }
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "tool",
+    "parts": [
+      {
+        "type": "tool_result",
+        "call_id": "call_1",
+        "parts": [
+          {
+            "type": "text",
+            "text": "[tool result cleared]",
+            "citations": []
+          }
+        ],
+        "is_error": false
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "assistant",
+    "parts": [
+      {
+        "type": "tool_call",
+        "id": "call_2",
+        "name": "read_file",
+        "args": {
+          "path": "src/a.py"
+        }
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "tool",
+    "parts": [
+      {
+        "type": "tool_result",
+        "call_id": "call_2",
+        "parts": [
+          {
+            "type": "text",
+            "text": "[tool result cleared]",
+            "citations": []
+          }
+        ],
+        "is_error": false
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "assistant",
+    "parts": [
+      {
+        "type": "tool_call",
+        "id": "call_3",
+        "name": "run_tests",
+        "args": {}
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "tool",
+    "parts": [
+      {
+        "type": "tool_result",
+        "call_id": "call_3",
+        "parts": [
+          {
+            "type": "text",
+            "text": "2 failed",
+            "citations": []
+          }
+        ],
+        "is_error": false
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "assistant",
+    "parts": [
+      {
+        "type": "tool_call",
+        "id": "call_4",
+        "name": "read_file",
+        "args": {
+          "path": "src/c.py"
+        }
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "tool",
+    "parts": [
+      {
+        "type": "tool_result",
+        "call_id": "call_4",
+        "parts": [
+          {
+            "type": "text",
+            "text": "src/c.py line 0: x = 0 * 2\nsrc/c.py line 1: x = 1 * 2\nsrc/c.py line 2: x = 2 * 2\nsrc/c.py line 3: x = 3 * 2\nsrc/c.py line 4: x = 4 * 2\nsrc/c.py line 5: x = 5 * 2\nsrc/c.py line 6: x = 6 * 2\nsrc/c.py line 7: x = 7 * 2\nsrc/c.py line 8: x = 8 * 2\nsrc/c.py line 9: x = 9 * 2\nsrc/c.py line 10: x = 10 * 2\nsrc/c.py line 11: x = 11 * 2\nsrc/c.py line 12: x = 12 * 2\nsrc/c.py line 13: x = 13 * 2\nsrc/c.py line 14: x = 14 * 2\nsrc/c.py line 15: x = 15 * 2\nsrc/c.py line 16: x = 16 * 2\nsrc/c.py line 17: x = 17 * 2\nsrc/c.py line 18: x = 18 * 2\nsrc/c.py line 19: x = 19 * 2\nsrc/c.py line 20: x = 20 * 2\nsrc/c.py line 21: x = 21 * 2\nsrc/c.py line 22: x = 22 * 2\nsrc/c.py line 23: x = 23 * 2\nsrc/c.py line 24: x = 24 * 2\nsrc/c.py line 25: x = 25 * 2\nsrc/c.py line 26: x = 26 * 2\nsrc/c.py line 27: x = 27 * 2\nsrc/c.py line 28: x = 28 * 2\nsrc/c.py line 29: x = 29 * 2\nsrc/c.py line 30: x = 30 * 2\nsrc/c.py line 31: x = 31 * 2\nsrc/c.py line 32: x = 32 * 2\nsrc/c.py line 33: x = 33 * 2\nsrc/c.py line 34: x = 34 * 2\nsrc/c.py line 35: x = 35 * 2\nsrc/c.py line 36: x = 36 * 2\nsrc/c.py line 37: x = 37 * 2\nsrc/c.py line 38: x = 38 * 2\nsrc/c.py line 39: x = 39 * 2",
+            "citations": []
+          }
+        ],
+        "is_error": false
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "assistant",
+    "parts": [
+      {
+        "type": "tool_call",
+        "id": "call_5",
+        "name": "run_tests",
+        "args": {}
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "tool",
+    "parts": [
+      {
+        "type": "tool_result",
+        "call_id": "call_5",
+        "parts": [
+          {
+            "type": "text",
+            "text": "test_0 PASSED\ntest_1 PASSED\ntest_2 PASSED\ntest_3 PASSED\ntest_4 PASSED\ntest_5 PASSED\ntest_6 PASSED\ntest_7 PASSED\ntest_8 PASSED\ntest_9 PASSED\ntest_10 PASSED\ntest_11 PASSED\ntest_12 PASSED\ntest_13 PASSED\ntest_14 PASSED\ntest_15 PASSED\ntest_16 PASSED\ntest_17 PASSED\ntest_18 PASSED\ntest_19 PASSED\ntest_20 PASSED\ntest_21 PASSED\ntest_22 PASSED\ntest_23 PASSED\ntest_24 PASSED\ntest_25 PASSED\ntest_26 PASSED\ntest_27 PASSED\ntest_28 PASSED\ntest_29 PASSED\ntest_30 PASSED\ntest_31 PASSED\ntest_32 PASSED\ntest_33 PASSED\ntest_34 PASSED\ntest_35 PASSED\ntest_36 PASSED\ntest_37 PASSED\ntest_38 PASSED\ntest_39 PASSED\ntest_40 PASSED\ntest_41 PASSED\ntest_42 PASSED\ntest_43 PASSED\ntest_44 PASSED\ntest_45 PASSED\ntest_46 PASSED\ntest_47 PASSED\ntest_48 PASSED\ntest_49 PASSED\ntest_50 PASSED\ntest_51 PASSED\ntest_52 PASSED\ntest_53 PASSED\ntest_54 PASSED\ntest_55 PASSED\ntest_56 PASSED\ntest_57 PASSED\ntest_58 PASSED\ntest_59 PASSED\ntest_60 PASSED\ntest_61 PASSED\ntest_62 PASSED\ntest_63 PASSED\ntest_64 PASSED\ntest_65 PASSED\ntest_66 PASSED\ntest_67 PASSED\ntest_68 PASSED\ntest_69 PASSED\ntest_70 PASSED\ntest_71 PASSED\ntest_72 PASSED\ntest_73 PASSED\ntest_74 PASSED\ntest_75 PASSED\ntest_76 PASSED\ntest_77 PASSED\ntest_78 PASSED\ntest_79 PASSED\ntest_80 PASSED\ntest_81 PASSED\ntest_82 PASSED\ntest_83 PASSED\ntest_84 PASSED\ntest_85 PASSED\ntest_86 PASSED\ntest_87 PASSED\ntest_88 PASSED\ntest_89 PASSED\ntest_90 PASSED\ntest_91 PASSED\ntest_92 PASSED\ntest_93 PASSED\ntest_94 PASSED\ntest_95 PASSED\ntest_96 PASSED\ntest_97 PASSED\ntest_98 PASSED\ntest_99 PASSED\ntest_100 PASSED\ntest_101 PASSED\ntest_102 PASSED\ntest_103 PASSED\ntest_104 PASSED\ntest_105 PASSED\ntest_106 PASSED\ntest_107 PASSED\ntest_108 PASSED\ntest_109 PASSED\ntest_110 PASSED\ntest_111 PASSED\ntest_112 PASSED\ntest_113 PASSED\ntest_114 PASSED\ntest_115 PASSED\ntest_116 PASSED\ntest_117 PASSED\ntest_118 PASSED\ntest_119 PASSED\ntest_120 PASSED\ntest_121 PASSED\ntest_122 PASSED\ntest_123 PASSED\ntest_124 PASSED\ntest_125 PASSED\ntest_126 PASSED\ntest_127 PASSED\ntest_128 PASSED\ntest_129 PASSED\ntest_130 PASSED\ntest_131 PASSE\n[clamped: removed 62908 of 66908 characters]\n83 PASSED\ntest_3884 PASSED\ntest_3885 PASSED\ntest_3886 PASSED\ntest_3887 PASSED\ntest_3888 PASSED\ntest_3889 PASSED\ntest_3890 PASSED\ntest_3891 PASSED\ntest_3892 PASSED\ntest_3893 PASSED\ntest_3894 PASSED\ntest_3895 PASSED\ntest_3896 PASSED\ntest_3897 PASSED\ntest_3898 PASSED\ntest_3899 PASSED\ntest_3900 PASSED\ntest_3901 PASSED\ntest_3902 PASSED\ntest_3903 PASSED\ntest_3904 PASSED\ntest_3905 PASSED\ntest_3906 PASSED\ntest_3907 PASSED\ntest_3908 PASSED\ntest_3909 PASSED\ntest_3910 PASSED\ntest_3911 PASSED\ntest_3912 PASSED\ntest_3913 PASSED\ntest_3914 PASSED\ntest_3915 PASSED\ntest_3916 PASSED\ntest_3917 PASSED\ntest_3918 PASSED\ntest_3919 PASSED\ntest_3920 PASSED\ntest_3921 PASSED\ntest_3922 PASSED\ntest_3923 PASSED\ntest_3924 PASSED\ntest_3925 PASSED\ntest_3926 PASSED\ntest_3927 PASSED\ntest_3928 PASSED\ntest_3929 PASSED\ntest_3930 PASSED\ntest_3931 PASSED\ntest_3932 PASSED\ntest_3933 PASSED\ntest_3934 PASSED\ntest_3935 PASSED\ntest_3936 PASSED\ntest_3937 PASSED\ntest_3938 PASSED\ntest_3939 PASSED\ntest_3940 PASSED\ntest_3941 PASSED\ntest_3942 PASSED\ntest_3943 PASSED\ntest_3944 PASSED\ntest_3945 PASSED\ntest_3946 PASSED\ntest_3947 PASSED\ntest_3948 PASSED\ntest_3949 PASSED\ntest_3950 PASSED\ntest_3951 PASSED\ntest_3952 PASSED\ntest_3953 PASSED\ntest_3954 PASSED\ntest_3955 PASSED\ntest_3956 PASSED\ntest_3957 PASSED\ntest_3958 PASSED\ntest_3959 PASSED\ntest_3960 PASSED\ntest_3961 PASSED\ntest_3962 PASSED\ntest_3963 PASSED\ntest_3964 PASSED\ntest_3965 PASSED\ntest_3966 PASSED\ntest_3967 PASSED\ntest_3968 PASSED\ntest_3969 PASSED\ntest_3970 PASSED\ntest_3971 PASSED\ntest_3972 PASSED\ntest_3973 PASSED\ntest_3974 PASSED\ntest_3975 PASSED\ntest_3976 PASSED\ntest_3977 PASSED\ntest_3978 PASSED\ntest_3979 PASSED\ntest_3980 PASSED\ntest_3981 PASSED\ntest_3982 PASSED\ntest_3983 PASSED\ntest_3984 PASSED\ntest_3985 PASSED\ntest_3986 PASSED\ntest_3987 PASSED\ntest_3988 PASSED\ntest_3989 PASSED\ntest_3990 PASSED\ntest_3991 PASSED\ntest_3992 PASSED\ntest_3993 PASSED\ntest_3994 PASSED\ntest_3995 PASSED\ntest_3996 PASSED\ntest_3997 PASSED\ntest_3998 PASSED\ntest_3999 PASSED\nFAILED test_signup",
+            "citations": []
+          }
+        ],
+        "is_error": false
+      }
+    ],
+    "provider_raw": null
+  },
+  {
+    "role": "assistant",
+    "parts": [
+      {
+        "type": "text",
+        "text": "The signup test fails.",
+        "citations": []
+      }
+    ],
+    "provider_raw": null
+  }
+]

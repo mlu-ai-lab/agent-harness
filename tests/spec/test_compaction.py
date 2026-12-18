@@ -62,7 +62,6 @@ def oldest_result(long_runs):
     return read_file("src/module_0.py")
 
 
-@stub_xfail("#162")
 async def test_U51_trims_change_the_model_view_not_the_transcript(tmp_path, long_runs):
     from ports.harness import harness_trims
 
@@ -104,7 +103,6 @@ def threshold(keep=2500):
     return f"compaction: {{threshold_tokens: 6000, keep_tokens: {keep}}}\n"
 
 
-@stub_xfail("#162")
 async def test_U52_a_threshold_summary_keeps_instructions_and_recent_turns(
     tmp_path, long_runs
 ):
@@ -132,7 +130,6 @@ async def test_U52_a_threshold_summary_keeps_instructions_and_recent_turns(
     assert report.result.answer == long_runs.coding.answer
 
 
-@stub_xfail("#162")
 async def test_U52_the_compact_tool_asks_for_one_summary(tmp_path, long_runs):
     run = long_runs.coding
     script = {
@@ -195,7 +192,6 @@ async def test_U52_a_resume_after_the_summary_reuses_it(tmp_path, long_runs):
     assert any(summary in last for summary in SUMMARIES.values())
 
 
-@stub_xfail("#162")
 async def test_U52_a_failing_summary_falls_back_to_clearing_old_results(
     tmp_path, long_runs
 ):
@@ -218,7 +214,6 @@ async def test_U52_a_failing_summary_falls_back_to_clearing_old_results(
     assert "SUMMARY-" not in last
 
 
-@stub_xfail("#162")
 def test_U52_tool_loop_state_v2_upgrades_to_v3():
     brain = ToolLoopBrain(
         "coder", "Fix.", [], compaction=Compaction(threshold_tokens=6000)

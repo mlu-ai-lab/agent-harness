@@ -9,6 +9,8 @@ When a piece needs Pydantic AI messages, `ports/model.py` converts our `Msg`
 """
 
 import asyncio
+import dataclasses
+import json
 import logging
 import os
 import posixpath
@@ -16,18 +18,30 @@ import re
 import shutil
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Coroutine,
+    Generator,
+    Mapping,
+    Sequence,
+)
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from importlib.metadata import version
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import e2b
 import pydantic_ai_harness  # noqa: F401  # the pinned library each block's adapter borrows from
 from pydantic import BaseModel, JsonValue
 from pydantic_ai_harness._unicode_fold import MAX_ADDED_CHARS
+from pydantic_ai_harness.compaction import (
+    ClampOversizedMessages,
+    ClearToolResults,
+    DeduplicateFileReads,
+)
 from pydantic_ai_harness.docker_container import (
     DockerContainer,
     DockerContainerBackend,
@@ -84,7 +98,11 @@ from kernel.ports import Finished, RunStatus
 from ports.model import (
     CACHE_USAGE,
     file_entry,
+    from_pydantic_ai,
+    to_pydantic_ai,
     tool_refusal,
+    trim_request,
+    without_notes,
     workspace,
     workspace_gone,
     workspace_ref,
@@ -602,11 +620,128 @@ class _SandboxFiles(_Files):
 
 
 # ---- Compaction (F4, #162): ClearToolResults, DeduplicateFileReads, ClampOversizedMessages
+#
+# Each trim is Harness's own capability, run on Pydantic AI messages that
+# `ports/model.py` converts from our `Msg`, outside any agent loop (ADR 0107).
+# They read nothing from Pydantic AI's RunContext but its tracer, so `_UNTRACED`
+# stands in for it, and they await nothing, so `_ran` drives them to their
+# result without an event loop: the model view stays a plain function.
+
+KEEP_PAIRS = 3  # ClearToolResults' own default: the newest three results stay
+CLAMP_PART_CHARS = (
+    20_000  # a part over it keeps Harness's 2,000-character head and tail
+)
+
+
+class _Span:
+    def is_recording(self) -> bool:
+        return False
+
+
+class _Tracer:
+    @contextmanager
+    def start_as_current_span(self, name: str, *args: object, **kwargs: object):
+        yield _Span()
+
+
+class _Untraced:
+    """What a trim reads of Pydantic AI's RunContext: a tracer that records nothing."""
+
+    tracer = _Tracer()
+
+
+_UNTRACED: Any = _Untraced()
+
+
+def _ran[T](step: Coroutine[Any, Any, T]) -> T:
+    """The result of a coroutine that never waits on anything."""
+    try:
+        step.send(None)
+    except StopIteration as done:
+        return done.value
+    step.close()
+    raise RuntimeError("a Harness trim waited on I/O; a model view must be pure")
+
+
+def _file_key(call: Any) -> str | None:
+    """A file read's identity for DeduplicateFileReads: `read_file`'s path, and
+    its page when it names one, so reading another page supersedes nothing."""
+    if call.tool_name != "read_file":
+        return None
+    args = call.args_as_dict()
+    path = args.get("path")
+    if not isinstance(path, str):
+        return None
+    page = {k: args[k] for k in ("offset", "limit") if args.get(k) is not None}
+    return json.dumps([path, page], sort_keys=True) if page else path
+
+
+def _history_trim(capability: Any) -> Callable[[list[Any]], list[Any]]:
+    """A Harness `compact_history` capability as a step on Pydantic AI messages."""
+
+    def step(messages: list[Any]) -> list[Any]:
+        result = _ran(capability.compact_history(_UNTRACED, trim_request(messages)))
+        return messages if result is None else list(result.messages)
+
+    return step
+
+
+def _clamp(messages: list[Any]) -> list[Any]:
+    """Harness ClampOversizedMessages on model text and tool-call arguments, and
+    its same head-and-tail cut on tool results' text, which Harness 0.82 leaves
+    to ToolOutputLimits: a view must fit the window whether or not `outputs:` is
+    on. A user's own prompt is never cut."""
+    clamp = ClampOversizedMessages(max_part_chars=CLAMP_PART_CHARS)
+    clamped = []
+    for message in _ran(clamp.compact(messages, _UNTRACED)):
+        parts = [
+            _clamped_result(clamp, p) if p.part_kind == "tool-return" else p
+            for p in message.parts
+        ]
+        if any(new is not old for new, old in zip(parts, message.parts, strict=True)):
+            message = dataclasses.replace(message, parts=parts)
+        clamped.append(message)
+    return clamped
+
+
+def _clamped_result(clamp: ClampOversizedMessages, part: Any) -> Any:
+    content = part.content
+    if isinstance(content, str):
+        cut = clamp._clamp(content)
+        return part if cut is None else dataclasses.replace(part, content=cut)
+    if isinstance(content, list):
+        items = [
+            (clamp._clamp(item) or item) if isinstance(item, str) else item
+            for item in content
+        ]
+        if any(new is not old for new, old in zip(items, content, strict=True)):
+            return dataclasses.replace(part, content=items)
+    return part
+
+
+TRIMS: dict[str, Callable[[list[Any]], list[Any]]] = {
+    "clear_tool_results": _history_trim(ClearToolResults(keep_pairs=KEEP_PAIRS)),
+    "deduplicate_file_reads": _history_trim(DeduplicateFileReads(file_key=_file_key)),
+    "clamp_oversized_messages": _clamp,
+}
 
 
 def harness_trims(trims: Sequence[str]) -> Callable[[list[Msg]], list[Msg]]:
     """The pure model-view step for the named trims, in the order given."""
-    raise NotImplementedError("#162: harness_trims (F4)")
+    unknown = [name for name in trims if name not in TRIMS]
+    if unknown:
+        raise ValueError(f"unknown compaction trims: {unknown}; known: {list(TRIMS)}")
+    steps = [TRIMS[name] for name in trims]
+
+    def trim(messages: list[Msg]) -> list[Msg]:
+        if not steps:
+            return list(messages)
+        native = to_pydantic_ai(messages)
+        for step in steps:
+            native = without_notes(step(native))
+        return from_pydantic_ai(native)
+
+    return trim
 
 
 # ---- Large outputs (F5, #163): ToolOutputLimits

@@ -68,6 +68,7 @@ from contract.records import RecordSink, RunRecord
 from contract.sandbox import SandboxBackend
 from contract.spend import SpendLimit
 from contract.timeline import TimelineObserver
+from features.compaction import CompactionExtension
 from features.data import SEARCH_METRICS, SQL, DataExtension, load_metrics
 from features.guardrails import GuardrailsExtension
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
@@ -135,6 +136,7 @@ from ports.harness import (
     HarnessRedactor,
     file_tool_specs,
     harness_limits,
+    harness_trims,
 )
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
@@ -701,6 +703,13 @@ class Harness:
                     timeout_s=config.timeout_s,
                 )
             )
+        if file is not None and file.compaction and "compaction" not in have:
+            settings = file.compaction
+            added.append(
+                CompactionExtension(
+                    **settings.model_dump(), trim=harness_trims(settings.trims)
+                )
+            )
         if file is not None and file.outputs and "outputs" not in have:
             sizes = file.outputs.model_dump()
             added.append(
@@ -1075,6 +1084,14 @@ def _markdown_brain(
                 f"{file.path}: outputs needs the read_output tool, which"
                 f" {file.brain} doesn't list (features.outputs.READ_OUTPUT)"
             )
+        summaries = file.compaction and (
+            file.compaction.threshold_tokens or file.compaction.compact_tool
+        )
+        if summaries and getattr(named, "compaction", None) != file.compaction:
+            raise ValueError(
+                f"{file.path}: compaction summaries are the brain's own, and"
+                f" {file.brain} was built without these settings"
+            )
         brain = named
     else:  # a class or factory taking ToolLoopBrain's keywords
         answers: dict[str, Any] = {  # A3 keys go only to a brain that's given them
@@ -1092,6 +1109,8 @@ def _markdown_brain(
             answers["ask_user"] = file.ask_user
         if file.citations:
             answers["citations"] = True
+        if file.compaction:  # the summaries' triggers (F4); trims are the extension's
+            answers["compaction"] = file.compaction
         brain = named(
             name=file.name,
             prompt=file.prompt,
@@ -1111,7 +1130,6 @@ def _markdown_brain(
 
 # Each building block's agent-file key, and the ticket that builds it (#155).
 _BLOCKS = {
-    "compaction": "#162",
     "memory": "#164",
     "timeout_s": "#177",
 }
