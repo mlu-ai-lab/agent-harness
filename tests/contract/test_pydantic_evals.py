@@ -10,9 +10,6 @@ Pydantic Evals bump that changes them fails here.
 from contract.evals import Case, Environment, Score
 from ports.evals import run_dataset
 from tests.m3 import run_record
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#227")
 
 CASES = [
     Case(

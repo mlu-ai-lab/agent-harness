@@ -12,6 +12,7 @@ the run (invariant 18). Pydantic Evals runs our scorers as its evaluators
 """
 
 from collections.abc import Sequence
+from copy import deepcopy
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, JsonValue
@@ -82,3 +83,20 @@ def pass_at_k(passes: Sequence[bool], k: int) -> float:
 def pass_hat_k(passes: Sequence[bool], k: int) -> float:
     """The chance that all k trials drawn from `passes` passed (C(c, k) / C(n, k))."""
     raise NotImplementedError("#227: pass_hat_k (E3)")
+
+
+async def safe_score(scorer: Scorer, record: RunRecord, expected: JsonValue) -> Score:
+    """Give scorers independent inputs and convert a grader error into a failed score."""
+    try:
+        score = await scorer.score(record.model_copy(deep=True), deepcopy(expected))
+        if not 0 <= score.value <= 1:
+            raise ValueError("score value must be between 0 and 1")
+        return score
+    except Exception as exc:
+        return Score(
+            value=0,
+            passed=False,
+            reason=f"{type(exc).__name__}: {exc}",
+            grader=scorer.name,
+            grader_version=scorer.version,
+        )
