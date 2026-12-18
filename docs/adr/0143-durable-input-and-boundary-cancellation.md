@@ -1,4 +1,4 @@
-# 0125 · Durable input and cancellation at step boundaries
+# 0143 · Durable input and cancellation at step boundaries
 
 Status: proposed for #177 (K10). Builds on ADRs 0084, 0062, 0078, 0098 and 0110.
 

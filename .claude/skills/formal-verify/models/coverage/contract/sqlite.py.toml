@@ -62,6 +62,8 @@
 
 "SQLiteCallMarks.SCHEMA" = "905a002c135d950ecf84f6f4ac0a5bb3d78efde008e82865e8bd69aa9c67c170"
 
+"SQLiteCallMarks.count" = "c274603555c26eddec8ab7d2631a196ceec6c75969899779a7931f0d787b8e82"
+
 "SQLiteCallMarks.mark" = "4875ef7c5bf5775e16f4f621689b4483ecf057705a5587bad4e014f8926f49b5"
 
 "SQLiteCallMarks.spend_calls" = "eb829f1fcb7eb74565c33b3fc617bb6e0f4d76e0b968253498c77046f6d79b35"
@@ -74,19 +76,11 @@
 
 "SQLiteForkLog.source" = "38b87545fedbe84e2a21b46009576d4d70f3c26e3098f4f92c8a83cee8452f03"
 
-"SQLiteInboxStore" = "fbde2394c8c051e8c7db83d229529ec7932d2885f58fda10351508fbea3e47be"
+"SQLiteInboxStore" = "7794b928ab379be2268b78c49c88720ac523838acc0fb3ab5a6d27b5c563b92f"
 
-"SQLiteInboxStore.<doc>" = "ccaf034dec55a30669ddda7abf79b2ba6bf6848302f7d62b96112c8c76a380ba"
+"SQLiteInboxStore.<doc>" = "92c517ab72958031c78c7169b41af88d336b81cd275eef8931bf2de05ae2f3c9"
 
-"SQLiteInboxStore.__init__" = "47069011de18f831c610bd19333e1fe268cfbfefe0fe0c335fc3d388b3f29c00"
-
-"SQLiteInboxStore.cancel" = "9a7155ad95013bc04c23bb6eabe7c4e81093074636f0c33ff6f541eb6ecd8963"
-
-"SQLiteInboxStore.cancelled" = "bccf1936242079c20a34583c13d4cb16d355ad00e8a80dd6ce49591989e0a842"
-
-"SQLiteInboxStore.put" = "1bbdee703d68c0622ca88fcdf3bd6946dbbedda6a0a393c5abf428758be4bedb"
-
-"SQLiteInboxStore.take" = "3b041dc8e06e84d10557a0da10a45cac4cb487a7800ada3649da74136440a203"
+"SQLiteInboxStore._inbox_db" = "7a108d68925f11d48683c22bc637a2beb9dec1fd3aa274ec8869ea8b4a0f0415"
 
 "SQLiteLedgerStore" = "f58bed4b00b053c1b0adce5378cb91fdafd3a2c81fb27d29714016f598fc77b6"
 
@@ -146,6 +140,8 @@
 
 "SQLiteRecordingStore.begin" = "eb44a11442f460918e96b8033ef06546b4f6fb34a8b66f8af97f9b53e1c696e8"
 
+"SQLiteRecordingStore.boundaries" = "affdfd237d373c21b77cfa0dd55f4dee63219b57e9782e2864c0da9291dfff67"
+
 "SQLiteRecordingStore.decide" = "fd67a1a5b1f55e89b96b253e238d1aa1424db3e80ecf6ad3f3b9e65368d78dcd"
 
 "SQLiteRecordingStore.decisions" = "9902cf43fe8e48c7ef7cff2cafe78df5b6dec4c7c4ae6e12c80d1e557d780f3f"
@@ -153,6 +149,8 @@
 "SQLiteRecordingStore.effects" = "56db0b6e49605b64abe7edfe7479e95d77aa6c9e5ea94bb98a844604640b1e38"
 
 "SQLiteRecordingStore.finish" = "306ea1522786d8423f9963ee172fd37e8fb5109d30c1dbd2c30e960d8fd961f5"
+
+"SQLiteRecordingStore.keep_boundary" = "b8d9a60deab5b9e40c4301f5ee6ba6031cd2a94995bc6de415e89c8ea608813c"
 
 "SQLiteRecordingStore.put" = "6042e7867fa7cf7f1cb0314ce8e21b8ce781479ce18ca4b6bee13f9630f36138"
 
@@ -302,7 +300,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "7c183e646fe18584683f6356fb208a2e83bb727d78d688a958b72da5a31cf919"
+"_LATER" = "17c46801ef8a27a2302b5b3b69fcc530f5e5ac68c86c48b7aaeebcd65156d108"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -340,7 +338,23 @@
 
 "from contract.forks" = "916cb330f9b7a2d51ed6ff80e1e0153d0201e739706d86e03c70efd97caaed2b"
 
-"from contract.inbox" = "14ee70b871d369ce12e74d5cd61dd8f355e746c34dc4c5565ec58a391cb3564f"
+"from contract.inbox" = "197f5d0bff22830824b9cf222fef52e0772ffa1c7a7f2e23ccc4153089d43dd5"
+
+"from contract.inbox import ENTRIES" = "5e4dac383c9b3016fd7fcb700aca106dae1d606bcaba1eeb9fa2ca194d8e8b0d"
+
+"from contract.inbox import InboxTransactions" = "cd1dec541c5ab883e1f8a705a874ef0e7fac50048b1ad9598da013c462e843cb"
+
+"from contract.inbox import Query" = "db7baf16ab49ccce6adb5e7d20185afa12f6e97e0ae54cb04f35943a96f83fec"
+
+"from contract.inbox import READS" = "35ea30585cd50be3f4295107406d4259f108e293250c69ed4e7bec82824c64a3"
+
+"from contract.inbox import RUNS" = "91e31a6380279fc99cbd5698921d158a5b37f4bd2b4b1713e140914215c8c923"
+
+"from contract.inbox import UNREAD" = "0e4d8c6e972dc3810ca02bcace1c39fca4ac990eed1e39b54ebb7abb988bafe8"
+
+"from contract.inbox import read_boundaries" = "c3f1291e87b94b09416fab9afdb0bb29430ce9a774c0e802a4a0364571e1a449"
+
+"from contract.inbox import record_boundary" = "00be49424560daa93b7801a12ba3122e9c411b241b90418d545d062f88f5b3b8"
 
 "from contract.ledger" = "76e9e804e1e23f9264cf4437d47798d1fae0ba47db1e86c2217ae0ca07b8f218"
 
@@ -469,6 +483,8 @@
 "from contract.tokens" = "86cb474941ef246952b938231cd8a8a0492b604448eed78e25d1b2ca4e346211"
 
 "from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
+
+"from kernel.control" = "7d44a4fa8c20c83117c1c914405aad1b3a3e9ed113337744a6280d08ba9270e5"
 
 "from kernel.effects" = "67687d6dd6359c98b628d62528e193ef325bf8c4615df369216e112d92df5a69"
 
