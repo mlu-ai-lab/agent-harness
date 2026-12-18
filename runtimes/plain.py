@@ -37,7 +37,7 @@ from contract.forks import (
 )
 from contract.pinning import Pinner
 from contract.recording import RecordedDecision, Recording, RunRecords
-from contract.runs import Carried, StampLog, previous_state
+from contract.runs import Carried, previous_state
 from kernel.agent import Agent, FailClosed, Registry, run_cap
 from kernel.approval import request_hash, request_id
 from kernel.charges import model_failure, model_result
@@ -129,7 +129,6 @@ class PlainHost(HostBase, Host):
         database: Path | str | None = None,  # read and written only by a fork
         credentials: CredentialResolver | None = None,
         spend: SpendGuard | None = None,
-        versions: StampLog | None = None,
     ):
         self.human = human
         # Each thread's carried state, in this process only (ADR 0095).
@@ -149,7 +148,6 @@ class PlainHost(HostBase, Host):
             observers=observers,
             credentials=credentials,
             spend=spend,
-            versions=versions,
         )
 
     async def start(
