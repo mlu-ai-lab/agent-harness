@@ -98,7 +98,10 @@ async def test_personal_data_in_a_note_is_redacted_through_the_agent_file(tmp_pa
         tools=reference_tools("chat"),
         home=tmp_path / "home",
     )
-    status = await harness.run("chat", "How do I reach the plumber?", thread="t")
+    sam = RunContext(user_id="sam", tenant_id="t")  # memory: {scope: user} needs both
+    status = await harness.run(
+        "chat", "How do I reach the plumber?", thread="t", context=sam
+    )
     assert isinstance(status, Finished)
     shown = text(model.requests[-1].messages[-1])
     assert shown.startswith("Plumber: Sam Lee, mobile ")

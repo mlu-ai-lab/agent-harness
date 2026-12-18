@@ -93,3 +93,11 @@ def test_an_empty_id_fails_closed_like_a_missing_one():
         scope_key(RunContext(tenant_id="", memory_scope="agent"), "keeper")
     with pytest.raises(FailClosed):
         scope_key(RunContext(tenant_id="acme", user_id="", memory_scope="user"), "k")
+
+
+def test_a_query_word_matches_the_start_of_a_word():
+    """A model asks for "seat" when the user said "seats": a query word matches
+    a word it starts, never the middle of one."""
+    memories = {"k1": "Alice prefers aisle seats.", "k2": "Use oat milk instead"}
+    assert [h.key for h in ranked(memories, "seat", limit=5)] == ["k1"]
+    assert ranked(memories, "tea", limit=5) == []

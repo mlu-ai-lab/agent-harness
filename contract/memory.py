@@ -81,20 +81,21 @@ def scope_key(context: RunContext, agent: str) -> str:
 
 
 def ranked(memories: Mapping[str, str], query: str, *, limit: int) -> list[MemoryHit]:
-    """The built-in ranking: how often the query's words occur as words in each
-    text (case-folded, punctuation ignored), most first, ties by key; texts with
-    none are left out. A blank query lists every memory in key order, unscored;
-    a query with no words finds nothing.
+    """The built-in ranking: how many words of each text start with one of the
+    query's words (case-folded, punctuation ignored: "seat" finds "seats", "tea"
+    never "instead"), most first, ties by key; texts with none are left out. A
+    blank query lists every memory in key order, unscored; a query with no words
+    finds nothing.
 
     Pure, so a pinned recall answers from the pin exactly as the built-in
     provider answers from its store (ADR 0108).
     """
     if not query.strip():
         return [MemoryHit(key=k, text=memories[k]) for k in sorted(memories)][:limit]
-    terms = set(_words(query))
+    terms = tuple(set(_words(query)))
     scored = []
     for key, text in memories.items():
-        score = sum(word in terms for word in _words(text))
+        score = sum(word.startswith(terms) for word in _words(text))
         if score:
             scored.append((-score, key, text))
     scored.sort()
