@@ -33,6 +33,9 @@ dependencies = [
     "a2ui-agent-sdk==0.14.1",
 ]
 
+[project.optional-dependencies]
+braintrust = ["braintrust==0.58.0"]
+
 [dependency-groups]
 dev = [
     # Exact pins: lint, format and type results must not drift between machines and CI.
@@ -46,6 +49,7 @@ dev = [
     "httpx==0.28.1",
     "uvicorn==0.56.0",  # tests/server_app.py: the server in its own process (J4)
     "mem0ai==2.2.1",
+    "braintrust==0.58.0",  # BT1 drives the optional adapter against a local HTTP fake.
 ]
 
 [tool.pytest.ini_options]
