@@ -16,7 +16,6 @@ from contract.audit import AuditLine
 from contract.forks import ForkSource
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
-from contract.records import EffectRecord
 from contract.runs import Stamped, typed
 from contract.tenancy import APIKey
 from contract.timeline import Fact
@@ -104,8 +103,8 @@ def ledger_records(
 
 
 def recording(run_id: str, row: Sequence[Any]) -> Recording:
-    """A (thread id, path, attempt, kind, request hash, result, effect) row."""
-    thread_id, path, attempt, kind, request_hash, result, effect = row
+    """A (thread id, path, attempt, kind, request hash, result) row."""
+    thread_id, path, attempt, kind, request_hash, result = row
     return Recording(
         thread_id=thread_id,
         run_id=run_id,
@@ -114,7 +113,6 @@ def recording(run_id: str, row: Sequence[Any]) -> Recording:
         kind=kind,
         request_hash=request_hash,
         result=json.loads(result),
-        effect=None if effect is None else EffectRecord.model_validate_json(effect),
     )
 
 

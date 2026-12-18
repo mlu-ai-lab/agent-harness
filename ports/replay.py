@@ -208,33 +208,32 @@ class Recorder(Observer, RunInputs, ContinuedRuns):
             arguments = effect.task
         else:
             return
-        details = None
-        if isinstance(self.store, RecordDetails):
-            details = EffectRecord(
-                path="/".join(ctx.path),
-                kind=label,
-                arguments=arguments,
-                result=wire if result.error_kind is not None else result.value,
-                attempts=ctx.attempt,
-                cost_usd=usage.cost_usd,
-            )
-        elif kind in ("human", "agent"):
-            return
-        saved = wire.copy()
-        if cache is not None:
-            saved["request_cache"] = cache
-        self.store.put(
-            Recording(
+        recording = None
+        if kind in ("model", "tool"):
+            recording = Recording(
                 thread_id=ctx.thread_id,
                 run_id=ctx.run_id,
                 path=ctx.path,
                 attempt=ctx.attempt,
                 kind=kind,
                 request_hash=request_hash,
-                result=saved if kind in ("model", "tool") else None,
-                effect=details,
+                result=wire if cache is None else {**wire, "request_cache": cache},
             )
-        )
+        if isinstance(self.store, RecordDetails):
+            self.store.put_effect(
+                ctx,
+                EffectRecord(
+                    path="/".join(ctx.path),
+                    kind=label,
+                    arguments=arguments,
+                    result=wire if result.error_kind is not None else result.value,
+                    attempts=ctx.attempt,
+                    cost_usd=usage.cost_usd,
+                ),
+                recording,
+            )
+        elif recording is not None:
+            self.store.put(recording)
 
     def agent_span(self, scope: RunScope, span: AgentSpan, stamp: VersionStamp) -> None:
         if not scope.path and isinstance(self.store, RecordDetails):
