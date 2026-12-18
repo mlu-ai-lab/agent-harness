@@ -82,6 +82,7 @@ from features.skills import (
     SkillSource,
     yaml_mapping,
 )
+from features.spend import SpendLimits
 from features.workspace import (
     APPLY_CHANGES,
     FILE_TOOLS,
@@ -148,7 +149,7 @@ from ports.replay import (
     live_calls,
 )
 from runtimes.plain import PlainHost
-from runtimes.wiring import Backend
+from runtimes.wiring import Backend, HostBase
 
 type AgentSource = Path | str | AgentFile | Brain | Agent
 
@@ -214,8 +215,6 @@ class Harness:
         """
         if memory is not None:
             raise NotImplementedError("#164: Harness(memory) (F3)")
-        if spend:
-            raise NotImplementedError("#223: Harness(spend) (F8)")
         if record_sinks:
             raise NotImplementedError("#225: Harness(record_sinks) (E1)")
         home = Path(home)
@@ -237,6 +236,7 @@ class Harness:
             tokens=stores.mcp_tokens if any(s.oauth for s in mcp) else None,
             redirect_uri=mcp_redirect_uri,
         )
+        self._spend = SpendLimits(spend, stores.spend) if spend else None
         # One SandboxExtension per agent-file `sandbox:` setting (F7).
         self._sandbox_backend = sandbox
         self._sandboxes: dict[str, SandboxExtension] = {}
@@ -343,6 +343,13 @@ class Harness:
             observers=[*observers, self._recorder],
         )
 
+    def configure_spend(self, limits: Sequence[SpendLimit]) -> None:
+        """Apply server policy before serving runs."""
+        if not isinstance(self.host, HostBase):
+            raise ValueError("This host does not support server spend configuration")
+        self._spend = SpendLimits(limits, self._stores.spend) if limits else None
+        self.host.spend = self._spend
+
     def close(self) -> None:
         """Close the harness's Postgres pool, if it has one; once is enough,
         and a second call does nothing. A run in progress loses its database."""
@@ -399,6 +406,7 @@ class Harness:
             database=self.database,
             credentials=self.credentials,
             **shared,
+            **({} if self._spend is None else {"spend": self._spend}),
         )
 
     @classmethod
@@ -445,6 +453,8 @@ class Harness:
         if timeout_s is not None:
             raise NotImplementedError("#177: Harness.run(timeout_s) (K10)")
         thread = thread or str(uuid4())
+        if self._spend is not None:
+            self._spend.validate_context(context or RunContext())
         await self._sweep()
         status = await self.host.start(
             thread, agent, task, max_cost_usd=max_cost_usd, context=context

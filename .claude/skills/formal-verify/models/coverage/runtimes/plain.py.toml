@@ -8,7 +8,7 @@
 
 "PlainHost" = "ba9dcdd7421b7d7614c1fe3c3251f4d5db8ab80d2f4fb9566740017d307b73c7"
 
-"PlainHost.__init__" = "a297f72e4f1a5e36ee3841708d8a2d566ac4c2ffa0222ea7bfa6ea3c0e989c0b"
+"PlainHost.__init__" = "4ba74e3b415fa24c1a84753c7cdbcf099f64ab823b8850eb2518124578a5b095"
 
 "PlainHost._previous" = "d24c43661b2e937ec2dab01c96961b4fa4aaf0068624aff2b52ddf8dda3f9074"
 
@@ -20,13 +20,15 @@
 
 "PlainHost.resume" = "33524a51b1caa1329d48aa245e537adfc4b4558d918f45d432c76ad9a92fe4b3"
 
-"PlainHost.start" = "a646036c5efc45c0d83d7b6001708eca3b9ac5ba4614c9b4b9b4002d54ffad7f"
+"PlainHost.start" = "68660313f7b0e6c6d7f531b1d3761157179ef5bed69aa99a0fcdf8a0c8ea9f63"
 
 "_PlainRuntime" = "285ebbfcf3b45fd8ce6b337c67b6af68a8669685aa9000eb5d0788768dcbf0a0"
 
 "_PlainRuntime.<doc>" = "f45daacf65a549cc210dd5051b903785009c03eba5304ff6bd702bd00884a879"
 
-"_PlainRuntime.__init__" = "5fc412ffd14c15894cf721de022326de4848243e23bd9f8cc9cc3aeede940678"
+"_PlainRuntime.__init__" = "ac81adf64ad8688b58b7f338ccc752a6f453f9f6c82569b74bfc8d4d5e26c2b8"
+
+"_PlainRuntime._ask_spend" = "c85fc61f815a94819569cb8dfe69c0adaf49b357c5027e3a3b0c76750af25bf4"
 
 "_PlainRuntime._begin" = "35e315e00c48562c826037644da4c211953460a84011d4543aebd7319fd912a2"
 
@@ -36,7 +38,7 @@
 
 "_PlainRuntime.is_control_flow" = "58e62275f22e27c2748c68e0b6c8f78f5e15f48a5c31449cf71b6d7a09f94446"
 
-"_PlainRuntime.llm" = "8f70eff05ea014d54b6e673841e206a2d97e1a2b6b419fe1385eea6fc7b0715a"
+"_PlainRuntime.llm" = "472a00c314cf7c18bf371dca96a72b0da2d9fe26d3bb9a87535a971f1b0b37c0"
 
 "_PlainRuntime.tool" = "c8e001483a7a312c92bbf1b4a04ec7d754a6c41bafdd4ba0ba61f7c3b5604b3e"
 
@@ -95,6 +97,8 @@
 "from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
 
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
+
+"from kernel.spend" = "ea788529293093e8db9d49031c20bb40d3910d6f434246a8639079fb072f7f16"
 
 "from kernel.steps" = "0067faa2cda5b7f9de30a2b848b3b3d50f86923159a8be5a8c72a93b162ffec5"
 

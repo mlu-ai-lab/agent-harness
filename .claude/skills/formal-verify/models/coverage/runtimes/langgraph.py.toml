@@ -8,29 +8,29 @@
 
 "LangGraphHost" = "4993ae2336183bbf2cdda269097629bd6ab1527b14856a8423207a01a0888cae"
 
-"LangGraphHost.__init__" = "6bd50dddb63ec724e96329ff9f738383d9bb9f4ab446fc620859340d96f2b5a1"
+"LangGraphHost.__init__" = "9e6f8c17b7395851682293cd76dd97dd3460254c472cd2d1e424af5b37e3472f"
 
 "LangGraphHost._execution" = "088f8f2d1ea12ddfd4b532a599231f7c76976330f0506630a8d484d6380a5b5f"
 
-"LangGraphHost._graph" = "deaa0d013b73c88634f64e439d3a71e3e8335900e0e453381d63ad3a9fcf0b2a"
+"LangGraphHost._graph" = "e049d7a794d2e68c89811ba89463b0dcc703eee76512795c597202f601806c39"
 
 "LangGraphHost._invoke" = "4a1fa1cfb9f6d8ed471e3a7a3d85f12e07ee7ef0ab3df20caa149816e9c90b90"
 
 "LangGraphHost._report_raised" = "78bfa8db5f9ad715fc4831cefa9bcaffdcc2259ae4cc9228cd7310cf804daabb"
 
-"LangGraphHost._resume" = "4346d845cef5d6b4d93c23bd01e89281d7d581a8aa86dc609c3d10b28bbed925"
+"LangGraphHost._resume" = "0bf3714450bbf19ff569616b2fb43c4038a08cba96c90ab5f2751967ada29212"
 
 "LangGraphHost._runtime" = "47a14c243f70f09dcae2de62f0853bbb0f98ba4738a996169482bdec956c7373"
 
 "LangGraphHost._saved" = "f4579391a29466803bcabfbe8f55ce02c377e579581af9c670bac3d6c544ec8b"
 
-"LangGraphHost._start" = "7c3b345cfb3d5126412900ef9c471cb9c9f854e6af6f72462e492ceaa025e19b"
+"LangGraphHost._start" = "025b536162085a8a277751dd2ba6e272300a9be74a504983580568ba0e780a8a"
 
 "LangGraphHost.fork" = "69d40caf6bdfe1e5bcaeb7a823ed8190d8904798fc55d2a63ecb992a45dea76d"
 
 "LangGraphHost.resume" = "a0310200ec0255db06969c650fa8bc12fc49da35f22a94bd021f9a82bd164fe5"
 
-"LangGraphHost.start" = "7a05640aa866ff64eddac0a0c95627ae8816cc9299bf6eefd8d8b771a81b6d78"
+"LangGraphHost.start" = "3215089ac68afc3a87d508b7a6f648283091ed5020e1b1691f5ba8a074e7584c"
 
 "LangGraphHost.step" = "66368ca3eb8691edc799d270cd929a566f99f9ede38a13f5e73698eb3c196e35"
 
@@ -47,6 +47,8 @@
 "_Execution.run" = "327f1675857e879e1c03100bb9920ea7f9cb0862238431336d552c1126d31a3e"
 
 "_Execution.segment" = "7e5a2dbf648394ee5fb897e1e955d1d054e61a12b2e9af1d7c1368b1e1e325ed"
+
+"_Execution.spend" = "c97e31c13b002ffccbf15c395ce77a48b04eb9ac5bc733208ad9585ae10d15cd"
 
 "_Execution.tally" = "0776836d9e45e67613f237dfbef5ee5861c64e01fcfb9ef87c46d1040702796e"
 
@@ -70,9 +72,11 @@
 
 "_Runtime.<doc>" = "c335839c7707d29ee8e90959ca1132817d07242641959463f288077b86eeb4da"
 
-"_Runtime.__init__" = "20f79817f53ec8a21704ca212a38ba0d69e449d522c8aab40742998c3beff905"
+"_Runtime.__init__" = "126361a7c18a6b93b7ab727bf5a4932fe3127c99c5f859e13ead8d03d26bff0d"
 
 "_Runtime._ask" = "f6b87e14429039f83e14e5d657e8ed5a9f674e36157da5fbb2f83871c9abbdd7"
+
+"_Runtime._model_result" = "2214b6bb7f453a22a955f4765e0454afb418eee60b64739f6fcfa9f7ea665d4b"
 
 "_Runtime.agent" = "ad013666f7bd287c9b822d9dd6ca52226828ef4cefa311c72d237d30f9a8b311"
 
@@ -80,7 +84,7 @@
 
 "_Runtime.is_control_flow" = "046ffd8da53a6785e9570195f10f9bb930b6d22af9b94c2a30012b5a86c3086c"
 
-"_Runtime.llm" = "405350db231cca6cc5e069ef92111972700d3de950f9dfba1cbfef3a38f28233"
+"_Runtime.llm" = "5b9ce44a556ffd0ca93fd0f0f2f1d8020c5b9c079d8c9b249a2608ce7429b416"
 
 "_Runtime.tool" = "9838b7c85bad4a3e5f006df6fcb00eb59fc842e78529eea2ddfaed5123aca262"
 
@@ -120,7 +124,7 @@
 
 "_log" = "a4a8e96fd8bcd54d75f3bba7264e1f0b427d165f43753c64b7d252727d09359a"
 
-"_model_result" = "6467d0d30df5f9a723c56578b1e438dfd6a03dbd090718bd35ad26620cf9be9b"
+"_model_result" = "fe22edbefa1719d3365b84fe26648ac471c955a42689ce3ef8b700ad3bb6edd9"
 
 "_order" = "f6dad1971c0fae0dace9b1dfe4a83decfc56bc002c536692dc855891a5379287"
 
@@ -250,6 +254,8 @@
 
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
+"from kernel.spend" = "ea788529293093e8db9d49031c20bb40d3910d6f434246a8639079fb072f7f16"
+
 "from kernel.steps" = "0067faa2cda5b7f9de30a2b848b3b3d50f86923159a8be5a8c72a93b162ffec5"
 
 "from kernel.subagents" = "402f5149610b0f42f1cef876f979412df5511218bf252011ef1528e87b3fa0a1"
@@ -269,6 +275,8 @@
 "from langgraph.checkpoint.postgres" = "11aaeeb9ec7f94552a6600e650b8bc6c39e72fd6cf821babaadaa64e076423f3"
 
 "from langgraph.checkpoint.sqlite" = "6a22dbc912c7676f0a64bc2b23d6f695c4069c365020c3dfe25d9d797013186c"
+
+"from langgraph.constants" = "99a2a2b8701abf0e90893d8a46fcc30180b5c0d2584a4ceec4eadd746fdcdbb9"
 
 "from langgraph.errors" = "4e345cd94d2dae2731140b8a048dcc5f13cf95813448dbb42589fe5c0dd45bcf"
 

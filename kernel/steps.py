@@ -68,6 +68,7 @@ from kernel.ports import (
     ToolContext,
     ToolPort,
 )
+from kernel.spend import SpendStep
 from kernel.subagents import Delegation, Tally, outcome
 from kernel.version import Started, started
 
@@ -109,9 +110,16 @@ class ModelStep:
         self.brain = brain
         self.mark = mark
 
-    async def run(self, effect: CallLLM, scope: RunScope, attempt: int) -> ModelResult:
+    async def run(
+        self,
+        effect: CallLLM,
+        scope: RunScope,
+        attempt: int,
+        *,
+        spend: SpendStep | None = None,
+    ) -> ModelResult:
         marks = 0
-        if isinstance(effect, MeteredCall) and self.mark is not None:
+        if spend is None and isinstance(effect, MeteredCall) and self.mark is not None:
             marks = self.mark(scope)  # saved before the call starts
         # A host without an AttemptStore counts every attempt as 1; a capped
         # call's marks count its attempts, so a recording keeps each (#127).
@@ -125,9 +133,19 @@ class ModelStep:
         )
 
         try:
-            result = await self._answer(
-                watch, effect, scope, request, max(marks - 1, 0)
-            )
+            if spend is None:
+                result = await self._answer(
+                    watch, effect, scope, request, max(marks - 1, 0)
+                )
+            else:
+
+                async def complete() -> ModelResult:
+                    with self.observers.effect_scope(watch, effect):
+                        return await self.model.complete(request)
+
+                result, spend.questions = await spend.run(
+                    effect, scope, request, complete, self.ceiling, spend.questions
+                )
         except ModelFailure as failure:
             self._failed(watch, effect, failure)
             raise

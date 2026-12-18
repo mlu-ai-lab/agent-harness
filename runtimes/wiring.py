@@ -23,6 +23,7 @@ from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.pinning import Pinner, PinStore
 from contract.runs import Stamped, StampLog
+from contract.spend import SpendStore
 from contract.sqlite import (
     SQLiteAnswerStore,
     SQLiteAPIKeys,
@@ -51,10 +52,18 @@ from kernel.context import CredentialResolver, RunContext
 from kernel.events import Events, Keep
 from kernel.ids import PIN, RunScope, child_scope, parent_scope
 from kernel.observer import AgentSpan, Observer, Observers
-from kernel.ports import ArgsValidator, EventSink, ModelPort, Runtime, ToolPort
+from kernel.ports import (
+    ArgsValidator,
+    EventSink,
+    ModelPort,
+    Runtime,
+    SpendGuard,
+    ToolPort,
+)
 from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
 from kernel.version import Started, VersionChanged, VersionStamp, resumed
-from ports.harness import CacheObserver, harness_spend_store
+from ports.harness import CacheObserver
+from ports.jsonschema import JsonSchemaValidator
 from ports.postgres import (
     Pool,
     PostgresAnswerStore,
@@ -180,9 +189,14 @@ class Backend:
         return self._open(SQLiteRetentionStore, PostgresRetentionStore)
 
     @cached_property
-    def spend(self):
-        """Spend windows (F8, #223): SQLite's twin, or Harness's PostgresSpendStore."""
-        return self._open(SQLiteSpendStore, harness_spend_store)
+    def spend(self) -> SpendStore:
+        """SQLite's twin, or the pinned PostgresSpendStore (F8)."""
+        database = self.database
+        if not isinstance(database, str):
+            return SQLiteSpendStore(database)
+        from ports.harness import harness_spend_store
+
+        return harness_spend_store(database, pool=self.pool)
 
 
 class MemoryStamps(StampLog):
@@ -225,6 +239,7 @@ class HostBase:
         versions: StampLog | None = None,
         credentials: CredentialResolver | None = None,
         marks: Mark | None = None,
+        spend: SpendGuard | None = None,
     ):
         if pinner is None and any(
             agent.brain.skills for agent in registry.agents.values()
@@ -240,12 +255,15 @@ class HostBase:
         self.pinner = pinner
         self.attempts = attempts
         self.credentials = credentials  # what `ToolContext.secret` asks (K6)
+        self.spend = spend
         self.marks = marks  # a durable host's capped model call marks (ADR 0062)
         self.observers = Observers([*observers, CacheObserver()])
         self.events = Events(sink, keep)
         self.versions = versions or MemoryStamps()
         # The trace id of the run each thread's execution is running (P4).
         self.traces: dict[str, str] = {}
+        if spend is not None and validator is None:
+            validator = JsonSchemaValidator()
         self.agents = AgentStep(
             registry,
             runtime=self._runtime,
@@ -255,6 +273,11 @@ class HostBase:
             observers=self.observers,
             events=self.events,
         )
+
+    def _validate_spend(self, context: RunContext) -> None:
+        validate = getattr(self.spend, "validate_context", None)
+        if validate is not None:
+            validate(context)
 
     async def send_input(
         self,

@@ -25,9 +25,7 @@ from kernel.ports import Finished, Paused
 from runtimes.wiring import Backend
 from tests.blocks import agent_files
 from tests.harness import host
-from tests.support import PRICE, ScriptedModel, Tools, final, response, spec, stub_xfail
-
-pytestmark = stub_xfail("#223")
+from tests.support import PRICE, ScriptedModel, Tools, final, response, spec
 
 ALICE = RunContext(user_id="alice", tenant_id="acme")
 BOB = RunContext(user_id="bob", tenant_id="acme")

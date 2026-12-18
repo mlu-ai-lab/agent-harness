@@ -54,7 +54,7 @@
 
 "Backend.segments" = "fb4c3d0d12fd3d78daafaa7f2e3736e07a815618c4eabeb87c5d1b4292d022c4"
 
-"Backend.spend" = "f25d2f829852dcda50343b7a2d41ab76b9bd7bad57df1e7afc09eba2d344e301"
+"Backend.spend" = "d20328ae6d381004c610c5bab5c0645c76c3ab94053951e37e50f91d103ef7fb"
 
 "Backend.stamps" = "3bebcc341c1dde5738cafe2e643e2d30dcc21bf26088430940f98318fcac8b29"
 
@@ -62,7 +62,7 @@
 
 "HostBase" = "d1de047a159e8ff40a43436069ea9b9b0f5d7e82011fd225e0e83e574272d9f0"
 
-"HostBase.__init__" = "216fec7f4303f8fc9043b1b0645410b3ccb8d246201e457357e781bbb4c7607c"
+"HostBase.__init__" = "de570d8831bf6966245b43abfe0c30236a8ae83ab14226bef69c3a2b4a1527ab"
 
 "HostBase._desk" = "0cb15e145c9544c77562559aacad0067c88a5192f6fbbdbc0d8665b86bacb31f"
 
@@ -75,6 +75,8 @@
 "HostBase._saved" = "cd88b07bd2044f9a79b7951696707fd09ac67e6cdb7730170485c7c7ed08fca7"
 
 "HostBase._span" = "6a3c36c146fe9cd14318b994f1422fc83469ea24fa49fd98bc9fe37b447da9ba"
+
+"HostBase._validate_spend" = "cd82002fe1abcc606b7f51d0fbe1a326f5de54da9455d55c53ac319a2c5cb407"
 
 "HostBase._version" = "bf4bfc7e118c5a82f23625aec6a62a7008f9358b0489f2c51b40ccac442f503d"
 
@@ -111,6 +113,8 @@
 "from contract.pinning" = "a331a5324ce75cac6ea16f640c62a969bf5bdb77cdd463f929ff914136dfed36"
 
 "from contract.runs" = "6d86b2e87c260e14437fcb3faefef0b4761ce3e36e383adb7fe2167cd447cdfe"
+
+"from contract.spend" = "1205a7ed6d4d3d5dd0873fb747d333b3338b92cff90ab3e755a57880cd8cf664"
 
 "from contract.sqlite" = "dcfa2f96e8e63727e9abcb46fe60310de0fb604be46f346ae91d1748499270f2"
 
@@ -170,7 +174,19 @@
 
 "from kernel.observer" = "76557955dc734a050bb5d39eb723646af80c642bb75a59c5537dd6e1ad9dd5bd"
 
-"from kernel.ports" = "c789a685fa8719bbaabb000994b426418e7319ef96879b266781c1c6b5a04eab"
+"from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
+
+"from kernel.ports import ArgsValidator" = "249840bb482ef2a38bd414384b985d9a0b50087a556a2eebb27e2163a32826f7"
+
+"from kernel.ports import EventSink" = "6a2d61cb8b924b2c97b0a81db7deacd351d24b59f8cef1a310da542031348bad"
+
+"from kernel.ports import ModelPort" = "9181ae13088f03acb7d916f886cd2ecfdd6625a5cdcb5768b2efe828505ee68f"
+
+"from kernel.ports import Runtime" = "002e5e34a9257b5a19671d2b36b7495a15ea60e90e80512ee0f9b5f3569ef612"
+
+"from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
+
+"from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
 "from kernel.steps" = "4fde0e69d383a8dc2cedb0970439c63b920595e746e8385774d38bb9b4a0cfad"
 
@@ -178,7 +194,9 @@
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 
-"from ports.harness" = "3de8f503139a6e87cf2532608a73643527e1d15e6a7c1f1b6dff3f7df57666ea"
+"from ports.harness" = "3fe157659c14a70a2890fad01c712d660c6053fdae5a121b1fdad8250bbd7748"
+
+"from ports.jsonschema" = "267e366eece85f32f43e00058f4c705d2a3ee331f1dc8bec82d5ad0da2712c7f"
 
 "from ports.postgres" = "2566e30e79c963656d2f6b038f3b8e8034f573359e776041989065dd0e8a76b4"
 

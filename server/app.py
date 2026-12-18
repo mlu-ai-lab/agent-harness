@@ -50,7 +50,7 @@ and we answer the paused run itself (ADR 0100). `runs.Runs` runs and reads them.
 import asyncio
 import logging
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -62,6 +62,7 @@ from pydantic import BaseModel, JsonValue
 
 from agents.harness import Harness
 from contract.audit import AuditLine, AuditLog
+from contract.spend import SpendLimit
 from contract.tenancy import ThreadOwners
 from kernel.context import CredentialMissing, CredentialsHandle, RunContext
 from ports.mcp import AuthorizationFailed, UnknownAuthorization
@@ -226,8 +227,11 @@ def create_app(
     auth: Auth,
     scores: Callable[..., None] | None = None,
     webhooks: Mapping[str, WebhookSource] | None = None,
+    spend: Sequence[SpendLimit] | None = None,
 ) -> FastAPI:
     """`webhooks`: the senders `POST /webhooks/{source}` accepts, by source (S5)."""
+    if spend is not None:
+        harness.configure_spend(spend)
     runs = Runs(harness)
     stores = Backend(harness.database, pool=harness.pool)
     owners: ThreadOwners = stores.owners

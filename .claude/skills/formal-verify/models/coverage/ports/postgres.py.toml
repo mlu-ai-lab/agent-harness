@@ -60,6 +60,8 @@
 
 "PostgresCallMarks.mark" = "35249f32c6f7fe2ad1d2a99945aa994c517f67862d613ce12b1f733cb7396336"
 
+"PostgresCallMarks.spend_calls" = "6c47ea1ca3c5686091f7e6a76c5568d5641f34f93104fcf5f58c0cac9497073f"
+
 "PostgresInboxStore" = "d5407faf5a01ebfff059befd92cdc45c660a3a4ecc5b19b3ccab68f4f296e57d"
 
 "PostgresInboxStore.<doc>" = "ccaf034dec55a30669ddda7abf79b2ba6bf6848302f7d62b96112c8c76a380ba"
@@ -242,13 +244,35 @@
 
 "PostgresThreadOwners.owner" = "1d607f11390681e504067698e0518f397a6a3112c6f346b2a8437e076d399b5d"
 
+"SpendPool" = "cc72c85db2e3289f2011e418d6aec2be09458f1079c104a8baab5d2294601bcc"
+
+"SpendPool.<doc>" = "c9f604473fb7fed6389eab9629101f7450762ea142a34507e404d2d7f2826fca"
+
+"SpendPool.acquire" = "a68fd53b697846651cd3bbdd45a3893267afe5fba773e570015890f3ba2cd06d"
+
 "_CHANGES" = "07059445fac88825b960004215718e411cdc65a7547512994b5ea8eaac05f0e6"
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "2cac372a9d8a0c2a5cf41deb83d0004c47ae069b8e96a9ccd452d7a5bc1fb3cb"
+"_LATER" = "41ebb958821a3e389c777325e6942876aaed14fb0210b9cd599965ddb8691ed5"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
+
+"_SpendConnection" = "0739385ffb31dd8219f31e2c3e8b1ba1798f916045f908caab9dcfb1054abe80"
+
+"_SpendConnection.__init__" = "a0e1a8fffc0f827dc64c4e127fc33f1776350814c1dc758e73c71da83423e0ce"
+
+"_SpendConnection._isolation" = "f73aabc521e25cbea7425779bda9599146246c351dcb1268d6ddf0d584d6cfa6"
+
+"_SpendConnection.execute" = "96c650a0e14236178641af0c4e96233da3f5ae4a75d7dae6d2195967f82bdc31"
+
+"_SpendConnection.fetch" = "0258ed3fb95a4328ebc746852896eaabae8effdc93e3c6af399e72fcaf324896"
+
+"_SpendConnection.fetchrow" = "deca4e4963a0d964c17b71d82b7009c4e4fdfe6c374dfd0a0b77da2231e2c7cf"
+
+"_SpendConnection.fetchval" = "c9df13bdd32ee3da80fb1a1589f8e02873ad88f002553eaab21e621c916a4d14"
+
+"_SpendConnection.transaction" = "95a154c291a51d1499a5a8e8237b15cea38c59a98b870ee4d11a9d9f7ad2ea89"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -264,6 +288,8 @@
 
 "_TENANT" = "f8d68c3660d62733e8bc7517413d6850517ce8548fae998a9bc636d6b5f14dc1"
 
+"_check_fence" = "5784797f6d11bf7accc0de3adf4d792aa24abf34a8a3c8b3d142b15420757bc6"
+
 "_connection" = "2c619516a8dbf9f749cbcf6b700765c65cb3e4ed3be01081c6953fba92e0cc4f"
 
 "_fetched" = "14ef41be311d4931332e06dd26148f11cd1f6623a623b2d1895a525f38987377"
@@ -278,11 +304,11 @@
 
 "_unlock" = "cb9661c68fe2d09a213135c4d1d4113b0a95359f67bef957b76b971dac55e572"
 
-"fenced_transaction" = "d42275521875c5dec47e5ad7dca8cf5326721a177461065ffd06551f5962d014"
+"fenced_transaction" = "71d1efd8e5ec1afbfa387743b9873ee6071a1d03e2c0c7e9d978d75ffeea3dfe"
 
-"from collections.abc" = "9d003749c9fd55fd6ce11b205574f4315d1f1535b9fd8725fdec4f3897fe4be5"
+"from collections.abc" = "4dc8adff7b87ada75f52813bc0d0aaf217a65bbc6183467c4e34851a39c66b93"
 
-"from contextlib" = "d50edff9791cfc4370347c3bb472f027ab32cff5a6514b8f4e86dba686791275"
+"from contextlib" = "1353a14b007d65bdcbcd3905d26f0f13b17728d6e516c12539814d6872803314"
 
 "from contract.approvals" = "025c035d2e18e03b0fd8dfcd13e7b218be0625bad3ab43169e84c2d8cf985b50"
 
@@ -379,6 +405,8 @@
 "from kernel.effects" = "5f00628a7babc40b57c0e6a40dfedb8f827c3460a8d780cd7687fa17ad62fdb6"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.spend" = "b9fb3f83bedcf2cf9f2921b5350f40007462e9d6bd50453349f0ec715b1a375c"
 
 "from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
 

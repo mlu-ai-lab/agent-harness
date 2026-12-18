@@ -45,6 +45,7 @@ from kernel.ports import (
     SpendGuard,
     ToolPort,
 )
+from kernel.spend import SpendStep
 from kernel.steps import report_settled
 from runtimes.wiring import AgentRuntime, HostBase, new_trace_id
 
@@ -66,8 +67,6 @@ class PlainHost(HostBase, Host):
         credentials: CredentialResolver | None = None,
         spend: SpendGuard | None = None,
     ):
-        if spend is not None:
-            raise NotImplementedError("#223: PlainHost(spend) (F8)")
         self.human = human
         # Each thread's carried state, in this process only (ADR 0095).
         self.carried: dict[str, Carried] = {}
@@ -81,6 +80,7 @@ class PlainHost(HostBase, Host):
             attempts=attempts,
             observers=observers,
             credentials=credentials,
+            spend=spend,
         )
 
     async def start(
@@ -96,6 +96,7 @@ class PlainHost(HostBase, Host):
         if timeout_s is not None:
             raise NotImplementedError("#177: Host.start(timeout_s) (K10)")
         context = context or RunContext()
+        self._validate_spend(context)
         cost = run_cap(max_cost_usd, context)
         configured = self.registry.agents[agent]
         run_id = str(uuid4())
@@ -181,6 +182,16 @@ class _PlainRuntime(AgentRuntime):
         self.attempts = host.attempts
         self.observers = host.observers
         self.events = host.events
+        self.spend_step = (
+            None
+            if host.spend is None
+            else SpendStep(host.spend, context, save=host._saved, ask=self._ask_spend)
+        )
+        self.window_metered = self.spend_step is not None
+
+    async def _ask_spend(self, effect: AskHuman) -> EffectResult:
+        [answer] = await self.ask([effect])
+        return answer
 
     def _begin(self, effect_id: str) -> tuple[RunScope, int]:
         """The step's scope and attempt; without a store every step is attempt 1."""
@@ -190,7 +201,7 @@ class _PlainRuntime(AgentRuntime):
 
     async def llm(self, effect: CallLLM) -> ModelResult:
         scope, attempt = self._begin(effect.effect_id)
-        return await self.model.run(effect, scope, attempt)
+        return await self.model.run(effect, scope, attempt, spend=self.spend_step)
 
     async def tool(self, effect: CallTool) -> EffectResult:
         scope, attempt = self._begin(effect.effect_id)

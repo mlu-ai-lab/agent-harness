@@ -8,13 +8,15 @@
 
 "<typealias>" = "a8340dd3744f002cb8357f64f53941f8e006707a25ba290db9710a34a3c318fe"
 
+"COST_SPENT" = "1634300eaf400c94c60dfc00ff58dfc6922e947ecaf5007a8df7376c5eed2aa5"
+
 "ChargedFailure" = "57c327886cd1be7c30bb942231b8a16808207f4cf8e3871a5ee0043e4acde2a4"
 
 "ChargedFailure.<doc>" = "d07223ca782bb240a1ee84b0baa1386866603cecd8125971b6ee445f3115452c"
 
-"ChargedFailure.__init__" = "5a81d42fdebee722484160d037730f193f09c7077d84ed73ceec686123e2cb6b"
+"ChargedFailure.__init__" = "7728c44babb957c0373f2600bc4c3c87ab2e9e80ab40892bcaeafd6c696aceb7"
 
-"ChargedFailure.saved" = "85e0c83cafaec84bc1e2688400c438c0cf092c68cb7145250898662743d7cdf8"
+"ChargedFailure.saved" = "ef432409cb57ab7ffb3579348ebc966338e41ad3488b222587b1626c2cc8b474"
 
 "ChargedResult" = "d436a21013a32c8d06f0f007cfd3cc95932d2262a308a62302bf2300d4be9950"
 
@@ -30,6 +32,8 @@
 
 "MeteredCall.left" = "d565968fb899ef5ea7595a0b1e105bcd8f9ada42fc51f134a80a0144250c846b"
 
+"SPEND_STOP" = "367b2e2633733688f120dea3b782401defeffdbf03da725dc951c5b793d96f69"
+
 "from decimal" = "281d97757dba1e74a0f0386cf51bcd38c11973a39c2bcf730b6005026aac3f34"
 
 "from kernel.effects" = "e2a99131afff4e76f5c7b2c4c9e78003efc27c7c93b521dc460da40f6b58b79b"
@@ -42,7 +46,7 @@
 
 "lost_charge" = "a7363a02363476f761e925f8d2a30dcc2afb947a2d503546cfd68e1b421c449f"
 
-"model_failure" = "0e12a96356ead566dc934b095914c7e3aed56a8a22ac617b2509962d025edfa8"
+"model_failure" = "4e6751c470005697c3a92bfd6af5bb683ccef0ceedd92fc37509c61483d29441"
 
 "model_result" = "3f990a32ab8523f1af648192b9b5be51e382f2a60a165ec2a85cca5a699cb221"
 

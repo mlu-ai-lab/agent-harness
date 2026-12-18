@@ -8,9 +8,7 @@ before the fourth, with a spend question. The kill points are listed there.
 from decimal import Decimal
 
 from tests.spend_limits_scenario import ANSWER
-from tests.support import ExecutionLog, run_module, stub_xfail
-
-pytestmark = stub_xfail("#223")
+from tests.support import ExecutionLog, run_module
 
 MODULE = "tests.spend_limits_scenario"
 
