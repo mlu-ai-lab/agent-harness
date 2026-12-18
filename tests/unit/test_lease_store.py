@@ -131,3 +131,21 @@ def test_another_run_is_not_queued_over_one_queued_or_held(tmp_stores, fake_cloc
     store.enqueue("t", "r2", code_version="v1")  # r1 is released: r2 may follow
     nxt = store.claim("w1", code_version="v1", ttl_s=TTL)
     assert nxt is not None and nxt.run_id == "r2"
+
+
+def test_lease_and_request_rows_carry_the_thread_owners_tenant(tmp_stores, fake_clock):
+    import psycopg
+
+    from contract.runs import RunRequest
+    from ports.postgres import PostgresRunRequests, PostgresThreadOwners
+
+    url = tmp_stores.database
+    PostgresThreadOwners(url).claim("t", tenant_id="acme", user_id="alice")
+    PostgresRunRequests(url).put(
+        "t", RunRequest(run_id="r", agent="a", task="x", code_version="v1")
+    )
+    PostgresLeaseStore(url, clock=fake_clock).enqueue("t", "r", code_version="v1")
+    with psycopg.connect(url) as db:
+        for table in ("run_leases", "run_requests"):
+            row = db.execute(f"SELECT tenant_id FROM {table}").fetchone()
+            assert row == ("acme",), table

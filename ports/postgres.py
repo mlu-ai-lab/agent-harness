@@ -1314,9 +1314,10 @@ _LATER: tuple[LiteralString, ...] = (
     # S7 (#53, ADR 0106): one lease row per thread, and the queued runs' requests.
     "CREATE TABLE IF NOT EXISTS run_leases (thread_id TEXT PRIMARY KEY,"
     " run_id TEXT NOT NULL, code_version TEXT NOT NULL, queued BOOLEAN NOT NULL,"
-    " worker TEXT, token BIGINT, expires_at DOUBLE PRECISION)",
+    " worker TEXT, token BIGINT, expires_at DOUBLE PRECISION, tenant_id TEXT)",
     "CREATE TABLE IF NOT EXISTS run_requests (thread_id TEXT NOT NULL,"
-    " run_id TEXT NOT NULL, request TEXT NOT NULL, PRIMARY KEY (thread_id, run_id))",
+    " run_id TEXT NOT NULL, request TEXT NOT NULL, tenant_id TEXT,"
+    " PRIMARY KEY (thread_id, run_id))",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1432,8 +1433,9 @@ class PostgresRunRequests(_Store, RunRequests):
     def put(self, thread_id: str, request: RunRequest) -> None:
         with self._db() as db:
             db.execute(
-                "INSERT INTO run_requests VALUES (%s, %s, %s)",
-                (thread_id, request.run_id, request.model_dump_json()),
+                "INSERT INTO run_requests (thread_id, run_id, request, tenant_id)"
+                " VALUES (%s, %s, %s, " + _TENANT + ")",
+                (thread_id, request.run_id, request.model_dump_json(), thread_id),
             )
 
     def get(self, thread_id: str, run_id: str) -> RunRequest | None:
@@ -1475,12 +1477,13 @@ class PostgresLeaseStore(_Store, LeaseStore):
         Another run of the thread queued or held is never replaced: RuntimeError."""
         with self._db() as db:
             queued = db.execute(
-                "INSERT INTO run_leases (thread_id, run_id, code_version, queued)"
-                " VALUES (%s, %s, %s, TRUE) ON CONFLICT (thread_id) DO UPDATE SET"
+                "INSERT INTO run_leases (thread_id, run_id, code_version, queued,"
+                " tenant_id) VALUES (%s, %s, %s, TRUE, " + _TENANT + ")"
+                " ON CONFLICT (thread_id) DO UPDATE SET"
                 " run_id = excluded.run_id, code_version = excluded.code_version,"
                 " queued = TRUE WHERE run_leases.run_id = excluded.run_id"
                 " OR (NOT run_leases.queued AND run_leases.token IS NULL)",
-                (thread_id, run_id, code_version),
+                (thread_id, run_id, code_version, thread_id),
             ).rowcount
             if not queued:
                 row = db.execute(
