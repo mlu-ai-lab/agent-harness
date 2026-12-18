@@ -410,7 +410,7 @@ async def test_U78_the_question_is_stored_and_expires_like_any_other(tmp_path):
 
 
 async def test_U78_a_replay_serves_the_answer_with_no_pause(tmp_path):
-    h = spend_harness(tmp_path, tallies(4), tools=[tally_tool()])
+    h = spend_harness(tmp_path, tallies(3), tools=[tally_tool()])
     question = spend_question(await h.run("lead", "Count.", thread="t1", context=ALICE))
     done = await h.resume("t1", allow(question))
     assert isinstance(done, Finished) and done.result.answer == "tallied"
