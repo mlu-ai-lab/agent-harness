@@ -13,11 +13,17 @@ fence in force (C6, `fenced_transaction`).
 """
 
 import json
+import re
 import time
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
+from contextlib import (
+    AbstractAsyncContextManager,
+    AbstractContextManager,
+    asynccontextmanager,
+    contextmanager,
+)
 from threading import Lock
-from typing import LiteralString
+from typing import LiteralString, cast
 
 import psycopg
 from psycopg import sql
@@ -1446,6 +1452,20 @@ _LATER: tuple[LiteralString, ...] = (
     " cost_usd DOUBLE PRECISION, ended_at DOUBLE PRECISION NOT NULL,"
     " last_seq BIGINT, PRIMARY KEY (thread_id, run_id))",
     "CREATE INDEX IF NOT EXISTS retention_stubs_last_seq ON retention_stubs (last_seq)",
+    # F3 (#164, ADR 0108): the built-in memory, Harness 0.82's PostgresMemoryStore
+    # schema for its default table, so its own setup finds it made and skips.
+    "CREATE TABLE IF NOT EXISTS agent_memory (path TEXT PRIMARY KEY, content TEXT"
+    " NOT NULL, version BIGINT NOT NULL DEFAULT 1, last_operation_id TEXT,"
+    " write_metadata JSONB)",
+    'CREATE INDEX IF NOT EXISTS agent_memory_path_idx ON agent_memory (path COLLATE "C")',
+    "CREATE TABLE IF NOT EXISTS agent_memory_operations (id TEXT PRIMARY KEY,"
+    " fingerprint TEXT NOT NULL, version TEXT, existed BOOLEAN NOT NULL,"
+    " completed BOOLEAN NOT NULL)",
+    "CREATE SEQUENCE IF NOT EXISTS agent_memory_versions MINVALUE 0 START 0",
+    "CREATE TABLE IF NOT EXISTS agent_memory_metadata (id BOOLEAN PRIMARY KEY"
+    " DEFAULT TRUE CHECK (id), versions_initialized BOOLEAN NOT NULL)",
+    "INSERT INTO agent_memory_metadata (id, versions_initialized) VALUES (TRUE, TRUE)"
+    " ON CONFLICT (id) DO NOTHING",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1540,6 +1560,74 @@ class PostgresForkLog(_Store, ForkLog):
                 (run_id,),
             ).fetchone()
         return None if row is None else fork_source(row)
+
+
+def migrated(url: str) -> None:
+    """Migrate the URL's schema to every store's latest tables, as opening a
+    store does: for a store that isn't ours, Harness's memory (F3)."""
+    with _connection(url, None) as db:
+        _schema(db)
+        migrate(db, migrations())
+
+
+class AsyncPool:
+    """An asyncpg-style pool over psycopg, for Harness's `PostgresMemoryStore`
+    (F3, ADR 0108), which takes one: `acquire()` yields a connection with
+    `transaction`, `execute`, `fetchval`, `fetchrow` and `fetch` taking `$n`
+    parameters. Each acquire opens one autocommit connection from the URL and
+    closes it after, as a store with no shared pool does (ADR 0009)."""
+
+    def __init__(self, url: str):
+        self.url = url
+
+    @asynccontextmanager
+    async def acquire(self) -> AsyncGenerator[_DollarConnection]:
+        async with await psycopg.AsyncConnection.connect(
+            self.url, autocommit=True
+        ) as db:
+            yield _DollarConnection(db)
+
+
+class _DollarConnection:
+    def __init__(self, db: psycopg.AsyncConnection):
+        self.db = db
+
+    def transaction(self) -> AbstractAsyncContextManager[object]:
+        return self.db.transaction()
+
+    async def execute(self, query: str, *args: object) -> None:
+        await self.db.execute(*_query(query, args))
+
+    async def fetchrow(self, query: str, *args: object) -> tuple | None:
+        cursor = await self.db.execute(*_query(query, args))
+        return await cursor.fetchone()
+
+    async def fetchval(self, query: str, *args: object) -> object:
+        row = await self.fetchrow(query, *args)
+        return None if row is None else row[0]
+
+    async def fetch(self, query: str, *args: object) -> list[tuple]:
+        cursor = await self.db.execute(*_query(query, args))
+        return await cursor.fetchall()
+
+
+def dollars(query: str, args: Sequence[object]) -> tuple[str, list[object]]:
+    """asyncpg's `$n` placeholders as psycopg's `%s`, each with its argument, in
+    the order they appear (one used twice is passed twice); a literal `%` is
+    doubled, as psycopg reads it."""
+    ordered: list[object] = []
+
+    def swap(match: re.Match[str]) -> str:
+        ordered.append(args[int(match[1]) - 1])
+        return "%s"
+
+    return re.sub(r"\$(\d+)", swap, query.replace("%", "%%")), ordered
+
+
+def _query(query: str, args: Sequence[object]) -> tuple[LiteralString, list[object]]:
+    text, ordered = dollars(query, args)
+    # The library's own statements, with its identifiers; values stay parameters.
+    return cast(LiteralString, text), ordered
 
 
 class PostgresRetentionStore(_Store, RetentionStore, RunContents):

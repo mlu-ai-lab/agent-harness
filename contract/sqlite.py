@@ -1528,6 +1528,16 @@ _LATER = (
     "CREATE TABLE IF NOT EXISTS run_requests (thread_id TEXT NOT NULL,"
     " run_id TEXT NOT NULL, request TEXT NOT NULL, tenant_id TEXT,"
     " PRIMARY KEY (thread_id, run_id))",
+    # F3 (#164, ADR 0108): the built-in memory, Harness 0.82's SqliteMemoryStore
+    # tables as the library writes them, so its own setup finds them made.
+    "CREATE TABLE IF NOT EXISTS memory_files (path TEXT PRIMARY KEY, content TEXT"
+    " NOT NULL, version INTEGER NOT NULL, last_operation_id TEXT, write_metadata TEXT)",
+    "CREATE TABLE IF NOT EXISTS memory_operations (id TEXT PRIMARY KEY, fingerprint"
+    " TEXT NOT NULL, version TEXT, existed INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS memory_metadata (id INTEGER PRIMARY KEY CHECK"
+    " (id = 1), generation INTEGER NOT NULL)",
+    "INSERT OR IGNORE INTO memory_metadata(id, generation) SELECT 1,"
+    " COALESCE(MAX(version), 0) FROM memory_files",
 )
 
 _CHANGES = [

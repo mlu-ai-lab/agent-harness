@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 
 from tests.blocks import (
+    MEM0_REQUIRED,
     SANDBOX_IMAGE,
     DockerFixture,
     FakeSandboxBackend,
-    MEM0_REQUIRED,
     LongRuns,
     SecretSentinels,
     docker_missing,

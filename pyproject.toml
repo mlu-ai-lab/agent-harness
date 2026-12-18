@@ -135,6 +135,10 @@ allowed-confusables = ["–"]
 [tool.ty.src]
 exclude = ["reference"]
 
+[tool.ty.analysis]
+# mem0 is the optional extra (ADR 0108): `just check` runs without it installed.
+allowed-unresolved-imports = ["mem0", "mem0.**"]
+
 # Test doubles implement Protocols partially and patch attributes, T0 stubs are still
 # abstract, and tests index JsonValue results without narrowing. Protected tests can't be
 # edited (AGENTS.md), so these rules are off for the test kit and the verify skill;
