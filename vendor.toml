@@ -55,3 +55,20 @@ upstream = "src/pydantic_ai_harness/pydantic_ai_harness/spend_limits/_postgres.p
 version = "pydantic-ai-harness 0.82.0"
 commit = "faf7d73d3eef8e9a9859b720652c83002d86ed29"
 licence = "MIT"
+
+path = "features/compaction.py"
+mode = "adapted"
+source = "https://github.com/badlogic/pi-mono"
+upstream = "packages/coding-agent/src/core/compaction/compaction.ts, packages/coding-agent/src/core/compaction/utils.ts"
+version = "@earendil-works/pi coding-agent 1.10.0"
+commit = "e73029b8e4f4394f9616ab4dc11a40e2c45ee7c2 (compaction.ts), 9e870f6f002ca6c21ce010fdb99122afe3738b28 (utils.ts)"
+licence = "MIT"
+
+[[file]]
+path = "features/compaction.py"
+mode = "adapted"
+source = "https://github.com/openai/codex"
+upstream = "codex-rs/prompts/templates/compact/prompt.md, codex-rs/prompts/templates/compact/summary_prefix.md, codex-rs/core/src/compact.rs"
+version = "after rust-v0.179.0"
+commit = "5d11340c81210ed11d33befcc3745dd39392e5bd"
+licence = "Apache-2.0"

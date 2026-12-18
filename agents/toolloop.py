@@ -36,7 +36,8 @@ the same output for the same input, because `decide`, `fold` and `show` call it
 again on every replay. Call `super()` for the default.
 
 - `model_view(state) -> list[Msg]`: what the next model call is sent. The stored
-  transcript doesn't change. Keep the task and the last two messages:
+  transcript doesn't change; by default it shows compaction's summary and
+  cleared results (F4). Keep the task and the last two messages:
 
       class KeepRecent(ToolLoopBrain):
           def model_view(self, state):
@@ -47,13 +48,14 @@ again on every replay. Call `super()` for the default.
   that continues its thread's last done run (ADR 0095). By default the run
   starts as `start` makes it, with the previous transcript before its task:
   prompt, catalogue, MCP tools, answer, counters and turn are this run's own.
-  The carried transcript is where compaction (#162) trims. Carry only the last
+  The previous run's summary and cleared results carry too (F4); they count
+  messages from the start, so a cut transcript drops them. Carry only the last
   ten messages:
 
       class ShortMemory(ToolLoopBrain):
           def continue_thread(self, previous, task, pins):
-              kept = previous.model_copy(update={"messages": previous.messages[-10:]})
-              return super().continue_thread(kept, task, pins)
+              short = {"messages": previous.messages[-10:], "summary": None, "cleared": 0}
+              return super().continue_thread(previous.model_copy(update=short), task, pins)
 
 - `plan_call(turn, index, call) -> Planned`: what one tool call, other than
   `final_answer`, becomes: an effect, or a reply the brain gives itself. Keep ids
@@ -294,9 +296,6 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         # the CompactionExtension's, on the view this brain sends.
         self.compaction = compaction
         self.compact_tool = compaction is not None and compaction.compact_tool
-        self.summarises = self.compact_tool or (
-            compaction is not None and compaction.threshold_tokens is not None
-        )
         self.tools = (*tools, READ_SKILL) if self.skills else tuple(tools)
         names = [tool.name for tool in self.tools]
         if FINAL_ANSWER in names:
@@ -383,9 +382,9 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         effects: list[Effect],
         results: list[EffectResult],
     ) -> ToolLoopState:
-        if len(effects) == 1 and is_summary(effects[0].effect_id):
-            return self._summarised(state, results[0])
         if len(effects) == 1 and isinstance(effects[0], CallLLM):
+            if is_summary(effects[0].effect_id):
+                return self._summarised(state, results[0])
             reply = _reply(ModelResult.model_validate(results[0].value).message)
             state = state.model_copy(
                 update={"turn": state.turn + 1, "messages": [*state.messages, reply]}
@@ -501,7 +500,7 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         or None when no summary is due: no `compact` call is pending, and the
         view is under `threshold_tokens` or has nothing new to summarise."""
         compaction = self.compaction
-        if compaction is None or not self.summarises:
+        if compaction is None:
             return None
         start = max(state.summary.upto if state.summary else 0, state.cleared)
         cut = cut_point(state.messages, start, compaction.keep_tokens)
@@ -548,9 +547,8 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             previous = state.summary
             start = previous.upto if previous else 0
             read, modified = tracked(previous, state.messages[start:cut])
-            upto = max(cut, start)
             update["summary"] = Summary(
-                text=text, upto=upto, read_files=read, modified_files=modified
+                text=text, upto=cut, read_files=read, modified_files=modified
             )
         return state.model_copy(update=update)
 

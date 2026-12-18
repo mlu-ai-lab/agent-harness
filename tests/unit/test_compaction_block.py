@@ -207,7 +207,7 @@ def test_threshold_summaries_count_from_zero_and_each_is_followed_by_a_turn():
     summaries = [i for i in ids(calls) if i.startswith("summary:")]
     assert summaries == [f"summary:{n}" for n in range(len(summaries))]
     assert len(summaries) >= 2
-    for before, after in zip(ids(calls), ids(calls)[1:]):
+    for before, after in zip(ids(calls), ids(calls)[1:], strict=False):
         assert not (before.startswith("summary:") and after.startswith("summary:"))
 
 
@@ -246,7 +246,7 @@ def test_every_user_message_stays_verbatim_and_files_are_tracked_cumulatively():
         call(2, "edit_file", path="m1.py", old_text="a", new_text="b"),
         *reads([f"n{k}.py" for k in range(6)], answer="first"),
     ]
-    previous, calls, _ = drive(coder, "First task.", turns)
+    previous, _, _ = drive(coder, "First task.", turns)
     assert previous.summary is not None
     state = coder.continue_thread(previous, "Second task.", Pins())
     _, more, done = drive(

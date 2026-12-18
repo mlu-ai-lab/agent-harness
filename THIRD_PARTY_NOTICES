@@ -43,6 +43,18 @@ The MIT License (MIT)
 
 Copyright (c) Pydantic Services Inc. 2024 to present
 
+Pi coding agent compaction
+
+features/compaction.py adapts, to this repository's messages, parts of
+packages/coding-agent/src/core/compaction/compaction.ts (commit e73029b) and
+utils.ts (commit 9e870f6) of Pi (https://github.com/badlogic/pi-mono,
+@earendil-works/pi coding-agent 1.10.0): the chars/4 token estimate, the cut
+point that keeps the most recent tokens verbatim, the structured summary and
+update prompts, and the cumulative read and modified file lists. That code is
+available under the MIT licence:
+
+Copyright (c) 2026 Earendil Inc.
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -88,3 +100,24 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+
+OpenAI Codex compaction
+
+features/compaction.py adapts, to this repository's messages, the compaction
+prompt (codex-rs/prompts/templates/compact/prompt.md), the summary prefix
+(summary_prefix.md) and the rule that keeps the user's own messages verbatim,
+newest first up to 20,000 tokens (codex-rs/core/src/compact.rs), of OpenAI
+Codex (https://github.com/openai/codex, commit 5d11340, after rust-v0.179.0).
+The prompt texts are modified: merged with Pi's structured format above. Codex
+is licensed under the Apache License, Version 2.0; you may not use these files
+except in compliance with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+License for the specific language governing permissions and limitations under
+the License.
