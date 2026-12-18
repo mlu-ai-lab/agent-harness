@@ -1,0 +1,424 @@
+[
+  {
+    "version": "v0.9",
+    "createSurface": {
+      "surfaceId": "r1/q-storage",
+      "catalogId": "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "v0.9",
+    "updateDataModel": {
+      "surfaceId": "r1/q-storage",
+      "path": "/",
+      "value": {
+        "request": {
+          "question_id": "q-storage",
+          "scope": {
+            "thread_id": "t1",
+            "run_id": "r1",
+            "path": [
+              "tool:0.2",
+              "ask:0"
+            ]
+          },
+          "text": "Where should the run files live?",
+          "options": [
+            {
+              "id": "sqlite",
+              "label": "SQLite",
+              "gets": "no setup",
+              "gives_up": "one machine only",
+              "current": false
+            },
+            {
+              "id": "postgres",
+              "label": "Postgres",
+              "gets": "every worker sees them",
+              "gives_up": "a database to run",
+              "current": true
+            },
+            {
+              "id": "s3",
+              "label": "S3",
+              "gets": "cheap and large",
+              "gives_up": "a network call per read",
+              "current": false
+            }
+          ],
+          "recommended": "postgres",
+          "qualities": [
+            "reach",
+            "cost"
+          ],
+          "scores": {
+            "sqlite": {
+              "reach": "low",
+              "cost": "high"
+            },
+            "postgres": {
+              "reach": "high",
+              "cost": "medium"
+            },
+            "s3": {
+              "reach": "high",
+              "cost": "high"
+            }
+          },
+          "expires_at": 1800000000.0
+        },
+        "answer": {
+          "option_id": [
+            "postgres"
+          ],
+          "text": "",
+          "note": ""
+        }
+      }
+    }
+  },
+  {
+    "version": "v0.9",
+    "updateComponents": {
+      "surfaceId": "r1/q-storage",
+      "components": [
+        {
+          "component": "Text",
+          "id": "root__text",
+          "text": "Where should the run files live?",
+          "variant": "h3"
+        },
+        {
+          "component": "Text",
+          "id": "root__option_0_label",
+          "text": "SQLite",
+          "variant": "h4"
+        },
+        {
+          "component": "Text",
+          "id": "root__option_0_gets",
+          "text": "Gets: no setup",
+          "variant": "body"
+        },
+        {
+          "component": "Text",
+          "id": "root__option_0_gives_up",
+          "text": "Gives up: one machine only",
+          "variant": "body"
+        },
+        {
+          "component": "Column",
+          "id": "root__option_0_body",
+          "children": [
+            "root__option_0_label",
+            "root__option_0_gets",
+            "root__option_0_gives_up"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Card",
+          "id": "root__option_0",
+          "child": "root__option_0_body"
+        },
+        {
+          "component": "Text",
+          "id": "root__option_1_label",
+          "text": "Postgres (Recommended) (What we do today)",
+          "variant": "h4"
+        },
+        {
+          "component": "Text",
+          "id": "root__option_1_gets",
+          "text": "Gets: every worker sees them",
+          "variant": "body"
+        },
+        {
+          "component": "Text",
+          "id": "root__option_1_gives_up",
+          "text": "Gives up: a database to run",
+          "variant": "body"
+        },
+        {
+          "component": "Column",
+          "id": "root__option_1_body",
+          "children": [
+            "root__option_1_label",
+            "root__option_1_gets",
+            "root__option_1_gives_up"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Card",
+          "id": "root__option_1",
+          "child": "root__option_1_body"
+        },
+        {
+          "component": "Text",
+          "id": "root__option_2_label",
+          "text": "S3",
+          "variant": "h4"
+        },
+        {
+          "component": "Text",
+          "id": "root__option_2_gets",
+          "text": "Gets: cheap and large",
+          "variant": "body"
+        },
+        {
+          "component": "Text",
+          "id": "root__option_2_gives_up",
+          "text": "Gives up: a network call per read",
+          "variant": "body"
+        },
+        {
+          "component": "Column",
+          "id": "root__option_2_body",
+          "children": [
+            "root__option_2_label",
+            "root__option_2_gets",
+            "root__option_2_gives_up"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Card",
+          "id": "root__option_2",
+          "child": "root__option_2_body"
+        },
+        {
+          "component": "Divider",
+          "id": "root__scores_divider",
+          "axis": "horizontal"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_header_option",
+          "text": "Option",
+          "variant": "caption"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_header_0",
+          "text": "reach",
+          "variant": "caption"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_header_1",
+          "text": "cost",
+          "variant": "caption"
+        },
+        {
+          "component": "Row",
+          "id": "root__scores_header",
+          "children": [
+            "root__scores_header_option",
+            "root__scores_header_0",
+            "root__scores_header_1"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_0_option",
+          "text": "SQLite",
+          "variant": "body"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_0_0",
+          "text": "low",
+          "variant": "body"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_0_1",
+          "text": "high",
+          "variant": "body"
+        },
+        {
+          "component": "Row",
+          "id": "root__scores_0",
+          "children": [
+            "root__scores_0_option",
+            "root__scores_0_0",
+            "root__scores_0_1"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_1_option",
+          "text": "Postgres",
+          "variant": "body"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_1_0",
+          "text": "high",
+          "variant": "body"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_1_1",
+          "text": "medium",
+          "variant": "body"
+        },
+        {
+          "component": "Row",
+          "id": "root__scores_1",
+          "children": [
+            "root__scores_1_option",
+            "root__scores_1_0",
+            "root__scores_1_1"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_2_option",
+          "text": "S3",
+          "variant": "body"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_2_0",
+          "text": "high",
+          "variant": "body"
+        },
+        {
+          "component": "Text",
+          "id": "root__scores_2_1",
+          "text": "high",
+          "variant": "body"
+        },
+        {
+          "component": "Row",
+          "id": "root__scores_2",
+          "children": [
+            "root__scores_2_option",
+            "root__scores_2_0",
+            "root__scores_2_1"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Column",
+          "id": "root__scores",
+          "children": [
+            "root__scores_header",
+            "root__scores_0",
+            "root__scores_1",
+            "root__scores_2"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "ChoicePicker",
+          "id": "root__pick",
+          "label": "Your choice",
+          "variant": "mutuallyExclusive",
+          "options": [
+            {
+              "label": "SQLite",
+              "value": "sqlite"
+            },
+            {
+              "label": "Postgres",
+              "value": "postgres"
+            },
+            {
+              "label": "S3",
+              "value": "s3"
+            }
+          ],
+          "value": {
+            "path": "/answer/option_id"
+          },
+          "displayStyle": "checkbox",
+          "filterable": false
+        },
+        {
+          "component": "TextField",
+          "id": "root__note",
+          "label": "Note",
+          "value": {
+            "path": "/answer/note"
+          },
+          "variant": "shortText"
+        },
+        {
+          "component": "TextField",
+          "id": "root__free_text",
+          "label": "Something else",
+          "value": {
+            "path": "/answer/text"
+          },
+          "variant": "longText"
+        },
+        {
+          "component": "Text",
+          "id": "root__answer_label",
+          "text": "Answer",
+          "variant": "body"
+        },
+        {
+          "component": "Button",
+          "id": "root__answer",
+          "child": "root__answer_label",
+          "variant": "primary",
+          "action": {
+            "event": {
+              "name": "answer",
+              "context": {
+                "question_id": "q-storage",
+                "option_id": {
+                  "path": "/answer/option_id"
+                },
+                "text": {
+                  "path": "/answer/text"
+                },
+                "note": {
+                  "path": "/answer/note"
+                }
+              }
+            }
+          }
+        },
+        {
+          "component": "Column",
+          "id": "root__body",
+          "children": [
+            "root__text",
+            "root__option_0",
+            "root__option_1",
+            "root__option_2",
+            "root__scores_divider",
+            "root__scores",
+            "root__pick",
+            "root__note",
+            "root__free_text",
+            "root__answer"
+          ],
+          "justify": "start",
+          "align": "stretch"
+        },
+        {
+          "component": "Card",
+          "id": "root",
+          "child": "root__body"
+        }
+      ]
+    }
+  }
+]
