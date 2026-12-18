@@ -176,6 +176,12 @@ class Backend:
         return self._open(SQLiteThreadLock, PostgresThreadLock)
 
     @cached_property
+    def retention_threads(self):
+        if isinstance(self.database, str):
+            return PostgresThreadLock(self.database, pool=self.pool, idle_only=True)
+        return self.threads
+
+    @cached_property
     def inbox(self):
         return self._open(SQLiteInboxStore, PostgresInboxStore)
 

@@ -131,7 +131,7 @@ async def test_U71_retention_deletes_old_runs_and_keeps_a_stub(
     assert holding(database, "SENT-acme") == []  # gone from every store
     marks = database_text(database).get("model_call_marks", "")
     assert old[0] not in marks and old[1] not in marks  # call marks too
-    assert Backend(database).recordings.run(*old) == []
+    assert Backend(database).recordings.run(old[1]) == []
     stub = Backend(database).retention.get(*old)
     assert stub is not None
     assert (stub.thread_id, stub.run_id, stub.tenant_id) == (*old, "acme")

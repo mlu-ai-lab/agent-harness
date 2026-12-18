@@ -56,6 +56,7 @@ and we answer the paused run itself (ADR 0100). `runs.Runs` runs and reads them.
 import asyncio
 import json
 import logging
+import os
 import time
 from collections.abc import (
     AsyncGenerator,
@@ -77,12 +78,14 @@ from pydantic import BaseModel, JsonValue, model_validator
 from agents.harness import Harness
 from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
+from contract.retention import RETENTION_DAYS, parse_windows, retain
 from contract.spend import SpendLimit
 from contract.start_keys import StartKeys
 from contract.tenancy import ThreadOwners
 from kernel.context import CredentialMissing, CredentialsHandle, RunContext
 from ports.mcp import AuthorizationFailed, UnknownAuthorization
 from ports.webhooks import WebhookRejected, verify_webhook
+from runtimes.langgraph import LangGraphStores
 from runtimes.wiring import Backend
 from server.auth import Auth, Caller, Unauthorized
 from server.runs import Conflict, Invalid, NotFound, RunError, Runs
@@ -269,6 +272,7 @@ def create_app(
         harness.configure_spend(spend)
     runs = Runs(harness)
     stores = Backend(harness.database, pool=harness.pool)
+    retained = LangGraphStores(harness.database, pool=harness.pool)
     owners: ThreadOwners = stores.owners
     start_keys: StartKeys = stores.start_keys
 
@@ -557,7 +561,15 @@ def create_app(
 
     @app.post("/retention")
     async def retention(who: Who) -> dict[str, JsonValue]:
-        """The retention job once, as `just retention` runs it: -> {deleted} (S9)."""
-        raise NotImplementedError("#128: POST /retention (S9)")
+        """The retention job once, as `just retention` runs it: -> {deleted} (S9).
+
+        Any verified caller may run it, for every tenant: it deletes only what
+        each tenant's window already says (HARNESS_RETENTION_DAYS), as the
+        nightly schedule would, so calling it early deletes nothing more."""
+        windows = parse_windows(os.environ.get(RETENTION_DAYS))
+        deleted = await asyncio.to_thread(
+            retain, retained, now=time.time(), windows=windows
+        )
+        return {"deleted": deleted}
 
     return app

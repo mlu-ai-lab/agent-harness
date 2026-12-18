@@ -37,7 +37,18 @@ from contract.recording import (
     RunRecords,
 )
 from contract.records import EffectRecord
-from contract.retention import RetentionStore, RetentionStub
+from contract.retention import (
+    RUN_TABLES,
+    THREAD_TABLES,
+    EndedRun,
+    RetentionStore,
+    RetentionStub,
+    RunContents,
+    ended_run,
+    latest_runs,
+    run_prefix,
+    spent,
+)
 from contract.rows import (
     START_KEY_COLUMNS,
     answer_rows,
@@ -310,9 +321,9 @@ class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
     """`outbox(seq, key, event)`: one row per key, numbered densely in commit order.
 
     `append` looks the key up and inserts it in one write transaction, taking
-    the next number after the highest row and the `outbox_floor` (the counter
-    AUTOINCREMENT kept before #51, and whatever a job that deletes the newest
-    rows must record), so a number is never reused and no other row changes:
+    the next number after the highest live row, the `outbox_floor` (the counter
+    AUTOINCREMENT kept before #51), and the highest retention stub number.
+    A number is never reused and no other row changes:
     appending to one thread leaves every other thread's rows as they were
     (ADR 0122). SQLite has one writer at a time, so numbers commit in order and
     a reader never sees n + 1 before n.
@@ -332,11 +343,12 @@ class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
             row = db.execute("SELECT seq FROM outbox WHERE key=?", (key,)).fetchone()
             if row is None:
                 row = db.execute(
-                    "INSERT INTO outbox (seq, key, event, tenant_id) VALUES (1 + max("
+                    "INSERT INTO outbox (seq, key, event, at, tenant_id) VALUES (1 + max("
                     "coalesce((SELECT max(seq) FROM outbox), 0),"
-                    " coalesce((SELECT max(seq) FROM outbox_floor), 0)),"
-                    " ?, ?, " + TENANT + ") RETURNING seq",
-                    (key, encoded, key_thread(key)),
+                    " coalesce((SELECT max(seq) FROM outbox_floor), 0),"
+                    " coalesce((SELECT max(last_seq) FROM retention_stubs), 0)),"
+                    " ?, ?, ?, " + TENANT + ") RETURNING seq",
+                    (key, encoded, time.time(), key_thread(key)),
                 ).fetchone()
         return row[0]
 
@@ -1173,17 +1185,106 @@ class SQLiteForkLog(_Store, ForkLog):
         return None if row is None else fork_source(row)
 
 
-class SQLiteRetentionStore(RetentionStore):
-    """The retention job's stubs, one per retained run (S9)."""
+class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
+    """The retention job's stubs, one per retained run, and the deletes that make
+    them (S9, ADR 0140): plain SQL per table, one fenced transaction per run.
 
-    def __init__(self, path: Path):
-        self.path = path
+    The stubs' last outbox numbers keep a deleted number from being reused (C5)."""
 
     def put(self, stub: RetentionStub) -> None:
-        raise NotImplementedError("#128: SQLiteRetentionStore.put (S9)")
+        with self._fenced() as db:
+            _put_stub(db, stub)
 
     def get(self, thread_id: str, run_id: str) -> RetentionStub | None:
-        raise NotImplementedError("#128: SQLiteRetentionStore.get (S9)")
+        with self._db() as db:
+            row = db.execute(
+                "SELECT tenant_id, ledger_keys, cost_usd, ended_at FROM"
+                " retention_stubs WHERE thread_id = ? AND run_id = ?",
+                (thread_id, run_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return RetentionStub(
+            thread_id=thread_id,
+            run_id=run_id,
+            tenant_id=row[0],
+            ledger_keys=json.loads(row[1]),
+            cost_usd=row[2],
+            ended_at=row[3],
+        )
+
+    def ended(self, thread_id: str | None = None) -> list[EndedRun]:
+        """Each run's last outbox row, grouped by the key's thread and run."""
+        prefix = '["' if thread_id is None else thread_prefix(thread_id)
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT o.key, o.event, o.at, o.tenant_id FROM outbox o JOIN"
+                " (SELECT max(seq) AS seq FROM outbox WHERE substr(key, 1, ?) = ?"
+                " GROUP BY json_extract(key, '$[0]'), json_extract(key, '$[1]'))"
+                " last ON last.seq = o.seq ORDER BY o.seq",
+                (len(prefix), prefix),
+            ).fetchall()
+        return latest_runs([ended_run(*row) for row in rows])
+
+    def forget(self, run: EndedRun) -> bool:
+        ids = (run.thread_id, run.run_id)
+        prefix = run_prefix(*ids)
+        events = "FROM outbox WHERE substr(key, 1, ?) = ?"
+        with self._fenced() as db:
+            (last_seq,) = db.execute(
+                f"SELECT max(seq) {events}", (len(prefix), prefix)
+            ).fetchone()
+            if last_seq is None:
+                return False  # another job forgot it first
+            keys = db.execute(
+                "SELECT s.key, s.path FROM ledger_scopes s JOIN ledger l"
+                " ON l.key = s.key WHERE s.thread_id = ? AND s.run_id = ?"
+                " ORDER BY s.path, s.key",
+                ids,
+            ).fetchall()
+            db.executemany(
+                "UPDATE ledger SET result = ? WHERE key = ? AND status = 'done'",
+                [(spent(path), key) for key, path in keys],
+            )
+            for table in (*RUN_TABLES, "ledger_scopes"):
+                db.execute(
+                    f"DELETE FROM {table} WHERE thread_id = ? AND run_id = ?", ids
+                )
+            db.execute(f"DELETE {events}", (len(prefix), prefix))
+            if run.latest:
+                for table in THREAD_TABLES:
+                    db.execute(f"DELETE FROM {table} WHERE thread_id = ?", ids[:1])
+            _put_stub(db, _stub(run, [key for key, _ in keys]), last_seq)
+        return True
+
+
+def _stub(run: EndedRun, keys: list[str]) -> RetentionStub:
+    return RetentionStub(
+        thread_id=run.thread_id,
+        run_id=run.run_id,
+        tenant_id=run.tenant_id,
+        ledger_keys=keys,
+        cost_usd=run.cost_usd,
+        ended_at=run.ended_at,
+    )
+
+
+def _put_stub(
+    db: sqlite3.Connection, stub: RetentionStub, last_seq: int | None = None
+) -> None:
+    db.execute(
+        "INSERT OR IGNORE INTO retention_stubs (thread_id, run_id, tenant_id,"
+        " ledger_keys, cost_usd, ended_at, last_seq) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            stub.thread_id,
+            stub.run_id,
+            stub.tenant_id,
+            json.dumps(stub.ledger_keys),
+            stub.cost_usd,
+            stub.ended_at,
+            last_seq,
+        ),
+    )
 
 
 class SQLiteSpendStore(_Store, SpendStore):
@@ -1391,6 +1492,16 @@ _LATER = (
     " key TEXT NOT NULL, request TEXT NOT NULL, thread_id TEXT NOT NULL,"
     " after_seq INTEGER NOT NULL, run_id TEXT, claimed_at REAL NOT NULL,"
     " PRIMARY KEY (tenant_id, key))",
+    # S9 (#128, ADR 0140): when each event was stored, so a run's end has a time;
+    # events stored before count as stored when this change ran. Then the stubs,
+    # each with its run's last outbox number.
+    "ALTER TABLE outbox ADD COLUMN at REAL",
+    "UPDATE outbox SET at = (julianday('now') - 2440587.5) * 86400.0 WHERE at IS NULL",
+    "CREATE TABLE IF NOT EXISTS retention_stubs (thread_id TEXT NOT NULL,"
+    " run_id TEXT NOT NULL, tenant_id TEXT, ledger_keys TEXT NOT NULL,"
+    " cost_usd REAL, ended_at REAL NOT NULL, last_seq INTEGER,"
+    " PRIMARY KEY (thread_id, run_id))",
+    "CREATE INDEX IF NOT EXISTS retention_stubs_last_seq ON retention_stubs (last_seq)",
 )
 
 _CHANGES = [
