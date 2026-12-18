@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import time
 
 import jwt
 import pytest
@@ -133,7 +132,7 @@ def test_database_helpers_read_sqlite(tmp_path):
     assert leaks(["needle"], path, view={"x": "no"}) == {"table:t": ["needle"]}
 
 
-async def test_api_client_reaches_the_app_stubs(api_client, tmp_path):
+async def test_api_client_reaches_the_run_routes(api_client, tmp_path):
     api = await api_client(
         FILES, None, auth="header", harness=journey_harness(tmp_path)
     )
@@ -141,8 +140,9 @@ async def test_api_client_reaches_the_app_stubs(api_client, tmp_path):
     made = await client.post("/threads")
     assert made.status_code == 200  # #175 built it
     thread = made.json()["thread_id"]  # the caller's tenant's (S3, #176)
-    with pytest.raises(NotImplementedError, match="#179"):
-        await client.post(f"/threads/{thread}/runs/r/cancel")
+    cancelled = await client.post(f"/threads/{thread}/runs/r/cancel")
+    assert cancelled.status_code == 404, cancelled.text
+    assert cancelled.json() == {"detail": f"no run 'r' on thread {thread!r}"}
     assert {"done", "stopped", "failed"} == set(FINAL)
 
 
@@ -171,13 +171,15 @@ def test_server_process_serves_and_dies(tmp_path):
         response = httpx.post(
             f"{server.url}/threads/{thread}/runs/r/cancel", headers=headers
         )
-        assert response.status_code == 500  # the stub
-        deadline = time.monotonic() + 5
-        while "NotImplementedError" not in server.log() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        with pytest.raises(NotImplementedError, match="#179"):
-            server.stub()
+        assert response.status_code == 404, response.text
     finally:
         server.kill()
     assert server.process is not None and server.process.returncode == -9
     assert json.loads(json.dumps({"ok": True}))
+
+
+def test_server_process_reports_a_logged_stub(tmp_path):
+    server = ServerProcess(tmp_path, "journey")
+    (tmp_path / "server.log").write_text("NotImplementedError: route stub\n")
+    with pytest.raises(NotImplementedError, match="route stub"):
+        server.stub()

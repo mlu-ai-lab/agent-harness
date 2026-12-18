@@ -23,6 +23,7 @@ from server.auth import (
     Unauthorized,
     api_keys,
 )
+from server.runs import Runs
 from tests.server import leaks
 from tests.server_app import journey_harness
 from tests.support import backends, postgres_schema
@@ -274,7 +275,13 @@ def test_audit_lines_are_kept_in_order_and_read_by_tenant(tmp_path, tmp_stores):
 GREETER = {"greeter": "---\ndescription: Greets\n---\nYou greet.\n"}
 
 
-async def test_every_refusal_and_failure_writes_one_audit_line(api_client, tmp_path):
+async def test_every_refusal_and_failure_writes_one_audit_line(
+    api_client, tmp_path, monkeypatch
+):
+    async def failed_cancel(*args, **kwargs):
+        raise RuntimeError("cancel store failed")
+
+    monkeypatch.setattr(Runs, "cancel", failed_cancel)
     api = await api_client(harness=journey_harness(tmp_path / "j"))
     alice = api.client("alice", "acme")
     thread = (await alice.post("/threads")).json()["thread_id"]
@@ -282,7 +289,7 @@ async def test_every_refusal_and_failure_writes_one_audit_line(api_client, tmp_p
 
     assert (await alice.post(f"/threads/{thread}/runs", json={})).status_code == 422
     assert (await alice.get("/threads/nowhere/runs")).status_code == 404
-    with pytest.raises(NotImplementedError):  # #179's stub: a 500 in production
+    with pytest.raises(RuntimeError, match="cancel store failed"):
         await alice.post(f"/threads/{thread}/runs/r/cancel")
     refused = await api.anonymous({"X-API-Key": "hk_x"}).get(f"/threads/{thread}/runs")
     assert refused.status_code == 401
