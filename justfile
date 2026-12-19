@@ -21,6 +21,10 @@ default:
 setup:
     uv sync
 
+# Audit the locked release profiles against the Python advisory database
+audit:
+    uv run --locked --isolated --only-group audit python scripts/dependency_audit.py
+
 # Lint with ruff
 lint:
     uv run ruff check

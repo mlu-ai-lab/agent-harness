@@ -1,0 +1,26 @@
+# Only advisories with no published fixed version can pass under an exception.
+# Dates are inclusive and use UTC. Review extensions in a pull request.
+
+[[exceptions]]
+package = "orjson"
+id = "PYSEC-2026-4403"
+reason = "The latest orjson release (3.13.0) remains affected by the object-key parsing advisory."
+expires = 2027-01-02
+
+[[exceptions]]
+package = "orjson"
+id = "PYSEC-2026-4404"
+reason = "The latest orjson release (3.13.0) remains affected by the Unicode serialization advisory."
+expires = 2027-01-02
+
+[[exceptions]]
+package = "orjson"
+id = "PYSEC-2026-4405"
+reason = "The latest orjson release (3.13.0) remains affected by the mutable-buffer parsing advisory."
+expires = 2027-01-02
+
+[[exceptions]]
+package = "orjson"
+id = "PYSEC-2026-4406"
+reason = "pip-audit reports the compact serializer advisory on 3.13.0 without a published fixed version."
+expires = 2027-01-02

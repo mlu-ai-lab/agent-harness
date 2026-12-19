@@ -12,6 +12,9 @@ on:
         required: true
         type: number
 
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ubuntu-latest
