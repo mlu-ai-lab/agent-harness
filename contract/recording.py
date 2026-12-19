@@ -16,6 +16,7 @@ from typing import Literal, Protocol, runtime_checkable
 from pydantic import BaseModel, JsonValue
 
 from contract.records import EffectRecord
+from contract.run_input import RunTask
 from kernel.context import RunContext
 from kernel.effects import AgentResult, Choice, Decision, ToolSpec
 from kernel.observer import EffectContext
@@ -52,7 +53,7 @@ class RecordedRun(BaseModel):
     thread_id: str
     run_id: str
     agent: str
-    task: str
+    task: RunTask
     max_cost_usd: float | None = None  # the run's own; the context's budget is apart
     context: RunContext = RunContext()
     # The final state of the thread's last run, which the root's brain started

@@ -13,6 +13,7 @@ the run (invariant 18). Pydantic Evals runs our scorers as its evaluators
 
 from collections.abc import Sequence
 from math import comb
+from pathlib import Path
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field, JsonValue
@@ -35,6 +36,7 @@ class Environment(BaseModel):
 class Case(BaseModel):
     case_id: str
     task: str
+    image_files: tuple[Path, ...] = ()
     expected: JsonValue
     tags: list[str] = []
     environment: Environment

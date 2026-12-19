@@ -58,7 +58,7 @@ crash *args:
 verify *args:
     uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive all {{args}}
 
-# `just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>] [--thread <id>]`
+# `just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>] [--thread <id>] [--image <path>]...`
 # reads ./agents in the folder you call it from (D2, ADR 0065, ADR 0067). Exit 0 done, 1 failed,
 # 2 paused, 3 stopped, 64 a usage error. Secrets as for `just live`: keys through
 # `doppler run -- just run ...`, Claude on Vertex through Google ADC, the same HARNESS_STRICT_OFF.

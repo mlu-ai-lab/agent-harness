@@ -1,0 +1,9 @@
+case_id: screenshot-ledger
+task: >-
+  What is the implication of the line shown for repeat calls? Explain using the failure guide and the design decision.
+image_files: [../screenshots/ledger.png]
+tags: [public-or-synthetic, screenshot]
+expected:
+  files: [docs/learn/guarantees.md]
+  adrs: [docs/adr/0009-ledger-and-tool-step.md]
+environment: {}

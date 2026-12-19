@@ -346,6 +346,9 @@ class ToolLoopBrain(Brain[ToolLoopState]):
             ),
         )
 
+    def attach_start_message(self, state: ToolLoopState, message: Msg) -> ToolLoopState:
+        return state.model_copy(update={"messages": [*state.messages[:-1], message]})
+
     def continue_thread(
         self, previous: ToolLoopState, task: str, pins: Pins
     ) -> ToolLoopState:

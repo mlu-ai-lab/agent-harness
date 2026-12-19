@@ -8,6 +8,7 @@ from pydantic import JsonValue
 from contract.events import StepEvents
 from contract.ledger import merge
 from contract.pinning import bind_pins
+from contract.run_input import RunTask
 from kernel.agent import Agent, FailClosed, Registry, cost_cap, run_agent
 from kernel.brain import Pins
 from kernel.context import RunContext
@@ -45,7 +46,7 @@ class AgentStep:
         runtime: Callable[[Agent, RunScope, RunContext], Runtime],
         pin: Callable[[RunScope, Agent, RunContext], Awaitable[Pins]],
         version: Callable[
-            [RunScope, Agent, str, Pins, Mapping[str, JsonValue] | None],
+            [RunScope, Agent, RunTask, Pins, Mapping[str, JsonValue] | None],
             Awaitable[dict[str, JsonValue]],
         ],
         validator: ArgsValidator | None = None,
@@ -65,7 +66,7 @@ class AgentStep:
     async def start(
         self,
         agent: Agent,
-        task: str,
+        task: RunTask,
         scope: RunScope,
         budget: int,
         cost: Decimal | None = None,

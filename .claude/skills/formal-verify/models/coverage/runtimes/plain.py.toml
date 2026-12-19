@@ -14,7 +14,7 @@
 
 "PlainHost._previous" = "d24c43661b2e937ec2dab01c96961b4fa4aaf0068624aff2b52ddf8dda3f9074"
 
-"PlainHost._run" = "76fe1813ab0eb6b1974b85e31f3e1dee31d0acb5cf241883a955af53d5fde8d4"
+"PlainHost._run" = "4a877be966b8e4ecc7bb6260c2fc1fe54fd6599c0ffe00925348673368177cba"
 
 "PlainHost._runtime" = "c7879a7b0a9960980268fe5dad3671f0de2a075cdefcc1936cc2d0d812b5005e"
 
@@ -32,7 +32,7 @@
 
 "PlainHost.send_input" = "3ae1bdc8f41cfe6b7ad7e736343268a24b400d6c9026c95cd40de9169aad60e2"
 
-"PlainHost.start" = "67170924b84099af57a14e04fc98b22647136613871120c158888a49ba8e6437"
+"PlainHost.start" = "78bdae7e0b4cab8d0eb2df5c1071c3fe40c707fcc66f15275beb9c4c7c42c56d"
 
 "_LiveControl" = "e300158b40ecb587a58d714c4ba2720cbd08694b310866f40a52d51f1642064c"
 
@@ -117,6 +117,8 @@
 "from contract.pinning" = "f5768c11cdfd4673f30cb0cbf56bcd8659745a92c72bddf3b5f41b0fb79d4831"
 
 "from contract.recording" = "917b30c67001ac01bd06dca5bf602d58b16c01a96aca99d939f6458740e9b195"
+
+"from contract.run_input" = "b900cccea8b65557bc0c14c8e4795848ef7e39521260b59de52410ff073aa2cd"
 
 "from contract.runs" = "471b38ed14bb29adaf41b8635d72f7661be699528a4d216a7b5f1dce8920ae59"
 

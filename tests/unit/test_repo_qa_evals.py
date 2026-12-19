@@ -109,3 +109,16 @@ def test_case_ids_splits_and_source_paths():
         )
         assert all(source.startswith("docs/adr/") for source in expected.adrs)
         assert all(not source.startswith("docs/adr/") for source in expected.files)
+
+
+def test_screenshot_cases_attach_checked_images():
+    from contract.run_input import attach_images
+
+    paths = sorted((ROOT / "evals/repo_qa/cases").glob("screenshot-*.yml"))
+    assert len(paths) >= 4
+    for path in paths:
+        case = Case.model_validate(yaml_mapping(path.read_text(), document=str(path)))
+        task = attach_images(
+            case.task, tuple(path.parent / image for image in case.image_files)
+        )
+        assert isinstance(task, dict)

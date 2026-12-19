@@ -31,6 +31,7 @@ from pydantic import JsonValue, ValidationError
 from agents.harness import Harness
 from contract.fence import ThreadBusy
 from contract.outbox import StoredEvent
+from contract.run_input import RunTask
 from contract.version import VersionChanged
 from kernel.context import RunContext
 from kernel.control import InputKind
@@ -223,7 +224,7 @@ class Runs:
         self,
         thread_id: str,
         agent: str,
-        task: str,
+        task: RunTask,
         *,
         context: RunContext,
         max_cost_usd: float | None = None,

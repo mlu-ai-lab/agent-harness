@@ -16,7 +16,7 @@
 
 "LangGraphHost._active_run" = "3e967e7d8bbd16ad776fe0826abb15287a91e3b76885d40ff84220a2e65c4c4f"
 
-"LangGraphHost._begin" = "bdcc577f72128c2ca30903b1db8d5a3e211278f66494e3480f1dfa77666de037"
+"LangGraphHost._begin" = "810ef23072fcd7f353801bdfc1ab0680d04f7b3e678a6e6642f944e76ee62f44"
 
 "LangGraphHost._boundary" = "d8a18496cea4e8cc1c942c64196992735e942945f8e6228eded8b7d235b289fb"
 
@@ -46,7 +46,7 @@
 
 "LangGraphHost._schedule_deadline" = "e4a7726b6744d47a403c755cc9863e6527731a9da651e0ac9bd08c0d7052ee89"
 
-"LangGraphHost._start" = "e44b27775154aefe3209b79486ba9a0bc9c98297568cf1b3f1ed55d9dde148f8"
+"LangGraphHost._start" = "0bd65dbf3bdfe0231c248cca05435994082213de8283295b2b71334a3150dcfc"
 
 "LangGraphHost._stop_reason" = "1820b55e38cd4937f6117564567a93e5c9c5b2a4734bfdc1dc89c768ad70504e"
 
@@ -60,13 +60,13 @@
 
 "LangGraphHost.fork" = "edf8b8e29c726c422d4a28fcea55f34acde02871ab7ea1b60d46839d781deee0"
 
-"LangGraphHost.queue" = "6d0e6feea805579d6372c95ff987bf14776873c49f02ffc7e6b729cad39eb343"
+"LangGraphHost.queue" = "2a8925524c56abc7d7f29300c131dedfb8857f3427557c737ba61027611dd214"
 
 "LangGraphHost.resume" = "516d6c6c1f4a1f71c31d6d542627ad1447c176503248b6da79801f92f1b19cbd"
 
 "LangGraphHost.send_input" = "95e3d8aacca5a1ea96fecd27f0d965aeb7a104d63b3ec22e18a0fa9ff92d76e6"
 
-"LangGraphHost.start" = "92b8aaccfb45d7570af75c515ad0f1a536bd3e62c79a38c092b027cf218a3c61"
+"LangGraphHost.start" = "6d1d3bd1370bb53a11df0b260c961df5e97859c4318ccd2ced7eb0146898d959"
 
 "LangGraphHost.step" = "dc970b102bec1556281cc6061f24e7fd1c91f75c06051d2489e5a88d181036ab"
 
@@ -287,6 +287,8 @@
 "from contract.observer" = "93fe1077d620fd199ba0a443aad43947f6bf9b556b4405432d19fc2c85cde5c8"
 
 "from contract.pinning" = "f5768c11cdfd4673f30cb0cbf56bcd8659745a92c72bddf3b5f41b0fb79d4831"
+
+"from contract.run_input" = "b900cccea8b65557bc0c14c8e4795848ef7e39521260b59de52410ff073aa2cd"
 
 "from contract.runs" = "8e808264687945f54be0a34f29ecdb293bb85a3561d6032a2939e1478290bae0"
 

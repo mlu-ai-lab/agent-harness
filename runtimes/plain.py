@@ -43,6 +43,7 @@ from contract.leases import deployment_version
 from contract.observer import Observer, RunInfo, report_settled
 from contract.pinning import Pinner
 from contract.recording import RecordedDecision, Recording, RunRecords
+from contract.run_input import RunTask
 from contract.runs import Carried, previous_state
 from contract.spend import SpendGuard, SpendStep
 from kernel.agent import Agent, FailClosed, Registry
@@ -178,7 +179,7 @@ class PlainHost(HostBase, Host):
         self,
         thread_id: str,
         agent: str,
-        task: str,
+        task: RunTask,
         *,
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
@@ -207,7 +208,7 @@ class PlainHost(HostBase, Host):
         thread_id: str,
         run_id: str,
         agent: str,
-        task: str,
+        task: RunTask,
         max_cost_usd: float | None,
         context: RunContext,
         previous: dict[str, JsonValue] | None,

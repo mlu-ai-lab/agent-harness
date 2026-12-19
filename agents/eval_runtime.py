@@ -20,6 +20,7 @@ from contract.messages import Msg, ToolCallPart
 from contract.pinning import Pinner
 from contract.recording import RecordedDecision, RecordedRun
 from contract.records import RunRecord
+from contract.run_input import attach_images
 from kernel.agent import Agent
 from kernel.approval import request_hash, request_id
 from kernel.brain import Pins, servers
@@ -398,7 +399,11 @@ class Trial:
                     replica._redactors = self.harness._redactors or (HarnessRedactor(),)
                     replica._recorder.redact = True
             try:
-                task = self.recorded.task if self.recorded else self.case.task
+                task = (
+                    self.recorded.task
+                    if self.recorded
+                    else attach_images(self.case.task, self.case.image_files)
+                )
                 status = await replica.run(self.agent, task)
                 while isinstance(status, Paused):
                     status = await replica.resume(

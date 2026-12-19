@@ -118,6 +118,7 @@ from contract.leases import LeaseStore, NoWorker, deployment_version, held, sett
 from contract.migrations import SCHEMA_SETUP
 from contract.observer import Observer, RunInfo, report_settled
 from contract.pinning import Pinner
+from contract.run_input import RunTask
 from contract.runs import (
     Answer,
     Carried,
@@ -260,7 +261,7 @@ class LangGraphHost(HostBase, Host):
         self,
         thread_id: str,
         agent: str,
-        task: str,
+        task: RunTask,
         *,
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
@@ -283,7 +284,7 @@ class LangGraphHost(HostBase, Host):
         self,
         thread_id: str,
         agent: str,
-        task: str,
+        task: RunTask,
         *,
         code_version: str,
         max_cost_usd: float | None = None,
@@ -498,7 +499,7 @@ class LangGraphHost(HostBase, Host):
         self,
         thread_id: str,
         agent: str,
-        task: str,
+        task: RunTask,
         max_cost_usd: float | None,
         context: RunContext,
         timeout_s: float | None,
@@ -522,7 +523,7 @@ class LangGraphHost(HostBase, Host):
         thread_id: str,
         run_id: str,
         agent: str,
-        task: str,
+        task: RunTask,
         max_cost_usd: float | None,
         context: RunContext,
         timeout_s: float | None,

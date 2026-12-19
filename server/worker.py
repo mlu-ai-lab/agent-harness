@@ -38,6 +38,7 @@ from uuid import uuid4
 from contract.fence import StaleFence
 from contract.leases import Hold, Lease, LeaseStore, leased
 from contract.leases import NoWorker as NoWorker
+from contract.run_input import RunTask
 from contract.runs import RunRequest
 from kernel.context import RunContext
 from kernel.effects import Choice, Decision
@@ -175,7 +176,7 @@ class _Queue(Protocol):
         self,
         thread_id: str,
         agent: str,
-        task: str,
+        task: RunTask,
         *,
         code_version: str,
         max_cost_usd: float | None = None,
@@ -199,7 +200,7 @@ async def submit(
     leases: LeaseStore,
     thread_id: str,
     agent: str,
-    task: str,
+    task: RunTask,
     *,
     code_version: str,
     max_cost_usd: float | None = None,

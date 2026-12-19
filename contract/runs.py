@@ -11,6 +11,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
+from contract.run_input import RunTask
 from contract.version import VersionStamp
 from kernel.context import RunContext
 from kernel.effects import Choice, Decision, Usage
@@ -202,7 +203,7 @@ class RunRequest(BaseModel):
 
     run_id: str
     agent: str
-    task: str
+    task: RunTask
     code_version: str
     max_cost_usd: float | None = None
     context: RunContext = RunContext()

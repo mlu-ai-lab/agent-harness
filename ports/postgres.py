@@ -1203,6 +1203,7 @@ _LATER: tuple[LiteralString, ...] = (
     " at DOUBLE PRECISION NOT NULL)",
     "CREATE INDEX IF NOT EXISTS feedback_run ON feedback"
     " (tenant_id, thread_id, run_id, seq)",
+    "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS input_message TEXT",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

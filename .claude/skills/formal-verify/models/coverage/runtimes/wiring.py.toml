@@ -76,7 +76,7 @@
 
 "Backend.start_keys" = "a4b70e95c38528523fcf400f945bf228478ea2cdd563cb40f0419482b3ec1292"
 
-"Backend.tag" = "3cb8ae33ff5fc57209177618869895ad74474900ebf4f56124fb023483109921"
+"Backend.tag" = "0d0e83a11a91c7680f1c1b2a6c420b241616bd08ba6bee545da22c90d3de03ef"
 
 "Backend.threads" = "516f2698acbfc9ca9391543bfb24544783ac0537fa68c1a6617283946b46f1d2"
 
@@ -120,7 +120,7 @@
 
 "HostBase._validate_spend" = "cd82002fe1abcc606b7f51d0fbe1a326f5de54da9455d55c53ac319a2c5cb407"
 
-"HostBase._version" = "1c2048747a5fea97f1e1f806cc46db871a0f2adc211a719efffa486c0ab702d7"
+"HostBase._version" = "874d92ee72f8fd612ab57a846149a61a588bea84d0ddd2c7800ed07eda3d25ea"
 
 "HostBase._wait_stop" = "084f64e1b605a6f0d90f1baf3b3e3110732e69f1a670477e81137a9ffcd918ca"
 
@@ -183,6 +183,8 @@
 "from contract.pinning" = "b3026f0bc40ba0665ce2a49cd460661983fa25ff8ab5581cf7a07526ce3c3889"
 
 "from contract.recording" = "cb3069c1c4510d19b19f86a7541cfab1f9a6873cd6825bad0fc5cf4ab3d3bb1d"
+
+"from contract.run_input" = "b900cccea8b65557bc0c14c8e4795848ef7e39521260b59de52410ff073aa2cd"
 
 "from contract.runs" = "831f850dc6e22a17ff06341afd3f8047e0c9681bee45d7e70b2d6190954bcbae"
 
