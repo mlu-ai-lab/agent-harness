@@ -43,6 +43,7 @@ from contract.observer import Observer, RunInfo, report_settled
 from contract.pinning import Pinner
 from contract.recording import RecordedDecision, Recording, RunRecords
 from contract.runs import Carried, previous_state
+from contract.spend import SpendGuard, SpendStep
 from kernel.agent import Agent, FailClosed, Registry, run_cap
 from kernel.approval import request_hash, request_id
 from kernel.context import CredentialResolver, RunContext
@@ -68,10 +69,8 @@ from kernel.ports import (
     ModelResult,
     NoActiveRun,
     RunStatus,
-    SpendGuard,
     ToolPort,
 )
-from kernel.spend import SpendStep
 from runtimes.wiring import (
     AgentRuntime,
     Backend,
@@ -426,13 +425,14 @@ class _PlainRuntime(AgentRuntime):
             else SpendStep(
                 host.spend,
                 context,
-                accounting=self.model_accounting,
+                settlement=self.model_accounting,
                 save=host._saved,
                 ask=self._ask_spend,
-                read_stop=self.model_accounting.read_stop,
             )
         )
         self.window_metered = self.spend_step is not None
+        if self.spend_step is not None:
+            self.model.accounting = self.spend_step
         self.served = host.serving.get(scope.run_id)  # a fork's source (S8)
         if self.served is not None:
             self.fork_boundaries = self.served.boundaries
@@ -463,7 +463,7 @@ class _PlainRuntime(AgentRuntime):
                 raise model_failure(kind, result.error or "", result.value)
             return model_result(result.value)
         scope, attempt = self._begin(effect.effect_id)
-        return await self.model.run(effect, scope, attempt, spend=self.spend_step)
+        return await self.model.run(effect, scope, attempt)
 
     async def tool(self, effect: CallTool) -> EffectResult:
         recorded = self._recorded(effect.effect_id, "tool")

@@ -80,7 +80,7 @@ from contract.runs import (
     StampLog,
 )
 from contract.sandbox import SandboxIndex, SandboxLog
-from contract.spend import SpendEntry, SpendStore, Spent, spend_tenant
+from contract.spend import SpendCall, SpendEntry, SpendStore, Spent, spend_tenant
 from contract.start_keys import StartKeys
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
@@ -89,7 +89,6 @@ from kernel.brain import Pins
 from kernel.control import Boundary
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
-from kernel.spend import SpendCall
 
 # A row's tenant (S3): its thread owner's, looked up in the row's own INSERT
 # from the thread id given as the statement's last parameter; NULL when nobody

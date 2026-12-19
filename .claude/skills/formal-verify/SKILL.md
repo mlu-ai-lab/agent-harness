@@ -111,6 +111,11 @@ One model action is one atomic thing in the code: one store transaction, one too
 | `runtimes/langgraph.py` `_Runtime.llm`, `LangGraphHost.step` | one `@task` per model call; its result is saved before the caller sees it | `Return` |
 | `runtimes/langgraph.py` the entrypoint | reads the run's cap back from the saved input on every resume | `Cap` is a constant |
 
+| Code | What it does | Model action in `SpendLimits.tla` |
+|---|---|---|
+| `contract/spend.py` `SpendStep._call` and `features/spend.py` `SpendLimits.check` | settle in-flight charges before a new check, give the hard threshold priority, and journal the admitted period before calling the model | `Start`, `Ask`, `Charge`, `Roll` |
+| `contract/spend.py` `SpendStep._charge`, `SpendStep._allow` and `features/spend.py` `SpendLimits.charge`, `SpendLimits.allow` | reuse the recorded UTC period and apply each call or allowance token through the fenced batch store | `Charge`, `Apply`, `Resume` |
+
 ## Run the check
 
 GitHub Actions runs the full suite on every pull request, merge group, and push to main.

@@ -528,7 +528,7 @@
 
 "from contract.sandbox" = "c88e3932acceeef9d02e0c6aa5ece38d6e0b0d29d9613ab65f417038c857d330"
 
-"from contract.spend" = "7f1a5a8fdb7c01df58399fd4782466637a456ba3272cb41f29e750450cef338d"
+"from contract.spend" = "35c2ba868f37308903c5d3925ca07742998989730d20e39703ce758893ef3f11"
 
 "from contract.start_keys" = "54bf555378efdcb3d258c6dc799f0361d66ae310891d73967b229f9fc99d31d4"
 
@@ -545,8 +545,6 @@
 "from kernel.effects" = "5f00628a7babc40b57c0e6a40dfedb8f827c3460a8d780cd7687fa17ad62fdb6"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
-
-"from kernel.spend" = "b9fb3f83bedcf2cf9f2921b5350f40007462e9d6bd50453349f0ec715b1a375c"
 
 "from pydantic" = "76b14175274ac54deb0473eb4e0b94a648925ea530781124ec932582bd95815a"
 

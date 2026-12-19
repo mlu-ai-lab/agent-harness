@@ -172,7 +172,7 @@
 
 "from contract.runs" = "831f850dc6e22a17ff06341afd3f8047e0c9681bee45d7e70b2d6190954bcbae"
 
-"from contract.spend" = "1205a7ed6d4d3d5dd0873fb747d333b3338b92cff90ab3e755a57880cd8cf664"
+"from contract.spend" = "f50dcf79df38a2682164899fcec56f8801387249f082463b42def13d3d6db9a1"
 
 "from contract.sqlite" = "dcfa2f96e8e63727e9abcb46fe60310de0fb604be46f346ae91d1748499270f2"
 
@@ -263,8 +263,6 @@
 "from kernel.ports import Runtime" = "002e5e34a9257b5a19671d2b36b7495a15ea60e90e80512ee0f9b5f3569ef612"
 
 "from kernel.ports import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
-
-"from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
 
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 

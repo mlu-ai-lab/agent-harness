@@ -97,7 +97,7 @@ from contract.runs import (
     StampLog,
 )
 from contract.sandbox import SandboxIndex, SandboxLog
-from contract.spend import spend_tenant
+from contract.spend import SpendCall, spend_tenant
 from contract.start_keys import StartKeys
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
@@ -106,7 +106,6 @@ from kernel.brain import Pins
 from kernel.control import Boundary
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
-from kernel.spend import SpendCall
 
 # The shared pool's type, for modules that may not import psycopg_pool (invariant 1).
 # The SQLite backend imports these store definitions without opening Postgres.

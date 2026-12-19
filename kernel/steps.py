@@ -61,7 +61,6 @@ from kernel.ports import (
     ToolContext,
     ToolPort,
 )
-from kernel.spend import SpendStep
 from kernel.subagents import Delegation, outcome
 
 
@@ -117,11 +116,9 @@ class ModelStep:
         effect: CallLLM,
         scope: RunScope,
         attempt: int,
-        *,
-        spend: SpendStep | None = None,
     ) -> ModelResult:
         accounting = self.accounting
-        if spend is None and accounting is not None:
+        if accounting is not None:
             attempt = accounting.next_attempt(effect, scope, attempt)
         watch = EffectContext.at(scope, attempt)
         self.observers.effect_started(watch, effect)
@@ -139,11 +136,7 @@ class ModelStep:
             )
 
         try:
-            if spend is not None:
-                result, spend.questions = await spend.run(
-                    effect, scope, request, prepare(), spend.questions
-                )
-            elif accounting is not None:
+            if accounting is not None:
                 result = await accounting.answer(effect, scope, request, prepare)
             else:
                 reason = self.read_stop() if self.read_stop is not None else None

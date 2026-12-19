@@ -7,12 +7,20 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from contract.leases import Clock
-from contract.spend import SpendEntry, SpendLimit, SpendStore, Spent, spend_tenant
+from contract.spend import (
+    SpendCheck,
+    SpendEntry,
+    SpendLimit,
+    SpendStore,
+    Spent,
+    WindowCheck,
+    spend_at,
+    spend_tenant,
+)
 from kernel.agent import FailClosed
 from kernel.context import RunContext
+from kernel.effects import Usage
 from kernel.ids import RunScope, idempotency_key
-from kernel.ports import SpendCheck, Usage
-from kernel.spend import WindowCheck, spend_at
 
 
 def _actor(scope: str, context: RunContext) -> str | None:
