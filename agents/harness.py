@@ -446,7 +446,9 @@ class Harness:
         try:
             from ports.agui import AgUiSink
         except MissingExtra:
-            if not (isinstance(host_class, type) and issubclass(host_class, PlainHost)):
+            # Replay binds its arguments with partial around a PlainHost subclass.
+            host_type = host_class.func if isinstance(host_class, partial) else host_class
+            if not (isinstance(host_type, type) and issubclass(host_type, PlainHost)):
                 raise
         else:
             sink = AgUiSink(self.outbox)
