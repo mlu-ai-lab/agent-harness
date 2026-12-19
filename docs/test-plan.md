@@ -12,7 +12,7 @@ This plan covers the **harness**: kernel, contract extensions, feature extension
 
 1. **The acceptance tests are written before the code, by a different agent, and they define done.** Implementers make them pass. Implementers never redefine them.
 2. **Strict expected-failure.** Every acceptance test starts marked `@pytest.mark.xfail(strict=True, reason="<ticket>")`. A ticket is done when its named tests pass and their markers are removed. Strict means a test that passes while still marked fails the run, so markers can't linger.
-3. **Protected tests.** `tests/spec/`, `tests/crash/`, `tests/contract/` and `tests/arch/` are owned by Mi. Agents never delete, skip or weaken them; the only allowed change is removing an `xfail` marker when the test passes. Agents add their own tests freely in `tests/unit/`.
+3. **Protected tests.** `tests/spec/`, `tests/crash/`, `tests/contract/` and `tests/arch/` are owned by Mi. Agents never delete, skip or weaken them. The usual allowed change is removing an `xfail` marker when the test passes. Mi approved a scoped exception for the kernel move-out (#315–#322). A test may change only the import path of a symbol relocated by this series, with the same assertions, scenario, markers and coverage. Agents add their own tests in `tests/unit/`.
 4. **No test hooks in production code.** Crashes are injected through test doubles (scripted model, fake services, a wrapped event sink), never through flags in `kernel/` or `contract/`.
 5. **Deterministic by default.** No live model calls except the `live` layer. Scripted models are keyed by execution id.
 
