@@ -13,6 +13,11 @@ The agent file selects capabilities. The harness wires the relevant extensions a
 | `ask_user` | Let the brain ask a typed question through the durable pause flow. [ADR 0076](../adr/0076-ask-the-user.md) |
 | `data`, `citations` | Query local data, look up metric definitions and check the answer's citations against tool evidence. [ADR 0114](../adr/0114-data-tools-duckdb-sql-metricflow.md) · [ADR 0138](../adr/0138-strict-citation-grammar.md) |
 
+For new tool-loop runs, `compaction.threshold_tokens` estimates the messages
+after the configured trims and includes the tool definitions sent with the
+request. Runs started on state version 3 keep their original threshold behavior
+when resumed or replayed. [ADR 0188](../adr/0188-compaction-threshold.md)
+
 Built-in memory pins include up to 1,000 notes per scope, selected by most recent write. Older notes stay stored. [ADR 0180](../adr/0180-pin-most-recent-memory.md)
 
 With the optional mem0 provider, a successful host forget leaves a receipt with the original memory ID and hashed operation key. Recall excludes the receipt, and resuming the original write leaves the note deleted. [ADR 0172](../adr/0172-mem0-forget-receipts.md)

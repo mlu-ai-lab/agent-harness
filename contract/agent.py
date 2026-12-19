@@ -1,6 +1,7 @@
 """Prepare each agent's durable run and report its side effects."""
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal
 
 from pydantic import JsonValue
@@ -15,6 +16,7 @@ from kernel.context import RunContext
 from kernel.effects import AgentResult, EffectResult, RunAgent, SideEffect, Usage
 from kernel.ids import PIN, VERSION, RunScope, child_scope
 from kernel.observer import NO_OBSERVER, EffectContext, Observer
+from kernel.pipeline import Pipeline
 from kernel.ports import AddUsage, ArgsValidator, Runtime
 from kernel.steps import admit_child, dispatch_child
 
@@ -97,6 +99,11 @@ class AgentStep:
         context = context or RunContext()
         pins = await self.pin(child_scope(scope, PIN), agent, context)
         agent = bind_pins(agent, pins)
+        # Estimate with the same pure compaction hooks the gate will apply.
+        bind_view = getattr(agent.brain, "with_compaction_view", None)
+        trims = [e for e in agent.extensions if "compaction" in e.provides]
+        if bind_view is not None and trims:
+            agent = replace(agent, brain=bind_view(Pipeline(trims).model_view))
         state = await self.version(
             child_scope(scope, VERSION), agent, task, pins, previous
         )

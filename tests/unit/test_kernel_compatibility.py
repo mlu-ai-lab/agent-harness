@@ -31,6 +31,13 @@ async def test_old_checkpoint_and_recordings_resume(tmp_path, tmp_stores, scenar
     resumed = run_module(
         DRIVER, database, tmp_path, scenario, "resume", json.dumps(expected["paused"])
     )
+    if scenario in {"approval", "spend"}:
+        # The tool loop records its v4 stamp alongside the original v3 stamp.
+        # Compare against the frozen baseline with only that migration added.
+        [(_, stamps)] = expected["after"]["stamps"]
+        [original] = stamps
+        assert original["state_version"] == 3
+        stamps.append({**original, "state_version": 4})
     assert resumed == expected["after"]
     result = resumed["status"]["result"]
     if scenario == "approval":

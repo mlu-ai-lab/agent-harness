@@ -104,7 +104,8 @@ runs it as a parent or a sub-agent next to ToolLoopBrain agents.
 """
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass
 from hashlib import sha256
 from itertools import groupby
@@ -125,6 +126,7 @@ from features.compaction import (
     cleared,
     cut_point,
     estimate_tokens,
+    estimate_tool_tokens,
     is_summary,
     last_turn,
     summary_id,
@@ -194,7 +196,7 @@ class _StrictCitations(BaseModel):
 
 
 class ToolLoopState(BaseModel):
-    v: int = 3
+    v: int = 4
     turn: int = 0  # model calls folded; the next one is llm:<turn>
     prompt: str = ""  # the prompt text at start; the run finishes on it (ADR 0025)
     catalogue: str = ""  # the pinned skills' catalogue, fixed at start (C3)
@@ -213,6 +215,7 @@ class ToolLoopState(BaseModel):
     cleared: int = 0  # messages before it show their tool results cleared
     summaries: int = 0  # summary steps folded this run; the next is summary:<n>
     compact: str | None = None  # a pending `compact` call's focus ("" for none)
+    legacy_threshold: bool = False  # a pre-v4 run keeps its saved effect order
 
 
 class _TextAnswer(BaseModel):
@@ -292,10 +295,13 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         self.settings = dict(settings or {})
         self.skills = tuple(skills)
         self.delegates = dict(delegates or {})
-        self.upgrades = {1: self._upgrade_v1, 2: self._upgrade_v2}
+        self.upgrades = {1: self._upgrade_v1, 2: self._upgrade_v2, 3: self._upgrade_v3}
         # Summaries (F4): a threshold, the `compact` tool, or neither. Trims are
         # the CompactionExtension's, on the view this brain sends.
         self.compaction = compaction
+        self._compaction_view: Callable[[list[JsonValue]], list[JsonValue]] | None = (
+            None
+        )
         self.compact_tool = compaction is not None and compaction.compact_tool
         self.tools = (*tools, READ_SKILL) if self.skills else tuple(tools)
         names = [tool.name for tool in self.tools]
@@ -408,12 +414,11 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         summary = self._summary_call(state)
         if summary is not None:
             return [summary]
-        own = self.model_tools[len(self.tools) :]  # ask_user, compact, final_answer
         return [
             CallLLM(
                 effect_id=llm_id(state.turn),
                 messages=[m.model_dump(mode="json") for m in self.model_view(state)],
-                tools=[*self.tools, *state.mcp_tools, *own],
+                tools=self._request_tools(state),
                 settings=self.settings,
             )
         ]
@@ -535,6 +540,22 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         """ToolLoopState v2 -> v3: compaction's fields, empty: nothing summarised."""
         return {**state, "v": 3}
 
+    def _upgrade_v3(self, state: dict) -> dict:
+        """ToolLoopState v3 -> v4: preserve the threshold decisions of this run."""
+        return {**state, "v": 4, "legacy_threshold": True}
+
+    def with_compaction_view(
+        self, view: Callable[[list[JsonValue]], list[JsonValue]]
+    ) -> ToolLoopBrain:
+        """Bind the agent's pure trims on a copy of this brain for its run."""
+        bound = copy(self)
+        bound._compaction_view = view
+        return bound
+
+    def _request_tools(self, state: ToolLoopState) -> list[ToolSpec]:
+        own = self.model_tools[len(self.tools) :]  # ask_user, compact, final_answer
+        return [*self.tools, *state.mcp_tools, *own]
+
     # Summaries (F4, ADR 0107). Pure, and called again on replay like the rest.
 
     def _cut(self, state: ToolLoopState) -> int | None:
@@ -551,7 +572,17 @@ class ToolLoopBrain(Brain[ToolLoopState]):
         threshold = compaction.threshold_tokens
         if threshold is None or cut <= start:
             return None
-        size = sum(estimate_tokens(m) for m in self.model_view(state))
+        view = self.model_view(state)
+        if state.v < 4 or state.legacy_threshold:
+            size = sum(estimate_tokens(m) for m in view)
+        else:
+            if self._compaction_view is not None:
+                trimmed = self._compaction_view(
+                    [m.model_dump(mode="json") for m in view]
+                )
+                view = [Msg.model_validate(m) for m in trimmed]
+            size = sum(estimate_tokens(m) for m in view)
+            size += sum(estimate_tool_tokens(t) for t in self._request_tools(state))
         return cut if size > threshold else None
 
     def _summary_call(self, state: ToolLoopState) -> CallLLM | None:

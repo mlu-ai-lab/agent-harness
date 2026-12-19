@@ -117,7 +117,7 @@ from kernel.agent import (
     required_capabilities,
     reserved_names,
 )
-from kernel.brain import Brain, servers
+from kernel.brain import Brain, Pins, servers
 from kernel.context import CredentialResolver, RunContext
 from kernel.control import Boundary
 from kernel.effects import (
@@ -128,7 +128,7 @@ from kernel.effects import (
     ToolFailure,
     ToolSpec,
 )
-from kernel.ids import RunScope
+from kernel.ids import RunScope, parent_scope
 from kernel.ids import idempotency_key as kernel_idempotency_key
 from kernel.pipeline import Extension
 from kernel.ports import (
@@ -624,6 +624,13 @@ class Harness:
                 f"There is no recorded run {run_id!r} in {_shown(self.database)}"
             )
         replaced = {_name(a): a for a in change}
+        legacy_thresholds = {
+            path
+            for path, stamps in self._stores.stamps.for_run(
+                started.thread_id, run_id
+            ).items()
+            if stamps[0].state_version < 4 and stamps[0].agent not in replaced
+        }
         sources = [*(a for a in self._sources if _name(a) not in replaced), *change]
         extensions = {  # an explicit Agent brings its own
             name: [_replayed(extension) for extension in given]
@@ -663,6 +670,7 @@ class Harness:
                     desk=desk,
                     previous=started.previous,
                     boundaries=self._recordings.boundaries(started.thread_id, run_id),
+                    legacy_thresholds=legacy_thresholds,
                 ),
                 model=model,
                 tools=tools,
@@ -1110,10 +1118,28 @@ class _ReplayHost(PlainHost):
         desk: ApprovalDesk,
         boundaries: dict[tuple[str, ...], Boundary],
         previous: dict[str, JsonValue] | None,
+        legacy_thresholds: set[tuple[str, ...]],
         **options: Any,
     ):
         self.desk, self.previous, self.boundaries = desk, previous, boundaries
+        self.legacy_thresholds = legacy_thresholds
         super().__init__(registry, **options)
+
+    async def _version(
+        self,
+        scope: RunScope,
+        agent: Agent,
+        task: RunTask,
+        pins: Pins,
+        previous: Mapping[str, JsonValue] | None,
+    ) -> dict[str, JsonValue]:
+        state = await super()._version(scope, agent, task, pins, previous)
+        if (
+            isinstance(agent.brain, ToolLoopBrain)
+            and parent_scope(scope).path in self.legacy_thresholds
+        ):
+            state["legacy_threshold"] = True
+        return state
 
     def _boundary(
         self, scope: RunScope, kinds: frozenset[str], finish: bool
@@ -1171,14 +1197,14 @@ class _PureHooks:
     """An extension as a replay runs it: its pure hooks, `check` and `model_view`.
 
     Its port wrappers would wrap the replay ports, under results the recording
-    already holds after them, and could do I/O. It provides nothing, so the
-    harness adds its own ledger and approvals, in the replay's scratch stores.
+    already holds after them, and could do I/O. The harness adds its own ledger
+    and approvals in the replay's scratch stores. The pure compaction view
+    keeps its capability so the brain uses it for the threshold estimate.
     """
-
-    provides: frozenset[str] = frozenset()
 
     def __init__(self, extension: Extension):
         self.stage = extension.stage
+        self.provides = extension.provides & {"compaction"}
         for hook in ("check", "model_view"):
             if hasattr(extension, hook):
                 setattr(self, hook, getattr(extension, hook))

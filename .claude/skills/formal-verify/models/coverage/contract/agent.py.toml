@@ -14,7 +14,7 @@
 
 "AgentStep.run" = "977a72c2bea0fb78f5bdba548041416a4dc7bc45147963ec0727a024323c3599"
 
-"AgentStep.start" = "c110843c35bb4391bc7d735f0f57d0a6cb0b199349c01d29e57100603f874a1a"
+"AgentStep.start" = "347167ad5dc48c9396d0dc37be08f2cc104b43ac6dce1cd603e512124e6eedde"
 
 "_outcome" = "3b2e6b409baea43a329e7f4c807f41a9f7a792844fbb3fee107c33ef1c5a4705"
 
@@ -27,6 +27,8 @@
 "from contract.pinning" = "b96a38c7aee15820224f156d360351e704fb588dbf3f5fcd9e1f1740446c1dab"
 
 "from contract.run_input" = "b900cccea8b65557bc0c14c8e4795848ef7e39521260b59de52410ff073aa2cd"
+
+"from dataclasses" = "75b5b268eebbb474305f133b6fe8a6ccb8cbf82dc8ed396204187cbd57cc32b3"
 
 "from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
 
@@ -41,6 +43,8 @@
 "from kernel.ids" = "4f5386b24c59d9d60af7c63d55d031d669a3ea4bf6c35c8c395d17a9d61c3860"
 
 "from kernel.observer" = "d84103f3411c35da9196cf353d6d4acff7d8f78c358d60c0be6e8ae50c628d14"
+
+"from kernel.pipeline" = "64bc7e3f218a7fd92e2c97b6fa7078a59a30430ff9f63d58967dabaae25008e6"
 
 "from kernel.ports" = "5cdc41b35fcebcdaa9ed004f2c3b8172bc5fb3aae6570266b71669c409ef9c35"
 

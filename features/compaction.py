@@ -333,6 +333,12 @@ def estimate_tokens(message: Msg) -> int:
     return ceil(sum(_chars(part) for part in message.parts) / 4)
 
 
+def estimate_tool_tokens(tool: ToolSpec) -> int:
+    """Estimate the model-facing tool name, description and JSON schema."""
+    schema = json.dumps(tool.input_schema, ensure_ascii=False)
+    return ceil((len(tool.name) + len(tool.description) + len(schema)) / 4)
+
+
 def cut_point(messages: Sequence[Msg], start: int, keep_tokens: int) -> int:
     """The first message to keep verbatim of `messages[start:]`, so the kept ones
     hold about `keep_tokens` (Pi's findCutPoint): walk back from the newest until
