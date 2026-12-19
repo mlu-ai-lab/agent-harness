@@ -75,12 +75,46 @@ def test_a_pr_runs_it_only_when_it_changes_this_workflow():
     assert on["pull_request"]["paths"] == [".github/workflows/nightly.yml"]
 
 
-def test_no_key_file_and_no_secret_but_the_three_provider_keys():
+def test_no_key_file_and_only_the_expected_secrets():
     text, workflow, _ = load()
     assert "credentials_json" not in text
-    assert set(re.findall(r"\bsecrets\.(\w+)", text)) == set(KEYS.values())
+    assert set(re.findall(r"\bsecrets\.(\w+)", text)) == {
+        *KEYS.values(),
+        "DOPPLER_TOKEN",
+    }
     for steps in (j["steps"] for j in workflow["jobs"].values()):
         assert not any("secrets." in s.get("run", "") for s in steps)
+
+
+def test_doppler_token_is_only_available_to_the_configured_sm1_test():
+    _, workflow, _ = load()
+    sm1 = job("sm1-doppler")
+    assert sm1["if"] == "github.event_name != 'pull_request'"
+    config, *setup, contract_test = sm1["steps"]
+    checks = (
+        "secrets.DOPPLER_TOKEN != ''",
+        "vars.HARNESS_SM1_DOPPLER_PROJECT != ''",
+        "vars.HARNESS_SM1_DOPPLER_CONFIG != ''",
+    )
+    assert set(config["env"]) == {"CONFIGURED"}
+    assert " ".join(config["env"]["CONFIGURED"].split()) == (
+        "${{ " + " && ".join(checks) + " }}"
+    )
+    assert all(
+        step["if"] == "steps.config.outputs.configured == 'true'"
+        for step in [*setup, contract_test]
+    )
+    assert contract_test["env"]["DOPPLER_TOKEN"] == "${{ secrets.DOPPLER_TOKEN }}"
+    node = (
+        "tests/contract/test_secret_managers.py::"
+        "test_SM1_a_resolver_reads_fixed_secrets_through_its_template[doppler]"
+    )
+    assert contract_test["run"] == f"just test -rs '{node}'"
+    for name, candidate in workflow["jobs"].items():
+        assert "secrets.DOPPLER_TOKEN" not in str(candidate.get("env", {}))
+        if name != "sm1-doppler":
+            assert "secrets.DOPPLER_TOKEN" not in str(candidate)
+    assert all("secrets.DOPPLER_TOKEN" not in str(step) for step in setup)
 
 
 def test_the_keys_job_reads_whether_each_key_exists_not_its_value():
