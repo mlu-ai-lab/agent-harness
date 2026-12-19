@@ -5,7 +5,9 @@ Its reads can't be pinned, so each `recall` the model makes is a saved step,
 recorded for replay. mem0 has no idempotency key, so `remember` stamps its key
 on the memory as metadata and looks for it first: a step that runs again after
 a kill finds the memory it wrote and adds nothing (invariant 6). The run's
-thread lock keeps two executions from running that step at once (C6). Each
+thread lock keeps two executions from running that step at once (C6).
+Before deleting a memory, `forget` preserves its receipt outside the scope
+that `recall` reads, so the same write stays idempotent after deletion. Each
 scope is a mem0 `user_id`; fact extraction is off (`infer=False`), so mem0
 stores the text as given and calls no model.
 """
@@ -68,11 +70,14 @@ class Mem0Memory(MemoryProvider):
 
     def _remember(self, scope: str, text: str, idempotency_key: str) -> str:
         owner, receipt = _hashed(scope), _hashed(idempotency_key)
-        written = self.memory.get_all(
-            filters={"user_id": owner, KEY: receipt}, top_k=1
-        )["results"]
-        if written:  # this step's write landed before a kill: never twice
-            return str(written[0]["id"])
+        written = self._find_write(owner, receipt)
+        if written is not None:
+            return str(written["id"])
+        # Forget saves the receipt before deleting the live memory. Checking
+        # in this order also covers a deletion between the two reads.
+        forgotten = self._find_write(_receipt_owner(owner), receipt)
+        if forgotten is not None:
+            return str(forgotten["memory"])
         added = self.memory.add(
             text, user_id=owner, metadata={KEY: receipt}, infer=False
         )
@@ -84,10 +89,29 @@ class Mem0Memory(MemoryProvider):
             uuid.UUID(key)
         except ValueError:
             return  # never one of mem0's ids: nothing to delete
+        owner = _hashed(scope)
         found = self.memory.get(key)
-        if found is None or found.get("user_id") != _hashed(scope):
+        if found is None or found.get("user_id") != owner:
             return  # gone already, or another scope's: not ours to delete
+        receipt = (found.get("metadata") or {}).get(KEY)
+        if receipt is not None:
+            receipts = _receipt_owner(owner)
+            if self._find_write(receipts, receipt) is None:
+                saved = self.memory.add(
+                    str(found["id"]),
+                    user_id=receipts,
+                    metadata={KEY: receipt},
+                    infer=False,
+                )
+                if not saved["results"]:
+                    raise RuntimeError("mem0 did not save the forget receipt")
         self.memory.delete(key)
+
+    def _find_write(self, owner: str, receipt: str) -> dict[str, Any] | None:
+        found = self.memory.get_all(filters={"user_id": owner, KEY: receipt}, top_k=1)[
+            "results"
+        ]
+        return found[0] if found else None
 
     async def _call[T](self, fn: Callable[..., T], *args: Any, **options: Any) -> T:
         def locked() -> T:
@@ -102,3 +126,8 @@ def _hashed(value: str) -> str:
     an entity id with spaces and trims one at its ends, and its filters read some
     values as patterns (`*`), so any string the port is given stays exact."""
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _receipt_owner(owner: str) -> str:
+    # Ordinary scopes are hex digests and cannot address this mem0 user.
+    return f"harness-forgotten-{owner}"
