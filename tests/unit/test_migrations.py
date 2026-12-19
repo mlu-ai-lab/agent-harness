@@ -77,16 +77,23 @@ def test_a_database_from_before_adr_0080_gains_its_columns(tmp_path):
     path = tmp_path / "old.sqlite"
     db = connect(path)
     try:
-        for change in sqlite_stores.migrations():
-            # Every table without its later columns, nor the backfills that fill them.
-            if "ADD COLUMN" not in change.sql and not change.sql.startswith("UPDATE"):
-                db.execute(change.sql)
+        # ADR 0102 froze the original SQLite schema as migrations 1–17.
+        # Execute it without a version table, as an older release would have.
+        for change in sqlite_stores.migrations()[:17]:
+            db.execute(change.sql)
+        db.execute(
+            "INSERT INTO outbox (key, event) VALUES (?, ?)",
+            ('["legacy","r","end"]', '{"type":"RUN_FINISHED","result":{}}'),
+        )
     finally:
         db.close()
     assert "context" not in dict(tables(path)["recorded_runs"])
+    assert "at" not in dict(tables(path)["outbox"])
     sqlite_stores.SQLiteRecordingStore(path)
     assert "context" in dict(tables(path)["recorded_runs"])
     assert "stale" in dict(tables(path)["recorded_asks"])
+    [ended] = sqlite_stores.SQLiteRetentionStore(path).ended_before(float("inf"))
+    assert (ended.thread_id, ended.run_id) == ("legacy", "r")
 
 
 def test_every_sqlite_change_is_one_statement():

@@ -152,9 +152,11 @@
 
 "SQLiteRetentionStore.<doc>" = "c8c520272f859cc7658a0917b867d0971cb6a09dd3b7457f4ed3fdea4f7719d6"
 
-"SQLiteRetentionStore.ended" = "2693da592063304c38cf29d83fe075779710266467580b1010af1e159b216400"
+"SQLiteRetentionStore.ended" = "7196f1b473e24e29e916e6dd0149fe0e236c7bbef48afd238618d5589d90646c"
 
-"SQLiteRetentionStore.forget" = "804ef4a29fde54dc1f13896baf502949c6575e22b43aeb3054a05cb00d03e9c0"
+"SQLiteRetentionStore.ended_before" = "1666108f1acaa2b121be102513adfe1d4fba0d7c426ba128bdb3d0bdcea3a00c"
+
+"SQLiteRetentionStore.forget" = "9e36d137a219c2f2ffbc418036b0193b1c0b3c52c856355c3d00504493f07de4"
 
 "SQLiteRetentionStore.get" = "495aaaaddf3b40c89b0d8cf7fedc4e4f06d7c102e69a3f07559e466f21204673"
 
@@ -262,7 +264,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "5ce9d0e7196bea5d99519837b2fe0e3fbf219298a7f8715357708471bd0e6d49"
+"_LATER" = "fc3c1ade248202777579a760e476af62bb286b9bb77b857990122310c783b6e9"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -363,6 +365,8 @@
 "from contract.retention import ended_run" = "1de8792fcb1c62a9d8fb622c11d7c4a1d2ca95d14c6e2f4a594ca5d70ef093b3"
 
 "from contract.retention import latest_runs" = "491f54c111dab5950d0a066134aa4e4ab572d1a19525f9a50bc9d02203391c89"
+
+"from contract.retention import retention_candidates" = "82e02854b2994ce9d28b1b64e725c09fcc1f5d2dd09b4ccc74580b6f89400258"
 
 "from contract.retention import run_prefix" = "21e30e435feb58a8a9f0aace6bdc6e9651e89c7f977af319ff82a8d026c89675"
 

@@ -50,6 +50,7 @@ from contract.retention import (
     RunContents,
     ended_run,
     latest_runs,
+    retention_candidates,
     run_prefix,
     spent,
 )
@@ -1013,24 +1014,44 @@ class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
     def ended(self, thread_id: str | None = None) -> list[EndedRun]:
         """Each run's last outbox row, grouped by the key's thread and run."""
         prefix = '["' if thread_id is None else thread_prefix(thread_id)
+        upper = "[#" if thread_id is None else prefix_end(prefix)
         with self._db() as db:
             rows = db.execute(
                 "SELECT o.key, o.event, o.at, o.tenant_id FROM outbox o JOIN"
-                " (SELECT max(seq) AS seq FROM outbox WHERE substr(key, 1, ?) = ?"
+                " (SELECT max(seq) AS seq FROM outbox WHERE key >= ? AND key < ?"
                 " GROUP BY json_extract(key, '$[0]'), json_extract(key, '$[1]'))"
                 " last ON last.seq = o.seq ORDER BY o.seq",
-                (len(prefix), prefix),
+                (prefix, upper),
             ).fetchall()
         return latest_runs([ended_run(*row) for row in rows])
+
+    def ended_before(self, cutoff: float) -> list[EndedRun]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT seq, key, event, at, tenant_id FROM outbox INDEXED BY outbox_retention_at"
+                " WHERE at <= ? AND instr(event, '\"RUN_FINISHED\"') > 0"
+                " AND key >= '[\"' AND key < '[#' ORDER BY seq",
+                (cutoff,),
+            ).fetchall()
+
+            def has_later(lower: str, upper: str, seq: int) -> bool:
+                return (
+                    db.execute(
+                        "SELECT 1 FROM outbox WHERE key >= ? AND key < ? AND seq > ? LIMIT 1",
+                        (lower, upper, seq),
+                    ).fetchone()
+                    is not None
+                )
+
+            return retention_candidates(rows, has_later)
 
     def forget(self, run: EndedRun) -> bool:
         ids = (run.thread_id, run.run_id)
         prefix = run_prefix(*ids)
-        events = "FROM outbox WHERE substr(key, 1, ?) = ?"
+        events = "FROM outbox WHERE key >= ? AND key < ?"
+        bounds = (prefix, prefix_end(prefix))
         with self._fenced() as db:
-            (last_seq,) = db.execute(
-                f"SELECT max(seq) {events}", (len(prefix), prefix)
-            ).fetchone()
+            (last_seq,) = db.execute(f"SELECT max(seq) {events}", bounds).fetchone()
             if last_seq is None:
                 return False  # another job forgot it first
             keys = db.execute(
@@ -1047,7 +1068,7 @@ class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
                 db.execute(
                     f"DELETE FROM {table} WHERE thread_id = ? AND run_id = ?", ids
                 )
-            db.execute(f"DELETE {events}", (len(prefix), prefix))
+            db.execute(f"DELETE {events}", bounds)
             if run.latest:
                 for table in THREAD_TABLES:
                     db.execute(f"DELETE FROM {table} WHERE thread_id = ?", ids[:1])
@@ -1259,6 +1280,8 @@ _LATER = (
     "CREATE INDEX IF NOT EXISTS feedback_run ON feedback"
     " (tenant_id, thread_id, run_id, seq)",
     "ALTER TABLE recorded_runs ADD COLUMN input_message TEXT",
+    "CREATE INDEX IF NOT EXISTS outbox_retention_at ON outbox (at)"
+    " WHERE instr(event, '\"RUN_FINISHED\"') > 0",
 )
 
 _CHANGES = [

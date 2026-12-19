@@ -184,9 +184,11 @@
 
 "PostgresRetentionStore.<doc>" = "10e35b9cd7135ce29aea814a98eb9585364d0395d0ce20849e38649b3ac6d826"
 
-"PostgresRetentionStore.ended" = "b60b0be0928f6a154541090d984e9cec439a27b492bbfc36a88759508dbb01e6"
+"PostgresRetentionStore.ended" = "b8994244bfb5ddf2ccb547cffd882e2fb4536151fea6915ad791ef71b20b6245"
 
-"PostgresRetentionStore.forget" = "01bf822602fa924e29e533966b94b702d937e3486b29df9e3b9d4d78f9f52190"
+"PostgresRetentionStore.ended_before" = "6661a0cee28468ec087c29192d2ae72e217bd826d17aa794df1ff9720481dcd9"
+
+"PostgresRetentionStore.forget" = "9e1b82846d56f25da426f13f1dedf902ed308affa3897d306a0aeec8ff7703e2"
 
 "PostgresRetentionStore.get" = "72dc3c2605cbb78afe581710d02094db416b2d23f8d44db18c8cbb4d87362a3d"
 
@@ -308,7 +310,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "c96e5e407e6af855cbc28106e18084cffd83137512824ed414f5eb28a4540ec5"
+"_LATER" = "d80f0aea03e356778aaeb6d550bfe826fa27b27c111e07f1073db1260ae6e402"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -473,6 +475,8 @@
 "from contract.retention import ended_run" = "1de8792fcb1c62a9d8fb622c11d7c4a1d2ca95d14c6e2f4a594ca5d70ef093b3"
 
 "from contract.retention import latest_runs" = "491f54c111dab5950d0a066134aa4e4ab572d1a19525f9a50bc9d02203391c89"
+
+"from contract.retention import retention_candidates" = "82e02854b2994ce9d28b1b64e725c09fcc1f5d2dd09b4ccc74580b6f89400258"
 
 "from contract.retention import run_prefix" = "21e30e435feb58a8a9f0aace6bdc6e9651e89c7f977af319ff82a8d026c89675"
 

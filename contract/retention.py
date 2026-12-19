@@ -27,12 +27,13 @@ As built (ADR 0140):
 """
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Protocol, cast
 
 from pydantic import BaseModel
 
 from contract.fence import ThreadBusy, ThreadLock, fenced
+from contract.outbox import prefix_end, thread_prefix
 from kernel.effects import EffectResult
 
 DAY_S = 86400.0
@@ -172,9 +173,16 @@ def due(
 ) -> list[EndedRun]:
     """The runs `retain` would delete at `now`, oldest first; changes nothing."""
     contents: RunContents = cast(Any, stores).retention
+    earliest_window = min(default_days, min(windows.values(), default=default_days))
+    indexed_read = getattr(contents, "ended_before", None)
+    candidates = (
+        contents.ended()
+        if indexed_read is None
+        else indexed_read(now - earliest_window * DAY_S)
+    )
     return [
         run
-        for run in contents.ended()
+        for run in candidates
         if run.ended_at <= now - window_s(run.tenant_id, windows, default_days)
     ]
 
@@ -212,8 +220,10 @@ def retain(
                 # this one no longer its thread's latest.
                 now_ended = {r.run_id: r for r in contents.ended(run.thread_id)}
                 current = now_ended.get(run.run_id)
-                if current is None:
-                    continue  # another job forgot it first
+                if current is None or current.ended_at > now - window_s(
+                    current.tenant_id, windows, default_days
+                ):
+                    continue  # forgotten or ended again since the candidate read
                 if current.latest and checkpoints is not None:
                     # Before the stub: a crash between leaves the run listed, so
                     # the next job deletes the rest; the other order would not.
@@ -292,6 +302,27 @@ def ended_run(
             latest=False,
         ),
     )
+
+
+def retention_candidates(
+    rows: Iterable[tuple[int, str, str, float, str | None]],
+    has_later: Callable[[str, str, int], bool],
+) -> list[EndedRun]:
+    """Check possible terminal events in sequence order against all later events."""
+
+    def follows(prefix: str, seq: int) -> bool:
+        return has_later(prefix, prefix_end(prefix), seq)
+
+    candidates = []
+    for seq, key, event, at, tenant in rows:
+        thread, run_id, run = ended_run(key, event, at, tenant)
+        if run is not None and not follows(run_prefix(thread, run_id), seq):
+            candidates.append(
+                run.model_copy(
+                    update={"latest": not follows(thread_prefix(thread), seq)}
+                )
+            )
+    return candidates
 
 
 def latest_runs(
