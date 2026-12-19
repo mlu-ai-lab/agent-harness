@@ -113,6 +113,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from agents.agentfile import AskUser, Compaction
 from contract.data import Citation
+from contract.events import Shown, ShownCall
 from contract.messages import Msg, TextPart, ToolCallPart, ToolResultPart
 from features.ask import ASK_USER, ask_user_spec, question_of, render_choice
 from features.citations import CitationEvidence
@@ -146,7 +147,6 @@ from kernel.effects import (
     ToolCall,
     ToolSpec,
 )
-from kernel.events import Shown, ShownCall
 from kernel.ids import agent_id, llm_id, tool_id
 from kernel.ports import ModelResult
 

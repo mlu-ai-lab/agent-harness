@@ -25,6 +25,8 @@ async for stored in runs.follow(
 
 A worker renews a lease while running. A worker of the matching code version can take over an expired lease with a higher fencing token. Paused runs release their leases and wait for answers. The HTTP launcher currently executes inline. Use the worker-backed entry points for lease-managed execution. [Worker](../../server/worker.py "symbol:Worker") · [ADR 0106](../adr/0106-leases-fencing-takeover.md) · [Deploy and drain guide](../deploy-drain.md)
 
+New durable runs save the model outcome and its charge before emitting UI events, including when the host has no event sink. A resume in that interval reuses the saved outcome. Use the original UI configuration when resuming runs started before this change. [ADR 0161](../adr/0161-model-outcome-layout.md)
+
 ## Where do operators configure access and data lifetime?
 
 The server supports OIDC and API-key authentication. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)

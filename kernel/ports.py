@@ -1,9 +1,10 @@
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field, JsonValue, PrivateAttr, SecretStr
 
+from kernel.brain import Brain
 from kernel.context import (
     CredentialMissing,
     CredentialResolver,
@@ -170,6 +171,40 @@ class ArgsValidator(Protocol):
         self, schema: dict[str, JsonValue], args: dict[str, JsonValue]
     ) -> list[str]:
         raise NotImplementedError
+
+
+type SaveOutcome = Callable[
+    [RunScope, Callable[[], Awaitable[JsonValue]]], Awaitable[JsonValue]
+]
+"""A host saves a step's outcome and returns it on replay without running it again."""
+
+
+class GateEvents(Protocol):
+    """Emissions at the kernel's tool gate, separate from effect observers."""
+
+    def announce_effect(
+        self, scope: RunScope, path: Sequence[str], effect: CallTool | RunAgent
+    ) -> None: ...
+
+    def result(
+        self,
+        scope: RunScope,
+        path: Sequence[str],
+        call_id: str | None,
+        result: EffectResult,
+    ) -> None: ...
+
+
+class StepEvents(GateEvents, Protocol):
+    """Emissions at the model and sub-agent step boundaries."""
+
+    def model_said(self, scope: RunScope, brain: Brain, message: JsonValue) -> None: ...
+
+    def subagent_started(
+        self, scope: RunScope, effect: RunAgent, segment: int
+    ) -> None: ...
+
+    def subagent_ended(self, scope: RunScope, outcome: EffectResult) -> None: ...
 
 
 class EventSink(Protocol):

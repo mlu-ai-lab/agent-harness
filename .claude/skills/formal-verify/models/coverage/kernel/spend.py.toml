@@ -24,7 +24,7 @@
 
 "SpendStep" = "7672b4bc6a33dbf64ada9885770909d5cffd218696057eb8161c913e45aca2cd"
 
-"SpendStep.__init__" = "e4c21fafdf52dd67a799e8b93a9057ece2127f650496ea3957392a2e41edad5c"
+"SpendStep.__init__" = "125881f8a9e1c72cb918714f9406a21c7846d989d8622478ce8c021491f6934d"
 
 "SpendStep._allow" = "6c0c3d76078ff16e06694224c78c36e95bde3678923d689fcaa0fc79279ee6a5"
 
@@ -108,11 +108,9 @@
 
 "from kernel.effects import Usage" = "b4cb4ed656b6d3116b25bcf219e29dfcca3b04e97d72e4285b2826c55641ff9c"
 
-"from kernel.events" = "c2c02c13d54c6c207e0e77b3b0af4514d1d848219c3765d118d09efa5e12863c"
-
 "from kernel.ids" = "40870fa28477cd8c3bff96ed75fcf036ba79e28135af5d2152794bbf922ea8bb"
 
-"from kernel.ports" = "51db1a9cc1cf9bcd57c65c20d38384f449bd48eba50f8947af378177e399fc1d"
+"from kernel.ports" = "b7255c70dce580a001270c711308abbb86f267c0880faaf565e550e419d1b981"
 
 "from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
 

@@ -29,9 +29,8 @@ from kernel.effects import (
     Question,
     Usage,
 )
-from kernel.events import Keep
 from kernel.ids import RunScope, child_scope, idempotency_key, parent_scope
-from kernel.ports import ModelRequest, ModelResult, SpendCheck, SpendGuard
+from kernel.ports import ModelRequest, ModelResult, SaveOutcome, SpendCheck, SpendGuard
 
 # A guard can attribute a write to the check that admitted the call or
 # displayed its question. ContextVars also carry it through guard decorators.
@@ -68,7 +67,7 @@ class SpendStep:
         guard: SpendGuard,
         context: RunContext,
         *,
-        save: Keep,
+        save: SaveOutcome,
         ask: AskSpend,
         journal: CallJournal | None = None,
         tally: Callable[[tuple[str, ...], Usage], None] | None = None,

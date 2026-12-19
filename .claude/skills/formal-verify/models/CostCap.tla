@@ -31,7 +31,7 @@
 (*                       to the child; ModelStep.run marks, keeps, charges *)
 (*                       and stops                                         *)
 (*   kernel/charges.py   lost_charge, MeteredCall                          *)
-(*   kernel/events.py    Events.kept; runtimes/langgraph.py _kept          *)
+(*   runtimes/langgraph.py _kept saves the outcome before UI emission.    *)
 (*   ports/model.py      PydanticAIModel.ceiling (CallCeiling)             *)
 (*   contract/sqlite.py, ports/postgres.py  the call marks (one upsert)    *)
 (*   prd.md              K11, K4; ADR 0027, ADR 0040, ADR 0045, ADR 0062,  *)
@@ -211,7 +211,7 @@ Saved(a, c, lost) ==
 \* here a call the provider never got, which only makes `billed` larger, and a
 \* kill before the stop's save runs the step again with one more mark. The
 \* charge, the stop and the send run inside the step's kept outcome
-\* (Events.kept), so a step that kept an answer before a kill does none of
+\* (ModelStep._answer and _kept), so a step that kept an answer does none of
 \* them: it folds that answer (Refold, #129, #171).
 Mark(a) ==
     /\ sent[a] < inflight[a]
@@ -233,7 +233,7 @@ Mark(a) ==
                              big, calls>>
     /\ UNCHANGED <<phase, inh, share, rem, billed, breach, crashes>>
 
-\* With no sink, nothing is kept: a call returns and the runtime saves the
+\* In the legacy sinkless layout, a call returns and the runtime saves the
 \* step at once; a kill before that loses the call like one in flight.
 Return(a, c) ==
     /\ sent[a] > 0
@@ -244,8 +244,7 @@ Return(a, c) ==
     /\ billed' = billed + c
     /\ UNCHANGED <<phase, inh, stop, needless, recall, share, rem, breach, crashes>>
 
-\* With a sink, the call's answer is kept (Events.kept, a nested task
-\* LangGraphHost saves) with the charge for the calls the step lost before it
+\* In the kept layout, LangGraphHost saves the call's answer in a nested task with the charge for the calls the step lost before it
 \* (ChargedResult.lost), unless the step kept one on an earlier run, which
 \* wins; events about it follow, then the step's own save (Refold). A kill
 \* between them keeps the answer and its charge.

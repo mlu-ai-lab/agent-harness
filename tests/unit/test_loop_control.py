@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from agents.messages import Msg, TextPart
 from agents.toolloop import FINAL_ANSWER, Planned, ToolLoopBrain, delegate_spec
+from contract.events import Shown
 from kernel.agent import build_registry, make_agent
 from kernel.brain import Pins
 from kernel.effects import (
@@ -17,7 +18,6 @@ from kernel.effects import (
     RunAgent,
     ToolCall,
 )
-from kernel.events import Shown
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from runtimes.plain import PlainHost

@@ -5,8 +5,8 @@ llm:0, llm:2 and llm:4, a write tool between them; every call costs PRICE.
 python -m tests.unit.lost_call_driver <folder> <start|resume> <cap> [option ...]
 
 Options: `ceiling=<usd>`, the most the model port says each request can cost;
-`sink`, the run's events go to a sink, so a model step keeps its outcome before
-it writes them; `record`, a Recorder writes the run to the folder's database.
+`sink`, the run's events go to a sink; `record`, a Recorder writes the run to the
+folder's database; `legacy`, save start inputs without the model outcome marker.
 No AttemptStore, as for a LangGraphHost a caller builds. `CRASH_AT` kills the
 process (exit 9): `after_llm:/<path>` as the model answers, `after_emit:/<path>`
 after a step's event, `after_finished:/<path>` once the Recorder saw a step
@@ -79,6 +79,19 @@ class CrashAfterFinished:
         return lambda *args: None
 
 
+class LegacyInputHost(LangGraphHost):
+    """Write the old start shape for the legacy sinkless layout test."""
+
+    async def _invoke(self, graph, thread_id, input, execution):
+        if isinstance(input, dict):
+            input = {
+                key: value
+                for key, value in input.items()
+                if key != "model_outcome_layout"
+            }
+        return await super()._invoke(graph, thread_id, input, execution)
+
+
 def build(folder: Path, options: list[str]) -> LangGraphHost:
     db = stores(folder).database
     log = ExecutionLog(folder / "executions.log")
@@ -93,7 +106,8 @@ def build(folder: Path, options: list[str]) -> LangGraphHost:
         if "record" in options
         else []
     )
-    return LangGraphHost(
+    host = LegacyInputHost if "legacy" in options else LangGraphHost
+    return host(
         Registry(agents={"test": agent}, run_step_budget=50),
         model=model,
         tools=Tools(log=log),

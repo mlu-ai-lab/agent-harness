@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 from contract.approvals import ApprovalsExtension
+from contract.events import Shown, ShownCall
 from contract.ledger import LedgerExtension
 from contract.outbox import Outbox
 from contract.sqlite import (
@@ -29,7 +30,6 @@ from contract.sqlite import (
 )
 from kernel.agent import Registry, make_agent
 from kernel.effects import CallLLM, Decision, RunAgent, ToolCall
-from kernel.events import Shown, ShownCall
 from kernel.ports import Paused
 from ports.agui import AgUiSink
 from ports.jsonschema import JsonSchemaValidator
