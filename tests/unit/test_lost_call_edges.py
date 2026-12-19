@@ -247,6 +247,22 @@ async def test_a_step_that_kept_its_answer_does_not_call_the_model():
 
 
 @pytest.mark.crash
+def test_a_sinkless_run_reuses_its_kept_answer_and_lost_charge(tmp_path):
+    assert run_module(
+        DRIVER, tmp_path, "start", "0.05", "record", crash="after_llm:/llm:2"
+    ) is None
+    assert run_module(
+        DRIVER, tmp_path, "resume", "0.05", "record", crash="after_finished:/llm:2"
+    ) is None
+    resumed = run_module(DRIVER, tmp_path, "resume", "0.05", "record")
+    result = AgentResult.model_validate(resumed["result"])
+    assert result.status == "done"
+    assert result.usage.cost_usd == 4 * PRICE
+    log = (tmp_path / "executions.log").read_text().splitlines()
+    assert log.count("llm /llm:2") == 2
+
+
+@pytest.mark.crash
 async def test_a_step_rerun_without_attempts_replays_with_its_charge(tmp_path):
     run = tmp_path / "run"
     killed = run_module(
