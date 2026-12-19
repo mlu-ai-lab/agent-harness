@@ -146,3 +146,16 @@ def test_a_tool_of_its_own_called_run_command_clashes_with_the_sandboxes(
     files = agent(extra="tools: [run_command]\nsandbox: {}")
     with pytest.raises(ValueError, match="used twice"):
         blocks_harness(tmp_path, files, None, sandbox=fake_sandbox, tools=[run_command])
+
+
+@pytest.mark.parametrize(("config", "expected"), [("{}", 86400), ("{ttl_s: 60}", 60)])
+def test_sandbox_idle_ttl_from_agent_file(tmp_path, fake_sandbox, config, expected):
+    h = blocks_harness(
+        tmp_path, agent(extra=f"sandbox: {config}"), None, sandbox=fake_sandbox
+    )
+    extension = next(
+        e
+        for e in h.registry.agents["runner"].extensions
+        if isinstance(e, SandboxExtension)
+    )
+    assert extension.ttl_s == expected
