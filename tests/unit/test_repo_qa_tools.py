@@ -61,6 +61,40 @@ def test_search_and_read_committed_evidence(snapshot: tuple[Path, str]) -> None:
     assert tools.search_docs("Uncommitted")["matches"] == []
 
 
+def test_guide_search_can_find_matches_after_the_adr_hit_limit(
+    snapshot: tuple[Path, str],
+) -> None:
+    root, _ = snapshot
+    adrs = root / "docs/adr"
+    adrs.mkdir()
+    for number in range(tools.MAX_HITS):
+        (adrs / f"{number:04d}.md").write_text("A cost cap also appears here.\n")
+    subprocess.run(["git", "add", "docs/adr"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", "Add ADRs"], cwd=root, check=True)
+
+    assert len(tools.search_docs("cost cap")["matches"]) == tools.MAX_HITS
+    assert tools.search_docs("cost cap", scope="guide")["matches"] == [
+        {
+            "path": "docs/learn/guide.md",
+            "line": 2,
+            "text": "A cost cap bounds each run.",
+        }
+    ]
+
+
+def test_search_code_finds_committed_symbols_without_a_graph(
+    snapshot: tuple[Path, str],
+) -> None:
+    root, sha = snapshot
+    (root / "kernel/loop.py").write_text("def caller():\n    different_callee()\n")
+    assert tools.search_code("CALLEE", commit=sha) == {
+        "commit": sha,
+        "matches": [{"path": "kernel/loop.py", "line": 2, "text": "    callee()"}],
+    }
+    assert tools.search_code("different_callee")["matches"] == []
+    assert tools.search_code("cost cap")["matches"] == []
+
+
 @pytest.mark.parametrize(
     ("path", "start", "end", "commit"),
     [
