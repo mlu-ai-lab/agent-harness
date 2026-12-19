@@ -160,8 +160,12 @@ formal-stale:
 glossary *args:
     uv run python scripts/glossary.py {{args}}
 
+# Render the learning guide and check its source citations
+docs-build:
+    uv run --locked --isolated --only-group docs python -m mkdocs build --strict
+
 # Everything CI runs
-check: lint fmt-check typecheck layers (glossary "check") formal-stale test crash
+check: lint fmt-check typecheck layers (glossary "check") docs-build formal-stale test crash
 
 # Model-check the ledger's side-effect promises with TLC (formal-verify skill; first run downloads a pinned JRE and TLC)
 formal *args:

@@ -8,4 +8,5 @@ spikes/
 .harness/
 build/
 dist/
+/site/
 *.egg-info/
