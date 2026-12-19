@@ -2,11 +2,11 @@
 
 On one fixed synthetic case it finds the planted cause, and on the GA4 slice it
 answers one fixed question; every number is cited and the checker accepts it
-(the run is `done` with `citations: strict`). Skipped while no provider is set,
-as L3-L5 are.
+(the run is `done` with `citations: strict`). Both cases require OPENAI_API_KEY.
 """
 
 import json
+import os
 import shutil
 
 import pytest
@@ -14,7 +14,6 @@ import pytest
 from agents.harness import Harness
 from kernel.ports import Finished
 from tests.blocks import reference_agent
-from tests.live.test_reference_agents import KEYS
 
 pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#229")
 
@@ -26,17 +25,12 @@ GA4_QUESTION = (
 
 @pytest.fixture
 def live_model():
-    """As L3-L5's: HARNESS_REFERENCE_MODEL, a provider key, or Vertex via `just live`."""
-    import os
-
+    """Use the same pinned model for both L6 cases."""
     from ports.model import PydanticAIModel
 
-    model = os.environ.get("HARNESS_REFERENCE_MODEL")
-    model = model or next((m for k, m in KEYS.items() if os.environ.get(k)), None)
-    model = model or os.environ.get("HARNESS_LIVE_MODEL")
-    if model is None:
-        pytest.skip("no provider key is set")
-    return PydanticAIModel(model)
+    if not os.environ.get("OPENAI_API_KEY"):
+        pytest.skip("OPENAI_API_KEY is unset")
+    return PydanticAIModel("openai:gpt-6.2-sol")
 
 
 def copy_of(tmp_path):

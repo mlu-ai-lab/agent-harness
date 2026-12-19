@@ -44,11 +44,11 @@ jobs:
         name: Verify the slice through the data tool
         run: just test tests/spec/test_ga4_slice.py
       - if: steps.config.outputs.live == 'true'
+        # L6 pins gpt-6.2-sol in test_data_agent.py (ADR 0154). Nano stopped at 96 steps.
         name: L6 synthetic and GA4 demo
         shell: bash
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          HARNESS_REFERENCE_MODEL: "openai:gpt-5.4-nano"
         run: |
           just live --runxfail tests/live/test_data_agent.py -k planted_cause | tee -a "$GITHUB_STEP_SUMMARY"
           if [[ ! -f examples/data_agent/ga4/events.csv ]]; then
