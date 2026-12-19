@@ -21,12 +21,12 @@ from agents.messages import Msg, TextPart
 from agents.toolloop import NUDGE, ToolLoopBrain, ToolLoopState
 from agents.tools import tool
 from contract.fence import ThreadBusy
+from contract.version import started
 from kernel.agent import make_agent
 from kernel.brain import Pins, SkillPin
 from kernel.context import RunContext
 from kernel.effects import ToolSpec
 from kernel.ports import Finished, Paused
-from kernel.version import started
 from runtimes.plain import PlainHost
 from tests.support import (
     ScriptBrain,

@@ -120,7 +120,7 @@
 
 "HostBase._validate_spend" = "cd82002fe1abcc606b7f51d0fbe1a326f5de54da9455d55c53ac319a2c5cb407"
 
-"HostBase._version" = "bf4bfc7e118c5a82f23625aec6a62a7008f9358b0489f2c51b40ccac442f503d"
+"HostBase._version" = "1c2048747a5fea97f1e1f806cc46db871a0f2adc211a719efffa486c0ab702d7"
 
 "HostBase._wait_stop" = "084f64e1b605a6f0d90f1baf3b3e3110732e69f1a670477e81137a9ffcd918ca"
 
@@ -148,7 +148,7 @@
 
 "forked" = "73d46a969158dc32ccf7b4001f4fb406d270337f004143e09e7fed8be264a085"
 
-"from collections.abc" = "262bb7510c0a51b4c6fb7744b5cdb8e4791c9e88de23ed6cfd2010f8dab059e8"
+"from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
 
 "from contextlib" = "74494dc56372da3335890cfa11402961ec7a586b1bd4e6b87e8e1b9497c94a3c"
 
@@ -228,6 +228,8 @@
 
 "from contract.sqlite#3" = "fac161c571d730bf8469d24a493f41115c80f732eacbac9c0c0ff5a3caa4f7bb"
 
+"from contract.version" = "a0b8c282b6e6ca4cf48d3c48ba48be3aa42653e76471d30a9a684fa4955e39c6"
+
 "from functools" = "bafbd4965ce4a66ad13d96aa68c0c2859ab0a8728161cecab75e67cf111bedfe"
 
 "from hashlib" = "20aae86d13fb9a00e80294a6c5c7e1d512e7e5fcbab2d1754a019decc944ffd8"
@@ -263,8 +265,6 @@
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
 "from kernel.steps" = "4fde0e69d383a8dc2cedb0970439c63b920595e746e8385774d38bb9b4a0cfad"
-
-"from kernel.version" = "28c2c130cd13c01f3bf5059cb11f1bbbb95596e3d2d16c463f1ec567d67f330f"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 

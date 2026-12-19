@@ -17,11 +17,11 @@ from agents.harness import Harness
 from agents.tools import tool
 from contract.fence import Fence, StaleFence
 from contract.observer import AgentSpan, Observers
+from contract.version import VersionStamp
 from kernel.effects import CallLLM
 from kernel.ids import RunScope
 from kernel.ports import Finished, Paused
 from kernel.steps import ModelStep, ToolStep
-from kernel.version import VersionStamp
 from ports.model import TRACE_CONTENT, PydanticAIModel
 from ports.otel import OpenTelemetryObserver
 from runtimes.langgraph import LangGraphHost

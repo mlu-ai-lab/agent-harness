@@ -15,6 +15,7 @@ from contract.approvals import ApprovalDesk, ApprovalsExtension, args_hash
 from contract.ledger import LedgerExtension
 from contract.permissions import PermissionsExtension
 from contract.sqlite import SQLiteApprovalStore, SQLiteLedgerStore
+from contract.version import started
 from kernel.agent import FailClosed, Registry, make_agent, run_agent
 from kernel.batch import BrainError, run_batch
 from kernel.brain import Pins
@@ -29,7 +30,6 @@ from kernel.ids import RunScope, child_path
 from kernel.pipeline import Allow, NeedsApproval, Stage
 from kernel.ports import Finished, Paused
 from kernel.steps import ToolStep
-from kernel.version import started
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.plain import PlainHost
 from tests.support import (

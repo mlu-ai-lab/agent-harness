@@ -14,11 +14,11 @@ from agents.toolloop import ToolLoopBrain
 from contract.approvals import ApprovalsExtension
 from contract.ledger import LedgerExtension
 from contract.sqlite import SQLiteApprovalStore, SQLiteLedgerStore
+from contract.version import ToolPolicy, VersionChanged, compare, stamp
 from kernel.agent import make_agent
 from kernel.brain import Pins, SkillPin
 from kernel.effects import Decision, RunAgent
 from kernel.ports import Finished, Paused
-from kernel.version import ToolPolicy, VersionChanged, compare, stamp
 from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.support import ScriptBrain, ScriptedModel, State, call, response, spec

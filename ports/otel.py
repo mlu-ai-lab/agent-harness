@@ -57,6 +57,7 @@ from contract.observer import (
     RunInfo,
     RunInputs,
 )
+from contract.version import VersionStamp
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -73,7 +74,6 @@ from kernel.effects import (
 from kernel.ids import RunScope
 from kernel.observer import EffectContext
 from kernel.ports import Finished, RunStatus
-from kernel.version import VersionStamp
 from ports.model import TRACE_CONTENT
 
 with extra_imports("tracing"):

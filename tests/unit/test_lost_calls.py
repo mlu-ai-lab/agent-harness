@@ -283,9 +283,9 @@ async def test_an_uncapped_call_reaches_the_host_as_the_brain_made_it(tmp_path):
 
 async def test_a_charged_stop_ends_the_agent_stopped_with_the_charge_counted():
     # A runtime whose saved step at llm:1 is a lost call's charge that spent the cap.
+    from contract.version import started
     from kernel.agent import make_agent, run_agent
     from kernel.brain import Pins
-    from kernel.version import started
 
     class Saved:
         def __init__(self):

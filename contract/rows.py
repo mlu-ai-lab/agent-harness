@@ -26,11 +26,11 @@ from contract.runs import Stamped, typed
 from contract.start_keys import StartKey
 from contract.tenancy import APIKey
 from contract.timeline import Fact
+from contract.version import VersionStamp
 from kernel.context import RunContext
 from kernel.effects import AgentResult, Choice, Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.observer import EffectContext
-from kernel.version import VersionStamp
 
 if TYPE_CHECKING:
     from contract.inbox import Query

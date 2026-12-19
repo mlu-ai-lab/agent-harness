@@ -17,9 +17,9 @@ from agents.harness import Harness
 from agents.tools import tool
 from contract.fence import Fence, StaleFence, fenced
 from contract.recording import RecordedDecision, RecordedRun, Recording
+from contract.version import VersionStamp
 from kernel.brain import Pins, SkillPin
 from kernel.effects import Decision, EffectResult
-from kernel.version import VersionStamp
 from runtimes.langgraph import _checkpoints, _saver
 from tests.support import (
     ScriptedModel,

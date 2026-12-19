@@ -16,11 +16,11 @@ from agents.tools import tool
 from contract.fence import StaleFence, ThreadBusy
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
+from contract.version import VersionStamp
 from kernel.brain import Pins, SkillPin
 from kernel.effects import Decision, EffectResult, ToolSpec
 from kernel.ids import RunScope
 from kernel.ports import Paused
-from kernel.version import VersionStamp
 from tests.support import ScriptedModel, backends, final, response
 
 THREAD, RUN = "thread-1", "run-1"

@@ -15,6 +15,7 @@ from agents.tools import tool
 from contract.ledger import LedgerExtension
 from contract.permissions import PermissionsExtension
 from contract.sqlite import SQLiteLedgerStore
+from contract.version import stamp
 from kernel.agent import FailClosed, build_registry, make_agent
 from kernel.brain import Pins
 from kernel.context import CredentialMissing, CredentialsHandle, RunContext
@@ -22,7 +23,6 @@ from kernel.effects import CallTool, ToolCall, ToolSpec
 from kernel.ids import RunScope
 from kernel.pipeline import Allow, Block, CheckContext
 from kernel.ports import ToolContext
-from kernel.version import stamp
 from ports.mcp import MCPServer, MCPToolConfig, MCPTools
 from tests.support import FakeCredentials, ScriptedModel, Tools, final, mcp_tool
 

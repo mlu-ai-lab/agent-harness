@@ -11,7 +11,7 @@ shared half of one agent's Runtime: its tool specs, step bodies and approval des
 import asyncio
 import secrets
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from functools import cached_property, partial
 from hashlib import sha256
@@ -59,6 +59,7 @@ from contract.sqlite import (
 )
 from contract.sqlite import migrations as sqlite_migrations
 from contract.sqlite import schema_version as sqlite_version
+from contract.version import Started, VersionChanged, VersionStamp, resumed, started
 from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins, servers
 from kernel.context import CredentialResolver, RunContext
@@ -76,7 +77,6 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
-from kernel.version import Started, VersionChanged, VersionStamp, resumed
 from ports.jsonschema import JsonSchemaValidator
 from ports.postgres import (
     PostgresAnswerStore,
@@ -501,14 +501,21 @@ class HostBase:
             scope = RunScope(thread_id=thread_id, run_id=run_id, path=path)
             self.versions.put(scope, index, current)
 
-    async def _version(self, scope: RunScope, first: Callable[[], Started]) -> Started:
+    async def _version(
+        self,
+        scope: RunScope,
+        agent: Agent,
+        task: str,
+        pins: Pins,
+        previous: Mapping[str, JsonValue] | None,
+    ) -> dict[str, JsonValue]:
         """The version step at `scope` (`<agent path>/version`), right after the pin
         step, for every agent (K9). Its saved result is what a replay goes on from."""
-        agent = parent_scope(scope)
+        agent_scope = parent_scope(scope)
 
         async def body() -> JsonValue:
-            began = first()
-            self.versions.put(agent, 0, began.stamp)
+            began = started(agent, task, pins, previous)
+            self.versions.put(agent_scope, 0, began.stamp)
             # The agent's span, allocated where its start is saved, so every
             # process that runs the agent's steps parents them on it (P4).
             return {**began.model_dump(mode="json"), "span": allocated_span()}
@@ -516,8 +523,10 @@ class HostBase:
         saved = await self._saved(scope, body)
         began = Started.model_validate(saved)
         span = saved.get("span") if isinstance(saved, dict) else None
-        self.observers.agent_span(agent, self._span(agent, span), began.stamp)
-        return began
+        self.observers.agent_span(
+            agent_scope, self._span(agent_scope, span), began.stamp
+        )
+        return began.state
 
     def _span(self, agent: RunScope, saved: JsonValue) -> AgentSpan:
         """The agent's span in its run's trace: as its version step saved it, or,

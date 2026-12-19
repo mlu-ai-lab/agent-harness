@@ -55,12 +55,12 @@ from contract.outbox import Outbox, StoredEvent
 from contract.retention import RETENTION_DAYS, due, parse_windows, retain
 from contract.runs import PauseAnswers, PauseChanged
 from contract.spend import SpendLimit
+from contract.version import VersionChanged
 from kernel.agent import CANCELLED, COST_SPENT, TIMEOUT, DelegationError, FailClosed
 from kernel.charges import SPEND_STOP
 from kernel.context import RunContext
 from kernel.effects import ApprovalRequest, Choice, Decision, Question, Usage
 from kernel.ports import ModelPort, Paused, RunStatus
-from kernel.version import VersionChanged
 from ports.model import PydanticAIModel
 from runtimes.wiring import Backend
 

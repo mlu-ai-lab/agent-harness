@@ -32,6 +32,7 @@ from contract.observer import (
     Observer,
     RunInfo,
 )
+from contract.version import VersionStamp
 from kernel.approval import args_hash
 from kernel.effects import (
     ApprovalRequest,
@@ -49,7 +50,6 @@ from kernel.effects import (
 from kernel.ids import RunScope
 from kernel.observer import EffectContext
 from kernel.ports import RunStatus
-from kernel.version import VersionStamp
 
 type Kind = Literal["started", "finished", "agent", "asked", "answered", "stale"]
 

@@ -10,9 +10,9 @@ from contract.data import Citation, QueryResult
 from contract.guardrails import Redactor
 from contract.recording import RecordedRun
 from contract.records import SCHEMA_VERSION, EffectRecord, RunRecord, SideEffectRecord
+from contract.version import VersionStamp
 from kernel.effects import AgentResult, SideEffect
 from kernel.ids import RunScope, idempotency_key
-from kernel.version import VersionStamp
 
 _MARKER = re.compile(r"\[(q:[\w-]+|metric:[\w.-]+)\]")
 
