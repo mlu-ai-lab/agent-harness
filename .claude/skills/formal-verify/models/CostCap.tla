@@ -27,10 +27,9 @@
 (*                       model; spend summed from the batch's results),    *)
 (*                       _Gate.plan/_metered/_charged/spent                *)
 (*   kernel/subagents.py left, cost_shares, spend                          *)
-(*   kernel/steps.py     AgentStep.start/run pass the share and the basis  *)
-(*                       to the child; ModelStep.run marks, keeps, charges *)
-(*                       and stops                                         *)
-(*   kernel/charges.py   lost_charge, MeteredCall                          *)
+(*   kernel/steps.py     AgentStep.start/run pass the child's allocation   *)
+(*   kernel/ports.py     MeteredCall carries the model's share and basis   *)
+(*   contract/charges.py ModelSettlement and lost_charge                   *)
 (*   runtimes/langgraph.py _kept saves the outcome before UI emission.    *)
 (*   ports/model.py      PydanticAIModel.ceiling (CallCeiling)             *)
 (*   contract/sqlite.py, ports/postgres.py  the call marks (one upsert)    *)
@@ -121,7 +120,7 @@ Left(a) == IF a = Root /\ phase[Root] = "batch"
 \* the most a saved call the agent knows of cost; 0 means it has none.
 Basis(a) == IF a = Root THEN big[Root] ELSE Max(big[a], inh[a])
 
-\* kernel/charges.py lost_charge: what one lost call is charged, the ceiling of
+\* contract/charges.py lost_charge: what one lost call is charged, the ceiling of
 \* its request when the port gives one (a lost call is that request again),
 \* else the basis; 0: neither.
 Each(a) == IF Ceil > 0 THEN Ceil ELSE Basis(a)
@@ -202,17 +201,13 @@ Saved(a, c, lost) ==
     /\ klost' = [klost EXCEPT ![a] = 0]
     /\ ans' = [ans EXCEPT ![a] = FALSE]
 
-\* ModelStep.run: a capped call's mark is saved (SQLiteCallMarks.mark or
-\* PostgresCallMarks.mark, one upsert) and returns the step's marks so far; each
-\* earlier one is a call a kill lost. If their charge spends what this call may
-\* draw on, the step never calls: it saves the charge (ChargedFailure, spent)
-\* and run_agent stops the agent. Otherwise the request goes out. The upsert,
-\* the check and the send are folded into one action: a kill between them bills
-\* here a call the provider never got, which only makes `billed` larger, and a
-\* kill before the stop's save runs the step again with one more mark. The
-\* charge, the stop and the send run inside the step's kept outcome
-\* (ModelStep._answer and _kept), so a step that kept an answer does none of
-\* them: it folds that answer (Refold, #129, #171).
+\* ModelSettlement reads prior marks and charges the lost calls first.
+\* If the charge spends this call's share, it saves a ChargedFailure and
+\* run_agent stops. Otherwise a fenced SQLiteCallMarks or PostgresCallMarks
+\* upsert commits the next mark before dispatch. The model treats the mark
+\* and send as one action; a kill between them may conservatively charge a
+\* request the provider did not get. Settlement runs inside the kept outcome
+\* (ModelSettlement.answer and _kept). A kept answer replays through Refold.
 Mark(a) ==
     /\ sent[a] < inflight[a]
     /\ ~ans[a]   \* a step calls once per run; it calls again only after a kill
