@@ -1,0 +1,8 @@
+case_id: graph-repo-qa-fold
+task: >-
+  Use the graph to locate RepoQABrain.fold. What tool-loop method does it build on, and which tool results does it save as evidence? Cite the override and its cited-answer decision record.
+tags: [public-or-synthetic, graph, held-out]
+expected:
+  files: [examples/repo_qa/brain.py]
+  adrs: [docs/adr/0168-repo-qa-cited-answers.md]
+environment: {}

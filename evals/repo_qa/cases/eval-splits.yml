@@ -1,0 +1,8 @@
+case_id: eval-splits
+task: >-
+  Using the eval guide and the eval-runner decision, which cases run on relevant PRs, which run at night, and what is Braintrust's role?
+tags: [public-or-synthetic, settings]
+expected:
+  files: [docs/learn/evals-and-replay.md]
+  adrs: [docs/adr/0112-evals-pydantic-evals-braintrust-sample.md]
+environment: {}

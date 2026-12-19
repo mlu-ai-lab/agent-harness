@@ -1,0 +1,8 @@
+case_id: cost-cap-batches
+task: >-
+  What happens if a cost-capped agent tries to issue two model calls in one batch, and can a single in-flight call take the total above the cap? Use the PRD and the decision that limited capped batches to one model call.
+tags: [public-or-synthetic, settings]
+expected:
+  files: [prd.md]
+  adrs: [docs/adr/0045-one-model-call-per-capped-batch.md]
+environment: {}

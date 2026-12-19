@@ -1,0 +1,8 @@
+case_id: lost-call-ceiling
+task: >-
+  How can a durable run account for a lost model call before retrying it? Use the model accounting code and the ADR that charges lost calls at a request ceiling.
+tags: [public-or-synthetic, settings, held-out]
+expected:
+  files: [contract/charges.py]
+  adrs: [docs/adr/0078-lost-calls-at-the-request-ceiling.md]
+environment: {}

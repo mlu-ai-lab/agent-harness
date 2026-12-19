@@ -1,0 +1,8 @@
+case_id: resume-version
+task: >-
+  Can a paused run resume with a changed model or tool schema? Trace the answer from the failure guide to the ADR that moved version policy outside the kernel.
+tags: [public-or-synthetic, guarantees]
+expected:
+  files: [docs/learn/guarantees.md]
+  adrs: [docs/adr/0163-version-policy-outside-the-kernel.md]
+environment: {}

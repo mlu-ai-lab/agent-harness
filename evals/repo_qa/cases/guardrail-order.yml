@@ -1,0 +1,8 @@
+case_id: guardrail-order
+task: >-
+  Which agent-file setting enables tool-result redaction and how can it withhold suspected injections? Use the add-ons guide and the guardrails as-built decision.
+tags: [public-or-synthetic, settings]
+expected:
+  files: [docs/learn/add-ons.md]
+  adrs: [docs/adr/0109-guardrails-as-built.md]
+environment: {}

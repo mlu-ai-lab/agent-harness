@@ -1,0 +1,8 @@
+case_id: skill-pin
+task: >-
+  When are skill versions pinned, and what does a resumed run do if a different version is available? Use the PRD requirements and the skill-pins ADR.
+tags: [public-or-synthetic, guarantees]
+expected:
+  files: [prd.md]
+  adrs: [docs/adr/0008-skill-pins.md]
+environment: {}

@@ -1,0 +1,8 @@
+case_id: replay-versus-fork
+task: >-
+  I want to test a new agent after the first few turns of an existing run. How do replay and fork differ here? Use the eval and replay guide and the inspector and fork as-built ADR.
+tags: [public-or-synthetic, architecture, held-out]
+expected:
+  files: [docs/learn/evals-and-replay.md]
+  adrs: [docs/adr/0122-inspector-and-fork-as-built.md]
+environment: {}

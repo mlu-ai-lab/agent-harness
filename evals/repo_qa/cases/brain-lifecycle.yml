@@ -1,0 +1,8 @@
+case_id: brain-lifecycle
+task: >-
+  In the core loop guide and its runtime-independent loop ADR, what are the brain's three entry points, and where does the actual I/O happen?
+tags: [public-or-synthetic, architecture]
+expected:
+  files: [docs/learn/core-loop.md]
+  adrs: [docs/adr/0005-runtime-independent-loop.md]
+environment: {}
