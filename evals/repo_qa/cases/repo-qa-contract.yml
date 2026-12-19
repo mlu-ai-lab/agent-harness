@@ -1,0 +1,8 @@
+case_id: repo-qa-contract
+task: >-
+  How do I try the Repo Q&A shell example, and how does it keep an unchecked draft answer from being published? Use the agent-building guide and the Repo Q&A cited-answer ADR.
+tags: [public-or-synthetic, settings]
+expected:
+  files: [docs/learn/building-an-agent.md]
+  adrs: [docs/adr/0168-repo-qa-cited-answers.md]
+environment: {}

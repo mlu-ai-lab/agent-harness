@@ -1,0 +1,8 @@
+case_id: run-record
+task: >-
+  What can I score from a public RunRecord and where does that record get its data? Use the eval and replay guide and the public run-record ADR.
+tags: [public-or-synthetic, architecture]
+expected:
+  files: [docs/learn/evals-and-replay.md]
+  adrs: [docs/adr/0135-public-run-record-observer.md]
+environment: {}

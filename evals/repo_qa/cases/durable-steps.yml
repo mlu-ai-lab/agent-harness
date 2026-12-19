@@ -1,0 +1,8 @@
+case_id: durable-steps
+task: >-
+  After restarting a worker, which completed tool and model steps can the durable host reuse? Use the failure guide and the original LangGraph host decision to explain what happens to an unfinished step.
+tags: [public-or-synthetic, guarantees]
+expected:
+  files: [docs/learn/guarantees.md]
+  adrs: [docs/adr/0012-langgraph-host.md]
+environment: {}

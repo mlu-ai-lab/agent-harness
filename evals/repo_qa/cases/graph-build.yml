@@ -1,0 +1,8 @@
+case_id: graph-build
+task: >-
+  Using the repository graph and the diagram build decision, follow build_graph to the call that writes graph.json. How is the commit recorded in the artifact? Cite the build code and the decision record.
+tags: [public-or-synthetic, graph]
+expected:
+  files: [scripts/learn_diagrams.py]
+  adrs: [docs/adr/0160-build-learning-guide-diagrams.md]
+environment: {}

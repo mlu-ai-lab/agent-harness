@@ -1,0 +1,8 @@
+case_id: fence-takeover
+task: >-
+  Why can't a displaced Postgres worker write after another worker takes over? Use the failure guide and the ADR requiring each write to check the fence.
+tags: [public-or-synthetic, guarantees, held-out]
+expected:
+  files: [docs/learn/guarantees.md]
+  adrs: [docs/adr/0060-fence-in-force-checked-in-each-write.md]
+environment: {}

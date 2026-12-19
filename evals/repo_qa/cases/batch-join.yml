@@ -1,0 +1,8 @@
+case_id: batch-join
+task: >-
+  The core-loop guide says parallel siblings may finish in any order. In what order are their effects started and folded, and what does the sub-agent ADR say about the pause barrier?
+tags: [public-or-synthetic, architecture]
+expected:
+  files: [docs/learn/core-loop.md]
+  adrs: [docs/adr/0010-sub-agents.md]
+environment: {}

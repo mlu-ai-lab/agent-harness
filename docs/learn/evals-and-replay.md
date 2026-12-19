@@ -22,3 +22,11 @@ class ReplayReport(BaseModel):
 ## How are eval cases exercised?
 
 A case supplies a task, expected evidence or behaviour and an environment fixture. Trials use isolated environments. The data agent's synthetic cases have planted causes that graders can check. The eval workflow runs the development split on relevant pull requests when configured, and the nightly run includes held-out cases. [Data agent cases](../../evals/data_agent/cases/) · [Trial](../../agents/eval_runtime.py "symbol:Trial") · [Eval workflow](../../.github/workflows/evals.yml) · [ADR 0112](../adr/0112-evals-pydantic-evals-braintrust-sample.md) · [PRD §7, public interface (M3)](../../prd.md#public-interface-m3)
+
+Run `just evals --agent repo_qa` for the Repo Q&A development split. Build the
+learning guide with `just docs-build` first so the graph questions can use the
+graph at the checkout commit. Add `--split all --trials 1` for one trial of each
+question, including the held-out split. A trial passes when all citations match
+recorded source reads and the answer cites every required file and ADR.
+The two scores measure provenance and source coverage. The cited lines are
+available for a reader to assess the answer's meaning. [Repo Q&A cases](../../evals/repo_qa/cases/) · [ADR 0169](../adr/0169-repo-qa-grounding-evals.md)

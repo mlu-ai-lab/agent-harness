@@ -1,0 +1,8 @@
+case_id: graph-ledger-claim
+task: >-
+  Follow the ledger wrapper in the repository graph to the call that claims its idempotency key. Where is that call relative to running the tool? Cite the wrapper and the tool-step ledger ADR.
+tags: [public-or-synthetic, graph, held-out]
+expected:
+  files: [contract/ledger.py]
+  adrs: [docs/adr/0009-ledger-and-tool-step.md]
+environment: {}

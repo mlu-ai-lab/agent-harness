@@ -1,0 +1,8 @@
+case_id: approval-binding
+task: >-
+  According to the failure guide and the approvals ADR, can an approval for one call be reused after its arguments change? What binds the approval to the original call?
+tags: [public-or-synthetic, guarantees]
+expected:
+  files: [docs/learn/guarantees.md]
+  adrs: [docs/adr/0011-approvals.md]
+environment: {}

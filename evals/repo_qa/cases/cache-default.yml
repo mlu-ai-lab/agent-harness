@@ -1,0 +1,8 @@
+case_id: cache-default
+task: >-
+  Is prompt caching enabled by default? Use the model adapter and the ADR that introduced prompt caching to explain when the adapter adds the cache setting and how to turn caching off.
+tags: [public-or-synthetic, settings]
+expected:
+  files: [ports/model.py]
+  adrs: [docs/adr/0116-m3-plumbing-cache-embeddings-run-record.md]
+environment: {}

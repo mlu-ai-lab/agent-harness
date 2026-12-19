@@ -1,0 +1,8 @@
+case_id: graph-tool-schema
+task: >-
+  Look up tool_schema in the repository graph. Which call in the @tool decorator generates the input schema? Cite the call site and the ADR explaining why schema generation goes through the model adapter.
+tags: [public-or-synthetic, graph]
+expected:
+  files: [agents/tools.py]
+  adrs: [docs/adr/0023-tool-schemas-from-pydantic-ai.md]
+environment: {}

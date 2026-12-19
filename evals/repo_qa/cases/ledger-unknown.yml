@@ -1,0 +1,8 @@
+case_id: ledger-unknown
+task: >-
+  The failure guide describes an unknown outcome after a crash. Using that guide and the tool-step ADR, explain what a started ledger entry means and why a non-idempotent write must not simply run again.
+tags: [public-or-synthetic, guarantees]
+expected:
+  files: [docs/learn/guarantees.md]
+  adrs: [docs/adr/0009-ledger-and-tool-step.md]
+environment: {}
