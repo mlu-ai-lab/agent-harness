@@ -191,6 +191,10 @@ def _capabilities(extensions: Sequence[Extension]) -> set[str]:
     return {capability for extension in extensions for capability in extension.provides}
 
 
+class NoMemoryBlock(ValueError):
+    """The named agent has no memory block."""
+
+
 class Harness:
     def __init__(
         self,
@@ -775,7 +779,7 @@ class Harness:
             if isinstance(e, MemoryExtension)
         ]
         if not blocks:
-            raise ValueError(f"{agent!r} has no memory block")
+            raise NoMemoryBlock(f"{agent!r} has no memory block")
         return blocks[0]
 
     def _check_memory(self, agent: str, context: RunContext) -> None:

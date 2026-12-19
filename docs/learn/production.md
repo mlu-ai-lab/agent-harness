@@ -32,3 +32,9 @@ New durable runs save the model outcome and its charge before emitting UI events
 The server supports OIDC and API-key authentication. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)
 
 To grant additional spend after a run reaches a tenant limit, use the run API's resume route with a verified OIDC bearer token for that tenant and the string claim `"role": "tenant_admin"`. The API returns 403 for an allowance from a same-tenant caller without the role. Any caller in the tenant can still stop at the limit or answer a user spend question. [ADR 0185](../adr/0185-tenant-spend-allowances.md)
+
+## How can a caller delete a saved memory?
+
+Send `DELETE /agents/{agent}/memory/{key}` with the caller's OIDC token or API key. The agent must have memory enabled. The route uses the caller's tenant and user and returns 204 when the note has been removed or is already absent from that scope. Send an `Idempotency-Key` to reuse the same operation on retry. [Memory deletion route](../../server/app.py "symbol:create_app.delete_memory") · [ADR 0182](../adr/0182-delete-live-user-memory.md)
+
+Existing pins, run records and replay receipts follow the current retention policy. A full erasure workflow is required before using real user data.

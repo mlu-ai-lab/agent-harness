@@ -74,7 +74,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, JsonValue, model_validator
 
-from agents.harness import Harness
+from agents.harness import Harness, NoMemoryBlock
 from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
 from contract.extras import extra_imports
@@ -98,7 +98,7 @@ with extra_imports("server"):
     from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
     from fastapi.encoders import jsonable_encoder
     from fastapi.exceptions import RequestValidationError
-    from fastapi.responses import JSONResponse
+    from fastapi.responses import JSONResponse, Response
     from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 logger = logging.getLogger(__name__)
@@ -521,6 +521,27 @@ def create_app(
         )
         request.state.audit_detail["fork"] |= {"run_id": forked["run_id"]}
         return forked
+
+    @app.delete(
+        "/agents/{agent}/memory/{key}", status_code=204, response_class=Response
+    )
+    async def delete_memory(
+        agent: str,
+        key: str,
+        who: Who,
+        idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    ) -> None:
+        """Forget a live note in the authenticated caller's user scope."""
+        context = context_of(who).model_copy(update={"memory_scope": "user"})
+        try:
+            await harness.forget(
+                agent,
+                key,
+                context=context,
+                idempotency_key=idempotency_key or uuid4().hex,
+            )
+        except NoMemoryBlock as error:
+            raise NotFound(str(error)) from None
 
     @app.post("/mcp/{server}/authorize")
     async def authorize_mcp(
