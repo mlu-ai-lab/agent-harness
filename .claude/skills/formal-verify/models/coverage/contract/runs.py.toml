@@ -116,13 +116,13 @@
 
 "from collections.abc" = "16c36ffc3d849b7c943db9672f25d8fdb82f05bd72f18937e449a455e060c7f6"
 
-"from kernel.context" = "53a095a3f6bdf27f5eecae738898004748f06c3effbcd62a024da1058e6d6a77"
+"from contract.version" = "fe6f7e2d8a0dd7cadb05df1adfc66050b5d040525af07107dc59b59e796874d7"
+
+"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
 
 "from kernel.effects" = "1cdf2628b56bd47e1a50a37c0e2b88e2f39e3ea691cb0aa9b6d40274b76f4b00"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
-
-"from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
 
 "from pydantic" = "ef163fbed16cf92682c2097a7fb33fdb1790703dd14a85d23f1b3563bfc0552b"
 
