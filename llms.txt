@@ -20,6 +20,12 @@ The learning pages describe the implementation in this checkout. Use the PRD for
 - [Extending the harness](docs/learn/extending.md): Ports, pure hooks, wrappers and observation.
 - [FAQ](docs/learn/faq.md): Threads, delegates, cost caps and reference material.
 
+## Generated maps
+
+- [Interactive layer diagram](https://mlu-ai-lab.github.io/agent-harness/architecture.html): Follow a run through the harness layers.
+- [Searchable code map](https://mlu-ai-lab.github.io/agent-harness/graph.html): Explore code and documentation nodes and their source links.
+- [Graph JSON](https://mlu-ai-lab.github.io/agent-harness/graph.json): Graphify node-link data with commit-pinned GitHub line URLs on nodes.
+
 ## Reference
 
 - [README](README.md): Setup, installation extras and CLI examples.

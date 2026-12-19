@@ -18,6 +18,11 @@ class ModelPort(Protocol):
 
 [View on GitHub](../../kernel/ports.py "symbol:ModelPort")
 
+## How can I explore the code?
+
+- [Interactive layer diagram](architecture.html) follows a run through the harness.
+- [Searchable code map](graph.html) shows relationships between Python symbols and Markdown sections. Select a node to see its GitHub source link at this build’s commit.
+
 ## Where is the rationale for a design decision?
 
 Start with the [PRD invariants](../../prd.md#4-invariants-must-always-hold) for the binding rules. Use the [decision records](../adr/) to see why an individual choice was made. The [background brief](../background/harness_brief.html) and [Pydantic AI gap map](../background/pydantic_ai_gap_map.html) explain the original comparison. Use the current PRD and code for present behavior.
