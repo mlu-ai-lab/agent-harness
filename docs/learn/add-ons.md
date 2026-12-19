@@ -30,7 +30,7 @@ requires_approval=True,
 
 ## How large can a workspace be?
 
-A workspace's initial copy can hold up to 16 MiB of file contents by default. Set a different limit in bytes with `workspace: {folder: project, max_bytes: 33554432}`. The harness counts regular files, excluding symlinks and `.git`, and rejects oversized folders before writing files into the sandbox. The log keeps the original bytes of an accepted copy so the harness can rebuild the sandbox if it is lost. [ADR 0187](../adr/0187-cap-workspace-snapshots.md)
+A workspace's initial copy can hold up to 16 MiB of file contents by default. Set a different limit in bytes with `workspace: {folder: project, max_bytes: 33554432}`. The harness counts regular files, excluding symlinks and `.git` directories, and rejects oversized folders before writing files into the sandbox. The log keeps the original bytes of an accepted copy so the harness can rebuild the sandbox if it is lost. [ADR 0187](../adr/0187-cap-workspace-snapshots.md)
 
 ## Where are working configurations?
 

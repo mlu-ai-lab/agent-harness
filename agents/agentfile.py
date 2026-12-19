@@ -17,7 +17,7 @@
     mcp: [github]                # MCP servers from <folder>/mcp.yaml
     # The building blocks (ADRs 0068-0076), each off unless its key is set:
     sandbox: {backend: docker, image: python:3.14-slim, network: false, ttl_s: 3600}
-    workspace: project           # or {folder: project, max_bytes: 16777216}; needs sandbox
+    workspace: project           # a folder, copied into the sandbox; needs sandbox
     compaction: {trims: [clear_tool_results], threshold_tokens: 100000}
     outputs: {limit_chars: 20000, head_chars: 2000, tail_chars: 2000}
     memory: {scope: user}
