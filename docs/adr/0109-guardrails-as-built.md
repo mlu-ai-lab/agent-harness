@@ -16,4 +16,4 @@ Status: proposed for Mi's review in the #165 PR, 2026-12-18. Builds on ADR 0075;
 Open edges:
 
 1. A result that a tool-stage extension answers itself never reaches the redact stage. That covers `run_command`, the workspace file tools, `apply_changes` and `read_skill` (#205). Until #205 lands, the coding agent's guardrails cover only `check_python`. Closed by ADR 0124: those results now pass the redact stage.
-2. A file read back with a placeholder can't be edited around its secret with `edit_file`, whose `old_text` must match the real bytes. A whole-file `write_file` would write the placeholder, though the approval's patch shows that change (#233).
+2. Closed by Mi in #233 (2026-12-19). Keep redacted workspace reads and require exact-byte matches for `edit_file`. Agents should edit visible text beside the placeholder. A whole-file `write_file` based on a redacted read can copy placeholders into the sandbox. The `apply_changes` approval shows the replacement before the real files change. Reason: preserve both result redaction and exact edits.
