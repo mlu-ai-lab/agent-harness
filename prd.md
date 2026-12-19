@@ -2,6 +2,8 @@
 
 **Status:** ready to build · **Date:** 26 Oct 2026, M1a and M1b updates 10 Dec 2026, developer tools 16–17 Dec 2026, building blocks update 17 Dec 2026, M2 update 17 Dec 2026, M3 update 17 Dec 2026 · **Owner:** Mi
 
+**Kernel budget decision (19 Dec 2026).** Mi approved a target of about 2,500 physical Python lines for the kernel after the move-out.
+
 ## 0. How to use this document
 
 - Sections 1–5 explain what we're building and the rules. **Section 4 (invariants) is binding.** If a task seems to need breaking an invariant, stop and ask.
@@ -20,7 +22,7 @@ A small, framework-independent Python harness for running AI agents in productio
 ## 2. Goals and non-goals
 
 **Goals**
-1. Keep the framework-independent kernel to about 2,000 lines of readable Python, including its ports and the enforcement of the loop, durable steps, approvals, budgets and control. The owner can write and review the kernel alone. Contracts and optional features plug in through those ports, and the shipped compositions earn trust through conformance, crash-recovery and formal checks.
+1. Keep the framework-independent kernel to about 2,500 lines of readable Python, including its ports and the enforcement of the loop, durable steps, approvals, budgets and control. The owner can write and review the kernel alone. Contracts and optional features plug in through those ports, and the shipped compositions earn trust through conformance, crash-recovery and formal checks.
 2. Crash safety: no finished step repeats, no irreversible action happens twice, approvals can't be misused, resumed runs see the same world, and a dead worker's runs are resumed without a human.
 3. Portability: the kernel imports no agent framework; engines plug in through adapters.
 4. Borrow by default: write only what no one else has.
@@ -107,7 +109,7 @@ features/      ring 2 · per agent: skills, workspace, memory, compaction,
 contract/      ring 1 · ledger, approvals, agent preparation, pinning, permissions, version policy,
                model-call accounting, spend windows, observations, events and messages
 kernel/        ring 0 · effects, ids, brain, context, loop, approvals, budget allocation and admission,
-               batch runner, durable steps, control, pipeline and ports (about 2,000 lines)
+               batch runner, durable steps, control, pipeline and ports (about 2,500 lines)
 ports/         adapters over borrowed libraries: models, tools, mcp, observers, events, postgres, eval export
 runtimes/      plain (core, in-process), langgraph (optional, durable); other engines only via adapters that pass the crash suite
 server/        threads/runs API, auth, workers, inspector, triggers, feedback, retention (M2)
@@ -1217,7 +1219,7 @@ Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + `langgraph-checkpoint-sql
 
 | Decision | Reason |
 |---|---|
-| Own the agent loop | The owner can read the enforcement path in a kernel of about 2,000 lines. A spike with Pydantic AI's loop passed the crash suite on Temporal and lost parallel sub-agent runs on DBOS. Approval binding, outbox and ledger still needed our contracts |
+| Own the agent loop | The owner can read the enforcement path in a kernel of about 2,500 lines. A spike with Pydantic AI's loop passed the crash suite on Temporal and lost parallel sub-agent runs on DBOS. Approval binding, outbox and ledger still needed our contracts |
 | Borrow everything that isn't the loop or a guarantee | Write only what no one else has |
 | Pydantic AI for model access and tool schemas, not LangChain or LiteLLM | Bake-off: tied on fidelity; Pydantic AI current on SDKs, typed caching, smallest footprint. LangChain failed 4 of 5 schema tests. LiteLLM doesn't retry on overload by default and its installs failed without undeclared dependencies |
 | Copy code from one main source; take designs from others | Pieces fit together; one upstream to track |
