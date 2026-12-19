@@ -319,6 +319,16 @@ class PydanticAIEmbedder(Embedder):
             return []
         try:
             result = await self._embedder.embed_documents(texts)
+        except ImportError as error:
+            if self.model.partition(":")[0] in {
+                "openai",
+                "google",
+                "google-gla",
+                "google-vertex",
+                "ollama",
+            }:
+                raise MissingExtra("models") from error
+            raise
         except (UserError, ValueError) as error:
             raise ValueError(f"embedding model {self.model!r}: {error}") from error
         return [list(vector) for vector in result.embeddings]
