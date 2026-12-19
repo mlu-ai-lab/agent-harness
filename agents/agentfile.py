@@ -17,7 +17,7 @@
     mcp: [github]                # MCP servers from <folder>/mcp.yaml
     # The building blocks (ADRs 0068-0076), each off unless its key is set:
     sandbox: {backend: docker, image: python:3.14-slim, network: false, ttl_s: 3600}
-    workspace: project           # a folder, copied into the sandbox; needs sandbox
+    workspace: project           # or {folder: project, max_bytes: 16777216}; needs sandbox
     compaction: {trims: [clear_tool_results], threshold_tokens: 100000}
     outputs: {limit_chars: 20000, head_chars: 2000, tail_chars: 2000}
     memory: {scope: user}
@@ -42,6 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agents.prompts import Prompts, prompts_of
 from features.skills import split_frontmatter
+from features.workspace import DEFAULT_SNAPSHOT_MAX_BYTES
 
 
 class _Block(BaseModel):
@@ -55,6 +56,13 @@ class Sandbox(_Block):
     image: str | None = None  # None: the backend's default image
     network: bool = False
     ttl_s: float = Field(3600, gt=0)
+
+
+class Workspace(_Block):
+    """F2: snapshot a folder relative to the agent file, up to max_bytes raw bytes."""
+
+    folder: str = Field(min_length=1)
+    max_bytes: int = Field(DEFAULT_SNAPSHOT_MAX_BYTES, strict=True, gt=0)
 
 
 class Compaction(_Block):
@@ -131,7 +139,7 @@ class Frontmatter(BaseModel):
     mcp: list[str] = Field(default_factory=list)  # MCP servers by name (P3)
     # The building blocks, off by default (ADRs 0068-0076).
     sandbox: Sandbox | None = None
-    workspace: str | None = None  # a folder relative to the agent file; needs sandbox
+    workspace: str | Workspace | None = None
     compaction: Compaction | None = None
     outputs: Outputs | None = None
     memory: Memory | None = None
