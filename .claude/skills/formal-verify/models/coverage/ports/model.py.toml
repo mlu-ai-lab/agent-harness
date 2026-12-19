@@ -132,7 +132,11 @@
 
 "from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
 
-"from contract.embeddings" = "2ff12beb79ba46628d1c59bbdad52073fd70dbcd95b3f94aa053095138304283"
+"from contract.charges" = "44013a15b920ef33382cf58aad38ca6d7aa9a1347dc39ff451bb161cb38a23a3"
+
+"from contract.charges import CallCeiling" = "6f83946ba7d16b2395d5cef088602df3170bcaf2f656a76996d9bde658723367"
+
+"from contract.embeddings" = "ac03a883df57fa6a1ba7e41e2904df8abe94a34059217eb7617a738363b7ad35"
 
 "from contract.extras" = "e30e3e59b684738b8473f873ad6188e62b59af02f5d44dfea626e2b973c1bb4d"
 
@@ -165,8 +169,6 @@
 "from kernel.effects" = "f09228ff90f038fb0c2d914a7562bb7fd878be763f2b213d1e35ce3ccb80a912"
 
 "from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
-
-"from kernel.ports import CallCeiling" = "731d8e17c4d6a84c052e20a666ce04931eaed99e319d6daa87767f56d7767cb6"
 
 "from kernel.ports import ModelPort" = "9181ae13088f03acb7d916f886cd2ecfdd6625a5cdcb5768b2efe828505ee68f"
 

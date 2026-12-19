@@ -22,6 +22,7 @@ from typing import Literal
 
 from pydantic import BaseModel, JsonValue
 
+from contract.pinning import bind_pins
 from kernel.agent import Agent, load_state
 from kernel.brain import Brain, Pins, servers
 
@@ -98,7 +99,7 @@ def stamp(agent: Agent, pins: Pins) -> VersionStamp:
     None and "" without them)."""
     brain = agent.brain
     answer = getattr(brain, "answer_schema", None)
-    tools = agent.with_pins(pins).tools if pins.mcp else list(brain.tools)
+    tools = bind_pins(agent, pins).tools if pins.mcp else list(brain.tools)
     return VersionStamp(
         agent=brain.name,
         prompt_hash=getattr(brain, "prompt_hash", ""),

@@ -1,0 +1,49 @@
+# sha256 of each part of contract/agent.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "5078b6e60f1a67728c649e6310fd81b61df18d9a13ff72ee4b36c6b2cf547b49"
+
+"AgentStep" = "56418a845f81420506fc8e119c9454469f8cb89b76f02e4e87709c90a4c4bc47"
+
+"AgentStep.<doc>" = "957b983b32a8491a0b7a67c4a74a2b60a49115aade1089d25baa8445cc402f38"
+
+"AgentStep.__init__" = "41203698705f256a19bc7fe3004e54ddfde16a02b748979483f2ceb64f8e6505"
+
+"AgentStep.run" = "977a72c2bea0fb78f5bdba548041416a4dc7bc45147963ec0727a024323c3599"
+
+"AgentStep.start" = "88ad7baf8fa7056eb59be2940bfe70419839cc217bbadd66157e8c53c8afca83"
+
+"_outcome" = "3b2e6b409baea43a329e7f4c807f41a9f7a792844fbb3fee107c33ef1c5a4705"
+
+"from collections.abc" = "d0da970945c44482a76ea1bd1e85c343d16a83ff9dc5e9e404216a4eaa9b56f1"
+
+"from contract.events" = "b4b1e0811e70e739b8dee6e38afdb4532bdc2517ca6ca907cd76b1b4e064dbfe"
+
+"from contract.ledger" = "dea1626d6efb950abcd8a42d0c99da68cf1dd1fa664fbd33b8b6f89023c48f74"
+
+"from contract.pinning" = "b96a38c7aee15820224f156d360351e704fb588dbf3f5fcd9e1f1740446c1dab"
+
+"from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
+
+"from kernel.agent" = "955a62f83199d43ba79571a04bfdb7d2351a7fa133bdfabf845a91f12992d28c"
+
+"from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
+
+"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+
+"from kernel.effects" = "def496e67fc7c57c2398a0337972a74214163f129782e75ee5ebc2e1287a8ee0"
+
+"from kernel.ids" = "4f5386b24c59d9d60af7c63d55d031d669a3ea4bf6c35c8c395d17a9d61c3860"
+
+"from kernel.observer" = "d84103f3411c35da9196cf353d6d4acff7d8f78c358d60c0be6e8ae50c628d14"
+
+"from kernel.ports" = "5cdc41b35fcebcdaa9ed004f2c3b8172bc5fb3aae6570266b71669c409ef9c35"
+
+"from kernel.steps" = "2867cfaf9e3937040596c91bd26971054a09030d560b44ee88beaeb5200cff7c"
+
+"from pydantic" = "76b14175274ac54deb0473eb4e0b94a648925ea530781124ec932582bd95815a"
+
+"run_cap" = "0b6058052acc5a7d6a090fff6948667882ca503ab1e8d1e6656cc146aba93a37"

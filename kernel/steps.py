@@ -1,17 +1,4 @@
-"""The bodies of durable steps, shared by every host (ADR 0009, ADR 0010, ADR 0013, ADR 0014).
-
-A host counts the step's attempt as its first action, then calls `ToolStep.run`
-inside the step it saves: ledger → tool through the pipeline's port wrappers,
-with timeouts, classification and the only retry loop (invariant 13) at the tool.
-A model call is `ModelStep.run`. A sub-agent is one step of its own (invariant
-5): the host calls `AgentStep.run` inside it, and `AgentStep.start` for the root
-agent. Every agent starts with its pin step, then its version step (K9), whose
-saved start state its loop goes on from. Each body reports its effect to the
-observers as it starts and finishes, so a replayed finished step reports nothing
-(invariant 18). Each also writes its effect's UI events inside the step (C5,
-invariant 14): a model's text and calls, a tool's result after the whole tool
-pipeline (events come last, invariant 8), a sub-agent's start and end.
-"""
+"""Effect dispatch and admission shared by the runtime adapters."""
 
 import asyncio
 import json
@@ -22,46 +9,33 @@ from typing import Any, Protocol
 
 from pydantic import JsonValue
 
-from kernel.agent import Agent, DelegationError, FailClosed, Registry, run_agent
-from kernel.brain import Brain, Pins
+from kernel.agent import Agent, DelegationError, FailClosed, Registry
 from kernel.context import CredentialMissing, CredentialResolver, RunContext
-from kernel.control import (
-    ModelStopped,
-    ReadStop,
-    SaveStop,
-    WaitStop,
-    timeout,
-)
+from kernel.control import ModelStopped, SaveStop, WaitStop
 from kernel.effects import (
     AgentResult,
     CallLLM,
     CallTool,
     EffectResult,
-    ModelFailure,
     RunAgent,
     ToolCall,
     ToolFailure,
     ToolSpec,
     Usage,
 )
-from kernel.ids import PIN, VERSION, RunScope, child_scope, idempotency_key
+from kernel.ids import RunScope, idempotency_key
 from kernel.observer import NO_OBSERVER, EffectContext, Observer
 from kernel.pipeline import Extension, Pipeline
 from kernel.ports import (
     AddUsage,
-    ArgsValidator,
-    ChargedFailure,
     GateEvents,
-    ModelAccounting,
     ModelPort,
     ModelRequest,
     ModelResult,
-    Runtime,
-    StepEvents,
     ToolContext,
     ToolPort,
 )
-from kernel.subagents import Delegation, outcome
+from kernel.subagents import Delegation
 
 
 class EffectCall(Protocol):
@@ -76,7 +50,7 @@ class EffectCall(Protocol):
     ) -> Awaitable[T]: ...
 
 
-async def _direct_call[T](
+async def direct_call[T](
     ctx: EffectContext,
     effect: CallLLM | CallTool,
     call: Callable[[], Coroutine[Any, Any, T]],
@@ -84,127 +58,34 @@ async def _direct_call[T](
     return await call()
 
 
-class ModelStep:
-    """Dispatch a model step through the fixed pipeline and report its outcome."""
-
-    def __init__(
-        self,
-        model: ModelPort,
-        extensions: Sequence[Extension],
-        observers: Observer | None = None,
-        events: StepEvents | None = None,
-        brain: Brain | None = None,
-        *,
-        effect_call: EffectCall = _direct_call,
-        accounting: ModelAccounting | None = None,
-        read_stop: ReadStop | None = None,
-        wait_stop: WaitStop | None = None,
-        save_stop: SaveStop | None = None,
-        replaying: bool = False,
-    ):
-        self.model = Pipeline(list(extensions)).wrap_model(model)
-        self.observers = NO_OBSERVER if observers is None else observers
-        self.effect_call = effect_call
-        self.events = events
-        self.brain = brain
-        self.accounting = accounting
-        self.read_stop, self.wait_stop, self.save_stop = read_stop, wait_stop, save_stop
-        self.replaying = replaying
-
-    async def run(
-        self,
-        effect: CallLLM,
-        scope: RunScope,
-        attempt: int,
-    ) -> ModelResult:
-        accounting = self.accounting
-        if accounting is not None:
-            attempt = accounting.next_attempt(effect, scope, attempt)
-        watch = EffectContext.at(scope, attempt)
-        self.observers.effect_started(watch, effect)
-        request = ModelRequest(
-            path=scope.path,
-            messages=effect.messages,
-            tools=effect.tools,
-            settings=effect.settings,
+async def dispatch_model(
+    model: ModelPort,
+    request: ModelRequest,
+    limit: float | None,
+    wait_stop: WaitStop | None,
+    save_stop: SaveStop | None,
+) -> ModelResult:
+    """Call the model within the run's timeout and stop boundary."""
+    if wait_stop is None and limit is None:
+        return await model.complete(request)
+    call = asyncio.create_task(model.complete(request))
+    stop = None if wait_stop is None else asyncio.ensure_future(wait_stop())
+    pending = [call] if stop is None else [call, stop]
+    try:
+        done, _ = await asyncio.wait(
+            pending, timeout=limit, return_when=asyncio.FIRST_COMPLETED
         )
-
-        def prepare() -> Callable[[], Awaitable[ModelResult]]:
-            limit = self._timeout(effect)
-            return partial(
-                self.effect_call, watch, effect, partial(self._complete, request, limit)
-            )
-
-        try:
-            if accounting is not None:
-                result = await accounting.answer(effect, scope, request, prepare)
-            else:
-                reason = self.read_stop() if self.read_stop is not None else None
-                if reason is not None:
-                    raise ModelStopped(reason)
-                result = await prepare()()
-        except ModelFailure as failure:
-            self._failed(watch, effect, failure)
-            raise
-        if self.events is not None and self.brain is not None:
-            self.events.model_said(scope, self.brain, result.message)
-        # The value the brain folds (kernel/batch.py), so observers see the same.
-        value = EffectResult(
-            effect_id=effect.effect_id, value=result.model_dump(mode="json")
-        )
-        self.observers.effect_finished(watch, effect, value, result.total_usage)
-        return result
-
-    def _timeout(self, effect: CallLLM) -> float | None:
-        try:
-            return None if self.replaying else timeout(effect.settings.get("timeout_s"))
-        except ValueError as error:
-            raise ModelFailure("permanent", str(error)) from error
-
-    async def _complete(
-        self, request: ModelRequest, limit: float | None
-    ) -> ModelResult:
-        if self.wait_stop is None and limit is None:
-            return await self.model.complete(request)
-        call = asyncio.create_task(self.model.complete(request))
-        stop = (
-            None if self.wait_stop is None else asyncio.ensure_future(self.wait_stop())
-        )
-        pending = [call] if stop is None else [call, stop]
-        try:
-            done, _ = await asyncio.wait(
-                pending, timeout=limit, return_when=asyncio.FIRST_COMPLETED
-            )
-            if call in done and (stop is None or stop not in done):
-                return call.result()
-            reason = "timeout" if stop is None or stop not in done else stop.result()
-            if self.save_stop is not None:
-                reason = self.save_stop(reason)
-            raise ModelStopped(reason)
-        finally:
-            for task in pending:
-                if not task.done():
-                    task.cancel()
-                task.add_done_callback(_retrieve)
-
-    def _failed(
-        self, watch: EffectContext, effect: CallLLM, failure: ModelFailure
-    ) -> None:
-        value = (
-            self.accounting.failure_data(failure)
-            if self.accounting is not None
-            else {"stop": failure.reason}
-            if isinstance(failure, ModelStopped)
-            else None
-        )
-        failed = EffectResult(
-            effect_id=effect.effect_id,
-            value=value,
-            error_kind=failure.kind,
-            error=str(failure),
-        )
-        usage = failure.lost if isinstance(failure, ChargedFailure) else Usage()
-        self.observers.effect_finished(watch, effect, failed, usage)
+        if call in done and (stop is None or stop not in done):
+            return call.result()
+        reason = "timeout" if stop is None or stop not in done else stop.result()
+        if save_stop is not None:
+            reason = save_stop(reason)
+        raise ModelStopped(reason)
+    finally:
+        for task in pending:
+            if not task.done():
+                task.cancel()
+            task.add_done_callback(_retrieve)
 
 
 def _retrieve(task: asyncio.Future) -> None:
@@ -225,7 +106,7 @@ class ToolStep:
         observers: Observer | None = None,
         events: GateEvents | None = None,
         *,
-        effect_call: EffectCall = _direct_call,
+        effect_call: EffectCall = direct_call,
         context: RunContext | None = None,
         credentials: CredentialResolver | None = None,
         mcp_servers: Mapping[str, str] | None = None,
@@ -317,146 +198,56 @@ class _Boundary(ToolPort):
             raise ToolFailure("permanent", "non-JSON result") from None
 
 
-class AgentStep:
-    """An agent's run at a path: pin and version steps, own context, budget share,
-    result mapping.
+def admit_child(
+    registry: Registry,
+    effect: RunAgent,
+    scope: RunScope,
+) -> tuple[Agent, Delegation]:
+    if not isinstance(effect, Delegation):
+        raise FailClosed("A RunAgent reaches a host only through the kernel's gate")
+    if scope.path[-1:] != (effect.effect_id,):
+        raise ValueError(f"{effect.effect_id} can't run at {scope.path}")
+    agent = registry.agents.get(effect.agent)
+    if agent is None:
+        raise DelegationError(f"{effect.agent!r} is not registered")
+    return agent, effect
 
-    The host supplies only what is engine-specific: `runtime(agent, scope,
-    context)` builds the Runtime whose steps live under `scope.path`, acting for
-    the run's context, `pin(scope, agent, context)` runs the durable pin step at
-    `scope`, pinning the agent's skills and its MCP servers' tool lists with the
-    run's credentials (C3, P3). The host's version step saves the stamp
-    and returns the validated start state (K9).
-    """
 
-    def __init__(
-        self,
-        registry: Registry,
-        *,
-        runtime: Callable[[Agent, RunScope, RunContext], Runtime],
-        pin: Callable[[RunScope, Agent, RunContext], Awaitable[Pins]],
-        version: Callable[
-            [RunScope, Agent, str, Pins, Mapping[str, JsonValue] | None],
-            Awaitable[dict[str, JsonValue]],
-        ],
-        validator: ArgsValidator | None = None,
-        observers: Observer | None = None,
-        events: StepEvents | None = None,
-    ):
-        self.registry, self.runtime, self.pin = registry, runtime, pin
-        self.version = version
-        self.validator = validator
-        self.observers = NO_OBSERVER if observers is None else observers
-        self.events = events
-        # Every agent's extensions, each once: those that list side effects (K4).
-        unique = {id(e): e for a in registry.agents.values() for e in a.extensions}
-        self.listings = Pipeline(list(unique.values()))
-
-    async def start(
+class StartChild(Protocol):
+    def __call__(
         self,
         agent: Agent,
         task: str,
         scope: RunScope,
         budget: int,
-        cost: Decimal | None = None,
-        context: RunContext | None = None,
-        basis: Decimal | None = None,
-        tally: AddUsage | None = None,
-        previous: Mapping[str, JsonValue] | None = None,
-        keep: Callable[[dict[str, JsonValue]], None] | None = None,
-    ) -> AgentResult:
-        """Run `agent` on `task` at `scope.path`: pin, stamp, then its own loop.
-
-        `cost` is the run's cost cap, or a child's share of it, and `basis` what
-        the child charges a lost model call until it saves one (ADR 0062).
-        `tally` is the run's spend this execution, which a pausing host reports
-        (ADR 0065); the same for every agent in the run.
-        `context` is the run's context, the same for every agent in the run
-        (K6). The result lists the side effects that ran or are unknown under
-        `scope.path`, the root's too: a run that isn't done so the caller sees
-        which irreversible actions already ran (K4, ADR 0027, ADR 0040), and a
-        done one, contained calls included, as its record of them, when its
-        ledger can list (ADR 0096).
-
-        A host continuing its thread (ADR 0095) passes the root's `previous`
-        state, which the version step starts from, and `keep`,
-        which gets the root's final state if it ends done. Sub-agents get
-        neither: each starts fresh.
-        """
-        context = context or RunContext()
-        pins = await self.pin(child_scope(scope, PIN), agent, context)
-        agent = agent.with_pins(pins)  # its MCP tools join; a clash fails closed
-        state = await self.version(
-            child_scope(scope, VERSION), agent, task, pins, previous
-        )
-        result = await run_agent(
-            agent,
-            state,
-            self.runtime(agent, scope, context),
-            budget=budget,
-            cost=cost,
-            validator=self.validator,
-            scope=scope,
-            events=self.events,
-            basis=basis,
-            tally=tally,
-            keep=keep,
-        )
-        try:
-            listed = self.listings.side_effects(scope)
-        except FailClosed:
-            if result.status != "done":
-                raise
-            return result  # a ledger that can't list leaves a done run unlisted
-        return result.model_copy(update={"side_effects": listed})
-
-    async def run(
-        self,
-        effect: RunAgent,
-        scope: RunScope,
-        attempt: int,
+        cost: Decimal | None,
+        context: RunContext | None,
         *,
-        segment: int = 0,
-        context: RunContext | None = None,
-        tally: AddUsage | None = None,
-    ) -> EffectResult:
-        """The sub-agent step at `scope` (the parent's path plus the effect id).
+        basis: Decimal | None,
+        tally: AddUsage | None,
+    ) -> Awaitable[AgentResult]: ...
 
-        The child acts under its parent's `context`, unchanged (K6), and adds to
-        the run's `tally` (ADR 0065).
 
-        `segment` is the run's current segment: the step announces the sub-agent
-        once per segment it runs in, and its end once (C5). A host whose step is
-        paused announces the suspension itself; only it can tell a pause.
-        """
-        watch = EffectContext.at(scope, attempt)
-        self.observers.effect_started(watch, effect)
-        if not isinstance(effect, Delegation):
-            raise FailClosed("A RunAgent reaches a host only through the kernel's gate")
-        if scope.path[-1:] != (effect.effect_id,):
-            raise ValueError(f"{effect.effect_id} can't run at {scope.path}")
-        agent = self.registry.agents.get(effect.agent)
-        if agent is None:
-            raise DelegationError(f"{effect.agent!r} is not registered")
-        if self.events is not None:
-            self.events.subagent_started(scope, effect, segment)
-        if effect.budget < 1:
-            result = AgentResult(
-                status="stopped", answer=None, steps=0, error="run step budget spent"
-            )
-        else:
-            result = await self.start(
-                agent,
-                effect.task,
-                scope,
-                effect.budget,
-                effect.cost,
-                context,
-                basis=effect.basis,
-                tally=tally,
-            )
-        reported = outcome(effect.effect_id, result, result.side_effects)
-        if self.events is not None:
-            self.events.subagent_ended(scope, reported)
-        self.observers.effect_finished(watch, effect, reported, Usage())
-        return reported
+async def dispatch_child(
+    effect: Delegation,
+    agent: Agent,
+    scope: RunScope,
+    start: StartChild,
+    *,
+    context: RunContext | None,
+    tally: AddUsage | None,
+) -> AgentResult:
+    if effect.budget < 1:
+        return AgentResult(
+            status="stopped", answer=None, steps=0, error="run step budget spent"
+        )
+    return await start(
+        agent,
+        effect.task,
+        scope,
+        effect.budget,
+        effect.cost,
+        context,
+        basis=effect.basis,
+        tally=tally,
+    )

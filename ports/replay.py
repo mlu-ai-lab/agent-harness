@@ -24,7 +24,11 @@ from hashlib import sha256
 from pydantic import BaseModel, JsonValue
 
 from contract.approvals import ApprovalDesk
-from contract.charges import model_failure, model_result
+from contract.charges import (
+    CallCeiling,
+    model_failure,
+    model_result,
+)
 from contract.observer import (
     AgentSpan,
     ContinuedRuns,
@@ -71,7 +75,6 @@ from kernel.effects import (
 from kernel.ids import RunScope
 from kernel.observer import EffectContext
 from kernel.ports import (
-    CallCeiling,
     Finished,
     HumanPort,
     ModelPort,

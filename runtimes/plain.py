@@ -27,6 +27,7 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
+from contract.agent import run_cap
 from contract.attempts import AttemptStore
 from contract.charges import model_failure, model_result
 from contract.fence import ThreadBusy
@@ -44,7 +45,7 @@ from contract.pinning import Pinner
 from contract.recording import RecordedDecision, Recording, RunRecords
 from contract.runs import Carried, previous_state
 from contract.spend import SpendGuard, SpendStep
-from kernel.agent import Agent, FailClosed, Registry, run_cap
+from kernel.agent import Agent, FailClosed, Registry
 from kernel.approval import request_hash, request_id
 from kernel.context import CredentialResolver, RunContext
 from kernel.control import Boundary, InputKind, StopReason, run_timeout

@@ -6,6 +6,36 @@
 
 "<doc>" = "4fae5cbdda423d5823819bf3e4707c148c5ca4f16109c4f65d4a342d67348d70"
 
+"<doc>#2" = "b4ce3920ead8e47a43107f0bdd563edc5f6b572916aed14819ecda3b9ba1e5b4"
+
+"<typealias>" = "450858bfaf12b08239e5e22686ecf403927e1c2e0854238caf526c572582d635"
+
+"<typealias>#2" = "608430f6ed7d51c70ae2df41774a21d97d4f0af174e8d7f597a8a3a69ac9f327"
+
+"CallCeiling" = "0d8c39f4b36179c979fdd1463b294a84ef965192c24204bfd53431186e70bac5"
+
+"CallCeiling.<doc>" = "953b7fa762c17c79f520a94d4c1e4e1a34d367e1a70ed246b47480c52db7d4f3"
+
+"CallCeiling.ceiling" = "5e1913080d00516cc88f5cfed97af68590d3733c6f6b70cbb50757e92a080148"
+
+"ChargedResult" = "d436a21013a32c8d06f0f007cfd3cc95932d2262a308a62302bf2300d4be9950"
+
+"ChargedResult.<doc>" = "76d52c484d47ca15999f7723578f832cd11b35126d64b6031a1055a9ddeb33f5"
+
+"ChargedResult.lost" = "ed0f8e6c970c0537b94b89a87754e61bdf550dd2fc8a06041687135a5dd4faa3"
+
+"ChargedResult.total_usage" = "4f8da9259908795acd3781089c7f103fac519a27c16f4fbf12b4557a0d322a5d"
+
+"ModelAccounting" = "05ab87c8aa7993e9c2e8868654a68aa810b86c6a7b17210211572d2a89d0e889"
+
+"ModelAccounting.<doc>" = "250638864ba62e15d3aa2582129908c8de03017e6e1732fabbec46c92750211a"
+
+"ModelAccounting.answer" = "6a179fa2d3275f7fed6069c9d6dbff3429010419b27fbbef3ce54a1661ae7191"
+
+"ModelAccounting.failure_data" = "ba057cd7ef81ff36a34df35cb17db461dcb761079b6e2de5601c9e09661f2d9c"
+
+"ModelAccounting.next_attempt" = "00cdc47feab169406524c80095f8d3b0c74e044322fb3ee899ca16a885b5f558"
+
 "ModelSettlement" = "8a360e11af271dd0945868f83b696cf4da805183bc6c2d167548de2f49da010b"
 
 "ModelSettlement.<doc>" = "3d735a1148fa695ba055fd2225d24e29af2807c6396479fbed3a7e75a3455e71"
@@ -38,7 +68,7 @@
 
 "failure_data" = "97afb437f46d975d6a0e8c1ee68c86547a7a0ea80b32a5c0dc44773dbc2e9684"
 
-"from collections.abc" = "3700979ce1d86da95dc22da954245d6140b39080a3318b4e7683e1edb5870023"
+"from collections.abc" = "2ce2521ca41e28da23bbb9ce388d2354c416e6ffe174718f66e2581dd28e6677"
 
 "from contract.runs" = "0b706210bfd245fa31b78d4ba8454cb857cb37c134f026933ac0bf3d9d3d0c70"
 
@@ -58,8 +88,6 @@
 
 "from kernel.ports import ChargedFailure" = "3fbaadd2d3c16ab66fbd60dd52cac5f69ca0eb29af2684d4b02b3e759677b8e3"
 
-"from kernel.ports import ChargedResult" = "6d98d8bb89c0916e9852d195f66dcbd47ef8e67f139aa1ebebdd372ca7dc22b3"
-
 "from kernel.ports import FailureKind" = "5ea37af3ae93797bbc934cb953da895bcaaba3a8daeeadae53b52f03dd1607ca"
 
 "from kernel.ports import MeteredCall" = "51a394c587f7159ef57723cda75ad994b5d8b4e0ac0fc885052411f0eec4a814"
@@ -68,13 +96,11 @@
 
 "from kernel.ports import ModelResult" = "6ba0d209d68af1756d610d1f51bc0ebead7ec206bda94727ad2ad94b02d84375"
 
-"from kernel.ports import PrepareModelCall" = "4cea31c76c1c8adc240fc467b9d03430ef2a73fda3dfce06d2bd677f1b62df60"
-
-"from kernel.ports import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
-
 "from kernel.ports import SpendCallEffect" = "bc491b2dd7a33b9eef6389bfe93698047d0f4974f617bb4e82e9dfd1daaece88"
 
 "from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
+
+"from typing" = "8dd1856fbb5eac26d0409b42669cb00a14e788a2b41ece0cff3bbf52342a422a"
 
 "lost_charge" = "a7363a02363476f761e925f8d2a30dcc2afb947a2d503546cfd68e1b421c449f"
 

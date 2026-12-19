@@ -138,7 +138,21 @@
 
 "from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
 
-"from contract.charges" = "839f38272bb780f5442715632ecf913ecd0fd3db2d7c868abd14d2f5825638cc"
+"from contract.charges" = "44013a15b920ef33382cf58aad38ca6d7aa9a1347dc39ff451bb161cb38a23a3"
+
+"from contract.charges import ChargedResult" = "6d98d8bb89c0916e9852d195f66dcbd47ef8e67f139aa1ebebdd372ca7dc22b3"
+
+"from contract.charges import ModelSettlement" = "553cbc5cc211af4f6f8f88b17c5a417b496985544b91416a42de529461b8da0f"
+
+"from contract.charges import PrepareModelCall" = "4cea31c76c1c8adc240fc467b9d03430ef2a73fda3dfce06d2bd677f1b62df60"
+
+"from contract.charges import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
+
+"from contract.charges import failure_data" = "7ea90769e6464c3ff0b794aef1c8d0cd418b3b9a5316f2bc86985b8c4a7056a5"
+
+"from contract.charges import model_failure" = "28a7f79e486cd5b22762fcb4c48c4d4cf39b6bb5d9d1a667d60096508ba30c24"
+
+"from contract.charges import model_result" = "9b81d137587c2f3869c236df893f540b2e8cbfb81dbe0adb403889753a1b60c6"
 
 "from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
 
@@ -172,19 +186,13 @@
 
 "from kernel.ports import ChargedFailure" = "3fbaadd2d3c16ab66fbd60dd52cac5f69ca0eb29af2684d4b02b3e759677b8e3"
 
-"from kernel.ports import ChargedResult" = "6d98d8bb89c0916e9852d195f66dcbd47ef8e67f139aa1ebebdd372ca7dc22b3"
-
 "from kernel.ports import MeteredCall" = "51a394c587f7159ef57723cda75ad994b5d8b4e0ac0fc885052411f0eec4a814"
 
 "from kernel.ports import ModelRequest" = "1864fad0d25cf37c61de7cf542153565e4e07fefd1ae8220d1fbd348bdcf1d27"
 
-"from kernel.ports import ModelResult" = "6ba0d209d68af1756d610d1f51bc0ebead7ec206bda94727ad2ad94b02d84375"
-
-"from kernel.ports import PrepareModelCall" = "4cea31c76c1c8adc240fc467b9d03430ef2a73fda3dfce06d2bd677f1b62df60"
+"from kernel.ports import ModelResult" = "c0030f254e3b7eafe895467ad2af43614e5613c45f87705580c814a3c904ee46"
 
 "from kernel.ports import SPEND_STOP" = "e02fe874d21556d252405e6c914e88fa68821b73402bb615458e9598409f0f06"
-
-"from kernel.ports import SaveOutcome" = "d325fa988ae10c041ca5503c78ce73519ed6d4ba360f278a649a5d5b861233e5"
 
 "from pydantic" = "dc0d886403ea66bf28e25077cc87a81e53ee0b06fa370fbc48d279664d54e6c9"
 

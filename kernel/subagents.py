@@ -8,7 +8,7 @@ parent's `fold`.
 from collections.abc import Sequence
 from decimal import ROUND_FLOOR, Decimal, localcontext
 
-from kernel.effects import AgentResult, EffectResult, RunAgent, SideEffect, Usage
+from kernel.effects import EffectResult, RunAgent, Usage
 
 
 class Delegation(RunAgent):
@@ -89,35 +89,3 @@ def spend(result: EffectResult) -> Usage:
     if isinstance(value, dict) and isinstance(value.get("usage"), dict):
         return Usage.model_validate(value["usage"])
     return Usage()
-
-
-def merge(lists: Sequence[Sequence[SideEffect]]) -> list[SideEffect]:
-    """One entry per path, ordered by path; if sources disagree, unknown wins."""
-    merged: dict[tuple[str, ...], SideEffect] = {}
-    for side_effects in lists:
-        for side in side_effects:
-            if merged.get(side.path, side).status == "unknown_outcome":
-                side = side.model_copy(update={"status": "unknown_outcome"})
-            merged[side.path] = side
-    return [merged[path] for path in sorted(merged)]
-
-
-def outcome(
-    effect_id: str, result: AgentResult, side_effects: Sequence[SideEffect]
-) -> EffectResult:
-    """The child's `AgentResult` as the parent's `RunAgent` result.
-
-    `done` is ok. `stopped` and `failed` are `permanent`, carrying the partial
-    answer and the side effects that ran or are `unknown_outcome`, so the parent
-    doesn't blindly re-delegate an irreversible action.
-    """
-    if result.status == "done":
-        return EffectResult(effect_id=effect_id, value=result.model_dump(mode="json"))
-    listed = result.model_copy(update={"side_effects": list(side_effects)})
-    return EffectResult(
-        effect_id=effect_id,
-        value=listed.model_dump(mode="json"),
-        error_kind="permanent",
-        error=f"sub-agent {result.status}: {result.error or 'no reason given'}"
-        f" ({len(side_effects)} side effects ran or are unknown)",
-    )

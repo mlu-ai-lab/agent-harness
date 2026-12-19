@@ -1,7 +1,7 @@
 """What every host builds the same way; a host adds `_runtime` and `_saved`.
 
 `HostBase` refuses agents with skills but no Pinner (invariant 10) and builds the
-observers, the event writer and the kernel's `AgentStep`. It runs every agent's
+observers, the event writer and the shared agent step. It runs every agent's
 version step and keeps the stamps it records (K9). The version step also saves
 the agent's span id and start time, and the host reports them, with the run's
 trace id, to observers that take them (P4, ADR 0061). `AgentRuntime` is the
@@ -20,14 +20,24 @@ from typing import TYPE_CHECKING, Protocol
 
 from pydantic import JsonValue, ValidationError
 
+from contract.agent import (
+    AgentStep,
+)
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
-from contract.charges import ModelSettlement
+from contract.charges import (
+    CallCeiling,
+    ModelSettlement,
+    SaveOutcome,
+)
 from contract.events import Events
 from contract.extras import MissingExtra
 from contract.forks import ForkSource, reusable
+from contract.model_step import (
+    ModelStep,
+)
 from contract.observer import AgentSpan, Observer, Observers
-from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index
+from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index, require_pinner
 from contract.recording import RunRecords
 from contract.runs import CallMarks, RunRequest, RunRequests, Stamped, StampLog
 from contract.spend import SpendGuard, SpendStore
@@ -61,7 +71,7 @@ from contract.sqlite import (
 from contract.sqlite import migrations as sqlite_migrations
 from contract.sqlite import schema_version as sqlite_version
 from contract.version import Started, VersionChanged, VersionStamp, resumed, started
-from kernel.agent import Agent, FailClosed, Registry
+from kernel.agent import Agent, Registry
 from kernel.brain import Pins, servers
 from kernel.context import CredentialResolver, RunContext
 from kernel.control import Boundary, StopReason
@@ -69,15 +79,15 @@ from kernel.ids import PIN, RunScope, child_scope, parent_scope
 from kernel.pipeline import Extension
 from kernel.ports import (
     ArgsValidator,
-    CallCeiling,
     EventSink,
     ModelPort,
     RunStatus,
     Runtime,
-    SaveOutcome,
     ToolPort,
 )
-from kernel.steps import AgentStep, ModelStep, ToolStep
+from kernel.steps import (
+    ToolStep,
+)
 from ports.jsonschema import JsonSchemaValidator
 from ports.postgres import (
     PostgresAnswerStore,
@@ -377,20 +387,7 @@ class HostBase:
         spend: SpendGuard | None = None,
         durable_model: bool = False,
     ):
-        if pinner is None and any(
-            agent.brain.skills for agent in registry.agents.values()
-        ):
-            raise FailClosed("Agents with skills need a Pinner (invariant 10)")
-        if pinner is None and any(
-            servers(agent.brain) for agent in registry.agents.values()
-        ):
-            raise FailClosed("Agents with MCP servers need a Pinner")
-        for agent in registry.agents.values():
-            index = memory_index(agent.extensions)
-            if index is None:
-                continue
-            if pinner is None:  # built-in reads are pinned (invariant 10, F3)
-                raise FailClosed("Agents with memory need a Pinner (invariant 10)")
+        require_pinner(registry, pinner)
         self.registry = registry
         self.model = model
         self.tools = tools

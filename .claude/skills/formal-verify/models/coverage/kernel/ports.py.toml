@@ -4,17 +4,11 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"<doc>" = "b4ce3920ead8e47a43107f0bdd563edc5f6b572916aed14819ecda3b9ba1e5b4"
-
 "<typealias>" = "a8340dd3744f002cb8357f64f53941f8e006707a25ba290db9710a34a3c318fe"
 
 "<typealias>#2" = "93f7d4a57b8b8774fa3ea4ac1ff2d762be835acfb6702c87c74ae0b85fb0902e"
 
-"<typealias>#3" = "799eed50cb379586ee3f0daf64b902dcd18ccaabfebc3f37166967ca7afb01b9"
-
-"<typealias>#4" = "68f43c95cb34cbd4264464a93ca41a11388b74e1a7f8c557d9b2b96779306800"
-
-"<typealias>#5" = "608430f6ed7d51c70ae2df41774a21d97d4f0af174e8d7f597a8a3a69ac9f327"
+"<typealias>#3" = "68f43c95cb34cbd4264464a93ca41a11388b74e1a7f8c557d9b2b96779306800"
 
 "ArgsValidator" = "c1779953b4c4c0a48a9ff6d5e60edb67c7a6570ccd3fcdabe730fe4b5e63baee"
 
@@ -22,25 +16,11 @@
 
 "COST_SPENT" = "8153bf51a64fadd540379bbce9527fb5d5eefbcb81f80f77bbc58818ed1344f2"
 
-"CallCeiling" = "0d8c39f4b36179c979fdd1463b294a84ef965192c24204bfd53431186e70bac5"
-
-"CallCeiling.<doc>" = "953b7fa762c17c79f520a94d4c1e4e1a34d367e1a70ed246b47480c52db7d4f3"
-
-"CallCeiling.ceiling" = "5e1913080d00516cc88f5cfed97af68590d3733c6f6b70cbb50757e92a080148"
-
 "ChargedFailure" = "57c327886cd1be7c30bb942231b8a16808207f4cf8e3871a5ee0043e4acde2a4"
 
 "ChargedFailure.<doc>" = "d07223ca782bb240a1ee84b0baa1386866603cecd8125971b6ee445f3115452c"
 
 "ChargedFailure.__init__" = "1fb13673df73d37ec1ebabfb6f97d87c6db5c903fa0e60c6a7cae6c82617c4c1"
-
-"ChargedResult" = "d436a21013a32c8d06f0f007cfd3cc95932d2262a308a62302bf2300d4be9950"
-
-"ChargedResult.<doc>" = "76d52c484d47ca15999f7723578f832cd11b35126d64b6031a1055a9ddeb33f5"
-
-"ChargedResult.lost" = "ed0f8e6c970c0537b94b89a87754e61bdf550dd2fc8a06041687135a5dd4faa3"
-
-"ChargedResult.total_usage" = "4f8da9259908795acd3781089c7f103fac519a27c16f4fbf12b4557a0d322a5d"
 
 "EventSink" = "67c7d51ec9a50542b8effb39cd76e4042c7a9391b1677376903f3a4eb0a46d6e"
 
@@ -83,16 +63,6 @@
 "MeteredCall.basis" = "6353a3e81746fc1313024f24972eef3d3142f5872a7dc2b7589eda9d7a8cd2ea"
 
 "MeteredCall.left" = "d565968fb899ef5ea7595a0b1e105bcd8f9ada42fc51f134a80a0144250c846b"
-
-"ModelAccounting" = "05ab87c8aa7993e9c2e8868654a68aa810b86c6a7b17210211572d2a89d0e889"
-
-"ModelAccounting.<doc>" = "250638864ba62e15d3aa2582129908c8de03017e6e1732fabbec46c92750211a"
-
-"ModelAccounting.answer" = "6a179fa2d3275f7fed6069c9d6dbff3429010419b27fbbef3ce54a1661ae7191"
-
-"ModelAccounting.failure_data" = "ba057cd7ef81ff36a34df35cb17db461dcb761079b6e2de5601c9e09661f2d9c"
-
-"ModelAccounting.next_attempt" = "00cdc47feab169406524c80095f8d3b0c74e044322fb3ee899ca16a885b5f558"
 
 "ModelPort" = "7ce63e39191067685159c95581addce03dd8479edf5a6d99f1c0f5d8e7ccd674"
 
@@ -156,16 +126,6 @@
 
 "SpendCallEffect.basis" = "5000e5d2443aeb8993a40e8662ffd4970ae8c313ba210d0007ccf078ecc3526d"
 
-"StepEvents" = "67bdf7d2efd4d9053a0dc0d93f2b27d166321db5c449616c478f87c1bdee6d20"
-
-"StepEvents.<doc>" = "aa54121158cefe5638ffbf5a6ba7fed6cc7a51470766aa4d0970efe57a6e0a5a"
-
-"StepEvents.model_said" = "ac2acabdc9ced570436efd9122ee0b468e8b674b824b567a193ab149c57c8ca1"
-
-"StepEvents.subagent_ended" = "86229f1cb1aa3502e85a5ba167cfd1e958975e4bc9a9941f09b0ba14407c037d"
-
-"StepEvents.subagent_started" = "be0fa9ac429f547d9cd75b58dcb24054fcc65ea1a23200f4c19513420afd11f6"
-
 "ToolContext" = "1020f659bf53c6904bf0fcd304276e8b025e9b7df319192ffe3293cf76882259"
 
 "ToolContext.__init__" = "d963a8fa63d505a24673bf610d0a9853d96dd4ccf9d93dc297696860f81c4da4"
@@ -194,9 +154,7 @@
 
 "from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
 
-"from kernel.brain" = "9e56af6a0725763fa75693162f9cdecfbb12106730c3d1f491f04a079ec823a0"
-
-"from kernel.context" = "7cfdc25882016f2d660c597d170ea11aae5adcfef74ef40114f4b696b39d2a38"
+"from kernel.context" = "3ab01a87260a25559541bd2192e94892ce234fd41602f93ba85b84eb602c0339"
 
 "from kernel.context import CredentialMissing" = "ca82088b783a692255bf63cb5f97cea073a96dab12e0440404f6bde946a65d40"
 
@@ -242,4 +200,4 @@
 
 "from pydantic" = "3d9e65c6db69a43f719c57f05ea5b80d751cdfd74c689c00c577e8cd448ab2a4"
 
-"from typing" = "0a5baeb99a5eb8c31fc0e5be8aecfd821a7266570139795a7e6ea3d80fb7e045"
+"from typing" = "9d65ee7ea2cee8ed446093984bbc794152cd01eff05ed5179f7fb127e9bf0ac1"

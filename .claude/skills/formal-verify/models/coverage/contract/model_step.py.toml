@@ -1,0 +1,43 @@
+# sha256 of each part of contract/model_step.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "2a749729926b032707bf01d62e9fe0435a082eb98c4bb0917e8b7cb552193f50"
+
+"ModelStep" = "14c6b8548aa66f17baa31cd1ef20c7711d78554170f91388dee92e9cb4dd7fff"
+
+"ModelStep.<doc>" = "86493e68946b3973dd114d42dd62835dc2f3cec3ad4679edafc8e1154bd3a389"
+
+"ModelStep.__init__" = "0710cd2a3f24306643cf4df24addcff72a35353ece96ffd6f91a6e81d1591a04"
+
+"ModelStep._failed" = "875d1aa136e125994e57056ca6c6264df628dcadcbca4d995bd908670c036550"
+
+"ModelStep._timeout" = "ce0b1ef754c78925993e951cff3a4629a28410dd4607ef9b850b3a98bc0ac2fa"
+
+"ModelStep.run" = "262bc80cc73b7fd5d9792e9e991324fee8b4935de7abf4457a9b5c019fa7519f"
+
+"from collections.abc" = "fbb195a1fff1ccbbc59a9be7a5e442189cbc4958b2068d9764a79fce5a7265a7"
+
+"from contract.charges" = "a25f68f7f6f54ed5f885a4af7bfd54fa85c3af6a45c96137ee521d3848044541"
+
+"from contract.events" = "36bf0ade2fab04141be4fb4b70dec62daab65134dba453ed7c7d0dc8dcfcebc3"
+
+"from functools" = "229bdea34d12d6000d11d79387a47b9fe148c43d9f9bc2ade7681e23a6364ff6"
+
+"from kernel.brain" = "735b1d5166101d898b0734d970693e4f39b830ae6b136ccdbbacd278170aa0f8"
+
+"from kernel.control" = "061b8c2505c39cd2f3c824507ae0f2d04aa0f2c210c81d51d46f46a05e96d98b"
+
+"from kernel.effects" = "ab6ff81cf7f94d8e38766c77a0db6d01f27fb556cf83e16196b88b35f438e8f2"
+
+"from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.observer" = "d84103f3411c35da9196cf353d6d4acff7d8f78c358d60c0be6e8ae50c628d14"
+
+"from kernel.pipeline" = "dacce1c55b34f69d3cf819b152b957c23861a625884136012bf157d9426f4187"
+
+"from kernel.ports" = "0c471c70c2e6e7cdf686bd5b70c3a0961cb080a6dfe5489181f414987d5cd7ce"
+
+"from kernel.steps" = "407c6ce37186f7629a882f1df202bda98384c7484c3610f1a03191dd0cf7df07"

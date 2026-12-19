@@ -14,14 +14,22 @@ from decimal import Decimal
 import pytest
 from pydantic_ai.models.function import FunctionModel
 
-from contract.charges import ModelSettlement
+from contract.charges import (
+    ChargedResult,
+    ModelSettlement,
+)
 from contract.ledger import LedgerExtension
+from contract.model_step import (
+    ModelStep,
+)
 from contract.sqlite import SQLiteLedgerStore, SQLiteRecordingStore
 from kernel.agent import Registry, make_agent
 from kernel.effects import AgentResult, ToolSpec, Usage
 from kernel.ids import RunScope
-from kernel.ports import ChargedResult, MeteredCall, ModelRequest
-from kernel.steps import ModelStep
+from kernel.ports import (
+    MeteredCall,
+    ModelRequest,
+)
 from ports.jsonschema import JsonSchemaValidator
 from ports.model import PydanticAIModel
 from ports.prices import price, window

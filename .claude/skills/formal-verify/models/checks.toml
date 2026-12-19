@@ -361,14 +361,14 @@ edits = [['Spends(a, k) == Each(a) = 0 \/ k * Each(a) >= Left(a)', 'Spends(a, k)
 
 [[mutant]]
 name = "batch-call-draws-on-shares"
-code = "kernel/agent.py _Gate.plan: the root's own call in a batch of delegations draws on all it has left, the children's shares included, so its re-call after a kill spends money the children own"
+code = "kernel/gate.py _Gate.plan: the root's own call in a batch of delegations draws on all it has left, the children's shares included, so its re-call after a kill spends money the children own"
 check = "cost-cap"
 breaks = "BilledWithinBound"
 edits = [['Left(a) == IF a = Root /\ phase[Root] = "batch"', 'Left(a) == IF FALSE']]
 
 [[mutant]]
 name = "lost-calls-charged-at-the-basis"
-code = "contract/charges.py lost_charge (or kernel/steps.py ModelStep): charge a lost call at the basis though the model port bounds its request, so a lost call that cost more than any saved one goes uncounted (#125, the code before ADR 0078)"
+code = "contract/charges.py lost_charge (or contract/model_step.py ModelStep): charge a lost call at the basis though the model port bounds its request, so a lost call that cost more than any saved one goes uncounted (#125, the code before ADR 0078)"
 check = "cost-cap-ceiling"
 breaks = "BilledWithinBound"
 edits = [['Each(a) == IF Ceil > 0 THEN Ceil ELSE Basis(a)', 'Each(a) == Basis(a)']]
@@ -450,7 +450,7 @@ edits = [['''/\ m \notin queued
 
 [[mutant]]
 name = "dropped-call-not-charged"
-code = "kernel/steps.py: a dropped call contributes no lost-call charge"
+code = "kernel/steps.py dispatch_model and contract/charges.py: a dropped call contributes no lost-call charge"
 check = "cost-cap-stop"
 breaks = "DroppedCallsCharged"
 edits = [['Saved(a, 0, IF marks[a] = 0 THEN 0 ELSE Charge(a, marks[a]))', 'Saved(a, 0, 0)']]
