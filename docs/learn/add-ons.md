@@ -17,6 +17,12 @@ With the optional mem0 provider, a successful host forget leaves a receipt with 
 
 Guardrails preserve full Git commit SHAs that contain digits resembling an Australian mobile or tax file number. Secret detectors still scan the full text, including citation URLs. [ADR 0179](../adr/0179-preserve-repo-qa-commit-shas.md)
 
+## How do agents edit a workspace file after a redacted read?
+
+With `guardrails: {redact: true}`, `read_file` shows detected secrets as `[redacted:<name>]`. Use `edit_file` on visible text beside the placeholder. Its `old_text` must match the bytes in the workspace copy exactly, so any selection that includes a placeholder for the secret will fail to match.
+
+A whole-file `write_file` based on the redacted read can put the placeholder into the sandbox copy. Review the `apply_changes` patch for that replacement before approving the write to the real files. [ADR 0109](../adr/0109-guardrails-as-built.md)
+
 ## How does an add-on declare tool risk?
 
 A sandbox expires after 24 hours of inactivity by default. Set `sandbox: {ttl_s: ...}` in the agent file to use a different idle period in seconds. The sweep deletes expired sandboxes, and a resumed run can rebuild a deleted sandbox from its saved log. [ADR 0186](../adr/0186-sandbox-idle-ttl.md)
