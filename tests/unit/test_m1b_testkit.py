@@ -83,7 +83,7 @@ def test_backends_mark_only_the_legs_not_built():
 
 def test_ci_runs_the_image_just_postgres_starts():
     image = re.search(r'postgres_image := "([^"]+)"', (ROOT / "justfile").read_text())
-    workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text()
+    workflow = (ROOT / ".github" / "workflows" / "pytest-shard.yml").read_text()
     assert image and f"image: {image[1]}" in workflow
     assert "TEST_DATABASE_URL" in workflow
 

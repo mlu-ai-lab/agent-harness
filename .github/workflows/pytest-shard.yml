@@ -1,0 +1,56 @@
+name: pytest shard
+on:
+  workflow_call:
+    inputs:
+      suite:
+        required: true
+        type: string
+      shard:
+        required: true
+        type: number
+      shards:
+        required: true
+        type: number
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    # The image `just postgres` starts (justfile `postgres_image`); with
+    # TEST_DATABASE_URL set, both suites run their Postgres cases (ADR 0046).
+    services:
+      postgres:
+        image: postgres:18.1-alpine
+        env:
+          POSTGRES_USER: harness
+          POSTGRES_PASSWORD: harness
+          POSTGRES_DB: harness
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U harness -d harness"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql://harness:harness@localhost:5432/harness
+      HF_HUB_CACHE: ${{ github.workspace }}/.harness/huggingface-hub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - uses: extractions/setup-just@v3
+      - run: uv sync --locked
+      - uses: actions/cache@v4
+        if: ${{ inputs.suite == 'test' }}
+        id: embeddings-cache
+        with:
+          path: ${{ env.HF_HUB_CACHE }}
+          key: embeddings-v1-${{ hashFiles('tests/m3.py', 'tests/conftest.py') }}
+      - run: just "$SUITE" --splits "$SHARDS" --group "$SHARD" --splitting-algorithm least_duration --durations=15
+        env:
+          SUITE: ${{ inputs.suite }}
+          SHARD: ${{ inputs.shard }}
+          SHARDS: ${{ inputs.shards }}
+          HF_HUB_OFFLINE: ${{ steps.embeddings-cache.outputs.cache-hit == 'true' && '1' || '0' }}
