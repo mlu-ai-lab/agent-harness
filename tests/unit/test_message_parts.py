@@ -359,7 +359,7 @@ def test_upgrade_keeps_empty_user_text_and_the_brains_prompt():
 def test_start_stores_the_prompt_and_the_model_sees_it():
     brain = ToolLoopBrain("test", "Be brief.", [spec()])
     state = brain.start("find it", Pins())
-    assert (state.v, state.prompt) == (3, "Be brief.")
+    assert (state.v, state.prompt) == (4, "Be brief.")
     brain.prompt = "Changed."  # a new deploy; this run keeps its own prompt
     [llm] = brain.decide(state)
     system = Msg.model_validate(llm.messages[0])

@@ -218,7 +218,7 @@ def test_U52_tool_loop_state_v2_upgrades_to_v3():
     brain = ToolLoopBrain(
         "coder", "Fix.", [], compaction=Compaction(threshold_tokens=6000)
     )
-    assert brain.State is ToolLoopState and ToolLoopState().v == 3
+    assert brain.State is ToolLoopState and ToolLoopState().v == 4
     v2 = ToolLoopState(v=2, prompt="Fix.").model_dump(mode="json") | {"v": 2}
     v2.pop("summary", None)
     upgraded = brain.upgrades[2](v2)
