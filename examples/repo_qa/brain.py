@@ -1,5 +1,7 @@
 """A tool-loop brain that accepts only claims with evidence from this run."""
 
+from collections.abc import Mapping
+from dataclasses import replace
 from typing import Annotated, Any, cast
 
 from pydantic import (
@@ -11,7 +13,7 @@ from pydantic import (
     ValidationError,
 )
 
-from agents.toolloop import ToolLoopBrain, ToolLoopState
+from agents.toolloop import Planned, ToolLoopBrain, ToolLoopState
 from contract.events import Shown
 from kernel.brain import Pins
 from kernel.effects import CallTool, Done, Effect, EffectResult
@@ -60,6 +62,29 @@ class RepoQABrain(ToolLoopBrain):
     def start(self, task: str, pins: Pins) -> RepoQAState:
         return RepoQAState.model_validate(super().start(task, pins).model_dump())
 
+    def _settled(
+        self,
+        state: ToolLoopState,
+        plan: list[Planned],
+        results: Mapping[str, EffectResult],
+    ) -> ToolLoopState:
+        for index, planned in enumerate(plan):
+            if planned.answer is None:
+                continue
+            # Check against earlier turns before folding this batch's reads.
+            error = self._citation_error(state, planned.answer)
+            if error is not None:
+                rejected = replace(
+                    planned,
+                    answer=None,
+                    answer_error=error,
+                    failed=True,
+                    reply=f"{error}. Use one completed read per citation and call final_answer again.",
+                )
+                plan = [*plan[:index], rejected, *plan[index + 1 :]]
+            break
+        return super()._settled(state, plan, results)
+
     def fold(
         self, state: ToolLoopState, effects: list[Effect], results: list[EffectResult]
     ) -> RepoQAState:
@@ -87,16 +112,23 @@ class RepoQABrain(ToolLoopBrain):
         done = super().stop(state)
         if done is None or done.answer is None:
             return done
-        answer = RepoAnswer.model_validate(done.answer)
+        error = self._citation_error(state, done.answer)
+        return done if error is None else Done(answer=None, error=error)
+
+    @staticmethod
+    def _citation_error(state: ToolLoopState, answer: JsonValue) -> str | None:
         reads = cast(RepoQAState, state).source_reads
-        for claim in answer.claims:
-            for citation in claim.citations:
-                if not any(read.covers(citation) for read in reads):
-                    return Done(
-                        answer=None,
-                        error="A citation does not match source lines read for this question",
-                    )
-        return done
+        unsupported = [
+            f"{citation.path}:{citation.start}-{citation.end} at {citation.commit}"
+            for claim in RepoAnswer.model_validate(answer).claims
+            for citation in claim.citations
+            if not any(read.covers(citation) for read in reads)
+        ]
+        if unsupported:
+            return "A citation does not match source lines read for this question: " + (
+                "; ".join(unsupported)
+            )
+        return None
 
     def show(self, effect_id: str, message: JsonValue) -> Shown:
         # Model steps are observable before the final answer passes the check.

@@ -65,9 +65,10 @@ def test_shell_defaults_and_cited_answer(monkeypatch, capsys):
 )
 def test_shell_rejects_citation_outside_evidence(capsys, forged):
     model = sample_model()
-    model.script[("llm:1",)] = lambda request: answer(
-        {**json.loads(text(request.messages[-1])), **forged}
-    )
+    for turn in range(1, 4):
+        model.script[(f"llm:{turn}",)] = lambda request: answer(
+            {**json.loads(text(request.messages[3])), **forged}
+        )
     assert cli.main(["repo_qa", QUESTION, "--json"], model=model) == 1
     captured = capsys.readouterr()
     assert json.loads(captured.out)["answer"] is None
@@ -76,16 +77,52 @@ def test_shell_rejects_citation_outside_evidence(capsys, forged):
 
 def test_shell_cannot_cite_tool_results_from_same_turn(capsys):
     model = sample_model()
-    model.script[("llm:1",)] = lambda request: answer(
-        {**json.loads(text(request.messages[-1])), "end": 14},
-        extra=[
-            ("another_source", "read_source", {"path": SOURCE, "start": 13, "end": 14})
-        ],
-    )
-    assert cli.main(["repo_qa", QUESTION], model=model) == 1
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "citation" in captured.err
+    first_read = {}
+
+    def cite_later_read(request):
+        first_read.update(json.loads(text(request.messages[-1])))
+        return answer(
+            {**first_read, "end": 14},
+            extra=[
+                (
+                    "another_source",
+                    "read_source",
+                    {"path": SOURCE, "start": 13, "end": 14},
+                )
+            ],
+        )
+
+    def correct_citation(request):
+        assert "citation does not match" in text(request.messages[-1])
+        return answer(first_read)
+
+    model.script[("llm:1",)] = cite_later_read
+    model.script[("llm:2",)] = correct_citation
+    assert cli.main(["repo_qa", QUESTION], model=model) == 0
+    assert len(model.requests) == 3
+    citations = json.loads(capsys.readouterr().out)["claims"][0]["citations"]
+    assert citations[0]["end"] == 13
+
+
+def test_shell_can_correct_a_citation_outside_a_read(capsys):
+    model = sample_model()
+    first_read = {}
+
+    def wrong_citation(request):
+        first_read.update(json.loads(text(request.messages[-1])))
+        return answer({**first_read, "end": 14})
+
+    def corrected_citation(request):
+        feedback = text(request.messages[-1])
+        assert "citation does not match" in feedback
+        assert f"{SOURCE}:13-14" in feedback
+        return answer(first_read)
+
+    model.script[("llm:1",)] = wrong_citation
+    model.script[("llm:2",)] = corrected_citation
+    assert cli.main(["repo_qa", QUESTION], model=model) == 0
+    citations = json.loads(capsys.readouterr().out)["claims"][0]["citations"]
+    assert citations[0]["end"] == 13
 
 
 def test_shell_stops_model_calls_once_the_question_cap_is_spent(capsys):
@@ -113,7 +150,7 @@ def test_shell_rejects_citations_reused_across_questions(capsys):
     args = ["repo_qa", QUESTION, "--thread", "repo-qa-thread"]
     assert cli.main(args, model=sample_model()) == 0
     citation = json.loads(capsys.readouterr().out)["claims"][0]["citations"][0]
-    model = ScriptedModel({("llm:0",): answer(citation)})
+    model = ScriptedModel({(f"llm:{turn}",): answer(citation) for turn in range(3)})
     assert cli.main(args, model=model) == 1
     captured = capsys.readouterr()
     assert captured.out == ""

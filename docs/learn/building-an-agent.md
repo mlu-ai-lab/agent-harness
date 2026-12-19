@@ -33,7 +33,7 @@ From the checkout root, run `doppler run -- just run repo_qa 'Do read tools go t
 
 Run `just docs-build` first if your question needs a call graph or a path between symbols. The agent can search the learning guide, ADRs and committed Python code and read source lines without the graph. It uses `openai:gpt-6.2-sol`, the model adapter's default prompt caching, and a $0.50 per-question harness cost cap. The harness checks spend before starting another model call, so the last call can take the total above the cap. [Agent file](../../examples/repo_qa/agents/repo_qa.md) · [Cost cap](../../prd.md#requirements)
 
-The result contains a `claims` list. Each claim includes one or more citations with a commit SHA, file path and inclusive line range from a completed source read in that question. An empty list means there was insufficient evidence. The check verifies that the cited lines were read. Readers can open those lines to judge whether they support the claim. [ADR 0168](../adr/0168-repo-qa-cited-answers.md)
+The result contains a `claims` list. Each claim includes one or more citations with a commit SHA, file path and inclusive line range from a completed source read in that question. The agent can retry a rejected citation within its answer limit. An empty list means there was insufficient evidence. Readers can open the cited lines to judge whether they support the claim. [ADR 0168](../adr/0168-repo-qa-cited-answers.md) · [ADR 0170](../adr/0170-scoped-repo-qa-search.md)
 
 The checkout includes a scripted model for the ledger question. Pass
 `--model python:tests.unit.test_repo_qa_cli:sample_model` to run it without a
