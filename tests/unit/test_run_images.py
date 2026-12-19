@@ -1,4 +1,5 @@
 import base64
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -87,3 +88,70 @@ async def test_api_rejects_invalid_initial_image(
     assert response.status_code == 422
     assert detail in response.text
     assert not model.requests
+
+
+def crash_in_image_call(home, image):
+    import asyncio
+    import os
+
+    from agents.harness import Harness
+    from contract.run_input import attach_images
+
+    def crash(request):
+        message = Msg.model_validate(request.messages[1])
+        assert message.parts[0].text == QUESTION["text"]
+        assert isinstance(message.parts[1], ImagePart)
+        os._exit(9)
+
+    with closing(
+        Harness.from_dir(
+            home / "agents",
+            model=ScriptedModel({("llm:0",): crash}),
+            home=home,
+            runtime="langgraph",
+        )
+    ) as harness:
+        asyncio.run(
+            harness.run(
+                "lead", attach_images(QUESTION["text"], (image,)), thread="images"
+            )
+        )
+
+
+@pytest.mark.crash
+async def test_resume_reads_image_from_checkpoint_after_process_death(tmp_path):
+    from multiprocessing import get_context
+
+    from agents.harness import Harness
+
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    (agents / "lead.md").write_text(FILES["lead"])
+    image = tmp_path / "screen.png"
+    image.write_bytes(PNG.read_bytes())
+    child = get_context("spawn").Process(
+        target=crash_in_image_call, args=(tmp_path, image)
+    )
+    child.start()
+    try:
+        child.join(timeout=30)
+        assert child.exitcode == 9
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join()
+        child.close()
+    image.unlink()
+
+    model = ScriptedModel({("llm:0",): final("read_source")})
+    with closing(
+        Harness.from_dir(agents, model=model, home=tmp_path, runtime="langgraph")
+    ) as harness:
+        resumed = await harness.resume("images", {})
+        assert resumed.result.answer == "read_source"
+        message = Msg.model_validate(model.requests[0].messages[1])
+        assert message.parts[1] == ImagePart(
+            media_type="image/png", data=base64.b64encode(PNG.read_bytes()).decode()
+        )
+        replay = await harness.replay(resumed.run_id)
+        assert replay.first_divergence is None
