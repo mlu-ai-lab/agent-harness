@@ -267,6 +267,36 @@ def test_a_sinkless_run_reuses_its_kept_answer_and_lost_charge(tmp_path):
 
 
 @pytest.mark.crash
+def test_a_sinkless_run_reuses_its_kept_failure_and_lost_charge(tmp_path):
+    assert (
+        run_module(
+            DRIVER, tmp_path, "start", "0.05", "record", crash="after_llm:/llm:2"
+        )
+        is None
+    )
+    assert (
+        run_module(
+            DRIVER,
+            tmp_path,
+            "resume",
+            "0.05",
+            "record",
+            "fail",
+            crash="after_finished:/llm:2",
+        )
+        is None
+    )
+    # Give the new process a healthy provider. The saved failure still settles
+    # the run, with the same charge for the call lost before it.
+    resumed = run_module(DRIVER, tmp_path, "resume", "0.05", "record")
+    result = AgentResult.model_validate(resumed["result"])
+    assert (result.status, result.error) == ("failed", "provider failed")
+    assert result.usage.cost_usd == 2 * PRICE
+    log = (tmp_path / "executions.log").read_text().splitlines()
+    assert log.count("llm /llm:2") == 2
+
+
+@pytest.mark.crash
 @pytest.mark.parametrize("options, calls", [(["record"], 3), (["record", "legacy"], 4)])
 async def test_a_step_rerun_without_attempts_replays_with_its_charge(
     tmp_path, options, calls

@@ -472,9 +472,9 @@ class _Gate(Runtime):
         """
         effect_ids = check_batch(effects)
         self.order, self.usages = effect_ids, {}
-        for effect in effects:
-            if isinstance(effect, (CallTool, RunAgent)):
-                if self.events is not None:
+        if self.events is not None:
+            for effect in effects:
+                if isinstance(effect, (CallTool, RunAgent)):
                     self.events.announce_effect(
                         self.scope, self._path(effect.effect_id), effect
                     )
