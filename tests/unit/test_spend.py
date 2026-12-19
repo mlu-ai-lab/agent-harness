@@ -331,7 +331,9 @@ async def test_capped_spend_cancellation_uses_the_admitted_period_and_replays(
     assert isinstance(harness.host, LangGraphHost)
     harness.host.spend = guard
     running = asyncio.create_task(
-        harness.run("lead", "Count.", thread="t", context=ACTOR, max_cost_usd=3 * PRICE)
+        harness.run(
+            "lead", "Count.", thread="t", context=ACTOR, max_cost_usd=float(3 * PRICE)
+        )
     )
     try:
         await asyncio.wait_for(held.entered.wait(), 5)
@@ -340,7 +342,7 @@ async def test_capped_spend_cancellation_uses_the_admitted_period_and_replays(
         done = await asyncio.wait_for(asyncio.shield(running), 5)
     finally:
         held.open()
-        await asyncio.gather(running, return_exceptions=True)
+        await running
 
     assert isinstance(done, Finished)
     assert (done.result.status, done.result.error) == ("stopped", "cancelled")
