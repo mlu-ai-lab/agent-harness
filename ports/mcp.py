@@ -27,12 +27,6 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qs, urlparse
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from mcp import ClientSession, StdioServerParameters, stdio_client, types
-from mcp.client.auth import AuthorizationCodeResult, OAuthClientProvider
-from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
-from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 from pydantic import (
     AnyUrl,
     BaseModel,
@@ -43,6 +37,7 @@ from pydantic import (
     ValidationError,
 )
 
+from contract.extras import MissingExtra
 from contract.messages import DocumentPart, ImagePart, TextPart
 from contract.sqlite import SQLiteMCPTokenRows
 from contract.tokens import MCPTokenRows, TokenKind
@@ -56,6 +51,32 @@ from kernel.context import (
 from kernel.effects import ToolCall, ToolFailure, ToolSpec
 from kernel.ids import RunScope
 from kernel.ports import ToolContext, ToolPort
+
+# An empty registry is part of Harness even when no MCP servers are configured.
+try:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from mcp import ClientSession, StdioServerParameters, stdio_client, types
+    from mcp.client.auth import AuthorizationCodeResult, OAuthClientProvider
+    from mcp.client.streamable_http import (
+        create_mcp_http_client,
+        streamable_http_client,
+    )
+    from mcp.shared.auth import (
+        OAuthClientInformationFull,
+        OAuthClientMetadata,
+        OAuthToken,
+    )
+except ModuleNotFoundError as error:
+    _mcp_import_error = error
+else:
+    _mcp_import_error = None
+
+
+def _require_mcp() -> None:
+    if _mcp_import_error is not None:
+        raise MissingExtra("mcp") from _mcp_import_error
+
 
 CONNECT_TIMEOUT = 10
 REQUEST_TIMEOUT = 30
@@ -121,6 +142,8 @@ class MCPTools(ToolPort):
         # Where the authorization server sends the user back (`authorize`).
         redirect_uri: str | None = None,
     ):
+        if servers:
+            _require_mcp()
         for server in servers:
             if server.oauth and server.transport != "streamable_http":
                 raise ValueError(f"MCP server {server.name!r}: OAuth needs HTTP")
@@ -548,53 +571,55 @@ class _Pending:
     expires: float  # time.monotonic()
 
 
-class _RunAuth(OAuthClientProvider):
-    """The SDK's provider for a run: it knows a stored token's expiry when it
-    loads it, so it refreshes an expired one first, and it never starts an
-    authorization (a run has no user at a browser): `refused` is then set."""
+if _mcp_import_error is None:
 
-    def __init__(
-        self,
-        server: str,
-        url: str,
-        storage: MCPTokens,
-        metadata: OAuthClientMetadata,
-    ):
-        self.server, self.refused = server, False
+    class _RunAuth(OAuthClientProvider):
+        """The SDK's provider for a run: it knows a stored token's expiry when it
+        loads it, so it refreshes an expired one first, and it never starts an
+        authorization (a run has no user at a browser): `refused` is then set."""
 
-        async def redirect(_: str) -> None:
-            self.refused = True
-            raise self.missing()
+        def __init__(
+            self,
+            server: str,
+            url: str,
+            storage: MCPTokens,
+            metadata: OAuthClientMetadata,
+        ):
+            self.server, self.refused = server, False
 
-        async def callback() -> AuthorizationCodeResult:
-            self.refused = True
-            raise self.missing()
+            async def redirect(_: str) -> None:
+                self.refused = True
+                raise self.missing()
 
-        super().__init__(
-            url,
-            metadata,
-            _NoRegistration(storage),
-            redirect_handler=redirect,
-            callback_handler=callback,
-        )
+            async def callback() -> AuthorizationCodeResult:
+                self.refused = True
+                raise self.missing()
 
-    def missing(self) -> CredentialMissing:
-        return CredentialMissing(
-            f"MCP server {self.server!r} needs authorizing again for this user"
-        )
+            super().__init__(
+                url,
+                metadata,
+                _NoRegistration(storage),
+                redirect_handler=redirect,
+                callback_handler=callback,
+            )
 
-    async def _initialize(self) -> None:
-        await super()._initialize()
-        tokens = self.context.current_tokens
-        if tokens is None:
-            self.refused = True  # a failed refresh cleared them
-        else:
-            self.context.update_token_expiry(tokens)
+        def missing(self) -> CredentialMissing:
+            return CredentialMissing(
+                f"MCP server {self.server!r} needs authorizing again for this user"
+            )
 
-    async def _handle_refresh_response(self, response) -> bool:
-        refreshed = await super()._handle_refresh_response(response)
-        self.refused = self.refused or not refreshed
-        return refreshed
+        async def _initialize(self) -> None:
+            await super()._initialize()
+            tokens = self.context.current_tokens
+            if tokens is None:
+                self.refused = True  # a failed refresh cleared them
+            else:
+                self.context.update_token_expiry(tokens)
+
+        async def _handle_refresh_response(self, response) -> bool:
+            refreshed = await super()._handle_refresh_response(response)
+            self.refused = self.refused or not refreshed
+            return refreshed
 
 
 class _NoRegistration:
@@ -648,6 +673,7 @@ class MCPTokens:
         tenant_id: str,
         key: SecretStr,
     ):
+        _require_mcp()
         try:
             raw = base64.urlsafe_b64decode(key.get_secret_value())
         except ValueError:

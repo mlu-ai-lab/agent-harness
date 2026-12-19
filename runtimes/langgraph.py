@@ -91,27 +91,13 @@ from contextvars import Context
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import uuid4
 
-from langgraph.checkpoint.base import (
-    BaseCheckpointSaver,
-    ChannelVersions,
-    Checkpoint,
-    CheckpointMetadata,
-    CheckpointTuple,
-)
-from langgraph.checkpoint.postgres import PostgresSaver
-from langgraph.checkpoint.sqlite import SqliteSaver
-from langgraph.config import get_config
-from langgraph.constants import START
-from langgraph.errors import GraphBubbleUp, GraphInterrupt, is_invalid_resume
-from langgraph.func import entrypoint, task
-from langgraph.pregel import Pregel
-from langgraph.types import Command, Interrupt, StateSnapshot, interrupt
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from contract.attempts import AttemptStore
+from contract.extras import extra_imports
 from contract.fence import Fence, ThreadBusy, fenced
 from contract.forks import (
     ForkDiverged,
@@ -175,7 +161,7 @@ from kernel.ports import (
 from kernel.spend import SpendStep
 from kernel.steps import report_settled
 from kernel.subagents import Tally
-from ports.postgres import Pool, PostgresLeaseStore, one_at_a_time
+from ports.postgres import PostgresLeaseStore, one_at_a_time
 from ports.postgres import fenced_transaction as postgres_fenced
 from runtimes.wiring import (
     AgentRuntime,
@@ -186,6 +172,27 @@ from runtimes.wiring import (
     forked,
     new_trace_id,
 )
+
+with extra_imports("langgraph"):
+    from langgraph.checkpoint.base import (
+        BaseCheckpointSaver,
+        ChannelVersions,
+        Checkpoint,
+        CheckpointMetadata,
+        CheckpointTuple,
+    )
+    from langgraph.checkpoint.sqlite import SqliteSaver
+    from langgraph.config import get_config
+    from langgraph.constants import START
+    from langgraph.errors import GraphBubbleUp, GraphInterrupt, is_invalid_resume
+    from langgraph.func import entrypoint, task
+    from langgraph.pregel import Pregel
+    from langgraph.types import Command, Interrupt, StateSnapshot, interrupt
+
+if TYPE_CHECKING:
+    from langgraph.checkpoint.postgres import PostgresSaver
+
+    from ports.postgres import Pool
 
 __all__ = ["LangGraphHost", "LangGraphStores", "ThreadBusy"]
 
@@ -1240,26 +1247,6 @@ class _SQLiteSaver(_SavesNow, SqliteSaver):
                 yield cursor
 
 
-class _PostgresSaver(_SavesNow, PostgresSaver):
-    """LangGraph's Postgres saver on one autocommit connection or the shared
-    pool; each save is one transaction, committed before `put` or `put_writes`
-    returns, that first checks the fence in force (C6).
-
-    LangGraph runs a save as one pipeline; a pipeline can't read the token and
-    decide before its writes, so a save runs as LangGraph's own fallback for a
-    connection without pipelines does: a transaction on a plain cursor.
-    """
-
-    @contextmanager
-    def _cursor(self, *, pipeline: bool = False) -> Generator[Any]:
-        with super()._cursor() as cursor:
-            if not pipeline:  # a read
-                yield cursor
-                return
-            with postgres_fenced(cursor.connection):
-                yield cursor
-
-
 class _RunLog(StampLog, Protocol):
     """The stamp log, with the paths a clean pause leaves waiting (#80)."""
 
@@ -1405,6 +1392,28 @@ def _sqlite_saver(path: Path) -> Generator[BaseCheckpointSaver]:
 def _postgres_saver(url: str, pool: Pool | None = None) -> Generator[PostgresSaver]:
     """On the shared pool, LangGraph's own pool mode: each call takes a pooled
     connection and hands it back; otherwise one connection from the URL."""
+    with extra_imports("postgres"):
+        from langgraph.checkpoint.postgres import PostgresSaver
+
+    class _PostgresSaver(_SavesNow, PostgresSaver):
+        """LangGraph's Postgres saver on one autocommit connection or the shared
+        pool; each save is one transaction, committed before `put` or `put_writes`
+        returns, that first checks the fence in force (C6).
+
+        LangGraph runs a save as one pipeline; a pipeline can't read the token and
+        decide before its writes, so a save runs as LangGraph's own fallback for a
+        connection without pipelines does: a transaction on a plain cursor.
+        """
+
+        @contextmanager
+        def _cursor(self, *, pipeline: bool = False) -> Generator[Any]:
+            with super()._cursor() as cursor:
+                if not pipeline:  # a read
+                    yield cursor
+                    return
+                with postgres_fenced(cursor.connection):
+                    yield cursor
+
     if pool is not None:
         # The saver asks for dict rows on each cursor it opens, so the pool's
         # tuple-row connections serve it as they are.

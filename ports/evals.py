@@ -10,19 +10,21 @@ holds both (ADR 0117). It returns Pydantic Evals' `EvaluationReport` as it is.
 
 from collections.abc import Awaitable, Callable, Sequence
 
-from pydantic_evals import Case as DatasetCase
-from pydantic_evals import Dataset
-from pydantic_evals.evaluators import (
-    EvaluationReason,
-    EvaluatorContext,
-    EvaluatorOutput,
-    FunctionEvaluator,
-)
-from pydantic_evals.reporting import EvaluationReport
-from scipy.stats import t
-
 from contract.evals import Case, Score, Scorer, safe_score
+from contract.extras import extra_imports
 from contract.records import RunRecord
+
+with extra_imports("evals"):
+    from pydantic_evals import Case as DatasetCase
+    from pydantic_evals import Dataset
+    from pydantic_evals.evaluators import (
+        EvaluationReason,
+        EvaluatorContext,
+        EvaluatorOutput,
+        FunctionEvaluator,
+    )
+    from pydantic_evals.reporting import EvaluationReport
+    from scipy.stats import t
 
 
 async def run_dataset(

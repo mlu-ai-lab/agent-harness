@@ -6,6 +6,8 @@
 
 "<doc>" = "e318a34c5eb690bdf52ddbe05f8f943b40f3f321ebcf17cbe90556ce762c7966"
 
+"<if>" = "cccafefea5ff12bbb7d53b8184e3b408aec41780a8ae75d64198f70558241159"
+
 "AgentRuntime" = "315a24f023fd5fcc8854c802453d259d8c7a497bf25b80422aff8c155fe851ab"
 
 "AgentRuntime.<doc>" = "9c0fe94cbe2ee39b9de3b6dff531cdbd662bc0d965f5bf340a8cff9d6db2712b"
@@ -96,7 +98,7 @@
 
 "HostBase" = "d1de047a159e8ff40a43436069ea9b9b0f5d7e82011fd225e0e83e574272d9f0"
 
-"HostBase.__init__" = "4eb42b199f45a0d97d5b2e9e81033595ca553221310fd448cd8d75a0da03e87d"
+"HostBase.__init__" = "7a4aa49d98072b10147fc219e284d486256c24a2479328836361fb87c83fe12f"
 
 "HostBase._boundary" = "a751353e26a2ae53d57d168c38d51fea3eaea4f8680f0e7b748ab4c5aed436b5"
 
@@ -153,6 +155,8 @@
 "from contract.approvals" = "8255a666d2f0f64a1045a5e51eacbb0d5ce2f083afaa7a66f57908a5c2efbba7"
 
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
+
+"from contract.extras" = "7353126806ce30de66c8eabc84785ace9dccc0bffd1290762416641b5e4f45fa"
 
 "from contract.forks" = "e1affdb29d8b0adad99762543f11345e4c288e28f491ff9ba8b1903227aa5646"
 
@@ -262,13 +266,9 @@
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 
-"from ports.harness" = "3fe157659c14a70a2890fad01c712d660c6053fdae5a121b1fdad8250bbd7748"
-
 "from ports.jsonschema" = "267e366eece85f32f43e00058f4c705d2a3ee331f1dc8bec82d5ad0da2712c7f"
 
 "from ports.postgres" = "2566e30e79c963656d2f6b038f3b8e8034f573359e776041989065dd0e8a76b4"
-
-"from ports.postgres import Pool" = "933e7d909d0dcf2246c61651c9faf773148c04eb5f99dc1a7ab21b2b90e5d18b"
 
 "from ports.postgres import PostgresAPIKeys" = "f72c81a4432ac6e18c3275fb23efc344eabad03daa83d2f9c9b12d68bd84fed4"
 
@@ -326,7 +326,7 @@
 
 "from pydantic" = "3424fda606b3549339e7d97dc147657632b335c50491d796aaae8cccee089901"
 
-"from typing" = "ca7adff352e4eca11ce19838b4be09c2f6351d469266d6048a370dd5a9f3c161"
+"from typing" = "4517feb4dd77607d8a3b9eb8b12d696f3a8aa2a607a12d1e8f2f81b9dc0156ae"
 
 "import asyncio" = "c6f605a05603b918a527f8b6df712d7bcf9d4df36ac1d3f8b97646cb8b1587ce"
 

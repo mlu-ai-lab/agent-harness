@@ -41,6 +41,45 @@ Reading order, the numbers in the diagram:
 4. `contract/` and `runtimes/`. The guarantees and the hosts. `contract/` holds the ledger, approvals and permissions extensions that make tool calls fail closed, the pin step, the UI outbox, the thread fence and the SQLite stores. `runtimes/` runs the loop in process (`PlainHost`) or durably on LangGraph (`LangGraphHost`).
 5. The rest. `features/skills.py` adds skills beside the ports. The other modules in `ports/` are adapters to the outside world: MCP, AG-UI, OpenTelemetry, Postgres, prices and JSON Schema (each the one module that imports its library), plus record and replay, and credentials from the environment.
 
+## Installation
+
+`pip install agent-harness` installs the agent loop, markdown agent files,
+`@tool`, the CLI and SQLite stores for `PlainHost`. Use a Python `ModelPort`
+with the core, or add `models` for the bundled providers. To try the core with
+the counter's scripted model from a checkout:
+
+```bash
+cd examples/counter
+UV_NO_DEFAULT_GROUPS=1 just run lead "How many words in 'the quick brown fox'?" \
+    --tools examples.counter.demo --model python:examples.counter.demo:ScriptedModel
+```
+
+In an installed environment, use `agent-harness` in place of `just run`.
+`python:module:factory` names a local, no-argument factory for a `ModelPort`.
+
+| Extra | Adds |
+|---|---|
+| `models` | Anthropic (including Vertex), OpenAI, Ollama and Gemini providers |
+| `langgraph` | Durable LangGraph host and SQLite checkpointer, with `ui` |
+| `postgres` | Postgres stores and the checkpointer used with `langgraph` |
+| `ui` | AG-UI event export and A2UI cards |
+| `server` | FastAPI, OIDC and signed webhooks, with `langgraph` and `mcp` |
+| `data` | DuckDB query engine |
+| `evals` | Pydantic Evals, SciPy statistics and trial support, with `blocks` and `tracing` |
+| `mcp` | MCP tools and encrypted OAuth token storage |
+| `tracing` | OpenTelemetry tracing and OTLP export |
+| `blocks` | Pydantic AI Harness building blocks, including the Docker sandbox adapter |
+| `sandbox` | E2B sandbox support, with `blocks` |
+| `google-secrets`, `aws-secrets` | Google Secret Manager and AWS Secrets Manager credentials |
+| `braintrust`, `langfuse` | Braintrust eval export and Langfuse feedback scores |
+| `ga4` | BigQuery client for the GA4 sample |
+| `mem0` | External memory provider in the protobuf 6 environment (ADR 0142) |
+| `all` | Full development and CI stack, with `mem0` tested in its own job |
+
+For example, `pip install 'agent-harness[models,langgraph]'` adds live providers
+and a durable SQLite runtime. `just setup` installs `all` through the default
+dev group. `just mem0` selects the separate protobuf 6 environment.
+
 ## Simple path
 
 An agent is a markdown file, `agents/<name>.md`: frontmatter, then the prompt.

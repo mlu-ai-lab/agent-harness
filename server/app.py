@@ -72,16 +72,12 @@ from hashlib import sha256
 from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
-from fastapi.encoders import jsonable_encoder
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, JsonValue, model_validator
 
 from agents.harness import Harness
 from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
+from contract.extras import extra_imports
 from contract.retention import RETENTION_DAYS, parse_windows, retain
 from contract.spend import SpendLimit
 from contract.start_keys import StartKeys
@@ -96,6 +92,13 @@ from server.auth import Auth, Caller, Unauthorized
 from server.feedback import GiveFeedback, send_scores, shown
 from server.runs import Conflict, Invalid, NotFound, RunError, Runs
 from server.triggers import Started, idempotent_start, request_hash
+
+with extra_imports("server"):
+    from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.responses import JSONResponse
+    from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 logger = logging.getLogger(__name__)
 

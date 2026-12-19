@@ -12,10 +12,13 @@ from threading import RLock, Timer
 from time import monotonic
 from typing import Any
 
-import duckdb
 from pydantic import JsonValue
 
 from contract.data import QueryEngine, QueryResult
+from contract.extras import extra_imports
+
+with extra_imports("data"):
+    import duckdb
 
 _SELECT = re.compile(rb"(?:SELECT|WITH)\b", re.IGNORECASE)
 _READERS = {".csv": "read_csv", ".parquet": "read_parquet"}

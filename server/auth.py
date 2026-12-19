@@ -21,14 +21,19 @@ import secrets
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
-import jwt
 from pydantic import BaseModel
 
+from contract.extras import extra_imports
 from contract.tenancy import APIKey, APIKeyRows
-from ports.postgres import Pool
 from runtimes.wiring import Backend
+
+if TYPE_CHECKING:
+    from ports.postgres import Pool
+
+with extra_imports("server"):
+    import jwt
 
 __all__ = [
     "APIKey",

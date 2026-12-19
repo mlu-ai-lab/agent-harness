@@ -4,6 +4,8 @@ import json
 from collections.abc import Iterator
 from importlib import import_module
 
+from contract.extras import extra_imports
+
 DATASET = "bigquery-public-data.ga4_obfuscated_sample_ecommerce"
 COLUMNS = ("event_date", "event_name", "device_category")
 
@@ -30,7 +32,8 @@ def ga4_rows(
     project = credentials.get("project_id")
     if not project:
         raise ValueError("GA4 BigQuery credential must specify its personal project_id")
-    bigquery = import_module("google.cloud.bigquery")
+    with extra_imports("ga4"):
+        bigquery = import_module("google.cloud.bigquery")
     config = bigquery.QueryJobConfig(
         maximum_bytes_billed=2**30,
         query_parameters=[

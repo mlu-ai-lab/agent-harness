@@ -53,7 +53,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -65,6 +65,7 @@ from agents.records import build_record
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
+from contract.extras import MissingExtra
 from contract.ledger import LedgerExtension
 from contract.memory import MemoryProvider
 from contract.outbox import Outbox
@@ -126,6 +127,7 @@ from kernel.ids import idempotency_key as kernel_idempotency_key
 from kernel.observer import Observer
 from kernel.pipeline import Extension
 from kernel.ports import (
+    EventSink,
     Finished,
     Host,
     HumanPort,
@@ -136,21 +138,11 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.subagents import merge
-from ports.agui import AgUiSink
 from ports.credentials import EnvCredentials
-from ports.duckdb import DuckDBEngine
-from ports.harness import (
-    HarnessFileSystem,
-    HarnessInjectionCheck,
-    HarnessRedactor,
-    file_tool_specs,
-    harness_limits,
-    harness_trims,
-)
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
 from ports.model import PydanticAIModel
-from ports.postgres import Pool, open_pool
+from ports.postgres import open_pool
 from ports.replay import (
     Diverged,
     MeteredHuman,
@@ -167,6 +159,9 @@ from ports.replay import (
 )
 from runtimes.plain import PlainHost
 from runtimes.wiring import Backend, Forks, HostBase
+
+if TYPE_CHECKING:
+    from ports.postgres import Pool
 
 type AgentSource = Path | str | AgentFile | Brain | Agent
 
@@ -445,12 +440,20 @@ class Harness:
             if runtime == "langgraph" and self.pool is not None
             else {}
         )
+        sink: EventSink | None = None
+        try:
+            from ports.agui import AgUiSink
+        except MissingExtra:
+            if not (isinstance(host_class, type) and issubclass(host_class, PlainHost)):
+                raise
+        else:
+            sink = AgUiSink(self.outbox)
         return host_class(
             self.registry,
             model=model,
             tools=tools,
             human=human,
-            sink=AgUiSink(self.outbox),
+            sink=sink,
             validator=JsonSchemaValidator(),
             pinner=pinner,
             attempts=self._attempts,
@@ -668,13 +671,18 @@ class Harness:
             raise ValueError(f"Run {run_id!r} has no recorded finish")
         stamps = self._stores.stamps.for_run(started.thread_id, run_id)
         scope = RunScope(thread_id=started.thread_id, run_id=run_id, path=())
+        redactors = self._redactors
+        if not redactors and started.redact:
+            from ports.harness import HarnessRedactor
+
+            redactors = (HarnessRedactor(),)
         return build_record(
             started,
             started.finished,
             self._recordings.effects(run_id),
             merge([started.finished.side_effects, self._ledger.side_effects(scope)]),
             [stamp for path in sorted(stamps) for stamp in stamps[path]],
-            self._redactors or ((HarnessRedactor(),) if started.redact else ()),
+            redactors,
         )
 
     def _export_record(self, run_id: str) -> None:
@@ -797,6 +805,8 @@ class Harness:
         }
         added: list[Any] = []
         if (data := defaults.get("data")) is not None:
+            from ports.duckdb import DuckDBEngine
+
             assert file is not None
             folder = file.path.parent
             metrics = (
@@ -809,11 +819,15 @@ class Harness:
                 )
             )
         if (compaction := defaults.get("compaction")) is not None:
+            from ports.harness import harness_trims
+
             settings = compaction.model_dump()
             added.append(
                 CompactionExtension(**settings, trim=harness_trims(compaction.trims))
             )
         if outputs := defaults.get("outputs"):
+            from ports.harness import harness_limits
+
             sizes = outputs.model_dump()
             files, cut = self._stores.run_files, harness_limits(**sizes)
             added.append(LargeOutputsExtension(files, **sizes, cut=cut))
@@ -821,6 +835,8 @@ class Harness:
             sandbox = self._sandbox(config)
             added.extend((sandbox, sandbox.reattach))
         if defaults.get("workspace"):
+            from ports.harness import HarnessFileSystem
+
             assert file is not None
             sandbox = next(
                 (e for e in (*added, *given) if isinstance(e, SandboxExtension)), None
@@ -837,15 +853,17 @@ class Harness:
         guardrails = configs.get("guardrails")
         if (memory := defaults.get("memory")) is not None:
             provider = self.memory
-            redactor = (
-                HarnessRedactor()
-                if guardrails is not None and guardrails.redact
-                else None
-            )
+            redactor = None
+            if guardrails is not None and guardrails.redact:
+                from ports.harness import HarnessRedactor
+
+                redactor = HarnessRedactor()
             added.append(
                 MemoryExtension(provider, scope=memory.scope, redactor=redactor)
             )
         if guardrails and "guardrails" not in have:
+            from ports.harness import HarnessInjectionCheck, HarnessRedactor
+
             # Last so outputs are redacted before being cut and saved (ADR 0109).
             injection = guardrails.injection
             extension = GuardrailsExtension(
@@ -874,7 +892,10 @@ class Harness:
     def _default_sandbox(self, config: SandboxConfig) -> SandboxBackend:
         """`Harness(sandbox=None)`: Docker, or E2B for `backend: e2b`; agents that
         name the same backend and image share one."""
-        from ports.harness import DockerSandbox, E2BSandbox
+        try:
+            from ports.harness import DockerSandbox, E2BSandbox
+        except MissingExtra as error:
+            raise MissingExtra("sandbox") from error
 
         kind = E2BSandbox if config.backend == "e2b" else DockerSandbox
         for extension in self._sandboxes.values():
@@ -1183,6 +1204,8 @@ def _markdown_brain(
     if sandbox := configs.get("sandbox"):
         specs.append(run_command_spec(network=sandbox.network))
     if configs.get("workspace"):
+        from ports.harness import file_tool_specs
+
         specs.extend(workspace_specs(file_tool_specs()))
     if memory := configs.get("memory"):
         specs.extend(MEMORY_TOOLS)

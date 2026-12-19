@@ -28,7 +28,7 @@
 
 "PydanticAIEmbedder.__init__" = "6cfef09df001e0edfac6eb1dce11542d8ca36a6d6c7eeb3e7ec19f823d5ad5e9"
 
-"PydanticAIEmbedder.embed" = "2537a487953d05397bb23963a4e94d94d4a1193dd7dac65e7c8e9554fcd06200"
+"PydanticAIEmbedder.embed" = "cb2595f68b44a29b8bc5695b9a2cdb02cd490c255d7596dc14d3b909bcdeee6b"
 
 "PydanticAIModel" = "cb3d2603766bb4d3493d3204c0cd2143566c3a93fb9daef0a51a497e0da0eea4"
 
@@ -76,7 +76,7 @@
 
 "_Named.supports_caching" = "bbae932c83f156e9823445e50bbbf4645e6ed1804b061f9e8567cecdbaf7b739"
 
-"_build" = "ae935d599b49c7524c8e65030f28d7b1a580f610830069339034c0768147166a"
+"_build" = "639efc37664113739ca3ea20f57e0561f3e692ddaf77e4872cb335567b0c895e"
 
 "_ceiling" = "a2f412119b5404ab87f64b4e855bbc3bf879c44f3b80b7de170cd5cef7287646"
 
@@ -124,8 +124,6 @@
 
 "file_entry" = "0c78998127734c956d8902f6c1dd935934e8ee7d506f4dfcde55edbce6f98025"
 
-"from anthropic" = "efdd732a832d33d7e8239bb9b8b5fe5ee4df0bbac6d72eae7963ff9ea098ec92"
-
 "from base64" = "a94763c294bf67dda31455ae4d00975aea79ba13211b1e3991545e59337d4dab"
 
 "from collections.abc" = "3b7c166715fd2fb9be3e7e6dc8920def92d3468f821a77dcc2e5ba9394b1d5cf"
@@ -135,6 +133,8 @@
 "from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
 
 "from contract.embeddings" = "2ff12beb79ba46628d1c59bbdad52073fd70dbcd95b3f94aa053095138304283"
+
+"from contract.extras" = "e30e3e59b684738b8473f873ad6188e62b59af02f5d44dfea626e2b973c1bb4d"
 
 "from contract.messages" = "74559183077e73a07d6d20caac84a8e10ef2c88240853c9ed3541290a8b057e4"
 
@@ -180,7 +180,7 @@
 
 "from ports.prices" = "99cf4808e349261bc80692d051c7a08fa61f79e2c48fd8430c9355387a68ce6c"
 
-"from pydantic" = "9c1c93aa36fa397ec9d8c2e7338f8c6ae70f71699dd00412c71e90c8f27d34bc"
+"from pydantic" = "76b14175274ac54deb0473eb4e0b94a648925ea530781124ec932582bd95815a"
 
 "from pydantic_ai" = "e42188b42c52e767ac0c3531d177b1a48c6f84f543efa2ac5602947f6a3b225e"
 
@@ -232,21 +232,13 @@
 
 "from pydantic_ai.models import infer_model" = "9716c13670178258560306c224436313154470441257ba1170e402ca0547acd8"
 
-"from pydantic_ai.models.anthropic" = "8b70c55beddf1e24459b611646070ce3e6e512de833723d379fda6f85bf71f74"
-
 "from pydantic_ai.models.concurrency" = "1f95c3da031d40f8f07917198d75ec52034654e068545f657bcc8183a247a7c6"
 
 "from pydantic_ai.models.fallback" = "d60d8677d5f56352273c72934425ab3217dcb5321e76ecbb43e076007cc18851"
 
-"from pydantic_ai.models.google" = "9b5b99766211f8dad25f8e5f0b46fa506c56ab9976cf0bc9f838bf8e98cb9967"
-
 "from pydantic_ai.models.instrumented" = "00e0a08666729ec7358131214355877c49eb44fc0f9fff984b9da29ae1753033"
 
 "from pydantic_ai.models.wrapper" = "672935c14a57e581cab8c03fb952c57c862eff49ae82478b4f897020eb5e50e9"
-
-"from pydantic_ai.providers.anthropic" = "038bfcaa6694d00c5a312cb9e360e5b70a384270e74f809dd9747dd76fe33a8c"
-
-"from pydantic_ai.providers.google" = "a06e1e76e991a51164c285475aa795fe98a23c8d13a5e04c452f4b67ededd1e5"
 
 "from pydantic_ai.workspaces" = "930e56e41c7821e5ad982d03bcba21c4ab6b44235582368ed1dd47755d83fdf1"
 

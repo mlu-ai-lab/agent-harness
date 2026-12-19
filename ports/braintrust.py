@@ -5,11 +5,13 @@ import os
 from collections.abc import Sequence
 from functools import cache
 from hashlib import sha256
+from importlib.util import find_spec
 from threading import Lock
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from contract.evals import Score
+from contract.extras import MissingExtra, extra_imports
 from contract.records import RecordSink, RunRecord
 
 if TYPE_CHECKING:
@@ -54,6 +56,8 @@ def _trace_url(trace_id: str | None) -> str | None:
 
 class BraintrustExporter(RecordSink):
     def __init__(self, project: str, *, sample: int | str = 1):
+        if find_spec("braintrust") is None:
+            raise MissingExtra("braintrust")
         if isinstance(sample, int) and sample < 1:
             raise ValueError("Braintrust sample must be at least one")
         if isinstance(sample, str) and not sample.strip():
@@ -90,7 +94,8 @@ class BraintrustExporter(RecordSink):
             _log.warning("Braintrust export failed (%s)", type(error).__name__)
 
     def _open_experiment(self) -> Experiment:
-        import braintrust
+        with extra_imports("braintrust"):
+            import braintrust
 
         if self._experiment is None:
             api_key = os.getenv("BRAINTRUST_API_KEY")

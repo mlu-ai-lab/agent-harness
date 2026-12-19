@@ -22,6 +22,8 @@ import os
 from functools import cache
 from importlib.metadata import version
 
+from contract.extras import extra_imports
+
 CLOUD = "https://cloud.langfuse.com"
 TIMEOUT_S = 10
 
@@ -30,10 +32,11 @@ def send_score(
     *, trace_id: str, name: str, value: float, comment: str | None = None
 ) -> None:
     """One score on the trace `trace_id` (32 hex digits, the run's OpenTelemetry trace)."""
-    from langfuse.api import CreateScoreRequest
-    from langfuse.api.scores.types.create_score_batch_results import (
-        CreateScoreBatchResults,
-    )
+    with extra_imports("langfuse"):
+        from langfuse.api import CreateScoreRequest
+        from langfuse.api.scores.types.create_score_batch_results import (
+            CreateScoreBatchResults,
+        )
 
     public, secret = _key("LANGFUSE_PUBLIC_KEY"), _key("LANGFUSE_SECRET_KEY")
     base = os.environ.get("LANGFUSE_BASE_URL") or CLOUD
