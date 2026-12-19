@@ -1,0 +1,269 @@
+# sha256 of each part of kernel/ports.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "b4ce3920ead8e47a43107f0bdd563edc5f6b572916aed14819ecda3b9ba1e5b4"
+
+"<typealias>" = "a8340dd3744f002cb8357f64f53941f8e006707a25ba290db9710a34a3c318fe"
+
+"<typealias>#2" = "93f7d4a57b8b8774fa3ea4ac1ff2d762be835acfb6702c87c74ae0b85fb0902e"
+
+"<typealias>#3" = "799eed50cb379586ee3f0daf64b902dcd18ccaabfebc3f37166967ca7afb01b9"
+
+"<typealias>#4" = "68f43c95cb34cbd4264464a93ca41a11388b74e1a7f8c557d9b2b96779306800"
+
+"<typealias>#5" = "608430f6ed7d51c70ae2df41774a21d97d4f0af174e8d7f597a8a3a69ac9f327"
+
+"ArgsValidator" = "c1779953b4c4c0a48a9ff6d5e60edb67c7a6570ccd3fcdabe730fe4b5e63baee"
+
+"ArgsValidator.validate" = "bea5b87f0b1d46f0961255cf98dac2e8f45ccfb0e474477698bca940b1d72c14"
+
+"COST_SPENT" = "8153bf51a64fadd540379bbce9527fb5d5eefbcb81f80f77bbc58818ed1344f2"
+
+"CallCeiling" = "0d8c39f4b36179c979fdd1463b294a84ef965192c24204bfd53431186e70bac5"
+
+"CallCeiling.<doc>" = "953b7fa762c17c79f520a94d4c1e4e1a34d367e1a70ed246b47480c52db7d4f3"
+
+"CallCeiling.ceiling" = "5e1913080d00516cc88f5cfed97af68590d3733c6f6b70cbb50757e92a080148"
+
+"ChargedFailure" = "57c327886cd1be7c30bb942231b8a16808207f4cf8e3871a5ee0043e4acde2a4"
+
+"ChargedFailure.<doc>" = "d07223ca782bb240a1ee84b0baa1386866603cecd8125971b6ee445f3115452c"
+
+"ChargedFailure.__init__" = "1fb13673df73d37ec1ebabfb6f97d87c6db5c903fa0e60c6a7cae6c82617c4c1"
+
+"ChargedResult" = "d436a21013a32c8d06f0f007cfd3cc95932d2262a308a62302bf2300d4be9950"
+
+"ChargedResult.<doc>" = "76d52c484d47ca15999f7723578f832cd11b35126d64b6031a1055a9ddeb33f5"
+
+"ChargedResult.lost" = "ed0f8e6c970c0537b94b89a87754e61bdf550dd2fc8a06041687135a5dd4faa3"
+
+"ChargedResult.total_usage" = "4f8da9259908795acd3781089c7f103fac519a27c16f4fbf12b4557a0d322a5d"
+
+"EventSink" = "67c7d51ec9a50542b8effb39cd76e4042c7a9391b1677376903f3a4eb0a46d6e"
+
+"EventSink.emit" = "4e4ed1e60fff7d0c9c75d45bf38edc794f7fa055d49afb2fed55f7d2b2d1f732"
+
+"Finished" = "1f23ff388d8cde7ad6291fbd1b158df1dc2eff92e2704e7635d3e365cfeb7c51"
+
+"Finished.result" = "fd30e7440791669f65ddd6476eb253669c9b22d3b7cb4a8a753f8faf86d1a281"
+
+"Finished.run_id" = "2dae28a4aeb0751d4189bc9f2c17a0e9b64b0325566396c17934dad2d133c659"
+
+"GateEvents" = "381596a6d2496d8f0047c587de65178e6596a4b4b3eec031412c04c55e587067"
+
+"GateEvents.<doc>" = "6dd1ee5f492c951f2c0163ad57696f23b6bf8b0e80d1558876d6a7ec0c194697"
+
+"GateEvents.announce_effect" = "85759c1976029524fd715782941168629dca9a51b2e67fda2ef8d6495e1f3efa"
+
+"GateEvents.result" = "038aa2a2bd7da21ef171c1aa85843b283dd80fb1a553b7549c9c1c977808291e"
+
+"Host" = "21dc1180e599a7debf2a38b0d59cb15f08f87165ce718679eeab25b66296fc41"
+
+"Host.cancel" = "57b2dd91953913892aef95ec00b093e081e4af2facf969dbc3ef93b366a20a4c"
+
+"Host.fork" = "ae7b904a65f5d6d37f239c1b03491598788d50e377d2984dd8f3105acdf1bf82"
+
+"Host.resume" = "ea147feff37d567dd85f92b6454d73d98a5d1559fda22be369b7a68f31081e73"
+
+"Host.send_input" = "7eb98860415fe5da38e180736ab0f9148a06bb43a6d32f85c2d9353e20661adc"
+
+"Host.start" = "4ea95069047e27a21be4c2748f0ced958612f125ed6a1cf71d9578e98118faad"
+
+"HumanPort" = "e5c9f955b67ab7ab06ee760fbf34270bd0e62100eaa9c33215dc987b4e3db60f"
+
+"HumanPort.ask" = "bcacfa18c8a77ac4bfb67f91debd19bc2eb91ff10eeecdd3f5f74a4e2b783da0"
+
+"MeteredCall" = "8946c136fb3b8d2618c0923a7850a6bb41eec83c397f143008e543e570aebf87"
+
+"MeteredCall.<doc>" = "e87f44c4ea8d331006d43758fb1d6b6800e36167d835c0542cdab484b7c7ed3a"
+
+"MeteredCall.basis" = "6353a3e81746fc1313024f24972eef3d3142f5872a7dc2b7589eda9d7a8cd2ea"
+
+"MeteredCall.left" = "d565968fb899ef5ea7595a0b1e105bcd8f9ada42fc51f134a80a0144250c846b"
+
+"ModelAccounting" = "05ab87c8aa7993e9c2e8868654a68aa810b86c6a7b17210211572d2a89d0e889"
+
+"ModelAccounting.<doc>" = "250638864ba62e15d3aa2582129908c8de03017e6e1732fabbec46c92750211a"
+
+"ModelAccounting.answer" = "6a179fa2d3275f7fed6069c9d6dbff3429010419b27fbbef3ce54a1661ae7191"
+
+"ModelAccounting.failure_data" = "ba057cd7ef81ff36a34df35cb17db461dcb761079b6e2de5601c9e09661f2d9c"
+
+"ModelAccounting.next_attempt" = "00cdc47feab169406524c80095f8d3b0c74e044322fb3ee899ca16a885b5f558"
+
+"ModelPort" = "7ce63e39191067685159c95581addce03dd8479edf5a6d99f1c0f5d8e7ccd674"
+
+"ModelPort.complete" = "92372c6daf6d6819d3bed33aeeb21e148965cc503f5d2bd7c59cd21bf05d37a7"
+
+"ModelRequest" = "daf622e455efcf408c59922e7fc407ace03aa5eeb13a962c2da5e0f73be92cbb"
+
+"ModelRequest.messages" = "025f2fd123a173bb8e6a6dee08011cae541d9a00216880a3e5d376d5756070fa"
+
+"ModelRequest.path" = "5741d347467029daa295faa86c20c0b1731b727d339e2c76d0a78c5b1d94eb8e"
+
+"ModelRequest.settings" = "db8ac99ac4bd0b4808e70f2819b570595e1143f9e10812112b2382dc4841b405"
+
+"ModelRequest.tools" = "8e1971ec1b3970e810bf3d00126e91b4d18c5924753a635f4eebd187361d7491"
+
+"ModelResult" = "5daf7271f9c70ae4c8f90c35121bf605d52e012d431dd1b88ad735a2b2a621f3"
+
+"ModelResult.finish_reason" = "6771dff33b37d9842a23328f812c53875bfaa9817f2395a1dda79e8c5d26a304"
+
+"ModelResult.message" = "3b5ec544987d1a3f9a7750f8b8317135cbf42e0b33ac77a45543fd333bb2cdb1"
+
+"ModelResult.model" = "792876d0dd0dad7f70256b21fb8fdbcce6a22a30bed7a031abacb7ae46256c65"
+
+"ModelResult.response_id" = "9e5aff9457693bec7b764800473b93b813f12f5d1924ae84bcf5979fb3952edf"
+
+"ModelResult.total_usage" = "0a7cd250a3aff6537833c5d1ebacd114d4f97e9c399ac88bf2c9a741bcd57088"
+
+"ModelResult.usage" = "23be54ab539b064292df160d16fd3b73242060aefad940df43ab44827a86f9b8"
+
+"NoActiveRun" = "c9898a24c160156ee343959a66484f062c9d4394fa77f2467d3a10642245b34a"
+
+"NoActiveRun.<doc>" = "63248bb458b8e23f264fa77cd5ba0238d404e1b228b5456fccc5973b93370af5"
+
+"Paused" = "c39503fe7d9878bdac743b2c1da9a0f052ab5a3d04ed5079f84b794fc3517061"
+
+"Paused.requests" = "0af719a6d55e93562aea631285d43b65b0ec4ddbcd2e9697680aa73a0f805ff8"
+
+"Paused.run_id" = "2dae28a4aeb0751d4189bc9f2c17a0e9b64b0325566396c17934dad2d133c659"
+
+"Paused.segment" = "4468baf2be8df3560b78c4239001ec26c99aaebb72e07f6782407188c0724e97"
+
+"Paused.usage" = "8ed63a124b48af09de433d6b493c1f588adfe9cabeec4730ed75c8a972a10d25"
+
+"Runtime" = "3acde5aa1976952f4e13d8787243496d76732d98b82e75b377b28b2b89f3e183"
+
+"Runtime.agent" = "e7ef758a08bf08ca07732fcb2467b690573e3e8c3f0c7dcaa49e798f02aa87d7"
+
+"Runtime.ask" = "965bac05916acc8da8ebb4b375496c597e2438ae3dfa66f8544960a1676bb954"
+
+"Runtime.is_control_flow" = "be968f151bd96daac0b06b11c11f6a2d37094df439887fa539e4f9a68a584e35"
+
+"Runtime.llm" = "1c7b91aef16c36dbca4f5086493588e2984552c0ccdca655e18bdddbda104660"
+
+"Runtime.tool" = "c46dbfd92306936b3e58bde5aac16e6b5284fdc8df33da907d8e1e0390e84aa4"
+
+"SPEND_STOP" = "367b2e2633733688f120dea3b782401defeffdbf03da725dc951c5b793d96f69"
+
+"SpendCallEffect" = "81b3a837f05d70d01add2bd913c4031f7e8aa43b17a51d971f169c11bf170684"
+
+"SpendCallEffect.<doc>" = "97cb1801c5b469ad9e9a614bcf157ac24e1e3313d307a2ed1722d6bcb8fd4f1c"
+
+"SpendCallEffect.basis" = "5000e5d2443aeb8993a40e8662ffd4970ae8c313ba210d0007ccf078ecc3526d"
+
+"SpendCheck" = "fd8751272b285452f1aba0349885285a00ea8254f9f0860d0add878b5bd8998e"
+
+"SpendCheck.<doc>" = "d7945fdb3797c52e7a613b26be321827845b203907c52c1d29fe48ea5916a1d7"
+
+"SpendCheck.allow_usd" = "d2f4ef69411c7db8234df7205be2a72c2e23c4f3f532773e6c12d1a1735fd5e3"
+
+"SpendCheck.limit_usd" = "ef678e15d1e4483d20b8de2e787c06fc022ba1d65842fa092850d94832271c5d"
+
+"SpendCheck.spent_usd" = "720f6f5921b72a6f0299aa10b0ed874f4efa15aa118730e1e19bf5ad0b4a8e25"
+
+"SpendCheck.verdict" = "c986ffa486c7a65f30308ce025b55475833d815b0efb47230cbcf810c72bfae9"
+
+"SpendCheck.window" = "6deebcc5ed0435f0c9f4766c64dbe91349ca1de34a9bd78ad3818dedf678a89d"
+
+"SpendGuard" = "8fa79b710b6b0290beac41597c062f338277bacd45af583dea0fb5d68a19ab7d"
+
+"SpendGuard.<doc>" = "e434404c0f37f28f9c41e6d0b45a8e034ac0522ba9fdbd7e608fecd54906bc69"
+
+"SpendGuard.allow" = "7f5182207496be78d10b888e984c1d3d4f269e584707fb19d46385453779e191"
+
+"SpendGuard.charge" = "85ce391eacdc6bfbd70fded2d0e5f458bbf29f69f6243738a36bf4c4d83c95c7"
+
+"SpendGuard.check" = "ebbcbd288f554ea71e0939897251f76b35c4d9fd64c7f488111d4476669b9c6f"
+
+"StepEvents" = "67bdf7d2efd4d9053a0dc0d93f2b27d166321db5c449616c478f87c1bdee6d20"
+
+"StepEvents.<doc>" = "aa54121158cefe5638ffbf5a6ba7fed6cc7a51470766aa4d0970efe57a6e0a5a"
+
+"StepEvents.model_said" = "ac2acabdc9ced570436efd9122ee0b468e8b674b824b567a193ab149c57c8ca1"
+
+"StepEvents.subagent_ended" = "86229f1cb1aa3502e85a5ba167cfd1e958975e4bc9a9941f09b0ba14407c037d"
+
+"StepEvents.subagent_started" = "be0fa9ac429f547d9cd75b58dcb24054fcc65ea1a23200f4c19513420afd11f6"
+
+"ToolContext" = "1020f659bf53c6904bf0fcd304276e8b025e9b7df319192ffe3293cf76882259"
+
+"ToolContext.__init__" = "d963a8fa63d505a24673bf610d0a9853d96dd4ccf9d93dc297696860f81c4da4"
+
+"ToolContext._credentials" = "fb8a779498cc70593460fbf22bd5e8c77c62126bb6d4c7778a617efd6853f1fd"
+
+"ToolContext.attempt" = "166d39fd1852ebbaf0578a252e5ed9b871c53a95a7facfb91d22ea24b7d9287c"
+
+"ToolContext.idempotency_key" = "08ca7327f441ddf2d1c160a555e158a7b0d2771105eb2bec45d2325fb9cbbce9"
+
+"ToolContext.mcp_server" = "0ddeb7cc005a6259ff912f9e908879bb9ab95a14c4c72eefe3dfc674fb5c3b6b"
+
+"ToolContext.run_context" = "a6420160987422c2e73c060a96de76d05b06025c6bc02d61addb7dda120409ef"
+
+"ToolContext.scope" = "be84299e7e9bc118bc7dc0086394153defc4f24993a945ae441379677339639d"
+
+"ToolContext.secret" = "8b66136a0e2bbab787729a14ab5cbb805473db9f196f694392f0205d1cc6dab4"
+
+"ToolContext.spec" = "8da6bc0f13f979ec10309fe0c2dd4f2f28da756e6ace825e9e1e77db75d569ef"
+
+"ToolPort" = "75257af17abf8d27410e3f0fb97b161c8a8e15ca5d2652fa176854cd5df9628c"
+
+"ToolPort.run" = "aa07edb63e7f9b4fcb26dee9ad28b57e7fc883b23dd5ba86ddb363b467658911"
+
+"from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
+
+"from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
+
+"from kernel.brain" = "9e56af6a0725763fa75693162f9cdecfbb12106730c3d1f491f04a079ec823a0"
+
+"from kernel.context" = "7cfdc25882016f2d660c597d170ea11aae5adcfef74ef40114f4b696b39d2a38"
+
+"from kernel.context import CredentialMissing" = "ca82088b783a692255bf63cb5f97cea073a96dab12e0440404f6bde946a65d40"
+
+"from kernel.context import CredentialResolver" = "8d4f81594fb90b76d8ea3b41f860f1ee33dfa75400cde7f4d52f18a20393b232"
+
+"from kernel.context import RunContext" = "85eae9e037cdfbdcad3d33a7704e8adc7638828c475e9f7df762cfa27009ba73"
+
+"from kernel.context import lookup" = "f8e97ed77298d5da554a2e09e325433abfafe84e648fb1bf3e98624e1af034c4"
+
+"from kernel.control" = "659c338469330087409dbd6eab912e3036326fd42c7be66962997cb829b8205f"
+
+"from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
+
+"from kernel.effects import AgentResult" = "362205684ed1e3a638241efb7c4b8a5e1e8e830145a151288f8441408d7c19c1"
+
+"from kernel.effects import ApprovalRequest" = "80d5881cee2d9429b5cda4c11fca810dc7534032ca33b2dfa2f0cd08d499cdf3"
+
+"from kernel.effects import AskHuman" = "7e6eb9204854df9875d88d38a2f1f4f2bb09c0bf3499dc780d5d22537f92ae03"
+
+"from kernel.effects import CallLLM" = "48055acf5a9c2f2a70946fa6523b3c48687168f162ec1beeec2b470b81979a8e"
+
+"from kernel.effects import CallTool" = "dd5795fe35506bce75f290548f1219201642e198a05a5605531fd74a3693fb17"
+
+"from kernel.effects import Choice" = "05336261496df007b46f66669553e95cab83d138236fbedff001fa1e296ae50c"
+
+"from kernel.effects import Decision" = "c7efe502043b3559ab28fd4fde90f8a39e6f19958175601396ab62d6a146e28a"
+
+"from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
+
+"from kernel.effects import ModelFailure" = "181d230b70223893bf5d17767501ff2896186026fc1829c0dae903c7c118c5f8"
+
+"from kernel.effects import Question" = "318bbe3df5c54cad83cc54d9a32727b5cf766b720f0727d679eecd9b2baf92d0"
+
+"from kernel.effects import RunAgent" = "c9fb2fc741c54b1780656ffca522b8cac00dd6da5f1259f13b074c293fde6c96"
+
+"from kernel.effects import ToolCall" = "2f891b4a5543c958865fc7649bfee5cbcc724d32e3d562bdf75df7065a775479"
+
+"from kernel.effects import ToolSpec" = "9650921eca00dd502dfe3e0501a87dbd88cfbaf4076a415117ef004f0b1c2067"
+
+"from kernel.effects import Usage" = "b4cb4ed656b6d3116b25bcf219e29dfcca3b04e97d72e4285b2826c55641ff9c"
+
+"from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from pydantic" = "3d9e65c6db69a43f719c57f05ea5b80d751cdfd74c689c00c577e8cd448ab2a4"
+
+"from typing" = "0a5baeb99a5eb8c31fc0e5be8aecfd821a7266570139795a7e6ea3d80fb7e045"

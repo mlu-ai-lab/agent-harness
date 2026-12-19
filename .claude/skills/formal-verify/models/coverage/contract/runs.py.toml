@@ -1,0 +1,133 @@
+# sha256 of each part of contract/runs.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "6b2b6939d53dd8a255361bb842291b3113072b07412c2bc70a736d169f9fa0a0"
+
+"<typealias>" = "8c9a9ace1dd4dd0233885b94e8a1bef81a49bea0765eb4f9b2715ed464b9407b"
+
+"Answer" = "1f40e1edd26d4f45071d63a10caa87220edac55f2a583318ecd8a39a8020dce1"
+
+"Answer.<doc>" = "637c2300214d2067090d1af81864e48a6db13e5e7593215064d628ed3bd9ac70"
+
+"Answer.model_config" = "95c1c1540e84a5280f44c5170cd7b44d57828e877e8b467b93a798a4d6b3e857"
+
+"AnswerStore" = "1bf5a44e05d0b9f95b307968dab5e2b9ef55878b96d69c48be9e6f147aa36ad4"
+
+"AnswerStore.<doc>" = "d906e2d63823b4649287295bb8426f34e119694d20a30420c0a3681b295afe6d"
+
+"AnswerStore.deliver" = "f4cdd19bf7095991ddc79bfc2e6363bcad2f9e0750e3fb90fcb05d92e01c32a5"
+
+"CallMarks" = "9295596e0d39ccdc95a76319ba1f18ee538ee9971232e3745d364f57477a3262"
+
+"CallMarks.<doc>" = "3d27e2100b6134a392dd61a44e117ed74d69d03d5d404dfd84ec216a6a31f8bf"
+
+"CallMarks.count" = "94eda3fe8ecf79b9dd63402d8b6713e06596307cce401c3faad2179be79fb8d7"
+
+"CallMarks.mark" = "83d2de237e98b8c8667ff6bc4fef45520392dfd3e9640cfd364a339e7c751ceb"
+
+"Carried" = "c623c83eb94d78c735e0050562154c2fa3bb37b38ce909b4a8c2462155d29cdf"
+
+"Carried.<doc>" = "1c262e627df0981edcd8bfed13ddabab983bb3e95bb64f4d29b63498816c8601"
+
+"Carried.agent" = "70d4da5cee3ffaec5e8c71595226750e0493c805edc4feb97483e3395442de05"
+
+"Carried.of" = "4644e8f2caf41242e8ec737b62e16e072887c7439b38ed4523adc648a8cde24f"
+
+"Carried.state" = "6e854b154917176464aa730c3e559ab1a23323496306a7ff4511bc9e7c56cbd3"
+
+"Carried.tenant_id" = "7e330ba410dccc946886bbc2a2e0fe4e404b47e76080507323b35917317ff6c6"
+
+"Carried.user_id" = "25814f438250115f462a3b92d347d59ac33589c8035ca721bd6dcaea7fa6ba72"
+
+"ChoiceAnswer" = "a707e853232a17426535102732c74101fcb157b57402c2e65c846438d466123e"
+
+"ChoiceAnswer.<doc>" = "d723de4089b69660f85699b08813899c1e9aa4e8213808c2794d2429b6dc6f2f"
+
+"ChoiceAnswer.model_config" = "d62dbab50290dbecfe373276843bc2e0e3f1a44daa882f5ff8b881c5a3996f2a"
+
+"PauseAnswers" = "d1c8c8be6029a2943999e47a6c3516092e20fb600a4c18194618b799051b0f2b"
+
+"PauseAnswers.<doc>" = "3c66b02cdcdeb7a85d894f363cc08495b33f5a81bc4cb0297b93eb27be65a896"
+
+"PauseAnswers.__init__" = "5571f1a5d83bee9137702c46fafc3a806719711fef1f955a6392dab26c1b7040"
+
+"PauseChanged" = "7e6e340877d7538a2b068af06b16a24f2be0310e52403f020383ae92c8d7d648"
+
+"PauseChanged.<doc>" = "1ab1edfb4f0fb9d880d13de22c2100fcd3cb943bd95f1024dcc70bb03ca06288"
+
+"RunRequest" = "091c5fe0de2089b5aa146342702ab1d7b83394149010191be231ab42830a1689"
+
+"RunRequest.<doc>" = "9514bd5223b7965ed044f1d691b3c543be50d07d71b7c744b58d2217dca09f74"
+
+"RunRequest.agent" = "eba94a0f795e0f4663a5ddb1d3ecab1b1ae67718e949d7124b421245b71c0b14"
+
+"RunRequest.code_version" = "7d8b255cd814f137d228be1ce430ec5de2637346bdf4cced9667dd7da0ddf26d"
+
+"RunRequest.context" = "26af4d1a8dc210aae5c64f7abb43f2ecdc008116eeeee892c43d65d99e00ed63"
+
+"RunRequest.max_cost_usd" = "8e73481af0384f78d5e736e7e97c9e296261388ba3fa31f55fa525d35a2d2049"
+
+"RunRequest.run_id" = "6df2342d488490a69efe5851cffd2d7028fef37dbaf885c7e348454a70e9afec"
+
+"RunRequest.task" = "fbfde48d86c5c11b7df90c4cd90e164a54ef292fa8eb9819b88aa1b3030b2543"
+
+"RunRequest.timeout_s" = "2d0eeee9c2b20d03ea09733b743471619fdd38b600aef2b1ae4c48c86da1efcd"
+
+"RunRequests" = "822ed913a0fd3f05ffd6a854c5e2e80fd0376ed81015acc5bd8a122ff418fc55"
+
+"RunRequests.<doc>" = "30100c8d9ff7d5759e816af1c6ff3aac217ee934822293c349b4498e447ded54"
+
+"RunRequests.get" = "f63b328fd52c83daa899c81b298996648d5b9418e1943c96d06eb70d282b1f16"
+
+"RunRequests.put" = "bc2a2114bd2899d27f788e111a54500ddfaf7180a771d6a3cad25190c6f09cba"
+
+"SegmentStore" = "09088c7e48c8f732c11f8033294231ca9c0839370f57f492d86023daa63f1731"
+
+"SegmentStore.<doc>" = "8c807569d12f28847f405418ed0804146388d3137244c840e553e0f472ea98e6"
+
+"SegmentStore.first" = "e1af86806754378930ceb684bf72ff53b22415b02c7c2a9930230f7d63419c6f"
+
+"SegmentStore.next" = "93ca3568ab66b25f2b706ae0dab9d2a589c37a4d7ce6dc6d082e68f1d30d5364"
+
+"StampLog" = "11b9391a15a74213eb0b65a0a6bcfe7a1cc318461fb0af960a2e22c21a5c61ec"
+
+"StampLog.<doc>" = "37b70baaf2f860189aad9c5d4077c95ec4a38a045a1c132bdb13285f6cb2f129"
+
+"StampLog.begin" = "daa3c769df14b4c725f1c1b541d162b94232d6c9497697637379170879cb289e"
+
+"StampLog.latest" = "eed02b86f176d122c22ba81d4edcd7ace4e56973f9decf16c28cf4d2ed3f2b05"
+
+"StampLog.put" = "5c40a6d6dfb77e1e3e4c2c54a4a00c680d926cad99f4fe667d141aade8c0f428"
+
+"Tally" = "aa80456be7d5ff548c5157c771506daac901469c8065617f88ed335e97319a09"
+
+"Tally.<doc>" = "9c07f9349f1f1e2017deef061733afb2fe8f70012df30417bc62646a04487147"
+
+"Tally.__init__" = "9dffe955f6679eb8bc236f04c97e5ef60e57df15d8f9b95a958036323b0f92eb"
+
+"Tally.add" = "bd83620e59690cfc036590031343d4416a274d93a8514a8406a2a380722118dd"
+
+"Tally.usage" = "4339b51ec7c2a1ba52481599f3e3e3ec94fed09470347955e7fdceee5e8565fd"
+
+"carried" = "445926cef1125165bb7dc7591b8b22fa081acaad201ef3537d22499fd14bbefc"
+
+"from collections.abc" = "16c36ffc3d849b7c943db9672f25d8fdb82f05bd72f18937e449a455e060c7f6"
+
+"from kernel.context" = "53a095a3f6bdf27f5eecae738898004748f06c3effbcd62a024da1058e6d6a77"
+
+"from kernel.effects" = "1cdf2628b56bd47e1a50a37c0e2b88e2f39e3ea691cb0aa9b6d40274b76f4b00"
+
+"from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
+
+"from pydantic" = "ef163fbed16cf92682c2097a7fb33fdb1790703dd14a85d23f1b3563bfc0552b"
+
+"from typing" = "ca7adff352e4eca11ce19838b4be09c2f6351d469266d6048a370dd5a9f3c161"
+
+"previous_state" = "0ea9675d27e8ce1fcab991161f427de53d89528ba133a6cb8df7d098e111e324"
+
+"typed" = "4b544c83d0e68bd7cdd7b733cd8b5dbe4b0c5daf98c5cfe3e446894ee97f7a7a"
