@@ -1,5 +1,7 @@
 """Required checks must report on the merge queue's combined commit."""
 
+import os
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -18,7 +20,33 @@ def test_required_checks_run_for_merge_groups():
     assert triggers["merge_group"] == {"types": ["checks_requested"]}
     check = workflow["jobs"]["check"]
     assert check.get("name", "check") == "check"
-    assert "if" not in check
+    assert check["if"] == "${{ always() }}"
+
+
+def test_required_check_needs_every_parallel_check_to_succeed():
+    jobs = load_workflow("tests.yml")["jobs"]
+    check = jobs["check"]
+    assert set(check["needs"]) == {"static", "pytest"}
+    assert "if" not in jobs["static"]
+    assert "if" not in jobs["pytest"]
+    [step] = check["steps"]
+    assert step["env"] == {
+        "STATIC_RESULT": "${{ needs.static.result }}",
+        "PYTEST_RESULT": "${{ needs.pytest.result }}",
+    }
+    for static, tests in [
+        ("success", "success"),
+        ("failure", "success"),
+        ("success", "failure"),
+        ("success", "cancelled"),
+        ("skipped", "success"),
+    ]:
+        result = subprocess.run(
+            ["bash", "-ec", step["run"]],
+            env={**os.environ, "STATIC_RESULT": static, "PYTEST_RESULT": tests},
+            check=False,
+        )
+        assert (result.returncode == 0) == (static == tests == "success")
 
 
 def test_tests_workflow_runs_for_prs_and_only_main_pushes():

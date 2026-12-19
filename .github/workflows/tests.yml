@@ -12,10 +12,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  static:
+    name: lint and types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - uses: extractions/setup-just@v3
+      - run: uv sync --locked
+      - run: |
+          just lint fmt-check typecheck layers
+          just glossary check
+          just formal-stale
+  pytest:
+    name: ${{ matrix.suite == 'test' && 'fast tests' || 'crash tests' }} (${{ matrix.shard }}/${{ matrix.shards }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {suite: test, shard: 1, shards: 2}
+          - {suite: test, shard: 2, shards: 2}
+          - {suite: crash, shard: 1, shards: 4}
+          - {suite: crash, shard: 2, shards: 4}
+          - {suite: crash, shard: 3, shards: 4}
+          - {suite: crash, shard: 4, shards: 4}
     runs-on: ubuntu-latest
     # The image `just postgres` starts (justfile `postgres_image`); with
-    # TEST_DATABASE_URL set, the Postgres cases never skip here (ADR 0046).
+    # TEST_DATABASE_URL set, both suites run their Postgres cases (ADR 0046).
     services:
       postgres:
         image: postgres:18.1-alpine
@@ -38,16 +64,33 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"
+          enable-cache: true
       - uses: extractions/setup-just@v3
       - run: uv sync --locked
       - uses: actions/cache@v4
+        if: ${{ matrix.suite == 'test' }}
         id: embeddings-cache
         with:
           path: ${{ env.HF_HUB_CACHE }}
           key: embeddings-v1-${{ hashFiles('tests/m3.py', 'tests/conftest.py') }}
-      - run: just check
+      - run: just "$SUITE" --splits "$SHARDS" --group "$SHARD" --splitting-algorithm least_duration --durations=15
         env:
+          SUITE: ${{ matrix.suite }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
           HF_HUB_OFFLINE: ${{ steps.embeddings-cache.outputs.cache-hit == 'true' && '1' || '0' }}
+  # Keep the required check context for PRs and merge groups. A skipped or
+  # cancelled dependency must fail this check as well as a failed dependency.
+  check:
+    needs: [static, pytest]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check to pass
+        run: test "$STATIC_RESULT" = success && test "$PYTEST_RESULT" = success
+        env:
+          STATIC_RESULT: ${{ needs.static.result }}
+          PYTEST_RESULT: ${{ needs.pytest.result }}
   formal:
     if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
@@ -56,6 +99,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"
+          enable-cache: true
       - uses: extractions/setup-just@v3
       - uses: actions/cache@v4
         with:
@@ -72,6 +116,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"
+          enable-cache: true
       - uses: extractions/setup-just@v3
       - run: uv sync --locked --extra mem0 --no-group protobuf7
       - run: just mem0
