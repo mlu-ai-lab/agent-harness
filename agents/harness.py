@@ -286,17 +286,15 @@ class Harness:
         # was built from even when a file changes on disk afterwards (E2).
         self._sources = loaded
         extensions = self._extensions = dict(extensions or {})
-        names = [_name(a) for a in loaded]
-        unknown = extensions.keys() - set(names)
+        unknown = extensions.keys() - {_name(a) for a in loaded}
         if unknown:
             raise ValueError(f"Extensions for agents not registered: {sorted(unknown)}")
-        described = {
-            name: _description(a) for name, a in zip(names, loaded, strict=True)
-        }
+        described = {_name(a): _description(a) for a in loaded}
         pool = {spec.name: spec for spec in tools}
         built: list[Agent] = []
         self._built: dict[str, _Built] = {}
-        for name, item in zip(names, loaded, strict=True):
+        for item in loaded:
+            name = _name(item)
             if isinstance(item, Agent):
                 if name in extensions:
                     raise ValueError(
@@ -310,32 +308,31 @@ class Harness:
                 built.append(item)
                 self._built[name] = _Built("explicit Agent (make_agent)")
                 continue
+            options: dict[str, Any] = {}
             if isinstance(item, AgentFile):
-                file = item
-                configs = _file_blocks(file)
-                brain = _markdown_brain(file, pool, described, configs)
+                info = _Built(str(item.path), file=item)
+                configs = _file_blocks(item)
+                options = {
+                    "max_steps": item.max_steps,
+                    "max_cost_usd": item.max_cost_usd,
+                }
+                item = _markdown_brain(item, pool, described, configs)
             else:
-                file, brain, configs = None, item, {}
-                compaction = getattr(brain, "compaction", None)
-                if isinstance(compaction, Compaction):
-                    configs["compaction"] = compaction
+                info = _Built(f"python brain {_qualname(type(item))}")
+                compaction = getattr(item, "compaction", None)
+                configs = (
+                    {"compaction": compaction}
+                    if isinstance(compaction, Compaction)
+                    else {}
+                )
             given = list(extensions.get(name, ()))
             have = _capabilities(given)
-            blocks = self._blocks(file, configs, given, have)
-            added = (*self._required(brain, have | _capabilities(blocks)), *blocks)
-            built.append(
-                make_agent(
-                    brain,
-                    max_steps=file.max_steps if file else 50,
-                    max_cost_usd=file.max_cost_usd if file else None,
-                    timeout_s=file.timeout_s if file else None,
-                    extensions=(*added, *given),
-                )
-            )
-            source = (
-                str(file.path) if file else f"python brain {_qualname(type(brain))}"
-            )
-            self._built[name] = _Built(source, added, file=file)
+            blocks = self._blocks(info.file, configs, given, have)
+            info.added = (*self._required(item, have | _capabilities(blocks)), *blocks)
+            if info.file is not None:
+                options["timeout_s"] = info.file.timeout_s
+            built.append(make_agent(item, extensions=(*info.added, *given), **options))
+            self._built[name] = info
         self.registry: Registry = build_registry(built, run_step_budget=run_step_budget)
 
         self.tool_port = _HarnessTools(
@@ -838,10 +835,13 @@ class Harness:
             )
             added.extend((workspace, workspace.copy_in))
         guardrails = configs.get("guardrails")
-        redact = guardrails is not None and guardrails.redact
         if (memory := defaults.get("memory")) is not None:
             provider = self.memory
-            redactor = HarnessRedactor() if redact else None
+            redactor = (
+                HarnessRedactor()
+                if guardrails is not None and guardrails.redact
+                else None
+            )
             added.append(
                 MemoryExtension(provider, scope=memory.scope, redactor=redactor)
             )
@@ -849,7 +849,7 @@ class Harness:
             # Last so outputs are redacted before being cut and saved (ADR 0109).
             injection = guardrails.injection
             extension = GuardrailsExtension(
-                redactor=HarnessRedactor() if redact else None,
+                redactor=HarnessRedactor() if guardrails.redact else None,
                 injection=None if injection == "off" else HarnessInjectionCheck(),
                 on_injection="replace" if injection == "replace" else "warn",
             )
@@ -1178,13 +1178,13 @@ def _markdown_brain(
         specs.append(SQL)
         if data.metrics is not None:
             specs.append(SEARCH_METRICS)
-    if configs.get("outputs"):
+    if outputs := configs.get("outputs"):
         specs.append(READ_OUTPUT)
     if sandbox := configs.get("sandbox"):
         specs.append(run_command_spec(network=sandbox.network))
     if configs.get("workspace"):
         specs.extend(workspace_specs(file_tool_specs()))
-    if configs.get("memory"):
+    if memory := configs.get("memory"):
         specs.extend(MEMORY_TOOLS)
     for target in file.delegates:
         if target not in described:
@@ -1220,7 +1220,7 @@ def _markdown_brain(
             )
         if SEARCH_METRICS in specs and SEARCH_METRICS not in named.tools:
             raise ValueError(f"{file.path}: data needs the search_metrics tool")
-        if configs.get("outputs") and READ_OUTPUT not in named.tools:
+        if outputs and READ_OUTPUT not in named.tools:
             raise ValueError(
                 f"{file.path}: outputs needs the read_output tool, which"
                 f" {file.brain} doesn't list (features.outputs.READ_OUTPUT)"
@@ -1233,7 +1233,7 @@ def _markdown_brain(
                 f"{file.path}: compaction summaries are the brain's own, and"
                 f" {file.brain} was built without these settings"
             )
-        if configs.get("memory") and not all(t in named.tools for t in MEMORY_TOOLS):
+        if memory and not all(t in named.tools for t in MEMORY_TOOLS):
             raise ValueError(
                 f"{file.path}: memory needs the remember and recall tools, which"
                 f" {file.brain} doesn't list (features.memory.MEMORY_TOOLS)"
