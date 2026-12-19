@@ -21,7 +21,12 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from contract.extras import extra_imports
-from contract.memory import MemoryHit, MemoryProvider
+from contract.memory import (
+    MemoryHit,
+    MemoryProvider,
+    live_memory_thread,
+    require_memory_thread_lock,
+)
 
 # mem0 reads this once, at import: nothing leaves for its telemetry unless asked.
 os.environ.setdefault("MEM0_TELEMETRY", "False")
@@ -37,6 +42,7 @@ class Mem0Memory(MemoryProvider):
     """mem0's `Memory.from_config(config)`, with fact extraction off."""
 
     pinned = False
+    requires_thread_lock = True
 
     def __init__(self, config: Mapping[str, Any]):
         self.memory = Memory.from_config(dict(config))
@@ -114,6 +120,9 @@ class Mem0Memory(MemoryProvider):
         return found[0] if found else None
 
     async def _call[T](self, fn: Callable[..., T], *args: Any, **options: Any) -> T:
+        if (thread_id := live_memory_thread.get()) is not None:
+            require_memory_thread_lock(thread_id)
+
         def locked() -> T:
             with self._lock:
                 return fn(*args, **options)

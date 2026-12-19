@@ -33,6 +33,27 @@ def remembers(fact):
     )
 
 
+@pytest.mark.parametrize("wrapped", [False, True])
+async def test_mem0_live_run_requires_a_shared_thread_lock(
+    tmp_path, mem0_local, wrapped
+):
+    from ports.mem0 import Mem0Memory
+    from tests.spec.test_memory import Counting
+
+    provider = Mem0Memory(mem0_local)
+    model = remembers("Alice likes green tea")
+    h = build(
+        tmp_path,
+        model,
+        memory=Counting(provider) if wrapped else provider,
+        runtime="plain",
+    )
+    with pytest.raises(FailClosed, match="shared thread lock"):
+        await h.run("keeper", "Remember my tea.", thread="a", context=ALICE)
+    scope = scope_key(ALICE.model_copy(update={"memory_scope": "user"}), "keeper")
+    assert await provider.recall(scope, "") == []
+
+
 def test_an_agent_file_with_memory_gets_the_block_and_its_tools(tmp_path):
     h = build(tmp_path, ScriptedModel({}))
     keeper = h.explain()["agents"]["keeper"]

@@ -29,7 +29,9 @@ from contract.memory import (
     PIN_LIMIT,
     MemoryHit,
     MemoryProvider,
+    live_memory_call,
     ranked,
+    require_memory_thread_lock,
     scope_key,
 )
 from contract.pinning import PinStore
@@ -121,6 +123,8 @@ class MemoryExtension:
         """The pin step's part (C3): the scope, and a built-in provider's
         memories in it now, listed by an empty query."""
         scope = self.scope_for(context, agent)
+        if getattr(self.provider, "requires_thread_lock", False):
+            require_memory_thread_lock()
         if not self.provider.pinned:
             return MemoryPin(scope=scope)
         hits = await self.provider.recall(scope, "", limit=PIN_LIMIT)
@@ -161,6 +165,7 @@ class _MemoryTools(ToolPort):
                 self.extension.provider.remember(
                     pin.scope, text, idempotency_key=ctx.idempotency_key
                 ),
+                ctx.scope.thread_id,
                 wrote=True,
             )
             return "Remembered."
@@ -172,18 +177,21 @@ class _MemoryTools(ToolPort):
         if pin.memories is not None:  # built-in: what the run started with
             return shown(ranked(pin.memories, query, limit=limit))
         provider = self.extension.provider
-        hits = await _guarded(provider.recall(pin.scope, query, limit=limit))
+        hits = await _guarded(
+            provider.recall(pin.scope, query, limit=limit), ctx.scope.thread_id
+        )
         return shown(hits)
 
 
-async def _guarded[T](call: Awaitable[T], *, wrote: bool = False) -> T:
+async def _guarded[T](call: Awaitable[T], thread_id: str, *, wrote: bool = False) -> T:
     """A provider call as the ledger expects one (K5): this block sits above the
     kernel's boundary, so it turns any other exception into a ToolFailure, as
     the sandbox block does. A remember that raised may have landed; a recall
     changed nothing. The message names the type only: memory text is never
     copied into an error."""
     try:
-        return await call
+        with live_memory_call(thread_id):
+            return await call
     except ToolFailure, StaleFence, FailClosed:
         raise
     except Exception as error:

@@ -20,6 +20,8 @@ when resumed or replayed. [ADR 0188](../adr/0188-compaction-threshold.md)
 
 Built-in memory pins include up to 1,000 notes per scope, selected by most recent write. Older notes stay stored. [ADR 0180](../adr/0180-pin-most-recent-memory.md)
 
+The optional mem0 provider needs a shared thread lock for live runs. Use LangGraph with a shared database and lock backend. Plain runs and executions held only by a worker lease fail closed. [ADR 0181](../adr/0181-mem0-requires-thread-lock.md)
+
 With the optional mem0 provider, a successful host forget leaves a receipt with the original memory ID and hashed operation key. Recall excludes the receipt, and resuming the original write leaves the note deleted. [ADR 0172](../adr/0172-mem0-forget-receipts.md)
 
 Guardrails preserve full Git commit SHAs that contain digits resembling an Australian mobile or tax file number. Secret detectors still scan the full text, including citation URLs. [ADR 0179](../adr/0179-preserve-repo-qa-commit-shas.md)
