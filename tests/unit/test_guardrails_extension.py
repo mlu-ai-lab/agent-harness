@@ -184,6 +184,22 @@ def test_nine_digits_failing_the_tfn_check_are_kept():
     assert HarnessRedactor().redact("order 123 456 789") == "order 123 456 789"
 
 
+@pytest.mark.parametrize(
+    ("sha", "number", "label"),
+    [
+        ("2442be8ddad16fe62b8a363d494da4f10601908d", "10601908", "au_tfn"),
+        ("abcdefabcdef0412345678abcdefabcdefabcdef", "0412345678", "au_mobile"),
+    ],
+)
+def test_commit_links_survive_redaction_of_secrets_and_personal_data(
+    sha, number, label
+):
+    url = f"https://github.com/org/repo/blob/{sha}/README.md#L13"
+    assert HarnessRedactor().redact(f"{url} {SECRET} {number} sk-{sha}") == (
+        f"{url} [redacted:github_token] [redacted:{label}] [redacted:openai_key]"
+    )
+
+
 def test_the_injection_check_names_what_it_found_and_passes_plain_text():
     check = HarnessInjectionCheck()
     reason = check.check(INJECTION)
