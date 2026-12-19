@@ -865,7 +865,8 @@ class HarnessMemory(MemoryProvider):
     ) -> list[MemoryHit]:
         """The scope's memories ranked by `ranked`, the ranking a pinned recall
         uses on the pin; an empty query lists them. The scope is read in one
-        query (at most PIN_LIMIT), so a snapshot is one consistent read."""
+        query of its latest PIN_LIMIT writes, so a snapshot is one consistent
+        read."""
         folder = _folder(scope)
         files = await self._files(folder)
         memories = {path.removeprefix(folder): text for path, text in files}
@@ -933,7 +934,7 @@ def _sqlite_files(database: Path, prefix: str) -> list[tuple[str, str]]:
     with closing(connect(database)) as db:
         return db.execute(
             "SELECT path, content FROM memory_files WHERE path >= ? AND path < ?"
-            " ORDER BY path LIMIT ?",
+            " ORDER BY version DESC, path LIMIT ?",
             (prefix, prefix + "\x7f", PIN_LIMIT),
         ).fetchall()
 

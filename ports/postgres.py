@@ -1334,12 +1334,13 @@ class AsyncPool:
             yield _RawConnection(db)
 
     async def memories(self, prefix: str, *, limit: int) -> list[tuple[str, str]]:
-        """The memory files below `prefix`, path and content, in one query: one
-        consistent read of a scope, however many it holds (F3)."""
+        """The latest memory files below `prefix`, path and content, in one
+        consistent read (F3)."""
         async with self.acquire() as db:
             rows = await db.fetch(
                 'SELECT path, content FROM agent_memory WHERE path COLLATE "C" >= $1'
-                ' AND path COLLATE "C" < $2 ORDER BY path COLLATE "C" LIMIT $3',
+                ' AND path COLLATE "C" < $2'
+                ' ORDER BY version DESC, path COLLATE "C" LIMIT $3',
                 prefix,
                 prefix + "\x7f",
                 limit,

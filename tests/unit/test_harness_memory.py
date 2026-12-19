@@ -8,6 +8,8 @@ import pytest
 import contract.sqlite as sqlite_stores
 import ports.postgres as postgres_stores
 from contract.memory import MAX_TEXT, ranked
+from features.memory import MemoryExtension
+from kernel.context import RunContext
 from ports.harness import HarnessMemory
 from tests.support import backends
 
@@ -64,6 +66,30 @@ async def test_an_empty_query_lists_the_scope_as_ranked_does(memory):
         assert await memory.recall(ALICE, query, limit=2) == ranked(
             snapshot, query, limit=2
         )
+
+
+@BOTH
+async def test_pin_selects_recent_writes_without_removing_older_memories(
+    tmp_stores, monkeypatch
+):
+    monkeypatch.setattr("ports.harness.PIN_LIMIT", 3)
+    monkeypatch.setattr("features.memory.PIN_LIMIT", 3)
+    memory = HarnessMemory(tmp_stores.database)
+    context = RunContext(tenant_id="acme", user_id="alice", memory_scope="user")
+    extension = MemoryExtension(memory)
+    keys = [
+        await memory.remember(ALICE, f"Note {n}", idempotency_key=str(n))
+        for n in range(4)
+    ]
+    await memory.remember(BOB, "Another scope", idempotency_key="bob")
+    assert await memory.remember(ALICE, "Note 0", idempotency_key="0") == keys[0]
+    snapshot = await extension.pin_memory(context, "keeper")
+    assert set(snapshot.memories or {}) == set(keys[1:])
+
+    await memory.forget(ALICE, keys[-1], idempotency_key="forget")
+    next_snapshot = await extension.pin_memory(context, "keeper")
+    assert set(next_snapshot.memories or {}) == set(keys[:-1])
+    assert set(snapshot.memories or {}) == set(keys[1:])
 
 
 @BOTH
