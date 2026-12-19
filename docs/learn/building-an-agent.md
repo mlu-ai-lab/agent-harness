@@ -23,6 +23,8 @@ def count_words(text: str) -> int:
 
 The [README quickstart](../../README.md#installation) runs the counter with its scripted model, without provider credentials. Use `Harness.explain()` to inspect what a build assembled, including tool specs, delegates and extensions. For pauses with human answers, choose the durable runtime and follow the [README's resume example](../../README.md#simple-path). [Harness.explain](../../agents/harness.py "symbol:Harness.explain")
 
+With `just run … --thread <id>`, the first shell run on a thread whose carried conversation had no user identity starts a fresh conversation. The shell now acts as `shell:<OS user>` in tenant `local`. After that run succeeds, following calls on the same thread carry its conversation for the same agent and shell user. [Thread continuation](../adr/0095-thread-continuation.md)
+
 ## When should I write a custom brain?
 
 Start with the Markdown tool loop when the agent can act by choosing tools and ending with an answer. Use a `ToolLoopBrain` subclass for a custom decision point, or supply a full brain when you need different state and control flow. Both use the shared execution guarantees. [PRD §7, public interface](../../prd.md#public-interface-m0) · [ADR 0017](../adr/0017-loop-control.md)
