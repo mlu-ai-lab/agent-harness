@@ -142,7 +142,7 @@
 
 "allocated_span" = "c9db835e47014ea83abd671d610f46451b3297553bdae31830946b84c4c4ceb0"
 
-"bound_extensions" = "7b02b66ecdca9c3c9badeba8dc238502a7db0b7462d92d54893e6d244acd2006"
+"bound_extensions" = "10272f38407ad63caae05300c6326bc2845d327bda1c3d39d24047ad5d293cfc"
 
 "derived_trace_id" = "4aec515cfa183aa925dc5326fce30adfa277993ed2de6c6d5863557e190f59f7"
 
@@ -247,6 +247,8 @@
 "from contract.sqlite#3" = "fac161c571d730bf8469d24a493f41115c80f732eacbac9c0c0ff5a3caa4f7bb"
 
 "from contract.version" = "a0b8c282b6e6ca4cf48d3c48ba48be3aa42653e76471d30a9a684fa4955e39c6"
+
+"from features.memory" = "b17ac997ec9f4c0b079a2afd1f8eeb7082eb954187cd2cae87b33b80e5a00a1b"
 
 "from functools" = "bafbd4965ce4a66ad13d96aa68c0c2859ab0a8728161cecab75e67cf111bedfe"
 

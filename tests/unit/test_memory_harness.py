@@ -141,3 +141,25 @@ async def test_an_agent_with_redacting_guardrails_remembers_redacted_text(tmp_pa
     scope = scope_key(ALICE.model_copy(update={"memory_scope": "user"}), "keeper")
     [hit] = await h.memory.recall(scope, "")
     assert "sk-ant" not in hit.text and "redacted" in hit.text
+
+
+@pytest.mark.parametrize("given_provider", [False, True])
+async def test_remember_redacts_before_provider_without_guardrails(
+    tmp_path, monkeypatch, given_provider
+):
+    secret = "Alice's key is sk-ant-api03-" + "a" * 90
+    given = HarnessMemory(tmp_path / "external.sqlite") if given_provider else None
+    h = build(tmp_path, remembers(secret), memory=given)
+    provider = h.memory
+    remember = provider.remember
+    seen = []
+
+    async def capture(scope, text, *, idempotency_key):
+        seen.append(text)
+        return await remember(scope, text, idempotency_key=idempotency_key)
+
+    monkeypatch.setattr(provider, "remember", capture)
+    await h.run("keeper", "Remember my key.", context=ALICE)
+    [sent] = seen
+    assert sent.startswith("Alice's key is [redacted:")
+    assert "sk-ant" not in sent

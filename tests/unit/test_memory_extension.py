@@ -86,14 +86,14 @@ async def test_the_run_context_scope_wins_over_the_agent_files():
         await block.pin_memory(RunContext(tenant_id="acme"), "keeper")
 
 
-def wired(tmp_path, provider, memories):
+def wired(tmp_path, provider, memories, *, redactor=None):
     store = SQLitePinStore(tmp_path / "pins.sqlite")
     agent = RunScope(thread_id="t", run_id="r", path=("agent:0.0",))
     store.put(
         RunScope(thread_id="t", run_id="r", path=("agent:0.0", "pin")),
         Pins(memory=MemoryPin(scope=SCOPE, memories=memories)),
     )
-    block = MemoryExtension(provider, scope="user").bound(store)
+    block = MemoryExtension(provider, scope="user", redactor=redactor).bound(store)
     inner = Passthrough()
     return block.wrap_tools(inner), inner, agent
 
@@ -132,7 +132,7 @@ async def test_an_external_recall_goes_to_the_provider(tmp_path):
 
 async def test_remember_writes_under_the_pins_scope_and_the_steps_key(tmp_path):
     provider = Provider(pinned=True)
-    tools, _, agent = wired(tmp_path, provider, {})
+    tools, _, agent = wired(tmp_path, provider, {}, redactor=Upper())
     args = {"text": "Alice moved to Hobart"}
     assert await tools.run(*call("remember", args, agent, REMEMBER)) == "Remembered."
     assert provider.calls == [("remember", SCOPE, "Alice moved to Hobart", "idem")]
@@ -177,7 +177,7 @@ async def test_a_provider_error_reaches_the_ledger_as_a_tool_failure(tmp_path):
     exception into a ToolFailure itself (K5), as the sandbox block does: a
     remember that raised may have landed (unknown_outcome); a recall changed
     nothing. The message names the error's type, never what it carried."""
-    tools, _, agent = wired(tmp_path, Broken(pinned=False), None)
+    tools, _, agent = wired(tmp_path, Broken(pinned=False), None, redactor=Upper())
     with pytest.raises(ToolFailure) as wrote:
         await tools.run(*call("remember", {"text": "x"}, agent, REMEMBER))
     assert wrote.value.kind == "unknown_outcome"
@@ -204,8 +204,7 @@ class Upper:
 
 
 async def test_a_redactor_runs_before_the_write(tmp_path):
-    """F3: redaction runs before any write; the Harness passes the agent's
-    guardrails redactor when its file says `guardrails: {redact: true}`."""
+    """F3: redaction runs before any write."""
     provider = Provider(pinned=True)
     store = SQLitePinStore(tmp_path / "pins.sqlite")
     agent = RunScope(thread_id="t", run_id="r", path=("agent:0.0",))
@@ -218,3 +217,11 @@ async def test_a_redactor_runs_before_the_write(tmp_path):
     args = {"text": "my secret is 42"}
     await tools.run(*call("remember", args, agent, REMEMBER))
     assert provider.calls == [("remember", SCOPE, "my [redacted] is 42", "idem")]
+
+
+async def test_remember_fails_closed_if_no_redactor_was_bound(tmp_path):
+    provider = Provider(pinned=True)
+    tools, _, agent = wired(tmp_path, provider, {})
+    with pytest.raises(FailClosed, match="requires a memory redactor"):
+        await tools.run(*call("remember", {"text": "secret"}, agent, REMEMBER))
+    assert provider.calls == []
