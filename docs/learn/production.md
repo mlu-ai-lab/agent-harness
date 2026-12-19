@@ -8,6 +8,8 @@ Use the durable host for checkpointed runs and human pauses. It supports SQLite 
 
 The run API is scoped to the authenticated tenant. Start a run on a thread, then follow its SSE stream. Reconnect with `Last-Event-ID` to read later events from the persisted outbox. The API has run-scoped input, cancel and resume routes. Steer input reaches the agent at the next boundary after current work settles. Follow-up input waits until the run would otherwise finish. Cancellation is also observed at step boundaries. [Run API implementation](../../server/app.py "symbol:create_app") · [ADR 0082](../adr/0082-run-api.md) · [ADR 0143](../adr/0143-durable-input-and-boundary-cancellation.md)
 
+Post an A2UI v0.9 renderer message with its `action` envelope to `POST /threads/{thread_id}/runs/{run_id}/resume` to answer a question or approve or deny a tool call. The renderer supplies the card's `surfaceId` and resolved context. On question cards, entered free text takes precedence over a selected option. The authenticated caller is recorded as the answerer. [ADR 0183](../adr/0183-a2ui-resume-actions.md)
+
 The [SSE route](../../server/app.py "symbol:create_app.stream") uses the stored event sequence as the event ID.
 
 ```python

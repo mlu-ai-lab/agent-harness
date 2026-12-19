@@ -84,6 +84,7 @@ from contract.spend import SpendLimit
 from contract.start_keys import StartKeys
 from contract.tenancy import ThreadOwners
 from kernel.context import CredentialMissing, CredentialsHandle, RunContext
+from ports.a2ui import A2uiClientActionMessage, resume_fields
 from ports.mcp import AuthorizationFailed, UnknownAuthorization
 from ports.secrets import TENANT_USER_KIND
 from ports.webhooks import WebhookRejected, verify_webhook
@@ -118,6 +119,7 @@ class StartRun(BaseModel):
 class Resume(BaseModel):
     answers: dict[str, dict[str, JsonValue]] | None = None  # id -> Decision | Choice
     resume: list[dict[str, JsonValue]] | None = None  # AG-UI ResumeEntry
+    action: None = None  # a renderer action must validate as A2uiClientActionMessage
 
 
 class Input(BaseModel):
@@ -431,20 +433,29 @@ def create_app(
 
     @app.post("/threads/{thread_id}/runs/{run_id}/resume", dependencies=OWNED)
     async def resume(
-        thread_id: str, run_id: str, body: Resume, who: Who, request: Request
+        thread_id: str,
+        run_id: str,
+        body: Resume | A2uiClientActionMessage,
+        who: Who,
+        request: Request,
     ) -> dict[str, JsonValue]:
         """-> {run_id, status}, as starting a run returns. Its audit line names
         the questions answered, whatever the outcome."""
-        named = [
-            *(body.answers or {}),
-            *(e.get("interruptId") for e in body.resume or []),
-        ]
+        if isinstance(body, A2uiClientActionMessage):
+            try:
+                key, fields = resume_fields(body, run_id)
+            except ValueError as error:
+                raise Invalid(str(error)) from error
+            answers, entries = {key: fields}, []
+        else:
+            answers, entries = body.answers or {}, body.resume or []
+        named = [*answers, *(e.get("interruptId") for e in entries)]
         request.state.audit_detail = {"answers": [str(n) for n in named]}
         return await runs.resume(
             thread_id,
             run_id,
-            body.answers or {},
-            body.resume or [],
+            answers,
+            entries,
             caller=who,
         )
 

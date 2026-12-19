@@ -6,7 +6,7 @@ M2a's "a run as a service" (S1, S2, K10, ADR 0081, ADR 0082): the FastAPI app fr
 
 - Start a run (`POST /threads`, `POST /threads/{id}/runs`) and stream it as SSE from the outbox, each event's id its sequence number.
 - A steer (`POST .../input`) sent while the run's tool holds reaches the next model call, once (K10, #177).
-- The pause comes out as `RUN_FINISHED` with `Interrupt`s; `POST .../resume` approves it and the run finishes.
+- The pause comes out as `RUN_FINISHED` with `Interrupt`s. `POST .../resume` accepts the A2UI card's approve action and the run finishes.
 - A stream dropped half way is resumed with `Last-Event-ID`: every event once, across both segments.
 - A second run cancelled mid-tool (`POST .../cancel`) lets the tool finish and ends `stopped`.
 - The server is killed and restarted while the first run is paused, after it finishes and after the cancel.
