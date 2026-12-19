@@ -12,6 +12,7 @@ from contract.charges import ModelSettlement, failure_data, model_failure, model
 from contract.observer import Observers
 from contract.recording import Recording, model_request_hash
 from contract.sqlite import SQLiteCallMarks, SQLiteRecordingStore
+from kernel.agent import FailClosed
 from kernel.effects import (
     AgentResult,
     CallLLM,
@@ -151,6 +152,14 @@ async def test_an_uncapped_call_is_never_marked():
 async def test_a_step_without_marks_charges_nothing():
     result = await ModelStep(model(), []).run(metered(), SCOPE, 3)
     assert type(result) is ModelResult
+
+
+async def test_a_capped_durable_step_without_accounting_cannot_send():
+    scripted = model()
+    step = ModelStep(scripted, [], accounting=ModelSettlement(durable=True))
+    with pytest.raises(FailClosed, match="needs physical accounting"):
+        await step.run(metered(), SCOPE, 1)
+    assert not scripted.requests
 
 
 # Charges survive the host's save and the recording.
