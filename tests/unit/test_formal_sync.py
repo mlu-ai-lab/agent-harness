@@ -286,6 +286,31 @@ def test_verdict_reports_final_distinct_state_count():
     assert load().verdict(output) == ("holds", "125318")
 
 
+def test_formal_loads_checks_and_mutants_from_each_specs_own_file():
+    formal = load()
+    config = formal._load()
+    checks_by_spec = {}
+    mutants_by_spec = {}
+    for spec_path in formal.MODELS.glob("*.tla"):
+        spec = spec_path.stem
+        # X10 also reads the CostCap checks directly from the original path.
+        filename = "checks.toml" if spec == "CostCap" else f"{spec}.toml"
+        manifest = tomllib.loads((formal.MODELS / filename).read_text())
+        assert {check["spec"] for check in manifest["check"]} == {spec}
+        names = {check["name"] for check in manifest["check"]}
+        assert {mutant["check"] for mutant in manifest["mutant"]} <= names
+        assert config["temporal"].get(spec, []) == manifest.get("temporal", {}).get(
+            spec, []
+        )
+        checks_by_spec.update((check["name"], check) for check in manifest["check"])
+        mutants_by_spec.update(
+            (mutant["name"], mutant) for mutant in manifest["mutant"]
+        )
+
+    assert {check["name"]: check for check in config["check"]} == checks_by_spec
+    assert {mutant["name"]: mutant for mutant in config["mutant"]} == mutants_by_spec
+
+
 @pytest.mark.parametrize(("override", "heap"), [(None, "2g"), ("512m", "512m")])
 def test_tlc_sets_max_heap(monkeypatch, override, heap):
     formal = load()

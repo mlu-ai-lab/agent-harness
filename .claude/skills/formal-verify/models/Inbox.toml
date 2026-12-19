@@ -1,0 +1,37 @@
+# Checks and mutants for Inbox.tla. See ../SKILL.md.
+
+[[check]]
+name = "inbox"
+spec = "Inbox"
+about = "input and read commits around kills, with a stale executor trying to consume"
+constants = { Entries = 3, Boundaries = 3, Epochs = 3 }
+holds = ["FrozenRead", "MarkHasResult", "ReadHasMark", "NoStaleConsumption", "FinishDrainsInbox"]
+
+[[mutant]]
+name = "inbox-empty-read-reopens"
+code = "allow a retry of an empty inbox read to take newly arrived input"
+check = "inbox"
+breaks = "FrozenRead"
+edits = [['IF reads[s] = Absent', 'IF reads[s] = Absent \/ reads[s] = {}']]
+
+[[mutant]]
+name = "inbox-mark-without-result"
+code = "save the mark and wait for the runtime checkpoint to keep the result"
+check = "inbox"
+breaks = "MarkHasResult"
+edits = [["reads' = [reads EXCEPT ![s] = waiting]", 'UNCHANGED reads']]
+
+[[mutant]]
+name = "inbox-take-without-fence"
+code = "mark inbox entries read without checking the current fence"
+check = "inbox"
+breaks = "NoStaleConsumption"
+edits = [['token = epoch', 'TRUE']]
+
+[[mutant]]
+name = "inbox-sender-ignores-close"
+code = "enqueue into a run after its final boundary commits"
+check = "inbox"
+breaks = "FinishDrainsInbox"
+edits = [['''/\ m \notin queued
+    /\ ~closed''', '/\ m \notin queued']]

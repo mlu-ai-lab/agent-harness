@@ -1,0 +1,68 @@
+# Checks and mutants for Outbox.tla. See ../SKILL.md.
+
+[temporal]
+Outbox = ["FirstWins"]
+
+[[check]]
+name = "outbox"
+spec = "Outbox"
+about = "two runs on one thread, segments from pauses and kills, concurrent steps, a tailing UI"
+constants = { Runs = 2, Steps = 2, MaxCalls = 2 }
+holds = ["TypeOK", "StoredOnce", "DeliveredOnce", "NoneMissed", "EveryEventArrives", "InsideStartedSegment", "KilledStaysOpen", "FirstWins"]
+
+[[mutant]]
+name = "append-without-write-lock"
+code = "contract/sqlite.py SQLiteOutboxStore.append (or ports/postgres.py PostgresOutboxStore.append without its LOCK TABLE, or numbered by a Postgres sequence): take the number outside one write lock and commit later"
+check = "outbox"
+breaks = "NoneMissed"
+edits = [['''    /\ w \notin holding
+    /\ holding = {}''', '''    /\ w \notin holding''']]
+
+[[mutant]]
+name = "duplicate-takes-a-number"
+code = "contract/sqlite.py SQLiteOutboxStore.append: INSERT ... ON CONFLICT DO NOTHING, so a duplicate consumes a number and leaves a gap"
+check = "outbox"
+breaks = "DeliveredOnce"
+edits = [['THEN UNCHANGED <<rows, nextSeq>>', '''THEN /\ nextSeq' = nextSeq + 1 /\ UNCHANGED rows''']]
+
+[[mutant]]
+name = "duplicate-replaces"
+code = "contract/sqlite.py SQLiteOutboxStore.append: INSERT OR REPLACE, so a re-run step's event gets a new number"
+check = "outbox"
+breaks = "DeliveredOnce"
+edits = [
+    ['IF \E row \in rows : row.key = Key(ev)', 'IF FALSE'],
+    ['''ELSE /\ rows' = rows \cup''', '''ELSE /\ rows' = {row \in rows : row.key # Key(ev)} \cup'''],
+]
+
+[[mutant]]
+name = "per-run-key-has-segment"
+code = "contract/events.py: key TOOL_CALL_RESULT (or any once-per-run event) by segment, so a step re-run in a later segment writes it again"
+check = "outbox"
+breaks = "DeliveredOnce"
+edits = [['IF PerSegment(ev) THEN ev.seg ELSE 0>>', 'ev.seg>>']]
+
+[[mutant]]
+name = "segment-key-lacks-segment"
+code = "contract/events.py Events.run_started: key RUN_STARTED without the segment, so a resumed segment's start dedupes against the first"
+check = "outbox"
+breaks = "InsideStartedSegment"
+edits = [['IF PerSegment(ev) THEN ev.seg ELSE 0>>', '0>>']]
+
+[[mutant]]
+name = "key-lacks-run-id"
+code = "contract/outbox.py outbox_key: drop the run id, so a second run on the thread dedupes against the first"
+check = "outbox"
+breaks = "EveryEventArrives"
+edits = [['Key(ev) == <<ev.run,', 'Key(ev) == <<0,']]
+
+[[mutant]]
+name = "segment-advanced-on-return"
+code = "runtimes/langgraph.py LangGraphHost._start/_resume (SQLiteSegmentStore, PostgresSegmentStore): advance when a call returns instead of when it begins, so the call after a kill reuses the killed segment"
+check = "outbox"
+breaks = "KilledStaysOpen"
+edits = [
+    ['''/\ calls' = [calls EXCEPT ![cur] = @ + 1]''', '''/\ calls' = calls'''],
+    ['''/\ UNCHANGED <<calls, seg, rows, nextSeq, holding, killed, delivered, cursor>>''', '''/\ calls' = [calls EXCEPT ![cur] = @ + 1]
+    /\ UNCHANGED <<seg, rows, nextSeq, holding, killed, delivered, cursor>>'''],
+]
