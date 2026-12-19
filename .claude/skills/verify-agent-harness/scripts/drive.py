@@ -1597,11 +1597,29 @@ def server_step(variant, scratch, op, url, *args):
     if op == "approve":
         _, found = events(thread, run)
         [interrupt] = found[-1]["data"]["outcome"]["interrupts"]
-        answer = {"approved": True, "args_hash": interrupt["metadata"]["args_hash"]}
+        [card] = [
+            event["data"]["value"]
+            for event in found
+            if event["data"].get("name") == "a2ui"
+        ]
         resumed = checked(
             client.post(
                 f"/threads/{thread}/runs/{run}/resume",
-                json={"answers": {interrupt["id"]: answer}},
+                json={
+                    "version": "v0.9",
+                    "action": {
+                        "name": "approve",
+                        "surfaceId": card[0]["createSurface"]["surfaceId"],
+                        "sourceComponentId": "approve",
+                        "timestamp": "2026-12-19T00:00:00Z",
+                        "context": {
+                            "approval_id": interrupt["id"],
+                            "approved": True,
+                            "args_hash": interrupt["metadata"]["args_hash"],
+                            "message": "",
+                        },
+                    },
+                },
             )
         )
         return {"code": resumed.status_code, "interrupt": interrupt["id"]}

@@ -17,7 +17,7 @@ def model_for_pause():
     return ScriptedModel({("llm:0",): response("Thinking"), ("llm:1",): final("Done")})
 
 
-@pytest.mark.parametrize("format", ["answers", "resume"])
+@pytest.mark.parametrize("format", ["answers", "resume", "action"])
 async def test_tenant_allowance_requires_a_verified_same_tenant_admin(
     api_client, fake_oidc, format
 ):
@@ -34,11 +34,22 @@ async def test_tenant_allowance_requires_a_verified_same_tenant_admin(
     [interrupt] = events[-1].data["outcome"]["interrupts"]
     key = interrupt["id"]
     payload = {"option_id": "allow", "answerer": "fake-admin", "role": "tenant_admin"}
-    body = (
-        {"answers": {key: payload}}
-        if format == "answers"
-        else {"resume": [{"interruptId": key, "payload": payload}]}
-    )
+    if format == "answers":
+        body = {"answers": {key: payload}}
+    elif format == "resume":
+        body = {"resume": [{"interruptId": key, "payload": payload}]}
+    else:
+        [card] = [e.data["value"] for e in events if e.data.get("name") == "a2ui"]
+        body = {
+            "version": "v0.9",
+            "action": {
+                "name": "answer",
+                "surfaceId": card[0]["createSurface"]["surfaceId"],
+                "sourceComponentId": "answer",
+                "timestamp": "2026-12-19T00:00:00Z",
+                "context": {**payload, "question_id": key, "option_id": ["allow"]},
+            },
+        }
     url = f"/threads/{thread}/runs/{run}/resume"
 
     _, secret = api.keys.create("admin", "acme")

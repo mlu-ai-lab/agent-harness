@@ -14,10 +14,9 @@ catalog only, so any A2UI v0.9 client renders it with no code of ours:
    a free-text answer and an `answer` button. An approval shows the tool, its
    reason and each argument, with `approve` and `deny` buttons.
 
-A button's action is an A2UI event (`answer`, `approve`, `deny`) whose context
-carries the request's id and the bound answer fields: a client turns it into
-the `Choice` or `Decision` that `Host.resume` takes. Pure: the same request
-always gives the same messages.
+A button's action is an A2UI event (`answer`, `approve`, `deny`) whose resolved
+context carries the request's id and answer fields. The run API accepts that
+message on resume. Pure: the same request always gives the same messages.
 """
 
 import json
@@ -52,9 +51,49 @@ with extra_imports("ui"):
         UpdateDataModel,
         UpdateDataModelMessage,
     )
+    from a2ui.core.schema.v0_9.client_to_server import (
+        A2uiClientActionMessage as A2uiClientActionMessage,
+    )
 
 CATALOG = "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"
 MARKS = (("recommended", "Recommended"), ("current", "What we do today"))
+
+
+def resume_fields(
+    message: A2uiClientActionMessage, run_id: str
+) -> tuple[str, dict[str, JsonValue]]:
+    """Translate a rendered card action into the run API's answer fields."""
+    action = message.action
+    context = action.context
+    if action.name == "answer":
+        request_id = context.get("question_id")
+        text = context.get("text")
+        picked = context.get("option_id")
+        if isinstance(picked, list):
+            if len(picked) > 1 or any(not isinstance(item, str) for item in picked):
+                raise ValueError("Select at most one option")
+            picked = picked[0] if picked else None
+        # The form may have its recommended option selected alongside free text.
+        if isinstance(text, str) and text.strip():
+            picked = None
+        elif isinstance(text, str):
+            text = None
+        fields = {"option_id": picked, "text": text, "note": context.get("note")}
+    elif action.name in ("approve", "deny"):
+        request_id = context.get("approval_id")
+        approved = action.name == "approve"
+        if context.get("approved") is not approved:
+            raise ValueError("Approval context must match the action")
+        fields = {
+            "approved": approved,
+            "args_hash": context.get("args_hash"),
+            "message": context.get("message"),
+        }
+    else:
+        raise ValueError(f"Unknown A2UI resume action {action.name!r}")
+    if not isinstance(request_id, str) or action.surface_id != f"{run_id}/{request_id}":
+        raise ValueError("A2UI surface must match the run and request id")
+    return request_id, fields
 
 
 def to_a2ui(request: ApprovalRequest | Question) -> list[dict[str, JsonValue]]:
