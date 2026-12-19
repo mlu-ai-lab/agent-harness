@@ -192,10 +192,13 @@ class PlainHost(HostBase, Host):
         self._validate_spend(context)
         run_cap(max_cost_usd, context)
         self.registry.agents[agent]
-        # Consume the old state even on a fresh start. Only this run's own
-        # successful end can leave state for the next run.
-        last = self.carried.pop(thread_id, None)
-        previous = None if fresh else previous_state(last, agent, context)
+        if fresh:
+            # Consume the old state. Only this run's successful end can
+            # leave state for the next run.
+            self.carried.pop(thread_id, None)
+            previous = None
+        else:
+            previous = self._previous(thread_id, agent, context)
         return await self._run(
             thread_id,
             str(uuid4()),
@@ -310,6 +313,14 @@ class PlainHost(HostBase, Host):
         if messages or stop is not None:
             self.observers.run_boundary(scope, boundary)
         return boundary
+
+    def _previous(
+        self, thread_id: str, agent: str, context: RunContext
+    ) -> dict[str, JsonValue] | None:
+        """The state a run of `agent` under `context` on the thread continues, or
+        None (ADR 0095). Taken from the thread, so only this run's own end, if
+        done, leaves one for the next."""
+        return previous_state(self.carried.pop(thread_id, None), agent, context)
 
     def _runtime(
         self, agent: Agent, scope: RunScope, context: RunContext
