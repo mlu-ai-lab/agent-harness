@@ -52,6 +52,7 @@ from contract.outbox import (
     StoredEvent,
     ThreadEvents,
     key_thread,
+    prefix_end,
     stored_event,
     thread_prefix,
 )
@@ -567,12 +568,13 @@ class PostgresOutboxStore(_Store, OutboxStore, ThreadEvents):
     def thread(
         self, thread_id: str, after: int = 0, *, tenant_id: str | None = None
     ) -> list[StoredEvent]:
+        prefix = thread_prefix(thread_id)
         with self._db() as db:
             rows = db.execute(
                 "SELECT seq, key, event FROM outbox"
-                " WHERE seq > %s AND starts_with(key, %s)"
+                ' WHERE seq > %s AND key COLLATE "C" >= %s AND key COLLATE "C" < %s'
                 " AND (%s::text IS NULL OR tenant_id = %s) ORDER BY seq",
-                (after, thread_prefix(thread_id), tenant_id, tenant_id),
+                (after, prefix, prefix_end(prefix), tenant_id, tenant_id),
             ).fetchall()
         return [stored_event(*row) for row in rows]
 
@@ -1204,6 +1206,7 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE INDEX IF NOT EXISTS feedback_run ON feedback"
     " (tenant_id, thread_id, run_id, seq)",
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS input_message TEXT",
+    'CREATE INDEX IF NOT EXISTS outbox_key_c ON outbox (key COLLATE "C")',
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
