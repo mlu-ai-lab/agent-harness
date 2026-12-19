@@ -67,9 +67,10 @@ def test_capped_spend_recovers_allowance_and_charge_in_their_original_periods(
     backend = Backend(database)
     store = backend.spend
     scope = RunScope(thread_id=THREAD, run_id=done["run_id"], path=("llm:3",))
-    old = tmp_stores.lock.acquire(THREAD)
-    tmp_stores.lock.release(old)
-    current = tmp_stores.lock.acquire(THREAD)
+    lock = tmp_stores.lock
+    old = lock.acquire(THREAD)
+    lock.release(old)
+    current = lock.acquire(THREAD)
     guard = SpendLimits([LIMIT], store, clock=clock)
     try:
         with fenced(old):
@@ -87,7 +88,7 @@ def test_capped_spend_recovers_allowance_and_charge_in_their_original_periods(
                 clock(),
             ]
     finally:
-        tmp_stores.lock.release(current)
+        lock.release(current)
 
     days = {
         json.dumps(
