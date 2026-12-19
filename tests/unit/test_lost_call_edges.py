@@ -14,13 +14,13 @@ from decimal import Decimal
 import pytest
 from pydantic_ai.models.function import FunctionModel
 
+from contract.charges import ModelSettlement
 from contract.ledger import LedgerExtension
 from contract.sqlite import SQLiteLedgerStore, SQLiteRecordingStore
 from kernel.agent import Registry, make_agent
-from kernel.charges import ChargedResult, MeteredCall
 from kernel.effects import AgentResult, ToolSpec, Usage
 from kernel.ids import RunScope
-from kernel.ports import ModelRequest
+from kernel.ports import ChargedResult, MeteredCall, ModelRequest
 from kernel.steps import ModelStep
 from ports.jsonschema import JsonSchemaValidator
 from ports.model import PydanticAIModel
@@ -51,8 +51,11 @@ class Marks:
         self.counts: dict[tuple[str, ...], int] = {}
         self.earlier = earlier
 
-    def __call__(self, scope):
-        self.counts[scope.path] = self.counts.get(scope.path, self.earlier) + 1
+    def count(self, scope):
+        return self.counts.get(scope.path, self.earlier)
+
+    def mark(self, scope):
+        self.counts[scope.path] = self.count(scope) + 1
         return self.counts[scope.path]
 
 
@@ -74,7 +77,11 @@ def bounded(bound):
 
 async def test_a_lost_call_is_charged_at_its_requests_ceiling_not_the_basis():
     model = bounded("0.03")
-    step = ModelStep(model, [], mark=Marks(earlier=2))
+    step = ModelStep(
+        model,
+        [],
+        accounting=ModelSettlement(marks=Marks(earlier=2), ceiling=model.ceiling),
+    )
     result = await step.run(metered("0.10", basis="0.01"), SCOPE, 3)
     assert isinstance(result, ChargedResult)
     assert result.lost == Usage(cost_usd=Decimal("0.06"))  # two lost, each 0.03
@@ -83,9 +90,11 @@ async def test_a_lost_call_is_charged_at_its_requests_ceiling_not_the_basis():
 
 async def test_with_no_basis_a_lost_call_is_charged_its_ceiling_and_called_again():
     model = bounded("0.02")
-    result = await ModelStep(model, [], mark=Marks(earlier=1)).run(
-        metered("0.05"), SCOPE, 2
-    )
+    result = await ModelStep(
+        model,
+        [],
+        accounting=ModelSettlement(marks=Marks(earlier=1), ceiling=model.ceiling),
+    ).run(metered("0.05"), SCOPE, 2)
     assert isinstance(result, ChargedResult)
     assert result.lost == Usage(cost_usd=Decimal("0.02"))
     assert len(model.requests) == 1
@@ -235,7 +244,7 @@ async def test_a_step_that_kept_its_answer_does_not_call_the_model():
         return answer.model_dump(mode="json")
 
     model = bounded("0.01")
-    step = ModelStep(model, [], save_outcome=saved, mark=Marks(1))
+    step = ModelStep(model, [], accounting=ModelSettlement(save=saved, marks=Marks(1)))
     result = await step.run(metered("0.10", basis="0.01"), SCOPE, 2)
     assert model.requests == []
     assert result == answer  # its earlier lost calls were saved with it
@@ -346,3 +355,17 @@ def test_with_a_sink_a_lost_call_that_spends_the_cap_still_stops(tmp_path):
     assert result.usage.cost_usd == 2 * PRICE  # llm:0, and llm:2's lost call
     log = (tmp_path / "executions.log").read_text().splitlines()
     assert log == ["llm /llm:0", "tool record", "llm /llm:2"]
+
+
+async def test_kept_answer_reuse_does_not_record_another_physical_call():
+    marks = Marks(earlier=1)
+    answer = response("kept")
+
+    async def saved(scope, first):
+        return answer.model_dump(mode="json")
+
+    scripted = bounded("0.01")
+    step = ModelStep(scripted, [], accounting=ModelSettlement(save=saved, marks=marks))
+    assert await step.run(metered("0.05"), SCOPE, 2) == answer
+    assert not scripted.requests
+    assert not marks.counts

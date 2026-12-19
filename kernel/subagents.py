@@ -2,7 +2,7 @@
 
 Pure: the run-wide budget split, the cost cap's split (K11, ADR 0040), what a
 child's step charges its parent, how a child's `AgentResult` reaches the
-parent's `fold`, and the spend tally a paused run reports (ADR 0065).
+parent's `fold`.
 """
 
 from collections.abc import Sequence
@@ -89,34 +89,6 @@ def spend(result: EffectResult) -> Usage:
     if isinstance(value, dict) and isinstance(value.get("usage"), dict):
         return Usage.model_validate(value["usage"])
     return Usage()
-
-
-class Tally:
-    """What one execution of a run has spent so far: `Paused.usage` (ADR 0065).
-
-    Every agent's gate adds the cost of each result it records, under the
-    result's effect path: a model step's, a charged failure's lost calls, and a
-    finished sub-agent's `AgentResult.usage`, which replaces what the child's own
-    gate added below its path, so no call counts twice. The sum is what
-    `AgentResult.usage` sums, from the same results. Kept in memory for one
-    execution and never saved: a resume replays the run and re-counts each
-    saved result from zero, under the same paths.
-    """
-
-    def __init__(self) -> None:
-        self._spent: dict[tuple[str, ...], Usage] = {}
-
-    def add(self, path: tuple[str, ...], usage: Usage) -> None:
-        below = [
-            p for p in self._spent if len(p) > len(path) and p[: len(path)] == path
-        ]
-        for counted in below:
-            del self._spent[counted]
-        self._spent[path] = usage
-
-    @property
-    def usage(self) -> Usage:
-        return sum((self._spent[p] for p in sorted(self._spent)), Usage())
 
 
 def merge(lists: Sequence[Sequence[SideEffect]]) -> list[SideEffect]:

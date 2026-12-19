@@ -12,7 +12,7 @@
 
 "LangGraphHost" = "4993ae2336183bbf2cdda269097629bd6ab1527b14856a8423207a01a0888cae"
 
-"LangGraphHost.__init__" = "3d85a1f58f0b88ca0c8d3558eb7de25fe9a8a5e3374dfc95dcc9532db3eac43b"
+"LangGraphHost.__init__" = "37ea7de92c0c0f245a6639b4bdd53fccca2cd9b8234a74da24765c0db672985c"
 
 "LangGraphHost._active_run" = "3e967e7d8bbd16ad776fe0826abb15287a91e3b76885d40ff84220a2e65c4c4f"
 
@@ -28,7 +28,7 @@
 
 "LangGraphHost._fork" = "077cfb2a314dd42100242a6ff5c1039a4b758325a2d570fe8591034908b3b2e8"
 
-"LangGraphHost._graph" = "36b2dcabb8e86de1e164bd4db2d9fff7699ee2745196384d6287c419e9526da3"
+"LangGraphHost._graph" = "20bee4bf360b569425cf442d297c43c2725eb429c7f9bf01b0b83b60e25fb27d"
 
 "LangGraphHost._invoke" = "cc1e4a82d19261095afc3f2e4beb96ef15f63d7c1f3356377b1e26243c6e5d95"
 
@@ -146,15 +146,15 @@
 
 "_Runtime.<doc>" = "c335839c7707d29ee8e90959ca1132817d07242641959463f288077b86eeb4da"
 
-"_Runtime.__init__" = "fbb7b9a3432924d371576b99834365a4fa6fff4415d727539f00390501b96611"
+"_Runtime.__init__" = "0f4d08567fac2e3c6e888b4008091f144d9341689bb472a2d9329cfc7afd9665"
 
 "_Runtime._ask" = "5563574a99bdff4024a2f65c352541c793b79d6085cf7f117860468896badae6"
 
-"_Runtime._model_result" = "2214b6bb7f453a22a955f4765e0454afb418eee60b64739f6fcfa9f7ea665d4b"
+"_Runtime._model_result" = "e3f6a106019224318e27b76cbc8a4c810260029e1fe001082ab315517e22a092"
 
 "_Runtime._step" = "298c01e2720689763c51f3fc9ddbe10568995fdf50207cf8b2fd0bc8278137d0"
 
-"_Runtime.agent" = "dd7dc566c62c7a1c1e6cecad3ff9b8ebd9a0283a990df89bfe8ad897b28698cf"
+"_Runtime.agent" = "5746fe6054ae8f213c27d62315262f177b2a280c6fbaec2a46c4fcb07a8ed665"
 
 "_Runtime.ask" = "5959e1f84f7b48d1d30314cc17dbdb0becd45c5bc9383718637b8c15074156d4"
 
@@ -162,7 +162,7 @@
 
 "_Runtime.is_control_flow" = "046ffd8da53a6785e9570195f10f9bb930b6d22af9b94c2a30012b5a86c3086c"
 
-"_Runtime.llm" = "7740fd9c6886485344636fb974228c21f0f077f58a2a977ecaaa94c2832d08bd"
+"_Runtime.llm" = "77b19e25fb6ed40e34b07e4f3d6e76498b96a8854927627b9160bc07f6af781b"
 
 "_Runtime.tool" = "79a712420cc99d918d0949c517224b1224c70f06a9f72b9afb6e0b48a941631f"
 
@@ -200,11 +200,9 @@
 
 "_joined" = "bd98582515a63e67792fb4807296a1ebcb8a3787754d34d83274f44a6985fae6"
 
-"_kept" = "947e2e5a51434828a1230071d9f9d8f26a4773fa66ef79629cbfcaf8a0425a04"
+"_kept" = "ad210e2a7ea670cebbd00ef1b030802e3d44f2fc3586688bb4ec4dd01349a180"
 
 "_log" = "a4a8e96fd8bcd54d75f3bba7264e1f0b427d165f43753c64b7d252727d09359a"
-
-"_model_result" = "fe22edbefa1719d3365b84fe26648ac471c955a42689ce3ef8b700ad3bb6edd9"
 
 "_order" = "f6dad1971c0fae0dace9b1dfe4a83decfc56bc002c536692dc855891a5379287"
 
@@ -219,8 +217,6 @@
 "_request" = "ce97dffebcc20333bf218e1a5cd79d8cafa2ff8958cf92bb4b4f76dbb862f46c"
 
 "_run_checkpoint" = "d035dd32a964e9b11781fbdbfd23f852193d0a70d8d417a5202a68961ecf9191"
-
-"_saved_model_failure" = "8a0059e4cfa979935a7cdeb24c6ed5a1016c7ab98e2265c46c7f8669d6fb67fa"
 
 "_saved_run" = "8db9e2b2e23ebc8ae1f47a8774631c5ae9b42f838202166b32110aedce791a7e"
 
@@ -253,6 +249,8 @@
 "from contextvars" = "bfd5a0c6e469f8b9329813627ff4efcec2ae2c87db03b2275819f7ae5cbb1479"
 
 "from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
+
+"from contract.charges" = "18984eabbdbb677ef04c9278f782da925a938b1d1fd9ad15afca07a37d3cd30a"
 
 "from contract.extras" = "f8ddbcc54227b8b8bb29ab896662e7cce972564c020c1b12d2aa6a4d319a396e"
 
@@ -298,6 +296,8 @@
 
 "from contract.runs import StampLog" = "df7116ffe64d5089bf1800e79271d788b6e386f76ecdb60e0d8172c5b40dc233"
 
+"from contract.runs import Tally" = "5c321ffe340c58112a1dc76de05bc1d00a74c7243da7787f93f8a1c8e317454d"
+
 "from contract.runs import carried" = "e80c568b51aa45411de6e4e04b426dcac430de87d5b998664641d75d8f8a1346"
 
 "from contract.runs import previous_state" = "cf0d8056401df656520ee5605eaeb734ddf7ed0afd77bf5e4157c08186a990d3"
@@ -313,8 +313,6 @@
 "from kernel.agent" = "3391cda9041416990b7d726c8d3f950ac87edc5eef03ab4b929791dbda06f6ad"
 
 "from kernel.approval" = "2343de383c843b5ec0f2f10976d345d6bc81bb36cf7c6095065e12cf892a0034"
-
-"from kernel.charges" = "d99de0b092b3993533fffd6bfac3743917b7542c7bbe49fde51750bc48e2e642"
 
 "from kernel.context" = "a94d2e5abc872ec10925c3f84d9c0fd6167c45c323a61ff9a643ba2e075f195f"
 
@@ -377,8 +375,6 @@
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
 "from kernel.spend" = "ea788529293093e8db9d49031c20bb40d3910d6f434246a8639079fb072f7f16"
-
-"from kernel.subagents" = "402f5149610b0f42f1cef876f979412df5511218bf252011ef1528e87b3fa0a1"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 

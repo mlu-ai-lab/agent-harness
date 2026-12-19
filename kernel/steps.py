@@ -20,33 +20,15 @@ from decimal import Decimal
 from functools import partial
 from typing import Any, Protocol
 
-from pydantic import BaseModel, JsonValue
+from pydantic import JsonValue
 
-from kernel.agent import (
-    COST_SPENT,
-    Agent,
-    DelegationError,
-    FailClosed,
-    Registry,
-    run_agent,
-)
+from kernel.agent import Agent, DelegationError, FailClosed, Registry, run_agent
 from kernel.brain import Brain, Pins
-from kernel.charges import (
-    ChargedFailure,
-    ChargedResult,
-    MeteredCall,
-    failure_data,
-    lost_charge,
-    model_failure,
-    model_result,
-    step_cost,
-)
 from kernel.context import CredentialMissing, CredentialResolver, RunContext
 from kernel.control import (
     ModelStopped,
     ReadStop,
     SaveStop,
-    StopReason,
     WaitStop,
     timeout,
 )
@@ -66,25 +48,21 @@ from kernel.ids import PIN, VERSION, RunScope, child_scope, idempotency_key
 from kernel.observer import NO_OBSERVER, EffectContext, Observer
 from kernel.pipeline import Extension, Pipeline
 from kernel.ports import (
+    AddUsage,
     ArgsValidator,
-    CallCeiling,
+    ChargedFailure,
     GateEvents,
+    ModelAccounting,
     ModelPort,
     ModelRequest,
     ModelResult,
     Runtime,
-    SaveOutcome,
     StepEvents,
     ToolContext,
     ToolPort,
 )
 from kernel.spend import SpendStep
-from kernel.subagents import Delegation, Tally, outcome
-
-type Mark = Callable[[RunScope], int]
-"""A durable host's call marks: saves a mark for the model call about to start
-at the scope, before it starts, and returns the calls marked there so far, this
-one included (ADR 0062)."""
+from kernel.subagents import Delegation, outcome
 
 
 class EffectCall(Protocol):
@@ -107,33 +85,8 @@ async def _direct_call[T](
     return await call()
 
 
-class _StoppedModel(BaseModel):
-    """A dropped call's durable outcome, saved before its observer sees it."""
-
-    stopped: StopReason
-    lost: Usage | None = None
-
-
-def _model_outcome(value: JsonValue) -> ModelResult | _StoppedModel:
-    if isinstance(value, dict) and "stopped" in value:
-        return _StoppedModel.model_validate(value)
-    return model_result(value)
-
-
 class ModelStep:
-    """A model call through the pipeline's model wrappers; raises `ModelFailure`.
-
-    `brain` shows the message as a UI sees it (its optional `show`), so the kernel
-    never reads the message itself (invariant 15). `mark` is a durable host's
-    call marks: a capped call (`MeteredCall`) is marked before it starts, so a
-    step that runs again after a kill charges the calls it lost before it calls
-    again (K11, ADR 0062), each at its request's ceiling when `model` gives one
-    (`CallCeiling`, ADR 0078). Without it nothing is charged: a host that can't
-    be resumed after a kill loses no call. The charge and the call run inside
-    the step's saved outcome, so a step that kept its answer
-    before a kill folds it, with the charge saved with it, and neither charges
-    nor calls again (#129, #171).
-    """
+    """Dispatch a model step through the fixed pipeline and report its outcome."""
 
     def __init__(
         self,
@@ -144,22 +97,18 @@ class ModelStep:
         brain: Brain | None = None,
         *,
         effect_call: EffectCall = _direct_call,
-        mark: Mark | None = None,
-        count: Mark | None = None,
-        save_outcome: SaveOutcome | None = None,
+        accounting: ModelAccounting | None = None,
         read_stop: ReadStop | None = None,
         wait_stop: WaitStop | None = None,
         save_stop: SaveStop | None = None,
         replaying: bool = False,
     ):
         self.model = Pipeline(list(extensions)).wrap_model(model)
-        self.ceiling = model.ceiling if isinstance(model, CallCeiling) else None
         self.observers = NO_OBSERVER if observers is None else observers
         self.effect_call = effect_call
         self.events = events
         self.brain = brain
-        self.mark, self.count = mark, count
-        self.save_outcome = save_outcome
+        self.accounting = accounting
         self.read_stop, self.wait_stop, self.save_stop = read_stop, wait_stop, save_stop
         self.replaying = replaying
 
@@ -171,12 +120,10 @@ class ModelStep:
         *,
         spend: SpendStep | None = None,
     ) -> ModelResult:
-        marks = 0
-        if spend is None and isinstance(effect, MeteredCall) and self.mark is not None:
-            marks = self.mark(scope) if self.count is None else self.count(scope) + 1
-        # A host without an AttemptStore counts every attempt as 1; a capped
-        # call's marks count its attempts, so a recording keeps each (#127).
-        watch = EffectContext.at(scope, max(attempt, marks))
+        accounting = self.accounting
+        if spend is None and accounting is not None:
+            attempt = accounting.next_attempt(effect, scope, attempt)
+        watch = EffectContext.at(scope, attempt)
         self.observers.effect_started(watch, effect)
         request = ModelRequest(
             path=scope.path,
@@ -185,22 +132,24 @@ class ModelStep:
             settings=effect.settings,
         )
 
+        def prepare() -> Callable[[], Awaitable[ModelResult]]:
+            limit = self._timeout(effect)
+            return partial(
+                self.effect_call, watch, effect, partial(self._complete, request, limit)
+            )
+
         try:
-            if spend is None:
-                result = await self._answer(
-                    watch, effect, scope, request, max(marks - 1, 0)
-                )
-            else:
-                limit = self._timeout(effect)
-
-                async def complete() -> ModelResult:
-                    return await self.effect_call(
-                        watch, effect, partial(self._complete, request, limit)
-                    )
-
+            if spend is not None:
                 result, spend.questions = await spend.run(
-                    effect, scope, request, complete, self.ceiling, spend.questions
+                    effect, scope, request, prepare(), spend.questions
                 )
+            elif accounting is not None:
+                result = await accounting.answer(effect, scope, request, prepare)
+            else:
+                reason = self.read_stop() if self.read_stop is not None else None
+                if reason is not None:
+                    raise ModelStopped(reason)
+                result = await prepare()()
         except ModelFailure as failure:
             self._failed(watch, effect, failure)
             raise
@@ -210,72 +159,8 @@ class ModelStep:
         value = EffectResult(
             effect_id=effect.effect_id, value=result.model_dump(mode="json")
         )
-        self.observers.effect_finished(watch, effect, value, step_cost(result))
+        self.observers.effect_finished(watch, effect, value, result.total_usage)
         return result
-
-    async def _answer(
-        self,
-        watch: EffectContext,
-        effect: CallLLM,
-        scope: RunScope,
-        request: ModelRequest,
-        lost: int,
-    ) -> ModelResult:
-        """The answer the step kept before a kill, if any, without calling the
-        model (#171); otherwise charge the `lost` calls before calling again
-        (ADR 0062), call, and keep that answer with their charge."""
-
-        async def first() -> ModelResult | _StoppedModel:
-            charge = Usage()
-            metered = isinstance(effect, MeteredCall)
-            reason = self.read_stop() if self.read_stop is not None else None
-            if reason is not None:
-                dropped = (
-                    self._lost(effect, request, lost)[0] if lost and metered else None
-                )
-                return _StoppedModel(stopped=reason, lost=dropped)
-            if lost and metered:
-                charge, spent = self._lost(effect, request, lost)
-                if spent:
-                    raise ChargedFailure("permanent", COST_SPENT, charge, spent=True)
-            limit = self._timeout(effect)
-            try:
-                if metered and self.count is not None and self.mark is not None:
-                    self.mark(scope)
-                result = await self.effect_call(
-                    watch, effect, partial(self._complete, request, limit)
-                )
-            except ModelStopped as failure:
-                if self.replaying:
-                    raise
-                dropped = self._lost(effect, request, lost + 1)[0] if metered else None
-                return _StoppedModel(stopped=failure.reason, lost=dropped)
-            except ModelFailure as failure:
-                if not lost:
-                    raise
-                raise ChargedFailure(failure.kind, str(failure), charge) from failure
-            return ChargedResult(**dict(result), lost=charge) if lost else result
-
-        async def saved() -> JsonValue:
-            return (await first()).model_dump(mode="json")
-
-        outcome = (
-            await first()
-            if self.save_outcome is None
-            else _model_outcome(await self.save_outcome(scope, saved))
-        )
-        if isinstance(outcome, _StoppedModel):
-            saved: dict[str, JsonValue] = {"stop": outcome.stopped}
-            if outcome.lost is not None:
-                saved["lost"] = outcome.lost.model_dump(mode="json")
-            raise model_failure("permanent", outcome.stopped, saved)
-        return outcome
-
-    def _lost(
-        self, effect: MeteredCall, request: ModelRequest, calls: int
-    ) -> tuple[Usage, bool]:
-        ceiling = self.ceiling(request) if self.ceiling is not None else None
-        return lost_charge(effect, calls, ceiling)
 
     def _timeout(self, effect: CallLLM) -> float | None:
         try:
@@ -312,14 +197,20 @@ class ModelStep:
     def _failed(
         self, watch: EffectContext, effect: CallLLM, failure: ModelFailure
     ) -> None:
-        charged = isinstance(failure, ChargedFailure)
+        value = (
+            self.accounting.failure_data(failure)
+            if self.accounting is not None
+            else {"stop": failure.reason}
+            if isinstance(failure, ModelStopped)
+            else None
+        )
         failed = EffectResult(
             effect_id=effect.effect_id,
-            value=failure_data(failure),
+            value=value,
             error_kind=failure.kind,
             error=str(failure),
         )
-        usage = failure.lost if charged else Usage()
+        usage = failure.lost if isinstance(failure, ChargedFailure) else Usage()
         self.observers.effect_finished(watch, effect, failed, usage)
 
 
@@ -477,7 +368,7 @@ class AgentStep:
         cost: Decimal | None = None,
         context: RunContext | None = None,
         basis: Decimal | None = None,
-        tally: Tally | None = None,
+        tally: AddUsage | None = None,
         previous: Mapping[str, JsonValue] | None = None,
         keep: Callable[[dict[str, JsonValue]], None] | None = None,
     ) -> AgentResult:
@@ -534,7 +425,7 @@ class AgentStep:
         *,
         segment: int = 0,
         context: RunContext | None = None,
-        tally: Tally | None = None,
+        tally: AddUsage | None = None,
     ) -> EffectResult:
         """The sub-agent step at `scope` (the parent's path plus the effect id).
 

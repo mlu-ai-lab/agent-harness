@@ -3,20 +3,10 @@
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from decimal import Decimal
+from typing import Protocol
 
 from pydantic import BaseModel, JsonValue
 
-from kernel.charges import (
-    COST_SPENT,
-    SPEND_STOP,
-    ChargedFailure,
-    ChargedResult,
-    MeteredCall,
-    failure_data,
-    lost_charge,
-    model_failure,
-    model_result,
-)
 from kernel.context import RunContext
 from kernel.control import CANCELLED, TIMEOUT, ModelStopped, ReadStop
 from kernel.effects import (
@@ -30,7 +20,19 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope, child_scope, idempotency_key, parent_scope
-from kernel.ports import ModelRequest, ModelResult, SaveOutcome, SpendCheck, SpendGuard
+from kernel.ports import (
+    COST_SPENT,
+    SPEND_STOP,
+    ChargedFailure,
+    ChargedResult,
+    FailureKind,
+    MeteredCall,
+    ModelRequest,
+    ModelResult,
+    SaveOutcome,
+    SpendCheck,
+    SpendGuard,
+)
 
 # A guard can attribute a write to the check that admitted the call or
 # displayed its question. ContextVars also carry it through guard decorators.
@@ -61,19 +63,34 @@ class _Round(BaseModel):
     lost: Usage = Usage()
 
 
+class SpendAccounting(Protocol):
+    """Outcome codecs and lost-call pricing shared with per-run settlement."""
+
+    def failure_data(self, failure: ModelFailure) -> dict[str, JsonValue] | None: ...
+
+    def model_failure(
+        self, kind: FailureKind, message: str, saved: JsonValue
+    ) -> ModelFailure: ...
+
+    def model_result(self, value: JsonValue) -> ModelResult: ...
+
+    def lost_usage(self, effect: CallLLM, request: ModelRequest) -> Usage: ...
+
+
 class SpendStep:
     def __init__(
         self,
         guard: SpendGuard,
         context: RunContext,
         *,
+        accounting: SpendAccounting,
         save: SaveOutcome,
         ask: AskSpend,
         journal: CallJournal | None = None,
         tally: Callable[[tuple[str, ...], Usage], None] | None = None,
         read_stop: ReadStop | None = None,
     ):
-        self.guard, self.context = guard, context
+        self.guard, self.context, self.accounting = guard, context, accounting
         self.save, self.ask, self.journal, self.tally = save, ask, journal, tally
         self.read_stop = read_stop
         self.questions = 0
@@ -84,13 +101,12 @@ class SpendStep:
         scope: RunScope,
         request: ModelRequest,
         complete: Callable[[], Awaitable[ModelResult]],
-        ceiling: Callable[[ModelRequest], Decimal | None] | None,
         number: int,
     ) -> tuple[ModelResult, int]:
         while True:
 
             async def try_call() -> JsonValue:
-                found = await self._round(effect, scope, request, complete, ceiling)
+                found = await self._round(effect, scope, request, complete)
                 return found.model_dump(mode="json")
 
             outcome = _Round.model_validate(
@@ -98,9 +114,11 @@ class SpendStep:
             )
             if outcome.failure is not None:
                 kind = "retryable" if outcome.failure == "retryable" else "permanent"
-                raise model_failure(kind, outcome.message, outcome.charges)
+                raise self.accounting.model_failure(
+                    kind, outcome.message, outcome.charges
+                )
             if outcome.check is None:
-                return model_result(outcome.answer), number
+                return self.accounting.model_result(outcome.answer), number
             if self.tally is not None:
                 self.tally(scope.path, outcome.lost)
             number += 1
@@ -126,15 +144,14 @@ class SpendStep:
         scope: RunScope,
         request: ModelRequest,
         complete: Callable[[], Awaitable[ModelResult]],
-        ceiling: Callable[[ModelRequest], Decimal | None] | None,
     ) -> _Round:
         try:
-            return await self._call(effect, scope, request, complete, ceiling)
+            return await self._call(effect, scope, request, complete)
         except ModelFailure as error:
             return _Round(
                 failure=error.kind,
                 message=str(error),
-                charges=failure_data(error),
+                charges=self.accounting.failure_data(error),
             )
 
     async def _call(
@@ -143,14 +160,13 @@ class SpendStep:
         scope: RunScope,
         request: ModelRequest,
         complete: Callable[[], Awaitable[ModelResult]],
-        ceiling: Callable[[ModelRequest], Decimal | None] | None,
     ) -> _Round:
         journal = self.journal
         calls = journal(scope, None) if journal is not None else []
         lost = Usage()
         for attempt, call in enumerate(calls, 1):
             if call.usage is None:
-                call.usage = _lost_usage(effect, request, ceiling)
+                call.usage = self.accounting.lost_usage(effect, request)
                 assert journal is not None
                 journal(scope, calls)
             await self._charge(scope, call, attempt)
@@ -187,7 +203,7 @@ class SpendStep:
         try:
             result = await complete()
         except ModelStopped as error:
-            physical.usage = _lost_usage(effect, request, ceiling)
+            physical.usage = self.accounting.lost_usage(effect, request)
             if journal is not None:
                 journal(scope, calls)
             await self._charge(scope, physical, len(calls))
@@ -269,21 +285,3 @@ class SpendStep:
                 recommended="stop",
             ),
         )
-
-
-class SpendCallEffect(CallLLM):
-    """A window-metered call without a K11 cap, carrying K11's price basis."""
-
-    basis: Decimal | None = None
-
-
-def _lost_usage(
-    effect: CallLLM,
-    request: ModelRequest,
-    ceiling: Callable[[ModelRequest], Decimal | None] | None,
-) -> Usage:
-    upper = ceiling(request) if ceiling is not None else None
-    if isinstance(effect, MeteredCall):
-        return lost_charge(effect, 1, upper)[0]
-    basis = effect.basis if isinstance(effect, SpendCallEffect) else None
-    return Usage(cost_usd=upper if upper is not None else basis)

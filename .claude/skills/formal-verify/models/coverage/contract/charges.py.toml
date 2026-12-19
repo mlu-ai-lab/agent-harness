@@ -1,0 +1,87 @@
+# sha256 of each part of contract/charges.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "4fae5cbdda423d5823819bf3e4707c148c5ca4f16109c4f65d4a342d67348d70"
+
+"ModelSettlement" = "8a360e11af271dd0945868f83b696cf4da805183bc6c2d167548de2f49da010b"
+
+"ModelSettlement.<doc>" = "3d735a1148fa695ba055fd2225d24e29af2807c6396479fbed3a7e75a3455e71"
+
+"ModelSettlement.__init__" = "b6a1403ba6736617e0cb6023c00f919e5ab4e58a451265e4da371a5841b6d5be"
+
+"ModelSettlement._call" = "08fefca97773884345d3845f5aaf722fae605003672dc1567d5074721de4763e"
+
+"ModelSettlement.answer" = "12784648a59f1763d83b69a5b845a7747ae6313650d9efc250040994a4d8bee9"
+
+"ModelSettlement.failure_data" = "c72f152cb559684a6d8d01cb8b041366a960f1ef342cb1be0fcb6147f5842b53"
+
+"ModelSettlement.lost_usage" = "53ab1fdb59af4d376b1b3f55119a85941addf67a0068b3858080663d1e77e67a"
+
+"ModelSettlement.model_failure" = "9e5ce6ef02ca392b1749959a0394c28d78d8f46fe5d8379a33ee2aabc28e1f5d"
+
+"ModelSettlement.model_result" = "ecc23e3a452cfb08100502b16688e919118d2ad62199164c6ac6804978c77c96"
+
+"ModelSettlement.next_attempt" = "c41337d02c25686e9681396c74d60043f4ec9d61920c135bfd30f48d6ed4ee31"
+
+"_StoppedModel" = "4803beda52f93a126ce691e74f36bd52f3a0c0ab877c8853656b15bd5d2ca785"
+
+"_StoppedModel.<doc>" = "2cca760663be6761ef129ed32564a108cbc4c4e7b4935cb5a7a59db8d1ccd41c"
+
+"_StoppedModel.lost" = "147ca630f8e514c7ffe29cfa5524ebfa884a22356d1b119f154d5faf0aad7bac"
+
+"_StoppedModel.stopped" = "63cd56812f656d7f57ffd6e9609b586b3ae0c4fd9f223accca8fda2d5d86bc2e"
+
+"_model_outcome" = "f79e24810321e36dd4093daa8fd1b3d29e6a51e0508ff7421a7f7adff2a6e1c6"
+
+"failure_data" = "97afb437f46d975d6a0e8c1ee68c86547a7a0ea80b32a5c0dc44773dbc2e9684"
+
+"from collections.abc" = "3700979ce1d86da95dc22da954245d6140b39080a3318b4e7683e1edb5870023"
+
+"from contract.runs" = "0b706210bfd245fa31b78d4ba8454cb857cb37c134f026933ac0bf3d9d3d0c70"
+
+"from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
+
+"from kernel.agent" = "7fdb334d9eb399cb2d687b7acfad971d2cc16fc5709e6bc5fce39b9d818ebd5a"
+
+"from kernel.control" = "8a8022fd4f82d91382ca56b84dd8ad331601e1c1a573eda29f931c46ac24801d"
+
+"from kernel.effects" = "394425d03c8eb6b6e2093569ba5a3f8d744ac6f017985116fc0f9ae47394de7f"
+
+"from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
+
+"from kernel.ports import COST_SPENT" = "e83095cf6849bc560e51d3aac53077d6711c3bd5f0d500dadc174d4aad8eeb11"
+
+"from kernel.ports import ChargedFailure" = "3fbaadd2d3c16ab66fbd60dd52cac5f69ca0eb29af2684d4b02b3e759677b8e3"
+
+"from kernel.ports import ChargedResult" = "6d98d8bb89c0916e9852d195f66dcbd47ef8e67f139aa1ebebdd372ca7dc22b3"
+
+"from kernel.ports import FailureKind" = "5ea37af3ae93797bbc934cb953da895bcaaba3a8daeeadae53b52f03dd1607ca"
+
+"from kernel.ports import MeteredCall" = "51a394c587f7159ef57723cda75ad994b5d8b4e0ac0fc885052411f0eec4a814"
+
+"from kernel.ports import ModelRequest" = "1864fad0d25cf37c61de7cf542153565e4e07fefd1ae8220d1fbd348bdcf1d27"
+
+"from kernel.ports import ModelResult" = "6ba0d209d68af1756d610d1f51bc0ebead7ec206bda94727ad2ad94b02d84375"
+
+"from kernel.ports import PrepareModelCall" = "4cea31c76c1c8adc240fc467b9d03430ef2a73fda3dfce06d2bd677f1b62df60"
+
+"from kernel.ports import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
+
+"from kernel.ports import SpendCallEffect" = "bc491b2dd7a33b9eef6389bfe93698047d0f4974f617bb4e82e9dfd1daaece88"
+
+"from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
+
+"lost_charge" = "a7363a02363476f761e925f8d2a30dcc2afb947a2d503546cfd68e1b421c449f"
+
+"model_failure" = "8d97690a92918f26a877f7a517b883a226948fc56e8bf876e9a0a30e54e063c3"
+
+"model_result" = "3f990a32ab8523f1af648192b9b5be51e382f2a60a165ec2a85cca5a699cb221"
+
+"saved_model_failure" = "83a57140b6389798fa747dfd681a320bfc24c5d0eeecd3a2b1d8b05c34285fe6"
+
+"saved_model_result" = "0634d805dd80678550990eb94a45a3dcf6551ad50bc76b459722cf2483f1f5a4"

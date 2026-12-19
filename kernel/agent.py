@@ -11,8 +11,6 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from kernel.approval import args_hash, choice_problem, request_id, review
 from kernel.batch import BrainError, StateNotSerialisable, check_batch, run_batch
 from kernel.brain import Brain, Pins, servers
-from kernel.charges import COST_SPENT as COST_SPENT
-from kernel.charges import SPEND_STOP, ChargedFailure, MeteredCall, step_cost
 from kernel.context import RunContext
 from kernel.control import CANCELLED as CANCELLED
 from kernel.control import TIMEOUT as TIMEOUT
@@ -46,11 +44,20 @@ from kernel.pipeline import (
     Stage,
     most_restrictive,
 )
-from kernel.ports import ArgsValidator, GateEvents, ModelResult, Runtime
-from kernel.spend import SpendCallEffect
+from kernel.ports import COST_SPENT as COST_SPENT
+from kernel.ports import (
+    SPEND_STOP,
+    AddUsage,
+    ArgsValidator,
+    ChargedFailure,
+    GateEvents,
+    MeteredCall,
+    ModelResult,
+    Runtime,
+    SpendCallEffect,
+)
 from kernel.subagents import (
     Delegation,
-    Tally,
     charge,
     cost_shares,
     left,
@@ -322,7 +329,7 @@ class _Gate(Runtime):
         scope: RunScope,
         events: GateEvents | None,
         basis: Decimal | None = None,
-        tally: Tally | None = None,
+        tally: AddUsage | None = None,
     ):
         self.configured, self.rt, self.validator, self.scope = (
             agent,
@@ -382,7 +389,7 @@ class _Gate(Runtime):
         except ChargedFailure as failure:  # no answer, but its lost calls count
             self._spent(effect_id, failure.lost)
             raise
-        self._spent(effect_id, step_cost(result))
+        self._spent(effect_id, result.total_usage)
         # The call that answered, not lost ones; a free call is no basis.
         answered = result.usage.cost_usd
         if answered and (self.largest is None or answered > self.largest):
@@ -393,7 +400,7 @@ class _Gate(Runtime):
         """Record what a finished call or child cost, for its batch and the run."""
         self.usages[effect_id] = usage
         if self.tally is not None:
-            self.tally.add(self._path(effect_id), usage)
+            self.tally(self._path(effect_id), usage)
 
     def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
         return self.rt.tool(effect)  # reached only by calls that passed `_screen`
@@ -723,7 +730,7 @@ async def run_agent(
     scope: RunScope,
     events: GateEvents | None = None,
     basis: Decimal | None = None,
-    tally: Tally | None = None,
+    tally: AddUsage | None = None,
     keep: Callable[[dict[str, JsonValue]], None] | None = None,
 ) -> AgentResult:
     """Run one agent's loop at `scope` (its run scope: thread, run id, own path)

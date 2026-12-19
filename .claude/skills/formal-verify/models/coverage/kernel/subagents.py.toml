@@ -4,7 +4,7 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"<doc>" = "d0a16434963b8893e7da0906417eb05d749d8dc2de44a2a4d81ac367d4885a26"
+"<doc>" = "ec5d58d77670ba32aab9b84d58e3f236ab090058a99562dca596dab8690c2649"
 
 "Delegation" = "60f9ef067b3e5591d9f7eb276172da378e620c90766221dfe5ac85533b27cf97"
 
@@ -15,16 +15,6 @@
 "Delegation.budget" = "62bd2ee5ec1b98263d1a087caad57d4ad3cd1e0897856bc07c5674b5e60199f0"
 
 "Delegation.cost" = "bcdfbccdf6db1e4bbc482f0e94280a0fb846334fb67166456939e10fe06f44c8"
-
-"Tally" = "aa80456be7d5ff548c5157c771506daac901469c8065617f88ed335e97319a09"
-
-"Tally.<doc>" = "9c07f9349f1f1e2017deef061733afb2fe8f70012df30417bc62646a04487147"
-
-"Tally.__init__" = "9dffe955f6679eb8bc236f04c97e5ef60e57df15d8f9b95a958036323b0f92eb"
-
-"Tally.add" = "bd83620e59690cfc036590031343d4416a274d93a8514a8406a2a380722118dd"
-
-"Tally.usage" = "4339b51ec7c2a1ba52481599f3e3e3ec94fed09470347955e7fdceee5e8565fd"
 
 "charge" = "ab9f99325369e068136772ae26c143838f399943144836ebc1b749b4b0569426"
 

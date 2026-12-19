@@ -12,7 +12,7 @@
 
 "AgentRuntime.<doc>" = "9c0fe94cbe2ee39b9de3b6dff531cdbd662bc0d965f5bf340a8cff9d6db2712b"
 
-"AgentRuntime.__init__" = "dfe821abc34ba239cb5f96373b0ebcd21233262584c4a097ab10f3d0d66b94e9"
+"AgentRuntime.__init__" = "cde2427b3907199e7750f4b439ac469819e88658abb10cc19ee77d1de330bcfd"
 
 "AgentRuntime.boundary" = "983656ca0f62f0a2bc8227b0e7df8f9db8276c4cf04c143cf44038a7072a41b8"
 
@@ -98,7 +98,7 @@
 
 "HostBase" = "d1de047a159e8ff40a43436069ea9b9b0f5d7e82011fd225e0e83e574272d9f0"
 
-"HostBase.__init__" = "dce78f8ae69a438a1decc5cd8453b7296085a3bec79ddd7b9d2123c241fa3403"
+"HostBase.__init__" = "a81f69ff0da42507e3e495cf9870fb9fb609f5a50448d0d75181b0b0c1cedb39"
 
 "HostBase._boundary" = "a751353e26a2ae53d57d168c38d51fea3eaea4f8680f0e7b748ab4c5aed436b5"
 
@@ -156,6 +156,8 @@
 
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
+"from contract.charges" = "39ebba2380532f0e2a3190298eeee05b91d0d2a530549b96cc70fbaf13bc6464"
+
 "from contract.events" = "f6bd2f131a58c8480739faad953f9c03e6a35f3cb7d97af40021b323ef15c721"
 
 "from contract.extras" = "7353126806ce30de66c8eabc84785ace9dccc0bffd1290762416641b5e4f45fa"
@@ -168,7 +170,7 @@
 
 "from contract.recording" = "cb3069c1c4510d19b19f86a7541cfab1f9a6873cd6825bad0fc5cf4ab3d3bb1d"
 
-"from contract.runs" = "0579427224338e8589adb4cc17c84fb2ea34809627f954edbe155b9f9a3dace5"
+"from contract.runs" = "831f850dc6e22a17ff06341afd3f8047e0c9681bee45d7e70b2d6190954bcbae"
 
 "from contract.spend" = "1205a7ed6d4d3d5dd0873fb747d333b3338b92cff90ab3e755a57880cd8cf664"
 
@@ -250,6 +252,8 @@
 
 "from kernel.ports import ArgsValidator" = "249840bb482ef2a38bd414384b985d9a0b50087a556a2eebb27e2163a32826f7"
 
+"from kernel.ports import CallCeiling" = "731d8e17c4d6a84c052e20a666ce04931eaed99e319d6daa87767f56d7767cb6"
+
 "from kernel.ports import EventSink" = "6a2d61cb8b924b2c97b0a81db7deacd351d24b59f8cef1a310da542031348bad"
 
 "from kernel.ports import ModelPort" = "9181ae13088f03acb7d916f886cd2ecfdd6625a5cdcb5768b2efe828505ee68f"
@@ -264,7 +268,7 @@
 
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
-"from kernel.steps" = "4fde0e69d383a8dc2cedb0970439c63b920595e746e8385774d38bb9b4a0cfad"
+"from kernel.steps" = "630d3c62c02dbf51985dffd38a49f395ece94b37dea22ac030b55378c744e3e9"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 

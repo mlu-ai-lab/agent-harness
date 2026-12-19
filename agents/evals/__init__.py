@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from agents.eval_runtime import Trial
 from agents.harness import Harness
 from agents.toolloop import ToolLoopBrain
+from contract.charges import model_result
 from contract.evals import (
     HELD_OUT,
     Case,
@@ -45,7 +46,6 @@ from contract.evals import (
     pass_hat_k,
 )
 from contract.records import RecordSink, RunRecord
-from kernel.charges import model_result
 from kernel.effects import EffectResult
 from kernel.ports import Finished, ModelPort
 from ports.evals import evaluate_trials, student_t_critical

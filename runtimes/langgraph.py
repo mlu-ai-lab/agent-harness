@@ -97,6 +97,7 @@ from uuid import uuid4
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from contract.attempts import AttemptStore
+from contract.charges import saved_model_failure, saved_model_result
 from contract.extras import extra_imports
 from contract.fence import Fence, ThreadBusy, fenced
 from contract.forks import (
@@ -120,6 +121,7 @@ from contract.runs import (
     PauseChanged,
     RunRequest,
     StampLog,
+    Tally,
     carried,
     previous_state,
 )
@@ -127,7 +129,6 @@ from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
 from kernel.approval import request_id
-from kernel.charges import failure_data, model_failure, model_result
 from kernel.context import CredentialResolver, RunContext
 from kernel.control import Boundary, InputKind, StopReason, run_timeout
 from kernel.effects import (
@@ -161,7 +162,6 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.spend import SpendStep
-from kernel.subagents import Tally
 from ports.postgres import PostgresLeaseStore, one_at_a_time
 from ports.postgres import fenced_transaction as postgres_fenced
 from runtimes.wiring import (
@@ -243,9 +243,9 @@ class LangGraphHost(HostBase, Host):
             observers=observers,
             versions=backend.stamps,
             credentials=credentials,
-            marks=backend.marks.mark,
+            marks=backend.marks,
             spend=spend,
-            count_marks=backend.marks.count,
+            durable_model=True,
         )
         self.database = backend.database
         self.code_version = deployment_version()
@@ -947,7 +947,7 @@ class LangGraphHost(HostBase, Host):
                     self.registry.run_step_budget,
                     run_cap(start.get("max_cost_usd"), context),
                     context,
-                    tally=execution.tally,
+                    tally=execution.tally.add,
                     previous=continued,
                     keep=kept.append,
                 )
@@ -1020,11 +1020,12 @@ class _Runtime(AgentRuntime):
             else SpendStep(
                 execution.spend,
                 context,
+                accounting=self.model_accounting,
                 save=host._saved,
                 ask=self._ask,
                 journal=host.backend.marks.spend_calls,
                 tally=execution.tally.add,
-                read_stop=self.model.read_stop,
+                read_stop=self.model_accounting.read_stop,
             )
         )
         self.window_metered = self.spend_step is not None
@@ -1072,7 +1073,7 @@ class _Runtime(AgentRuntime):
                 # Saved like any result, so a replay hands the kernel the same
                 # failure without calling the model again (K5), with the charge
                 # for the calls it lost to kills, if any (ADR 0062).
-                return _saved_model_failure(failure)
+                return saved_model_failure(failure)
             saved = result.model_dump(mode="json")
             if self.spend_step is not None:
                 saved["spend_questions"] = self.spend_step.questions
@@ -1088,7 +1089,7 @@ class _Runtime(AgentRuntime):
             questions = value.get("spend_questions", 0)
             assert isinstance(questions, int)
             self.spend_step.questions = questions
-        return _model_result(value)
+        return saved_model_result(value)
 
     def tool(self, effect: CallTool) -> Awaitable[EffectResult]:
         scope = child_scope(self.scope, effect.effect_id)
@@ -1114,7 +1115,7 @@ class _Runtime(AgentRuntime):
                     attempt,
                     segment=segment,
                     context=self.context,
-                    tally=execution.tally,
+                    tally=execution.tally.add,
                 )
             except GraphInterrupt:
                 # The step ends this segment suspended. Its own questions are
@@ -1478,26 +1479,12 @@ async def _kept(
         try:
             return await first()
         except ModelFailure as failure:
-            return _saved_model_failure(failure)
+            return saved_model_failure(failure)
 
     saved = await _task(path, outcome)
     if isinstance(saved, dict) and "failure" in saved:
-        _model_result(saved)  # Raise the same typed failure with its saved charge.
+        saved_model_result(saved)  # Raise the same typed failure with its saved charge.
     return saved
-
-
-def _saved_model_failure(failure: ModelFailure) -> dict[str, JsonValue]:
-    return {
-        "failure": failure.kind,
-        "message": str(failure),
-        **(failure_data(failure) or {}),
-    }
-
-
-def _model_result(value: Any) -> ModelResult:
-    if "failure" in value:
-        raise model_failure(value["failure"], value["message"], value)
-    return model_result(value)
 
 
 async def _parsed[M: BaseModel](model: type[M], pending: Awaitable[Any]) -> M:

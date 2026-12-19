@@ -8,16 +8,10 @@ from decimal import Decimal
 
 import pytest
 
+from contract.charges import ModelSettlement, failure_data, model_failure, model_result
 from contract.observer import Observers
 from contract.recording import Recording, model_request_hash
 from contract.sqlite import SQLiteCallMarks, SQLiteRecordingStore
-from kernel.charges import (
-    ChargedFailure,
-    ChargedResult,
-    MeteredCall,
-    model_failure,
-    model_result,
-)
 from kernel.effects import (
     AgentResult,
     CallLLM,
@@ -27,7 +21,7 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope
-from kernel.ports import ModelResult
+from kernel.ports import ChargedFailure, ChargedResult, MeteredCall, ModelResult
 from kernel.steps import ModelStep
 from kernel.subagents import Delegation
 from ports.recording_observer import RecordingObserver
@@ -46,8 +40,11 @@ class Marks:
         self.counts: dict[tuple[str, ...], int] = {}
         self.earlier = earlier
 
-    def __call__(self, scope):
-        self.counts[scope.path] = self.counts.get(scope.path, self.earlier) + 1
+    def count(self, scope):
+        return self.counts.get(scope.path, self.earlier)
+
+    def mark(self, scope):
+        self.counts[scope.path] = self.count(scope) + 1
         return self.counts[scope.path]
 
 
@@ -74,7 +71,9 @@ def finished(observer):
 
 async def test_a_first_call_is_marked_and_charged_nothing():
     marks, scripted = Marks(), model()
-    result = await ModelStep(scripted, [], mark=marks).run(metered(), SCOPE, 1)
+    result = await ModelStep(scripted, [], accounting=ModelSettlement(marks=marks)).run(
+        metered(), SCOPE, 1
+    )
     assert type(result) is ModelResult
     assert result.usage == USAGE
     assert marks.counts == {("llm:2",): 1}
@@ -83,7 +82,9 @@ async def test_a_first_call_is_marked_and_charged_nothing():
 
 async def test_lost_calls_are_charged_at_the_basis_and_the_step_calls_again():
     marks, scripted, observer = Marks(earlier=2), model(), RecordingObserver()
-    step = ModelStep(scripted, [], Observers([observer]), mark=marks)
+    step = ModelStep(
+        scripted, [], Observers([observer]), accounting=ModelSettlement(marks=marks)
+    )
     result = await step.run(metered(left="0.05"), SCOPE, 3)
     assert isinstance(result, ChargedResult)
     assert result.usage == USAGE  # the call that answered, as the provider reported it
@@ -97,7 +98,9 @@ async def test_lost_calls_are_charged_at_the_basis_and_the_step_calls_again():
 
 async def test_lost_calls_that_spend_what_is_left_stop_the_step_before_it_calls():
     marks, scripted, observer = Marks(earlier=1), model(), RecordingObserver()
-    step = ModelStep(scripted, [], Observers([observer]), mark=marks)
+    step = ModelStep(
+        scripted, [], Observers([observer]), accounting=ModelSettlement(marks=marks)
+    )
     with pytest.raises(ChargedFailure) as raised:
         await step.run(metered(left="0.01"), SCOPE, 2)
     assert (raised.value.spent, str(raised.value)) == (True, SPENT)
@@ -111,7 +114,7 @@ async def test_lost_calls_that_spend_what_is_left_stop_the_step_before_it_calls(
 async def test_with_no_basis_a_lost_call_is_charged_everything_left():
     marks, scripted = Marks(earlier=1), model()
     with pytest.raises(ChargedFailure) as raised:
-        await ModelStep(scripted, [], mark=marks).run(
+        await ModelStep(scripted, [], accounting=ModelSettlement(marks=marks)).run(
             metered(left="0.03", basis=None), SCOPE, 2
         )
     assert raised.value.spent
@@ -123,7 +126,9 @@ async def test_a_model_failure_after_lost_calls_keeps_their_charge():
     marks = Marks(earlier=1)
     scripted = model(ModelFailure("permanent", "provider down"))
     with pytest.raises(ChargedFailure) as raised:
-        await ModelStep(scripted, [], mark=marks).run(metered(), SCOPE, 2)
+        await ModelStep(scripted, [], accounting=ModelSettlement(marks=marks)).run(
+            metered(), SCOPE, 2
+        )
     failure = raised.value
     assert (failure.kind, str(failure), failure.spent) == (
         "permanent",
@@ -136,7 +141,9 @@ async def test_a_model_failure_after_lost_calls_keeps_their_charge():
 async def test_an_uncapped_call_is_never_marked():
     marks = Marks(earlier=3)
     effect = CallLLM(effect_id="llm:2", messages=[])
-    result = await ModelStep(model(), [], mark=marks).run(effect, SCOPE, 4)
+    result = await ModelStep(model(), [], accounting=ModelSettlement(marks=marks)).run(
+        effect, SCOPE, 4
+    )
     assert type(result) is ModelResult
     assert marks.counts == {}
 
@@ -157,7 +164,7 @@ def test_charged_outcomes_come_back_from_their_saved_json():
     assert isinstance(back, ChargedResult) and back == charged
     assert type(model_result(response("x").model_dump(mode="json"))) is ModelResult
     failure = ChargedFailure("permanent", SPENT, Usage(cost_usd=PRICE), spent=True)
-    again = model_failure("permanent", SPENT, failure.saved())
+    again = model_failure("permanent", SPENT, failure_data(failure))
     assert isinstance(again, ChargedFailure)
     assert (again.lost, again.spent, str(again)) == (failure.lost, True, SPENT)
     plain = model_failure("retryable", "busy", None)
@@ -174,7 +181,7 @@ async def test_a_replay_serves_the_recorded_charge_without_calling(tmp_path):
         ),
         ("llm:1",): EffectResult(
             effect_id="llm:1",
-            value=stopped.saved(),
+            value=failure_data(stopped),
             error_kind="permanent",
             error=SPENT,
         ),

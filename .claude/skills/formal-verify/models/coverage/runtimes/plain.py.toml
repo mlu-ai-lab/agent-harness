@@ -50,7 +50,7 @@
 
 "_PlainRuntime.<doc>" = "f45daacf65a549cc210dd5051b903785009c03eba5304ff6bd702bd00884a879"
 
-"_PlainRuntime.__init__" = "016c7ead92076a4b0791efbd46c4bf9888930a00e92bdbf569eae7eb069af796"
+"_PlainRuntime.__init__" = "77af809fac6fefc98fbe5b7e9b36f877c0f038dc52e9cd5d20cd612602bc29de"
 
 "_PlainRuntime._ask" = "7dedc03bfc6c642ac7f885aad581e2b60713cbb77b362c04cf9b87b81d0f3190"
 
@@ -90,6 +90,8 @@
 
 "from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
 
+"from contract.charges" = "d527c31f229879e16a4b77d1406a98d60e6d3df0c94b5d4d9be244f79ac52db1"
+
 "from contract.fence" = "0ad5e7e7cb90c7ba6265a7a8508b6023bedc036b4698f6fc9fa24149a65db603"
 
 "from contract.forks" = "7bfd3146e42fe173c7eb3e35e9f3c7b8917dc88a9e573de47281a921b8ea9d1c"
@@ -121,8 +123,6 @@
 "from kernel.agent" = "326e3bb8106810939acd9f3bee12c0c06f62e17f42996033ae9462ac3bd72047"
 
 "from kernel.approval" = "e2d302bf07872f1a83983b7531135f7febc035b28b21a6097d3dbb2a24505f8d"
-
-"from kernel.charges" = "5c0c19c4c45425850e5ea89d46a085849a9644d7e84ed0a8c7b34baa757a2a72"
 
 "from kernel.context" = "a94d2e5abc872ec10925c3f84d9c0fd6167c45c323a61ff9a643ba2e075f195f"
 

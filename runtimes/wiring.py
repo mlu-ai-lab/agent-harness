@@ -22,13 +22,14 @@ from pydantic import JsonValue, ValidationError
 
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
+from contract.charges import ModelSettlement
 from contract.events import Events
 from contract.extras import MissingExtra
 from contract.forks import ForkSource, reusable
 from contract.observer import AgentSpan, Observer, Observers
 from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index
 from contract.recording import RunRecords
-from contract.runs import RunRequest, RunRequests, Stamped, StampLog
+from contract.runs import CallMarks, RunRequest, RunRequests, Stamped, StampLog
 from contract.spend import SpendStore
 from contract.sqlite import (
     SQLiteAnswerStore,
@@ -68,6 +69,7 @@ from kernel.ids import PIN, RunScope, child_scope, parent_scope
 from kernel.pipeline import Extension
 from kernel.ports import (
     ArgsValidator,
+    CallCeiling,
     EventSink,
     ModelPort,
     RunStatus,
@@ -76,7 +78,7 @@ from kernel.ports import (
     SpendGuard,
     ToolPort,
 )
-from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
+from kernel.steps import AgentStep, ModelStep, ToolStep
 from ports.jsonschema import JsonSchemaValidator
 from ports.postgres import (
     PostgresAnswerStore,
@@ -372,9 +374,9 @@ class HostBase:
         observers: Sequence[Observer],
         versions: StampLog | None = None,
         credentials: CredentialResolver | None = None,
-        marks: Mark | None = None,
+        marks: CallMarks | None = None,
         spend: SpendGuard | None = None,
-        count_marks: Mark | None = None,
+        durable_model: bool = False,
     ):
         if pinner is None and any(
             agent.brain.skills for agent in registry.agents.values()
@@ -397,8 +399,7 @@ class HostBase:
         self.attempts = attempts
         self.credentials = credentials  # what `ToolContext.secret` asks (K6)
         self.spend = spend
-        self.count_marks = count_marks
-        self.marks = marks  # a durable host's capped model call marks (ADR 0062)
+        self.model_marks, self.durable_model = marks, durable_model
         observers = list(observers)
         with suppress(MissingExtra):
             from ports.harness import CacheObserver
@@ -623,6 +624,15 @@ class AgentRuntime:
         self.fork_boundaries: ForkBoundaries | None = None
         self.model_turns = 0
         self.specs = {tool.name: tool for tool in agent.tools}
+        read_stop = None if host.replaying else lambda: host._stop_reason(scope)
+        self.model_accounting = ModelSettlement(
+            marks=host.model_marks,
+            save=save_outcome,
+            ceiling=host.model.ceiling if isinstance(host.model, CallCeiling) else None,
+            read_stop=read_stop,
+            durable=host.durable_model,
+            replaying=host.replaying,
+        )
         self.model = ModelStep(
             host.model,
             agent.extensions,
@@ -630,10 +640,7 @@ class AgentRuntime:
             host.events,
             agent.brain,
             effect_call=host.observers.around_call,
-            mark=host.marks,
-            count=host.count_marks,
-            save_outcome=save_outcome,
-            read_stop=None if host.replaying else lambda: host._stop_reason(scope),
+            accounting=self.model_accounting,
             wait_stop=None if host.replaying else lambda: host._wait_stop(scope),
             save_stop=None
             if host.replaying
