@@ -39,14 +39,7 @@ from contract.outbox import (
     thread_prefix,
 )
 from contract.pinning import PinStore
-from contract.recording import (
-    RecordedDecision,
-    RecordedRun,
-    Recording,
-    RecordingStore,
-    RunRecords,
-)
-from contract.records import EffectRecord
+from contract.recording import RecordingStore, RunRecords
 from contract.retention import (
     RUN_TABLES,
     THREAD_TABLES,
@@ -61,6 +54,7 @@ from contract.retention import (
 )
 from contract.rows import (
     START_KEY_COLUMNS,
+    _RecordingQueries,
     answer_rows,
     api_key,
     approval_answer,
@@ -73,9 +67,6 @@ from contract.rows import (
     json_text,
     ledger_entry,
     ledger_records,
-    recorded_decision,
-    recorded_run,
-    recording,
     scope_key,
     stamp_path,
     stamped,
@@ -100,9 +91,8 @@ from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.control import Boundary
-from kernel.effects import AgentResult, Decision, EffectResult
+from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
-from kernel.observer import EffectContext
 from kernel.spend import SpendCall
 from kernel.version import VersionStamp
 
@@ -196,6 +186,11 @@ class _Store:
     def _fenced(self) -> Generator[sqlite3.Connection]:
         with self._db() as db, fenced_transaction(db):
             yield db
+
+    @contextmanager
+    def _query(self, *, fenced: bool = False) -> Generator[Query]:
+        with self._fenced() if fenced else self._db() as db:
+            yield db.execute
 
 
 @contextmanager
@@ -458,13 +453,17 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
         return ledger_records(rows, scope)
 
 
-class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
+class SQLiteRecordingStore(_Store, _RecordingQueries, RecordingStore, RunRecords):
     """Recordings in the shared database file, one row per (thread, run, path, attempt).
 
     Every write is `INSERT OR IGNORE`, so the first row for a key is kept: a step
     that re-runs its body under the same attempt records nothing new. A run's
     start and the decisions that settled its questions sit beside them (ADR 0039).
     """
+
+    _insert_first = "INSERT OR IGNORE"
+    _first_conflict = ""
+    _ask_order = "rowid"
 
     SCHEMA = (
         "CREATE TABLE IF NOT EXISTS recordings (thread_id TEXT NOT NULL,"
@@ -490,141 +489,6 @@ class SQLiteRecordingStore(_Store, RecordingStore, RunRecords):
         with self._db() as db:
             query = db.execute
             return read_boundaries(query, thread_id, run_id)
-
-    def put(self, recording: Recording) -> None:
-        ctx = EffectContext(
-            thread_id=recording.thread_id,
-            run_id=recording.run_id,
-            path=recording.path,
-            attempt=recording.attempt,
-        )
-        self._put(ctx, None, recording)
-
-    def put_effect(
-        self, ctx: EffectContext, effect: EffectRecord, recording: Recording | None
-    ) -> None:
-        self._put(ctx, effect, recording)
-
-    def _put(
-        self,
-        ctx: EffectContext,
-        effect: EffectRecord | None,
-        recording: Recording | None,
-    ) -> None:
-        # The legacy discriminator is used only by replay. E1-only rows
-        # carry their actual kind in the effect and never enter the replay view.
-        kind = recording.kind if recording is not None else "tool"
-        scope = RunScope(thread_id=ctx.thread_id, run_id=ctx.run_id, path=ctx.path)
-        with self._fenced() as db:
-            db.execute(
-                "INSERT OR IGNORE INTO recordings (thread_id, run_id, path, attempt,"
-                " kind, request_hash, result, effect, replayable, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
-                (
-                    *scope_key(scope),
-                    ctx.attempt,
-                    kind,
-                    "" if recording is None else recording.request_hash,
-                    json_text(None if recording is None else recording.result),
-                    None if effect is None else effect.model_dump_json(),
-                    recording is not None,
-                    ctx.thread_id,
-                ),
-            )
-
-    def run(self, run_id: str) -> list[Recording]:
-        with self._db() as db:
-            rows = db.execute(
-                "SELECT thread_id, path, attempt, kind, request_hash, result"
-                " FROM recordings WHERE run_id=? AND replayable"
-                " ORDER BY thread_id, path, attempt",
-                (run_id,),
-            ).fetchall()
-        return [recording(run_id, row) for row in rows]
-
-    def effects(self, run_id: str) -> list[EffectRecord]:
-        with self._db() as db:
-            rows = db.execute(
-                "SELECT effect FROM recordings WHERE run_id=? AND effect IS NOT NULL"
-                " ORDER BY path, attempt",
-                (run_id,),
-            ).fetchall()
-        return [EffectRecord.model_validate_json(row[0]) for row in rows]
-
-    def begin(self, run: RecordedRun) -> None:
-        with self._fenced() as db:
-            db.execute(
-                "INSERT OR IGNORE INTO recorded_runs (run_id, thread_id, agent, task,"
-                " max_cost_usd, context, previous, redact, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
-                (
-                    run.run_id,
-                    run.thread_id,
-                    run.agent,
-                    run.task,
-                    run.max_cost_usd,
-                    run.context.model_dump_json(),
-                    None if run.previous is None else json_text(run.previous),
-                    run.redact,
-                    run.thread_id,
-                ),
-            )
-
-    def started(self, run_id: str) -> RecordedRun | None:
-        with self._db() as db:
-            row = db.execute(
-                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact"
-                " FROM recorded_runs WHERE run_id=?",
-                (run_id,),
-            ).fetchone()
-        return None if row is None else recorded_run(run_id, row)
-
-    def trace(self, run_id: str, trace_id: str) -> None:
-        with self._fenced() as db:
-            db.execute(
-                "UPDATE recorded_runs SET trace_id=? WHERE run_id=? AND trace_id IS NULL",
-                (trace_id, run_id),
-            )
-
-    def finish(self, run_id: str, result: AgentResult) -> bool:
-        with self._fenced() as db:
-            return (
-                db.execute(
-                    "UPDATE recorded_runs SET finished=? WHERE run_id=? AND finished IS NULL",
-                    (result.model_dump_json(), run_id),
-                ).rowcount
-                == 1
-            )
-
-    def decide(self, decided: RecordedDecision) -> None:
-        scope = RunScope(
-            thread_id=decided.thread_id, run_id=decided.run_id, path=decided.path
-        )
-        decision = decided.decision
-        with self._fenced() as db:
-            db.execute(
-                "INSERT OR IGNORE INTO recorded_asks (thread_id, run_id, path,"
-                " approval_id, args_hash, decision, stale, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, " + TENANT + ")",
-                (
-                    *scope_key(scope),
-                    decided.approval_id,
-                    decided.args_hash,
-                    None if decision is None else decision.model_dump_json(),
-                    decided.stale,
-                    decided.thread_id,
-                ),
-            )
-
-    def decisions(self, run_id: str) -> list[RecordedDecision]:
-        """In the order they were recorded."""
-        with self._db() as db:
-            rows = db.execute(
-                "SELECT thread_id, path, approval_id, args_hash, decision, stale"
-                " FROM recorded_asks WHERE run_id=? ORDER BY rowid",
-                (run_id,),
-            ).fetchall()
-        return [recorded_decision(run_id, row) for row in rows]
 
 
 class SQLiteAttemptStore(_Store, AttemptStore):

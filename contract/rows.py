@@ -1,13 +1,16 @@
 """How the stores encode and decode their rows: one format for both backends.
 
 The SQLite stores (contract/sqlite.py) and the Postgres stores
-(ports/postgres.py) keep the same encodings, so each store's SQL is the only
-part that differs. Every stored row depends on these: never change one.
+(ports/postgres.py) keep the same encodings, and share queries where their SQL agrees.
+Each backend opens the connection and owns its transaction.
 """
+
+from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any
+from contextlib import AbstractContextManager
+from typing import TYPE_CHECKING, Any
 
 from pydantic import JsonValue, TypeAdapter
 
@@ -17,6 +20,7 @@ from contract.feedback import Feedback
 from contract.forks import ForkSource
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
+from contract.records import EffectRecord
 from contract.runs import Stamped, typed
 from contract.start_keys import StartKey
 from contract.tenancy import APIKey
@@ -24,7 +28,11 @@ from contract.timeline import Fact
 from kernel.context import RunContext
 from kernel.effects import AgentResult, Choice, Decision, EffectResult
 from kernel.ids import RunScope
+from kernel.observer import EffectContext
 from kernel.version import VersionStamp
+
+if TYPE_CHECKING:
+    from contract.inbox import Query
 
 
 def scope_key(scope: RunScope) -> tuple[str, str, str]:
@@ -300,3 +308,158 @@ def start_key(row: Sequence[Any]) -> StartKey:
         run_id=run_id,
         claimed_at=claimed_at,
     )
+
+
+_TENANT = "(SELECT tenant_id FROM threads WHERE thread_id = ?)"
+
+
+class _QueryStore:
+    def _query(self, *, fenced: bool = False) -> AbstractContextManager[Query]:
+        raise NotImplementedError
+
+
+class _RecordingQueries(_QueryStore):
+    """Record and replay the same rows on both engines."""
+
+    _insert_first: str
+    _first_conflict: str
+    _ask_order: str
+
+    def put(self, recording: Recording) -> None:
+        ctx = EffectContext(
+            thread_id=recording.thread_id,
+            run_id=recording.run_id,
+            path=recording.path,
+            attempt=recording.attempt,
+        )
+        self._put(ctx, None, recording)
+
+    def put_effect(
+        self, ctx: EffectContext, effect: EffectRecord, recording: Recording | None
+    ) -> None:
+        self._put(ctx, effect, recording)
+
+    def _put(
+        self,
+        ctx: EffectContext,
+        effect: EffectRecord | None,
+        recording: Recording | None,
+    ) -> None:
+        # The legacy discriminator is used only by replay. E1-only rows
+        # carry their actual kind in the effect and never enter the replay view.
+        kind = recording.kind if recording is not None else "tool"
+        scope = RunScope(thread_id=ctx.thread_id, run_id=ctx.run_id, path=ctx.path)
+        with self._query(fenced=True) as query:
+            query(
+                f"{self._insert_first} INTO recordings (thread_id, run_id, path, attempt,"
+                " kind, request_hash, result, effect, replayable, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                + _TENANT
+                + f"){self._first_conflict}",
+                (
+                    *scope_key(scope),
+                    ctx.attempt,
+                    kind,
+                    "" if recording is None else recording.request_hash,
+                    json_text(None if recording is None else recording.result),
+                    None if effect is None else effect.model_dump_json(),
+                    recording is not None,
+                    ctx.thread_id,
+                ),
+            )
+
+    def run(self, run_id: str) -> list[Recording]:
+        with self._query() as query:
+            rows = query(
+                "SELECT thread_id, path, attempt, kind, request_hash, result"
+                " FROM recordings WHERE run_id=? AND replayable"
+                " ORDER BY thread_id, path, attempt",
+                (run_id,),
+            ).fetchall()
+        return [recording(run_id, row) for row in rows]
+
+    def effects(self, run_id: str) -> list[EffectRecord]:
+        with self._query() as query:
+            rows = query(
+                "SELECT effect FROM recordings WHERE run_id=? AND effect IS NOT NULL"
+                " ORDER BY path, attempt",
+                (run_id,),
+            ).fetchall()
+        return [EffectRecord.model_validate_json(row[0]) for row in rows]
+
+    def begin(self, run: RecordedRun) -> None:
+        with self._query(fenced=True) as query:
+            query(
+                f"{self._insert_first} INTO recorded_runs (run_id, thread_id, agent, task,"
+                " max_cost_usd, context, previous, redact, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, "
+                + _TENANT
+                + f"){self._first_conflict}",
+                (
+                    run.run_id,
+                    run.thread_id,
+                    run.agent,
+                    run.task,
+                    run.max_cost_usd,
+                    run.context.model_dump_json(),
+                    None if run.previous is None else json_text(run.previous),
+                    run.redact,
+                    run.thread_id,
+                ),
+            )
+
+    def started(self, run_id: str) -> RecordedRun | None:
+        with self._query() as query:
+            row = query(
+                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact"
+                " FROM recorded_runs WHERE run_id=?",
+                (run_id,),
+            ).fetchone()
+        return None if row is None else recorded_run(run_id, row)
+
+    def trace(self, run_id: str, trace_id: str) -> None:
+        with self._query(fenced=True) as query:
+            query(
+                "UPDATE recorded_runs SET trace_id=? WHERE run_id=? AND trace_id IS NULL",
+                (trace_id, run_id),
+            )
+
+    def finish(self, run_id: str, result: AgentResult) -> bool:
+        with self._query(fenced=True) as query:
+            return (
+                query(
+                    "UPDATE recorded_runs SET finished=? WHERE run_id=? AND finished IS NULL",
+                    (result.model_dump_json(), run_id),
+                ).rowcount
+                == 1
+            )
+
+    def decide(self, decided: RecordedDecision) -> None:
+        scope = RunScope(
+            thread_id=decided.thread_id, run_id=decided.run_id, path=decided.path
+        )
+        decision = decided.decision
+        with self._query(fenced=True) as query:
+            query(
+                f"{self._insert_first} INTO recorded_asks (thread_id, run_id, path,"
+                " approval_id, args_hash, decision, stale, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, " + _TENANT + f"){self._first_conflict}",
+                (
+                    *scope_key(scope),
+                    decided.approval_id,
+                    decided.args_hash,
+                    None if decision is None else decision.model_dump_json(),
+                    decided.stale,
+                    decided.thread_id,
+                ),
+            )
+
+    def decisions(self, run_id: str) -> list[RecordedDecision]:
+        """In the order they were recorded."""
+        with self._query() as query:
+            rows = query(
+                "SELECT thread_id, path, approval_id, args_hash, decision, stale"
+                f" FROM recorded_asks WHERE run_id=? ORDER BY {self._ask_order}",
+                (run_id,),
+            ).fetchall()
+        return [recorded_decision(run_id, row) for row in rows]

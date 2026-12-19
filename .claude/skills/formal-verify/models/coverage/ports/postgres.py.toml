@@ -170,37 +170,21 @@
 
 "PostgresPinStore.put" = "329a60f3eacbe74eb2dd660c1849052e883bdf17972410faa8839be69f4bd4da"
 
-"PostgresRecordingStore" = "066cde781cc31bf94af4e82491185848790ffc236eb4d83e99c148628ff8e292"
+"PostgresRecordingStore" = "dd9489035de5d8bdb8c335678a7ff9f4ceb67ab062b1a238fae9ee9ec729a355"
 
 "PostgresRecordingStore.<doc>" = "a4a2722b39044a3b4cd1cab1b2fc7fc22ba702979b7720dc6ba97abbcca3e385"
 
 "PostgresRecordingStore.SCHEMA" = "7129da5e90c024185ce3defae245c2d4ea56a86ad8bb66cbb5e8cd3d344b0f48"
 
-"PostgresRecordingStore._put" = "7dc5711bff137bcc164e213fbdae653bcdd3d48fc1e28a397729fcc04a6da1ca"
+"PostgresRecordingStore._ask_order" = "e88be44e7f549d7e7bee5fa0f2013fda470e7c3ab94b0bfd92d7651be24d5851"
 
-"PostgresRecordingStore.begin" = "36efa6b9258794d30e8fda37e979948f3df3f40b56861dd45f847eab4f941832"
+"PostgresRecordingStore._first_conflict" = "50f3afc9c7e3e269c8eafcfe25a909346500efc8a74a2673aec20a1e5095e089"
+
+"PostgresRecordingStore._insert_first" = "d7f2f4e6f02623c14b98bd8fbd994554f069a9612b1d5407643baf661ed2ee00"
 
 "PostgresRecordingStore.boundaries" = "b8afd1f7fe315173bfc7c4885c4b248fdbc1603912fd26266fd9c43798e1622f"
 
-"PostgresRecordingStore.decide" = "dc8fc96b9bbb773cb726657b8842627616e7c977e836c330e15155c94b4665d8"
-
-"PostgresRecordingStore.decisions" = "b0114844d253038b0d7779500826996287af7ac8240dfe9ecf5044d4e54e0f01"
-
-"PostgresRecordingStore.effects" = "9866659b81a4853b61fd0fda70ec4ca27cfc4e313319803e263c64f073af744c"
-
-"PostgresRecordingStore.finish" = "7cd808d81f1d7229d2b5ab0275bc84e75e9378fb9a51f133f814fd39e72086c3"
-
 "PostgresRecordingStore.keep_boundary" = "0bb95aaabfff97e03584322d4777d49aa5c61959f0b27de9bc2a481e06c8944d"
-
-"PostgresRecordingStore.put" = "6042e7867fa7cf7f1cb0314ce8e21b8ce781479ce18ca4b6bee13f9630f36138"
-
-"PostgresRecordingStore.put_effect" = "a102832a62e6c0aa5516552030aa23a5b9d93ba5c8536765f10998983cfe6d2f"
-
-"PostgresRecordingStore.run" = "1a7d511f009c99250ca8e4291a9d7fb24dbd15094f443fa0efff7229add32f0a"
-
-"PostgresRecordingStore.started" = "db0a21b354062a9f14efb34a038b195cec82f7fdb870d473940a0369ec13e2b6"
-
-"PostgresRecordingStore.trace" = "b615363c679d1cb46ed1b7b06587ebbbd729e730cb7b43b7b4286e3d16734429"
 
 "PostgresRetentionStore" = "9d8d7b27aa8f702cef33bd74c8bca7219c01aa6dc36fe37ec336f3e4ad32f56b"
 
@@ -400,6 +384,8 @@
 
 "_Store._fenced" = "e25b47882571523b0ff21f850a7a4a098577c4dd3264be47d1607159628a9a6f"
 
+"_Store._query" = "063ce15919bfbebf8afdf2d5b2ce8641440eef1a7080e785682983ec253a4b3b"
+
 "_TENANT" = "f8d68c3660d62733e8bc7517413d6850517ce8548fae998a9bc636d6b5f14dc1"
 
 "_check_fence" = "f0cf3ae3178f7f517af2c72c5186ca35d56ebf192f39bd386b014dbf46d2a4aa"
@@ -492,19 +478,7 @@
 
 "from contract.pinning" = "f53412dcb362bfcdab21287ca1e3b579bb659e2ddf63ad5d88cb1d943fe9e56d"
 
-"from contract.recording" = "46f532fd461fd1ffb244edc360341435f49a234b6a1b3112b67a6dbdff3a4445"
-
-"from contract.recording import RecordedDecision" = "cd61d8c7d700d5206c796d732def744ace2a710b19606552adb4ce57120a1011"
-
-"from contract.recording import RecordedRun" = "125340f27bafde2f2d9dc75102e8f557056a7ae9f332db886ad00afcb70eabda"
-
-"from contract.recording import Recording" = "d54f1088f179fd18d7ce80a40a06f973e52e2371641c4db045bb3daa86779a52"
-
-"from contract.recording import RecordingStore" = "110c3da016efcef0ac47526f905b653e499831dbe5bc2d1c826dfae97ade4c71"
-
-"from contract.recording import RunRecords" = "0247dffd06b049671e7575125e358ab09967870acac3f804bfea84c561e8cd1e"
-
-"from contract.records" = "d49e8151668632a5434fe32c0d79623e6b99adc4200f62fd6191fa4865f3c280"
+"from contract.recording" = "5d8b4ae60a3d5423df45536a874d4caf7b5d8b7bb76e0d3880539c752b30cfc1"
 
 "from contract.retention" = "fc1e66eeeb17d40284c045a51b7bad54981a3c9e6a34555ab242a6f034f4d7ca"
 
@@ -532,6 +506,8 @@
 
 "from contract.rows import START_KEY_COLUMNS" = "0bb51ebe3c34524a154e574198daad5c6833c195c2b7fac99a557bc38997f122"
 
+"from contract.rows import _RecordingQueries" = "4ca8f472b791b6ea9f98c68857610c7fb829fa6f6be96109e0c0a6dceaef595b"
+
 "from contract.rows import answer_rows" = "d3e8a715809d01f42094c9db596b674f042365c6fba3d1a47b1bc1d98e707d5e"
 
 "from contract.rows import api_key" = "b79e6a868e352e9779a54acf86fa064d03fdd59140e21364b1b9b48c2784c829"
@@ -555,12 +531,6 @@
 "from contract.rows import ledger_entry" = "f91114cb06b033a83944a59744cc7b8c2ae8633f8a666187955d94e47907f38a"
 
 "from contract.rows import ledger_records" = "a760d75aeb060ddc5b67fc75f8b21cb808635ae864596d61f2ddf16d87401c61"
-
-"from contract.rows import recorded_decision" = "f3e1968613a2720b405530173ba4461775f06ca3b8ac3f600f043da214cfb873"
-
-"from contract.rows import recorded_run" = "3400b8ced018d9577e0b75739444bc7842dda32a49dfd79346531960623c4f38"
-
-"from contract.rows import recording" = "3e6b4db9f20f9d02a3a18a0ea4d78ca35686e3551a9248187e0e563b551cbf9c"
 
 "from contract.rows import scope_key" = "da6430c758902cdd58d634d3facb4c1d680c10add7ec39b282c984341f269436"
 
@@ -606,11 +576,9 @@
 
 "from kernel.control" = "7d44a4fa8c20c83117c1c914405aad1b3a3e9ed113337744a6280d08ba9270e5"
 
-"from kernel.effects" = "67687d6dd6359c98b628d62528e193ef325bf8c4615df369216e112d92df5a69"
+"from kernel.effects" = "5f00628a7babc40b57c0e6a40dfedb8f827c3460a8d780cd7687fa17ad62fdb6"
 
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
-
-"from kernel.observer" = "460d49df21cf2710d3cfc086a83a92c96bd8f4ca6d51444d291fdb4bbef6726e"
 
 "from kernel.spend" = "b9fb3f83bedcf2cf9f2921b5350f40007462e9d6bd50453349f0ec715b1a375c"
 

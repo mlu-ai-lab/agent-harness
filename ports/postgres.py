@@ -59,14 +59,7 @@ from contract.outbox import (
     thread_prefix,
 )
 from contract.pinning import PinStore
-from contract.recording import (
-    RecordedDecision,
-    RecordedRun,
-    Recording,
-    RecordingStore,
-    RunRecords,
-)
-from contract.records import EffectRecord
+from contract.recording import RecordingStore, RunRecords
 from contract.retention import (
     RUN_TABLES,
     THREAD_TABLES,
@@ -81,6 +74,7 @@ from contract.retention import (
 )
 from contract.rows import (
     START_KEY_COLUMNS,
+    _RecordingQueries,
     answer_rows,
     api_key,
     approval_answer,
@@ -93,9 +87,6 @@ from contract.rows import (
     json_text,
     ledger_entry,
     ledger_records,
-    recorded_decision,
-    recorded_run,
-    recording,
     scope_key,
     stamp_path,
     stamped,
@@ -120,9 +111,8 @@ from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
 from kernel.brain import Pins
 from kernel.control import Boundary
-from kernel.effects import AgentResult, Decision, EffectResult
+from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
-from kernel.observer import EffectContext
 from kernel.spend import SpendCall
 from kernel.version import VersionStamp
 
@@ -223,6 +213,13 @@ class _Store:
     def _fenced(self) -> Generator[psycopg.Connection]:
         with self._db() as db, fenced_transaction(db):
             yield db
+
+    @contextmanager
+    def _query(self, *, fenced: bool = False) -> Generator[Query]:
+        with self._fenced() if fenced else self._db() as db:
+            yield lambda sql, params: db.execute(
+                cast(LiteralString, sql.replace("?", "%s")), params
+            )
 
 
 @contextmanager
@@ -571,13 +568,17 @@ class PostgresOutboxStore(_Store, OutboxStore, ThreadEvents):
         return [stored_event(*row) for row in rows]
 
 
-class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
+class PostgresRecordingStore(_Store, _RecordingQueries, RecordingStore, RunRecords):
     """Recordings, run starts and decisions, as SQLiteRecordingStore keeps them.
 
     Every write keeps the first row for its key. Text the store sorts by is
     compared byte by byte (`COLLATE "C"`), as SQLite does, whatever the server's
     locale.
     """
+
+    _insert_first = "INSERT"
+    _first_conflict = " ON CONFLICT DO NOTHING"
+    _ask_order = "seq"
 
     SCHEMA = (
         'CREATE TABLE IF NOT EXISTS recordings (thread_id TEXT COLLATE "C" NOT NULL,'
@@ -617,146 +618,6 @@ class PostgresRecordingStore(_Store, RecordingStore, RunRecords):
                 thread_id,
                 run_id,
             )
-
-    def put(self, recording: Recording) -> None:
-        ctx = EffectContext(
-            thread_id=recording.thread_id,
-            run_id=recording.run_id,
-            path=recording.path,
-            attempt=recording.attempt,
-        )
-        self._put(ctx, None, recording)
-
-    def put_effect(
-        self, ctx: EffectContext, effect: EffectRecord, recording: Recording | None
-    ) -> None:
-        self._put(ctx, effect, recording)
-
-    def _put(
-        self,
-        ctx: EffectContext,
-        effect: EffectRecord | None,
-        recording: Recording | None,
-    ) -> None:
-        # The legacy discriminator is used only by replay. E1-only rows
-        # carry their actual kind in the effect and never enter the replay view.
-        kind = recording.kind if recording is not None else "tool"
-        scope = RunScope(thread_id=ctx.thread_id, run_id=ctx.run_id, path=ctx.path)
-        with self._fenced() as db:
-            db.execute(
-                "INSERT INTO recordings (thread_id, run_id, path, attempt,"
-                " kind, request_hash, result, effect, replayable, tenant_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                + _TENANT
-                + ")"
-                + " ON CONFLICT DO NOTHING",
-                (
-                    *scope_key(scope),
-                    ctx.attempt,
-                    kind,
-                    "" if recording is None else recording.request_hash,
-                    json_text(None if recording is None else recording.result),
-                    None if effect is None else effect.model_dump_json(),
-                    recording is not None,
-                    ctx.thread_id,
-                ),
-            )
-
-    def run(self, run_id: str) -> list[Recording]:
-        with self._db() as db:
-            rows = db.execute(
-                "SELECT thread_id, path, attempt, kind, request_hash, result"
-                " FROM recordings WHERE run_id=%s AND replayable"
-                " ORDER BY thread_id, path, attempt",
-                (run_id,),
-            ).fetchall()
-        return [recording(run_id, row) for row in rows]
-
-    def effects(self, run_id: str) -> list[EffectRecord]:
-        with self._db() as db:
-            rows = db.execute(
-                "SELECT effect FROM recordings WHERE run_id=%s AND effect IS NOT NULL"
-                " ORDER BY path, attempt",
-                (run_id,),
-            ).fetchall()
-        return [EffectRecord.model_validate_json(row[0]) for row in rows]
-
-    def begin(self, run: RecordedRun) -> None:
-        with self._fenced() as db:
-            db.execute(
-                "INSERT INTO recorded_runs"
-                " (run_id, thread_id, agent, task, max_cost_usd, context, previous, redact,"
-                " tenant_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
-                " ON CONFLICT DO NOTHING",
-                (
-                    run.run_id,
-                    run.thread_id,
-                    run.agent,
-                    run.task,
-                    run.max_cost_usd,
-                    run.context.model_dump_json(),
-                    None if run.previous is None else json_text(run.previous),
-                    run.redact,
-                    run.thread_id,
-                ),
-            )
-
-    def started(self, run_id: str) -> RecordedRun | None:
-        with self._db() as db:
-            row = db.execute(
-                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact"
-                " FROM recorded_runs WHERE run_id=%s",
-                (run_id,),
-            ).fetchone()
-        return None if row is None else recorded_run(run_id, row)
-
-    def trace(self, run_id: str, trace_id: str) -> None:
-        with self._fenced() as db:
-            db.execute(
-                "UPDATE recorded_runs SET trace_id=%s WHERE run_id=%s AND trace_id IS NULL",
-                (trace_id, run_id),
-            )
-
-    def finish(self, run_id: str, result: AgentResult) -> bool:
-        with self._fenced() as db:
-            return (
-                db.execute(
-                    "UPDATE recorded_runs SET finished=%s WHERE run_id=%s AND finished IS NULL",
-                    (result.model_dump_json(), run_id),
-                ).rowcount
-                == 1
-            )
-
-    def decide(self, decided: RecordedDecision) -> None:
-        scope = RunScope(
-            thread_id=decided.thread_id, run_id=decided.run_id, path=decided.path
-        )
-        decision = decided.decision
-        with self._fenced() as db:
-            db.execute(
-                "INSERT INTO recorded_asks (thread_id, run_id, path, approval_id,"
-                " args_hash, decision, stale, tenant_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, " + _TENANT + ")"
-                " ON CONFLICT DO NOTHING",
-                (
-                    *scope_key(scope),
-                    decided.approval_id,
-                    decided.args_hash,
-                    None if decision is None else decision.model_dump_json(),
-                    decided.stale,
-                    decided.thread_id,
-                ),
-            )
-
-    def decisions(self, run_id: str) -> list[RecordedDecision]:
-        """In the order they were recorded."""
-        with self._db() as db:
-            rows = db.execute(
-                "SELECT thread_id, path, approval_id, args_hash, decision, stale"
-                " FROM recorded_asks WHERE run_id=%s ORDER BY seq",
-                (run_id,),
-            ).fetchall()
-        return [recorded_decision(run_id, row) for row in rows]
 
 
 class PostgresStampLog(_Store, StampLog):
