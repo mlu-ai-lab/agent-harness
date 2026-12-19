@@ -67,6 +67,7 @@ from contract.retention import (
     RunContents,
     ended_run,
     latest_runs,
+    retention_candidates,
     run_prefix,
     spent,
 )
@@ -1207,6 +1208,8 @@ _LATER: tuple[LiteralString, ...] = (
     " (tenant_id, thread_id, run_id, seq)",
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS input_message TEXT",
     'CREATE INDEX IF NOT EXISTS outbox_key_c ON outbox (key COLLATE "C")',
+    "CREATE INDEX IF NOT EXISTS outbox_retention_at ON outbox (at)"
+    " WHERE strpos(event, '\"RUN_FINISHED\"') > 0",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1415,23 +1418,49 @@ class PostgresRetentionStore(_Store, RetentionStore, RunContents):
     def ended(self, thread_id: str | None = None) -> list[EndedRun]:
         """Each run's last outbox row, grouped by the key's thread and run."""
         prefix = '["' if thread_id is None else thread_prefix(thread_id)
+        upper = "[#" if thread_id is None else prefix_end(prefix)
         with self._db() as db:
             rows = db.execute(
                 "SELECT o.key, o.event, o.at, o.tenant_id FROM outbox o JOIN"
-                " (SELECT max(seq) AS seq FROM outbox WHERE starts_with(key, %s)"
+                ' (SELECT max(seq) AS seq FROM outbox WHERE key COLLATE "C" >= %s'
+                ' AND key COLLATE "C" < %s'
                 " GROUP BY (key::jsonb)->>0, (key::jsonb)->>1)"
                 " last ON last.seq = o.seq ORDER BY o.seq",
-                (prefix,),
+                (prefix, upper),
             ).fetchall()
         return latest_runs([ended_run(*row) for row in rows])
+
+    def ended_before(self, cutoff: float) -> list[EndedRun]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT seq, key, event, at, tenant_id FROM outbox"
+                " WHERE at <= %s AND strpos(event, '\"RUN_FINISHED\"') > 0"
+                ' AND key COLLATE "C" >= \'["\' AND key COLLATE "C" < \'[#\' ORDER BY seq',
+                (cutoff,),
+            ).fetchall()
+
+            def has_later(lower: str, upper: str, seq: int) -> bool:
+                return (
+                    db.execute(
+                        'SELECT 1 FROM outbox WHERE key COLLATE "C" >= %s'
+                        ' AND key COLLATE "C" < %s AND seq > %s LIMIT 1',
+                        (lower, upper, seq),
+                    ).fetchone()
+                    is not None
+                )
+
+            return retention_candidates(rows, has_later)
 
     def forget(self, run: EndedRun) -> bool:
         ids = (run.thread_id, run.run_id)
         prefix = run_prefix(*ids)
+        bounds = (prefix, prefix_end(prefix))
         with self._fenced() as db:
             db.execute("LOCK TABLE outbox IN EXCLUSIVE MODE")
             (last_seq,) = db.execute(
-                "SELECT max(seq) FROM outbox WHERE starts_with(key, %s)", (prefix,)
+                'SELECT max(seq) FROM outbox WHERE key COLLATE "C" >= %s'
+                ' AND key COLLATE "C" < %s',
+                bounds,
             ).fetchone() or (None,)
             if last_seq is None:
                 return False  # another job forgot it first
@@ -1453,7 +1482,10 @@ class PostgresRetentionStore(_Store, RetentionStore, RunContents):
                     ).format(sql.Identifier(table)),
                     ids,
                 )
-            db.execute("DELETE FROM outbox WHERE starts_with(key, %s)", (prefix,))
+            db.execute(
+                'DELETE FROM outbox WHERE key COLLATE "C" >= %s AND key COLLATE "C" < %s',
+                bounds,
+            )
             if run.latest:
                 for table in THREAD_TABLES:
                     db.execute(
