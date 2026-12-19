@@ -18,6 +18,7 @@ ADR = re.compile(r"\bADR[ -]+(\d{4})\b")
 LINK = re.compile(
     r'(?P<label>\[[^\]\n]+\])\((?P<url>[^\s)]+)(?: "symbol:(?P<symbol>[\w.]+)")?\)'
 )
+SITE_ASSETS = {"architecture.html", "graph.html", "graph.json"}
 FENCE = re.compile(r"(^```\w*\n)(.*?)(^```[ \t]*$)", re.MULTILINE | re.DOTALL)
 
 
@@ -67,6 +68,12 @@ def render(markdown: str, page: Path, repo: Path, sha: str) -> str:
                 raise ValueError("a symbol citation needs a relative source file")
             return match[0]
         target = (page.parent / unquote(url.path)).resolve()
+        if (
+            not symbol
+            and target.parent == repo / "docs/learn"
+            and target.name in SITE_ASSETS
+        ):
+            return match[0]
         if not target.is_relative_to(repo) or not target.exists():
             raise ValueError(f"missing path {url.path}")
 
@@ -123,11 +130,6 @@ def revision() -> str:
     return subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=REPO, text=True
     ).strip()
-
-
-def on_pre_build(**_kwargs: object) -> None:
-    index = REPO / "llms.txt"
-    render(index.read_text(encoding="utf-8"), index, REPO, revision())
 
 
 def on_page_markdown(markdown: str, *, page, **_kwargs: object) -> str:

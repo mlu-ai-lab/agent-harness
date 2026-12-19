@@ -6,6 +6,7 @@ theme:
   name: material
 hooks:
   - scripts/learn_links.py
+  - scripts/learn_diagrams.py
 plugins:
   - search
 nav:
