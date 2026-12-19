@@ -110,6 +110,7 @@ from contract.forks import (
 )
 from contract.leases import LeaseStore, NoWorker, deployment_version, held, settle_pause
 from contract.migrations import SCHEMA_SETUP
+from contract.observer import Observer, RunInfo, report_settled
 from contract.pinning import Pinner
 from contract.runs import (
     Answer,
@@ -143,7 +144,7 @@ from kernel.effects import (
     RunAgent,
 )
 from kernel.ids import RunScope, child_scope
-from kernel.observer import EffectContext, Observer, RunInfo
+from kernel.observer import EffectContext
 from kernel.ports import (
     ArgsValidator,
     EventSink,
@@ -159,7 +160,6 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.spend import SpendStep
-from kernel.steps import report_settled
 from kernel.subagents import Tally
 from ports.postgres import PostgresLeaseStore, one_at_a_time
 from ports.postgres import fenced_transaction as postgres_fenced

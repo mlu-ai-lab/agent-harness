@@ -16,9 +16,9 @@ import runtimes.plain
 from agents.harness import Harness
 from agents.tools import tool
 from contract.fence import Fence, StaleFence
+from contract.observer import AgentSpan, Observers
 from kernel.effects import CallLLM
 from kernel.ids import RunScope
-from kernel.observer import AgentSpan, Observers
 from kernel.ports import Finished, Paused
 from kernel.steps import ModelStep, ToolStep
 from kernel.version import VersionStamp
@@ -253,7 +253,13 @@ async def test_two_observers_restore_the_context_after_a_model_step():
         seen.append((trace.get_current_span().get_span_context(), TRACE_CONTENT.get()))
         return response("hi")
 
-    step = ModelStep(ScriptedModel({("llm:0",): reply}), [], Observers([a, b]))
+    observers = Observers([a, b])
+    step = ModelStep(
+        ScriptedModel({("llm:0",): reply}),
+        [],
+        observers,
+        effect_call=observers.around_call,
+    )
     effect = CallLLM(effect_id="llm:0", messages=[])
     await step.run(effect, SCOPE.model_copy(update={"path": ("llm:0",)}), 1)
     [(current, content)] = seen
@@ -263,8 +269,12 @@ async def test_two_observers_restore_the_context_after_a_model_step():
 
 
 async def test_a_model_step_that_raised_restores_the_context():
+    observers = Observers(two_observers())
     step = ModelStep(
-        ScriptedModel({("llm:0",): RuntimeError("bug")}), [], Observers(two_observers())
+        ScriptedModel({("llm:0",): RuntimeError("bug")}),
+        [],
+        observers,
+        effect_call=observers.around_call,
     )
     effect = CallLLM(effect_id="llm:0", messages=[])
     with pytest.raises(RuntimeError):
@@ -279,7 +289,8 @@ async def test_two_observers_restore_the_context_after_a_tool_step():
         seen.append(trace.get_current_span().get_span_context().is_valid)
         return "ok"
 
-    step = ToolStep(Tools(result), [], Observers(two_observers()))
+    observers = Observers(two_observers())
+    step = ToolStep(Tools(result), [], observers, effect_call=observers.around_call)
     scope = SCOPE.model_copy(update={"path": ("tool:0.0",)})
     await step.run(call(), scope, spec(), 1)
     assert seen == [True]  # an execute_tool span is current while the tool runs

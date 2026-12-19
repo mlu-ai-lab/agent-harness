@@ -48,6 +48,7 @@ from contract.memory import (
 )
 from contract.messages import Msg
 from contract.migrations import migrate
+from contract.observer import Observer, RunInfo
 from contract.sandbox import CommandResult, Sandbox, SandboxBackend, SandboxGone
 from contract.spend import SpendEntry, SpendStore, Spent
 from contract.sqlite import connect
@@ -65,7 +66,7 @@ from kernel.effects import (
     ToolSpec,
     Usage,
 )
-from kernel.observer import EffectContext, Observer, RunInfo
+from kernel.observer import EffectContext
 from kernel.ports import Finished, RunStatus
 from ports.model import (
     CACHE_USAGE,

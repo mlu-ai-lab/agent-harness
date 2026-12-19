@@ -16,10 +16,16 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from agents.harness import Harness
 from agents.tools import tool
+from contract.observer import (
+    AgentSpan,
+    AgentSpans,
+    Observers,
+    RunInfo,
+)
 from kernel.agent import Registry
 from kernel.effects import CallTool, EffectResult, ToolCall
 from kernel.ids import RunScope
-from kernel.observer import AgentSpan, AgentSpans, EffectContext, Observers, RunInfo
+from kernel.observer import EffectContext
 from kernel.ports import Finished, ModelRequest, Paused
 from kernel.version import VersionStamp
 from ports.model import TRACE_CONTENT, PydanticAIModel

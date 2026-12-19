@@ -15,8 +15,10 @@ pipeline (events come last, invariant 8), a sub-agent's start and end.
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from decimal import Decimal
+from functools import partial
+from typing import Any, Protocol
 
 from pydantic import BaseModel, JsonValue
 
@@ -50,15 +52,10 @@ from kernel.control import (
 )
 from kernel.effects import (
     AgentResult,
-    ApprovalRequest,
-    AskHuman,
     CallLLM,
     CallTool,
-    Choice,
-    Decision,
     EffectResult,
     ModelFailure,
-    Question,
     RunAgent,
     ToolCall,
     ToolFailure,
@@ -67,7 +64,7 @@ from kernel.effects import (
 )
 from kernel.events import Events
 from kernel.ids import PIN, VERSION, RunScope, child_scope, idempotency_key
-from kernel.observer import EffectContext, Observers
+from kernel.observer import NO_OBSERVER, EffectContext, Observer
 from kernel.pipeline import Extension, Pipeline
 from kernel.ports import (
     ArgsValidator,
@@ -87,6 +84,26 @@ type Mark = Callable[[RunScope], int]
 """A durable host's call marks: saves a mark for the model call about to start
 at the scope, before it starts, and returns the calls marked there so far, this
 one included (ADR 0062)."""
+
+
+class EffectCall(Protocol):
+    """Run a port call with any instrumentation the host supplies."""
+
+    def __call__[T](
+        self,
+        ctx: EffectContext,
+        effect: CallLLM | CallTool,
+        call: Callable[[], Coroutine[Any, Any, T]],
+        /,
+    ) -> Awaitable[T]: ...
+
+
+async def _direct_call[T](
+    ctx: EffectContext,
+    effect: CallLLM | CallTool,
+    call: Callable[[], Coroutine[Any, Any, T]],
+) -> T:
+    return await call()
 
 
 class _StoppedModel(BaseModel):
@@ -121,10 +138,11 @@ class ModelStep:
         self,
         model: ModelPort,
         extensions: Sequence[Extension],
-        observers: Observers | None = None,
+        observers: Observer | None = None,
         events: Events | None = None,
         brain: Brain | None = None,
         *,
+        effect_call: EffectCall = _direct_call,
         mark: Mark | None = None,
         count: Mark | None = None,
         read_stop: ReadStop | None = None,
@@ -134,7 +152,8 @@ class ModelStep:
     ):
         self.model = Pipeline(list(extensions)).wrap_model(model)
         self.ceiling = model.ceiling if isinstance(model, CallCeiling) else None
-        self.observers = observers or Observers()
+        self.observers = NO_OBSERVER if observers is None else observers
+        self.effect_call = effect_call
         self.events = events or Events(None)
         self.brain = brain
         self.mark, self.count = mark, count
@@ -172,8 +191,9 @@ class ModelStep:
                 limit = self._timeout(effect)
 
                 async def complete() -> ModelResult:
-                    with self.observers.effect_scope(watch, effect):
-                        return await self._complete(request, limit)
+                    return await self.effect_call(
+                        watch, effect, partial(self._complete, request, limit)
+                    )
 
                 result, spend.questions = await spend.run(
                     effect, scope, request, complete, self.ceiling, spend.questions
@@ -217,10 +237,11 @@ class ModelStep:
                     raise ChargedFailure("permanent", COST_SPENT, charge, spent=True)
             limit = self._timeout(effect)
             try:
-                with self.observers.effect_scope(watch, effect):
-                    if metered and self.count is not None and self.mark is not None:
-                        self.mark(scope)
-                    result = await self._complete(request, limit)
+                if metered and self.count is not None and self.mark is not None:
+                    self.mark(scope)
+                result = await self.effect_call(
+                    watch, effect, partial(self._complete, request, limit)
+                )
             except ModelStopped as failure:
                 if self.replaying:
                     raise
@@ -307,15 +328,17 @@ class ToolStep:
         self,
         tools: ToolPort,
         extensions: Sequence[Extension],
-        observers: Observers | None = None,
+        observers: Observer | None = None,
         events: Events | None = None,
         *,
+        effect_call: EffectCall = _direct_call,
         context: RunContext | None = None,
         credentials: CredentialResolver | None = None,
         mcp_servers: Mapping[str, str] | None = None,
     ):
         self.tools = Pipeline(list(extensions)).wrap_tools(_Boundary(tools))
-        self.observers = observers or Observers()
+        self.observers = NO_OBSERVER if observers is None else observers
+        self.effect_call = effect_call
         self.events = events or Events(None)
         self.context = context or RunContext()
         self.credentials = credentials
@@ -337,8 +360,9 @@ class ToolStep:
             mcp_server=self.mcp_servers.get(spec.name),
         )
         try:
-            with self.observers.effect_scope(watch, effect):
-                value = await self.tools.run(effect.call, ctx)
+            value = await self.effect_call(
+                watch, effect, partial(self.tools.run, effect.call, ctx)
+            )
         except ToolFailure as failure:
             result = EffectResult(
                 effect_id=effect.effect_id, error_kind=failure.kind, error=str(failure)
@@ -418,13 +442,13 @@ class AgentStep:
         pin: Callable[[RunScope, Agent, RunContext], Awaitable[Pins]],
         version: Callable[[RunScope, Callable[[], Started]], Awaitable[Started]],
         validator: ArgsValidator | None = None,
-        observers: Observers | None = None,
+        observers: Observer | None = None,
         events: Events | None = None,
     ):
         self.registry, self.runtime, self.pin = registry, runtime, pin
         self.version = version
         self.validator = validator
-        self.observers = observers or Observers()
+        self.observers = NO_OBSERVER if observers is None else observers
         self.events = events or Events(None)
         # Every agent's extensions, each once: those that list side effects (K4).
         unique = {id(e): e for a in registry.agents.values() for e in a.extensions}
@@ -536,35 +560,3 @@ class AgentStep:
         self.events.subagent_ended(scope, reported)
         self.observers.effect_finished(watch, effect, reported, Usage())
         return reported
-
-
-def report_settled(
-    observers: Observers,
-    watch: EffectContext,
-    effect: AskHuman,
-    result: EffectResult,
-    at: float | None,
-    *,
-    original: AskHuman,
-) -> None:
-    """A host's ask step settled `effect`: the decision, if any, then the result.
-
-    Hosts call this inside the ask step with the request as the human saw it
-    and `at`, when the answer arrived (None: unknown, so now). A stale or
-    expired answer has no decision, so only its result is reported. A
-    question's answer is its `Choice` (F9).
-    """
-    if result.error_kind is None:
-        request = effect.request
-        answer: Decision | Choice = (
-            Choice.model_validate(result.value)
-            if isinstance(request, Question)
-            else Decision.model_validate(result.value)
-        )
-        observers.human_resolved(watch, request, answer)
-        observers.human_answered(watch, request, answer, at)
-    if isinstance(original.request, ApprovalRequest):
-        watch = watch.model_copy(
-            update={"approval_call_hash": original.request.args_hash}
-        )
-    observers.effect_finished(watch, effect, result, Usage())

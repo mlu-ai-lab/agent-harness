@@ -272,6 +272,8 @@
 
 "from contract.migrations" = "cb431229f505e0e9725cbc05ffad72f839c28a70dc460012686ec66c10e0e79f"
 
+"from contract.observer" = "93fe1077d620fd199ba0a443aad43947f6bf9b556b4405432d19fc2c85cde5c8"
+
 "from contract.pinning" = "f5768c11cdfd4673f30cb0cbf56bcd8659745a92c72bddf3b5f41b0fb79d4831"
 
 "from contract.runs" = "8e808264687945f54be0a34f29ecdb293bb85a3561d6032a2939e1478290bae0"
@@ -338,7 +340,7 @@
 
 "from kernel.ids" = "b98f66ba49c9630a7cc9b61789378a6fcaadf1df92e5b95bc6c034cc37016210"
 
-"from kernel.observer" = "9977f15b76bcdbf68bcde696fd0ef17495c975fe94c903310b565be42e38cc84"
+"from kernel.observer" = "460d49df21cf2710d3cfc086a83a92c96bd8f4ca6d51444d291fdb4bbef6726e"
 
 "from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
 
@@ -367,8 +369,6 @@
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
 "from kernel.spend" = "ea788529293093e8db9d49031c20bb40d3910d6f434246a8639079fb072f7f16"
-
-"from kernel.steps" = "0067faa2cda5b7f9de30a2b848b3b3d50f86923159a8be5a8c72a93b162ffec5"
 
 "from kernel.subagents" = "402f5149610b0f42f1cef876f979412df5511218bf252011ef1528e87b3fa0a1"
 

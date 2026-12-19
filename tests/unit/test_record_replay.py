@@ -4,6 +4,7 @@ from hashlib import sha256
 
 import pytest
 
+from contract.observer import RunInfo
 from contract.recording import (
     RecordedDecision,
     RecordedRun,
@@ -28,7 +29,7 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope
-from kernel.observer import EffectContext, RunInfo
+from kernel.observer import EffectContext
 from kernel.ports import ModelRequest, ToolContext
 from ports.replay import (
     Diverged,

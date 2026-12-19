@@ -24,6 +24,14 @@ from hashlib import sha256
 from pydantic import BaseModel, JsonValue
 
 from contract.approvals import ApprovalDesk
+from contract.observer import (
+    AgentSpan,
+    ContinuedRuns,
+    Observer,
+    RunBoundaries,
+    RunInfo,
+    RunInputs,
+)
 from contract.pinning import Pinner, PinStore, SkillCatalogue
 from contract.recording import (
     RecordDetails,
@@ -60,15 +68,7 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope
-from kernel.observer import (
-    AgentSpan,
-    ContinuedRuns,
-    EffectContext,
-    Observer,
-    RunBoundaries,
-    RunInfo,
-    RunInputs,
-)
+from kernel.observer import EffectContext
 from kernel.ports import (
     CallCeiling,
     Finished,

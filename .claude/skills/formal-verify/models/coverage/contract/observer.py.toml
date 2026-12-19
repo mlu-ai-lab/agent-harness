@@ -1,0 +1,181 @@
+# sha256 of each part of contract/observer.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "146fb4636f3758bb60242434cff7715e37bef74707a17d5839b24228456703ef"
+
+"AgentSpan" = "ac491f84ca3c4e774902e1538b3ee36f01c5805e296c3aab4d0dc440c0076c63"
+
+"AgentSpan.<doc>" = "697a48ef662b157dd0347d52c69ca2eb3f9b1937e725c3fa6bc99becc81124d8"
+
+"AgentSpan.span_id" = "5d20b8ea370c2113eb014575e25f8b7126cbaf2e37045ccd6d934b993f54a7a0"
+
+"AgentSpan.started_at" = "9f00963e0a06bb3eb7b1133406baa350b01e30dee90eb559af114f868768f7d7"
+
+"AgentSpan.trace_id" = "cf5c155f3deb7cdd5cc9e1686a58488b5be23f3cd618fff260193b664cb8e49e"
+
+"AgentSpans" = "fdd15d7997904e27db01607460b2b08e376b89847211f14ff9cba5e246c889f5"
+
+"AgentSpans.<doc>" = "a466e01b43c686849b337a1385759aa5e97b4108cfefa46834c8d0a5905d4e92"
+
+"AgentSpans.agent_span" = "511a22096319db7a799a4f38f8ba617c22d722a2737cae0093173a1301416f14"
+
+"ContinuedRuns" = "3fd83912d970c1c88b5769fe761c524c4f19ea62003bcf8df5711065dce7d17a"
+
+"ContinuedRuns.<doc>" = "7681aa7c8562389f5f4e2803f2b783a6deec60d46afdb7bde09768cd5c9301b1"
+
+"ContinuedRuns.run_continues" = "e172b77915159707bcf991afbebdc6609985fdf37397c7631b91957f65178182"
+
+"EffectScopes" = "f56aa74bf3d708ac67e03fe3c4f049a77c8cf1a87585152cf8316f69b8b6507a"
+
+"EffectScopes.<doc>" = "2a5944bc4f1d98de0a75c366940a8987581c772816ecacbf427f56f3f92c31bb"
+
+"EffectScopes.effect_scope" = "338f31d1357e0e5ce0ee80f0a29345659069341b313dfaa385f9ba75b2b9b91f"
+
+"HumanWaits" = "5a73b7fba7294feba6995d66bc833d03a156e8a73cafeedfb714972e83eab0db"
+
+"HumanWaits.<doc>" = "094dffd01316f3342fbe608d8f108cb3b694d83adcdc6c8c4aa4ff4ec5ffc3de"
+
+"HumanWaits.human_answered" = "17bc27b5928e35b3be9191987ef3ced2ebc6c414bd459e37fac55a682592aedc"
+
+"HumanWaits.human_asked" = "7303b8d4f903c61e5517412eb49190c313d54fcf9fccbc1e028910e36348de35"
+
+"Observer" = "98bed404b4eb2e53bb86b013305e88c1b769a59239838033628ed516050e6022"
+
+"Observer.<doc>" = "a81a2bcdfe857e2d1ad67aa2accc52f2e3e4ed479a24a0672878a4f790935d7e"
+
+"Observer.human_requested" = "bdd377a62fc944dc5006a97bbfeb8f6854d6c3f574ed39e1531961fb5169e89a"
+
+"Observer.human_resolved" = "99b75db62da01743b1c5e841c2027d40cb8056166eef4a0b7c9dc1edad26d566"
+
+"Observer.run_finished" = "9e25bd9f0bc2cefdf02ab3273c8ff1d76b0151fc963f5ce8093287b2e2121ee9"
+
+"Observer.run_started" = "1dff03a40ae55475c8de48d552189374504c6631649cc114c18956919d99a724"
+
+"Observers" = "37adb38575ea2a80d83bde4d27dc118874e3266d37dd605bf5346f238cd40e79"
+
+"Observers.<doc>" = "c0a60fd002d5eb333426bf9a8cdcf08b8c91c5e87e977c0bbd083c8f4b3b18ee"
+
+"Observers.__init__" = "a09a2727a11f7e5d163f78533d05cd008a0b52f0a2e71b09ab389c3b6685c718"
+
+"Observers._each" = "72c3558de40f2e3d3a4628c10358b3d15a842a0a3ea69a326f54b69a6e5c68ad"
+
+"Observers.agent_span" = "87294d6a8d6258c77fa39f2c0ab825b4dae76498bd8f237c4ae741ef0827770f"
+
+"Observers.around_call" = "2d053512f33797d8a666afa1c91c638190a8801cf6a4c7e8ee5de84185ad17a1"
+
+"Observers.effect_finished" = "c72bb5d341cffb3b4764644dd06af1b31910e0774ce4360aa4b5bc3948060235"
+
+"Observers.effect_started" = "4c94944573aee862209b6d3303637b91f7041261e25b31c9ebdbf39abcd3dda3"
+
+"Observers.human_answered" = "6f37ba986db1b22ca98a055b17cf99d0483923aa4048d0e0dc34b8d6c10526c2"
+
+"Observers.human_asked" = "8f3f03d9c6543a3c12d0c8d8534584ded101dd0957a9f7d8a34bef5866c9ed76"
+
+"Observers.human_requested" = "102886e84a72607de08ba12cc5b54d6320717bc4a7a7938869160a9c8ab304d1"
+
+"Observers.human_resolved" = "8d71e089713488cf786cb0ef6ab388aa0ae311ecf3855715195d4eb3021d7ca1"
+
+"Observers.run_boundary" = "376d0d1333d69da9339de7780c32fabb75c07ba126662633ef2810ee7fc4a81e"
+
+"Observers.run_continues" = "2933fd6eedb57c591b8b5947ecff9d7ef1eab509dabc2d50b7c40a009ec495d3"
+
+"Observers.run_finished" = "fed3f4a8fdaee8525f324bedc1300651d4e61b31c52eccb133056e625b360ee8"
+
+"Observers.run_input" = "636fdc5b923f17c8b2944bd5d74fd1ef55e95891a50edd9865ca5c73b799c7d7"
+
+"Observers.run_raised" = "2c6b6f8228a011f42a57c202ceed1ccfa6f25a8777c51ef9b6e27fe0fc8e76d5"
+
+"Observers.run_started" = "c5bedcf27658620a7cf51795d107d1895d3ed7f0f7039eb245b59ce636ad59bd"
+
+"RunBoundaries" = "fc2cb49f1bc99dba4f0d62a36338a991f06ee36ad8110fadc14b0ebf643feb36"
+
+"RunBoundaries.<doc>" = "ed58e45ddd2ca20563738b7d6a7f98b95fb3c9c56bd820dfd718c6d14cbb66a4"
+
+"RunBoundaries.run_boundary" = "1e0455f4589f6e15774c6b84ec402208d46ec8368685d607e6a1c7c6cccb2e28"
+
+"RunErrors" = "ce41808fa2124cb1dca35024d42b33aeb1a815547e9ea5a725bd913447c08128"
+
+"RunErrors.<doc>" = "3b4adab6d2e6872251b2dbf9384e41926803ee52b466a2015520130f3c903343"
+
+"RunErrors.run_raised" = "a7d88d3123a3d86db87dfb8efeb5b0c223350414c4933a198f5e7459fb68740d"
+
+"RunInfo" = "5de8effeecadba49ba27a0d4b2461a22c6b352d86513e55ad6b458ebd6ec6abb"
+
+"RunInfo.agent" = "eba94a0f795e0f4663a5ddb1d3ecab1b1ae67718e949d7124b421245b71c0b14"
+
+"RunInfo.context" = "18fb3a0a25da061ac9f700e198e224f50739378cb4a80a0fb272fba57ad6d97f"
+
+"RunInfo.run_id" = "2dae28a4aeb0751d4189bc9f2c17a0e9b64b0325566396c17934dad2d133c659"
+
+"RunInfo.thread_id" = "72f62a08cd6441e69b38fb000a6190ccccb4ac4ee46b03e71f1f614385ec0403"
+
+"RunInputs" = "e6e37a754d7ab9a9ff21e270bc0c373b5a49d11dafb21529bf8c9664d8ea9955"
+
+"RunInputs.<doc>" = "9efcfccc6b0e18e6ac848f971e07dc1faeb74f6de3b24abbdeceba33aa64ef3a"
+
+"RunInputs.run_input" = "0104e0c77d7722be17126bb2f2568ab29d387cc2bb4a139fc020cae9dc64b705"
+
+"_call" = "b16130b0f8638487ff489838feaeaece81ce6ce4055ec7b0d354a27a310ebeb0"
+
+"_enter_scope" = "10863fa4ae9b7713dc3a470de047b6e768819a07eb4de45a3deed5dfb7a9cbea"
+
+"_leave_scope" = "3b1948f48ab3bf30abf015662a596396244db00bfd359abfcbd56a6390877ac1"
+
+"_log" = "a4a8e96fd8bcd54d75f3bba7264e1f0b427d165f43753c64b7d252727d09359a"
+
+"_nonzero" = "97f758ab27579d36780d06707e4ff0223c93703cfe5236be634dd95f1f04efc0"
+
+"from collections.abc" = "fba883b820f4b30b40e2cb87c5b6c9862dcfb693e7112b0c86d474ea0b47f589"
+
+"from contextlib" = "d57e2140ce8ac7f7d7bf404187d39615fac6abe845963302909712d9f8bd7cc8"
+
+"from contextvars" = "eb28f3daf65d7d05157ebc25dce4b4c066d9eb745ed6bdedde812035390e4e9b"
+
+"from kernel.context" = "53a095a3f6bdf27f5eecae738898004748f06c3effbcd62a024da1058e6d6a77"
+
+"from kernel.control" = "7d44a4fa8c20c83117c1c914405aad1b3a3e9ed113337744a6280d08ba9270e5"
+
+"from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
+
+"from kernel.effects import ApprovalRequest" = "80d5881cee2d9429b5cda4c11fca810dc7534032ca33b2dfa2f0cd08d499cdf3"
+
+"from kernel.effects import AskHuman" = "7e6eb9204854df9875d88d38a2f1f4f2bb09c0bf3499dc780d5d22537f92ae03"
+
+"from kernel.effects import Choice" = "05336261496df007b46f66669553e95cab83d138236fbedff001fa1e296ae50c"
+
+"from kernel.effects import Decision" = "c7efe502043b3559ab28fd4fde90f8a39e6f19958175601396ab62d6a146e28a"
+
+"from kernel.effects import Effect" = "5ed397301a6e26c4797cae5a5d40946911b14df14d33bb4db14aa93b840731ef"
+
+"from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
+
+"from kernel.effects import Question" = "318bbe3df5c54cad83cc54d9a32727b5cf766b720f0727d679eecd9b2baf92d0"
+
+"from kernel.effects import Usage" = "b4cb4ed656b6d3116b25bcf219e29dfcca3b04e97d72e4285b2826c55641ff9c"
+
+"from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from kernel.observer" = "460d49df21cf2710d3cfc086a83a92c96bd8f4ca6d51444d291fdb4bbef6726e"
+
+"from kernel.observer#2" = "60b813d4a1900c5ce1a8cfe97361db63317f44e84c40e008afb4ea5ebd54ede8"
+
+"from kernel.ports" = "160e6d3d7da0431ac4116ef8b0c513826919b2cc5733aac9c0d222939d119a08"
+
+"from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
+
+"from pydantic" = "c6f83ec4a79e09f0bed04d753872bdecb8669d6d24e85166d484e0240ba4ea50"
+
+"from typing" = "59a27f7861c13114e607bbd2a71b87f7c0349d16bd190bf0bc789345b7de82e2"
+
+"import asyncio" = "c6f605a05603b918a527f8b6df712d7bcf9d4df36ac1d3f8b97646cb8b1587ce"
+
+"import copy" = "01185d20d26568a358ea5c862ad992fbed2b4c0a68684d42477f0920b7be3e7f"
+
+"import logging" = "c03077efc85657ff1627da1b315658097fb9277b30042c8e14b5257057aa9652"
+
+"import time" = "7b2ddb8a2e64c6166feedaf30ee50ac62165fe149fdd8b0d7b777ebee21ca34d"
+
+"report_settled" = "82224ab6f353aced490165304c5e5e4c38b9ad0114c9dc68716a6b7f6c7a04c4"

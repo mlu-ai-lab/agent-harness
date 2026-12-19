@@ -24,6 +24,7 @@ from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
 from contract.extras import MissingExtra
 from contract.forks import ForkSource, reusable
+from contract.observer import AgentSpan, Observer, Observers
 from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index
 from contract.recording import RunRecords
 from contract.runs import RunRequest, RunRequests, Stamped, StampLog
@@ -63,7 +64,6 @@ from kernel.context import CredentialResolver, RunContext
 from kernel.control import Boundary, StopReason
 from kernel.events import Events, Keep
 from kernel.ids import PIN, RunScope, child_scope, parent_scope
-from kernel.observer import AgentSpan, Observer, Observers
 from kernel.pipeline import Extension
 from kernel.ports import (
     ArgsValidator,
@@ -614,6 +614,7 @@ class AgentRuntime:
             host.observers,
             host.events,
             agent.brain,
+            effect_call=host.observers.around_call,
             mark=host.marks,
             count=host.count_marks,
             read_stop=None if host.replaying else lambda: host._stop_reason(scope),
@@ -632,6 +633,7 @@ class AgentRuntime:
             host.observers,
             host.events,
             context=context,
+            effect_call=host.observers.around_call,
             credentials=host.credentials,
             mcp_servers=agent.mcp_servers,
         )

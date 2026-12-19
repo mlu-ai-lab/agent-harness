@@ -14,19 +14,25 @@
 
 "AgentStep.<doc>" = "a3520a2e268c1b3a1ab97da6af9f702a17ef5d1fb9c04e0875e287377e76a6fa"
 
-"AgentStep.__init__" = "60328afff1c7bae168fd818d435221c932e81fceda71add72de4259cd42c8a00"
+"AgentStep.__init__" = "9c19d4f45af024d25544d6452d18b2d6bafe6fd74df871a23d49230b085945d3"
 
 "AgentStep.run" = "da42c0200239888651622e5818cd69fa07384c044041c26d08c3d2f7a92eac02"
 
 "AgentStep.start" = "207becec3d2434d52b2222e4ec4fc54b80261b8b13c196b536b3fa16c21a5198"
 
+"EffectCall" = "3951cd284c2a939460396405ecdfa6a71528a04eeae055910e4438bf0413f0b8"
+
+"EffectCall.<doc>" = "96f348759ae2e640495beae74c052392930b56aecea32bf67000636c22a7895e"
+
+"EffectCall.__call__" = "9a17b9093465b721a7328f64f5b38f3a6ac1b1a4f25450d12cc40e15e4d96fc2"
+
 "ModelStep" = "14c6b8548aa66f17baa31cd1ef20c7711d78554170f91388dee92e9cb4dd7fff"
 
 "ModelStep.<doc>" = "213446e53cd42541f53f22e3e525ee518379a765d57edea883fd044641589072"
 
-"ModelStep.__init__" = "d2fb7addd2783f89b6a0375935d48f2b1684a11bdb58551175a39613983e86cf"
+"ModelStep.__init__" = "64fa597b5c475c05cf22004e3d0691998478fe1eabc9e2b800170b5db7c21204"
 
-"ModelStep._answer" = "6114f0e15f81b2080bddd92699e98497e2ca2954d6dee25f8d410c95ad1fdd73"
+"ModelStep._answer" = "5cab0d44a8a71b156d1e135b850f3a5f0baf7a9f567e81d24bec516b078304c4"
 
 "ModelStep._complete" = "755071ea78f862ef93e2a49dfdc71bb9579540bcf28ea920c19f25d325693b95"
 
@@ -36,15 +42,15 @@
 
 "ModelStep._timeout" = "ce0b1ef754c78925993e951cff3a4629a28410dd4607ef9b850b3a98bc0ac2fa"
 
-"ModelStep.run" = "26c88c40e514cb703ebfc8c76af6dc8c5b0628edcea5bf8364faf952c905643d"
+"ModelStep.run" = "a11c340a0615938765f4b5c4b17392f85c10a0b4158e1299f110f05a0bcfdb9a"
 
 "ToolStep" = "9c210d51fb0eb406595f9e444d70761fe990d93ba2f633d47b6eed609f500255"
 
 "ToolStep.<doc>" = "cb6cee4cc5ba34f7421814ff5781e897da066f2c3a8f6724dbdf1ee98efe66ba"
 
-"ToolStep.__init__" = "906338ea2f4d83a437ed43198c248076e00a13c958cf15164fd554743981d359"
+"ToolStep.__init__" = "1c95578dbeba10cbbbebca18e6c4b2e7967f92e07a3cbdda19c547c419c566fd"
 
-"ToolStep.run" = "595c2225c98414a70178d15050543fc20403671e88da3e30366b22b8d5a06457"
+"ToolStep.run" = "ec142adb725d1c5a6fd8a5cf37d0c9ea985627092fc8b53426e5e931d7d82d26"
 
 "_Boundary" = "cc56eb545c87c9ddf428372708ec39cab52671a657a98d57b7026ee6760ac89c"
 
@@ -64,13 +70,17 @@
 
 "_StoppedModel.stopped" = "63cd56812f656d7f57ffd6e9609b586b3ae0c4fd9f223accca8fda2d5d86bc2e"
 
+"_direct_call" = "46035c345ae7e4f24b88becdecebdca2e27f3811cdb418692e530789a4087dfb"
+
 "_model_outcome" = "f79e24810321e36dd4093daa8fd1b3d29e6a51e0508ff7421a7f7adff2a6e1c6"
 
 "_retrieve" = "911bbc5d104600053ec831c144b33c9d4c393c39754b484831ed634a7ff11f08"
 
-"from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
+"from collections.abc" = "51673047492074281a4c1fa6541b55f9b74286585c3e0b2cfeba6fe7fd6cf63e"
 
 "from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
+
+"from functools" = "229bdea34d12d6000d11d79387a47b9fe148c43d9f9bc2ade7681e23a6364ff6"
 
 "from kernel.agent" = "5b6e25e54ab99f8ebbe3e79297f9edee7d58f6a212cd1fdf1a0c1f75056f39f5"
 
@@ -126,23 +136,13 @@
 
 "from kernel.effects import AgentResult" = "362205684ed1e3a638241efb7c4b8a5e1e8e830145a151288f8441408d7c19c1"
 
-"from kernel.effects import ApprovalRequest" = "80d5881cee2d9429b5cda4c11fca810dc7534032ca33b2dfa2f0cd08d499cdf3"
-
-"from kernel.effects import AskHuman" = "7e6eb9204854df9875d88d38a2f1f4f2bb09c0bf3499dc780d5d22537f92ae03"
-
 "from kernel.effects import CallLLM" = "48055acf5a9c2f2a70946fa6523b3c48687168f162ec1beeec2b470b81979a8e"
 
 "from kernel.effects import CallTool" = "dd5795fe35506bce75f290548f1219201642e198a05a5605531fd74a3693fb17"
 
-"from kernel.effects import Choice" = "05336261496df007b46f66669553e95cab83d138236fbedff001fa1e296ae50c"
-
-"from kernel.effects import Decision" = "c7efe502043b3559ab28fd4fde90f8a39e6f19958175601396ab62d6a146e28a"
-
 "from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
 
 "from kernel.effects import ModelFailure" = "181d230b70223893bf5d17767501ff2896186026fc1829c0dae903c7c118c5f8"
-
-"from kernel.effects import Question" = "318bbe3df5c54cad83cc54d9a32727b5cf766b720f0727d679eecd9b2baf92d0"
 
 "from kernel.effects import RunAgent" = "c9fb2fc741c54b1780656ffca522b8cac00dd6da5f1259f13b074c293fde6c96"
 
@@ -158,7 +158,7 @@
 
 "from kernel.ids" = "686fcea77160b17e3a94fc93308b72a9b420bdac489df80ecdba9396de0d1bd2"
 
-"from kernel.observer" = "e12bb09cd055bfef1123382b12b092e8fc6534e0a94aa124bd2ac63f10e27596"
+"from kernel.observer" = "d84103f3411c35da9196cf353d6d4acff7d8f78c358d60c0be6e8ae50c628d14"
 
 "from kernel.pipeline" = "dacce1c55b34f69d3cf819b152b957c23861a625884136012bf157d9426f4187"
 
@@ -188,8 +188,8 @@
 
 "from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
 
+"from typing" = "b6ce1e76fc737bfcafeeee13be5c5753c2075a62c7c0820dcbeb82aa1564b2e0"
+
 "import asyncio" = "c6f605a05603b918a527f8b6df712d7bcf9d4df36ac1d3f8b97646cb8b1587ce"
 
 "import json" = "261a9112a2918e2aba03e19a2f221a027ab4b6f9e946a6c39814f54e18e07dfc"
-
-"report_settled" = "82224ab6f353aced490165304c5e5e4c38b9ad0114c9dc68716a6b7f6c7a04c4"
