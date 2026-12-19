@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 
+from contract.observer import Observers
 from contract.recording import Recording, model_request_hash
 from contract.sqlite import SQLiteCallMarks, SQLiteRecordingStore
 from kernel.charges import (
@@ -26,7 +27,6 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope
-from kernel.observer import Observers
 from kernel.ports import ModelResult
 from kernel.steps import ModelStep
 from kernel.subagents import Delegation

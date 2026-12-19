@@ -38,6 +38,7 @@ from contract.forks import (
     turns,
 )
 from contract.leases import deployment_version
+from contract.observer import Observer, RunInfo, report_settled
 from contract.pinning import Pinner
 from contract.recording import RecordedDecision, Recording, RunRecords
 from contract.runs import Carried, previous_state
@@ -56,7 +57,7 @@ from kernel.effects import (
     RunAgent,
 )
 from kernel.ids import RunScope, child_path, child_scope
-from kernel.observer import EffectContext, Observer, RunInfo
+from kernel.observer import EffectContext
 from kernel.ports import (
     ArgsValidator,
     EventSink,
@@ -71,7 +72,6 @@ from kernel.ports import (
     ToolPort,
 )
 from kernel.spend import SpendStep
-from kernel.steps import report_settled
 from runtimes.wiring import (
     AgentRuntime,
     Backend,

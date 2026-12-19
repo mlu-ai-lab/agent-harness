@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel
 
+from contract.observer import Observer, RunInfo
 from kernel.effects import (
     ApprovalRequest,
     Choice,
@@ -11,7 +12,7 @@ from kernel.effects import (
     Question,
     Usage,
 )
-from kernel.observer import EffectContext, Observer, RunInfo
+from kernel.observer import EffectContext
 from kernel.ports import RunStatus
 
 

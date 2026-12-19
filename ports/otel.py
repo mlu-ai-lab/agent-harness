@@ -47,6 +47,16 @@ from pydantic import JsonValue
 
 from contract.extras import extra_imports
 from contract.guardrails import Redactor
+from contract.observer import (
+    AgentSpan,
+    AgentSpans,
+    EffectScopes,
+    HumanWaits,
+    Observer,
+    RunErrors,
+    RunInfo,
+    RunInputs,
+)
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -61,17 +71,7 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope
-from kernel.observer import (
-    AgentSpan,
-    AgentSpans,
-    EffectContext,
-    EffectScopes,
-    HumanWaits,
-    Observer,
-    RunErrors,
-    RunInfo,
-    RunInputs,
-)
+from kernel.observer import EffectContext
 from kernel.ports import Finished, RunStatus
 from kernel.version import VersionStamp
 from ports.model import TRACE_CONTENT

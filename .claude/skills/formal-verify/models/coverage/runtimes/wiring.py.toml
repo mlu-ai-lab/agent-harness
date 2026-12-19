@@ -12,7 +12,7 @@
 
 "AgentRuntime.<doc>" = "9c0fe94cbe2ee39b9de3b6dff531cdbd662bc0d965f5bf340a8cff9d6db2712b"
 
-"AgentRuntime.__init__" = "956ca5d83fd61ee06770e857ce185de0a89f9f6e7036d1a6bd38786db88dc28f"
+"AgentRuntime.__init__" = "7530d4c3a8e04499684a70e4170a84536c823f3bb419d560ec478337372d10d2"
 
 "AgentRuntime.boundary" = "983656ca0f62f0a2bc8227b0e7df8f9db8276c4cf04c143cf44038a7072a41b8"
 
@@ -160,6 +160,8 @@
 
 "from contract.forks" = "e1affdb29d8b0adad99762543f11345e4c288e28f491ff9ba8b1903227aa5646"
 
+"from contract.observer" = "1cf95d4b6b9a28ac779806a22f3fc40144a118dccf0f6ce1a89389bfe600b5f2"
+
 "from contract.pinning" = "8fe8fafe9fd847b1291ec79e6cd7f9a17654178e7d223642b59a766efdbca2dc"
 
 "from contract.recording" = "cb3069c1c4510d19b19f86a7541cfab1f9a6873cd6825bad0fc5cf4ab3d3bb1d"
@@ -239,8 +241,6 @@
 "from kernel.events" = "157014dbc1f9050728969d9cdfc308ca68d52fb5ce8778fd5aa27b914357f4a4"
 
 "from kernel.ids" = "cab9d1f9f370da869e380f8609ecab79ee730793460efdd3f2cbe737d473f427"
-
-"from kernel.observer" = "76557955dc734a050bb5d39eb723646af80c642bb75a59c5537dd6e1ad9dd5bd"
 
 "from kernel.pipeline" = "6f4b534932075a2e34be7b1ed86356caff360340dd5d925c5a480480f6489caf"
 

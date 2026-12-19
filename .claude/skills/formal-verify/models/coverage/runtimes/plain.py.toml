@@ -108,6 +108,8 @@
 
 "from contract.leases" = "6710f4fce43e3797cf9eb1da835ce4903b2325c5e0b6788c15e9fe8c9b135729"
 
+"from contract.observer" = "93fe1077d620fd199ba0a443aad43947f6bf9b556b4405432d19fc2c85cde5c8"
+
 "from contract.pinning" = "f5768c11cdfd4673f30cb0cbf56bcd8659745a92c72bddf3b5f41b0fb79d4831"
 
 "from contract.recording" = "917b30c67001ac01bd06dca5bf602d58b16c01a96aca99d939f6458740e9b195"
@@ -144,7 +146,7 @@
 
 "from kernel.ids" = "38dbede9ded5576beda26b17882652af0ba02e26465191791c12f003c8107b03"
 
-"from kernel.observer" = "9977f15b76bcdbf68bcde696fd0ef17495c975fe94c903310b565be42e38cc84"
+"from kernel.observer" = "460d49df21cf2710d3cfc086a83a92c96bd8f4ca6d51444d291fdb4bbef6726e"
 
 "from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
 
@@ -171,8 +173,6 @@
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
 "from kernel.spend" = "ea788529293093e8db9d49031c20bb40d3910d6f434246a8639079fb072f7f16"
-
-"from kernel.steps" = "0067faa2cda5b7f9de30a2b848b3b3d50f86923159a8be5a8c72a93b162ffec5"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 

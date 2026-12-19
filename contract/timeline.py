@@ -25,6 +25,13 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, JsonValue
 
+from contract.observer import (
+    AgentSpan,
+    AgentSpans,
+    HumanWaits,
+    Observer,
+    RunInfo,
+)
 from kernel.approval import args_hash
 from kernel.effects import (
     ApprovalRequest,
@@ -40,14 +47,7 @@ from kernel.effects import (
     Usage,
 )
 from kernel.ids import RunScope
-from kernel.observer import (
-    AgentSpan,
-    AgentSpans,
-    EffectContext,
-    HumanWaits,
-    Observer,
-    RunInfo,
-)
+from kernel.observer import EffectContext
 from kernel.ports import RunStatus
 from kernel.version import VersionStamp
 

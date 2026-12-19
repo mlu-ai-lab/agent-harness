@@ -5,9 +5,10 @@ from contextvars import ContextVar
 
 import pytest
 
+from contract.observer import Observers
 from kernel.effects import ApprovalRequest, CallLLM, Decision, Usage
 from kernel.ids import RunScope
-from kernel.observer import EffectContext, Observers
+from kernel.observer import EffectContext
 from kernel.steps import ModelStep
 from tests.support import ScriptedModel, response
 
@@ -61,7 +62,12 @@ async def test_model_observers_cannot_change_request_result_usage_or_context():
         assert CONTEXT.get() == "caller"
         return answer
 
-    step = ModelStep(ScriptedModel({scope.path: complete}), [], observers)
+    step = ModelStep(
+        ScriptedModel({scope.path: complete}),
+        [],
+        observers,
+        effect_call=observers.around_call,
+    )
     assert await step.run(effect, scope, 2) == answer
     assert reader.started == (2, "original", "caller")
     assert reader.finished == (answer.message, 0.25, "caller")
@@ -110,7 +116,12 @@ async def test_a_scope_cannot_suppress_a_provider_error_or_leak_its_context():
         assert CONTEXT.get() == "tracing"
         raise RuntimeError("provider failed")
 
-    step = ModelStep(ScriptedModel({scope.path: complete}), [], observers)
+    step = ModelStep(
+        ScriptedModel({scope.path: complete}),
+        [],
+        observers,
+        effect_call=observers.around_call,
+    )
     with pytest.raises(RuntimeError, match="provider failed"):
         await step.run(effect, scope, 1)
     assert CONTEXT.get() == "caller"

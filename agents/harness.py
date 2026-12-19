@@ -68,6 +68,7 @@ from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
 from contract.extras import MissingExtra
 from contract.ledger import LedgerExtension
 from contract.memory import MemoryProvider
+from contract.observer import Observer
 from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
@@ -124,7 +125,6 @@ from kernel.effects import (
 )
 from kernel.ids import RunScope
 from kernel.ids import idempotency_key as kernel_idempotency_key
-from kernel.observer import Observer
 from kernel.pipeline import Extension
 from kernel.ports import (
     EventSink,
