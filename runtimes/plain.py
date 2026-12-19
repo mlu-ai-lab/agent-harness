@@ -28,6 +28,7 @@ from uuid import uuid4
 from pydantic import JsonValue
 
 from contract.attempts import AttemptStore
+from contract.charges import model_failure, model_result
 from contract.fence import ThreadBusy
 from contract.forks import (
     ForkDiverged,
@@ -44,7 +45,6 @@ from contract.recording import RecordedDecision, Recording, RunRecords
 from contract.runs import Carried, previous_state
 from kernel.agent import Agent, FailClosed, Registry, run_cap
 from kernel.approval import request_hash, request_id
-from kernel.charges import model_failure, model_result
 from kernel.context import CredentialResolver, RunContext
 from kernel.control import Boundary, InputKind, StopReason, run_timeout
 from kernel.effects import (
@@ -426,9 +426,10 @@ class _PlainRuntime(AgentRuntime):
             else SpendStep(
                 host.spend,
                 context,
+                accounting=self.model_accounting,
                 save=host._saved,
                 ask=self._ask_spend,
-                read_stop=self.model.read_stop,
+                read_stop=self.model_accounting.read_stop,
             )
         )
         self.window_metered = self.spend_step is not None

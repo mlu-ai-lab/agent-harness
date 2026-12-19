@@ -24,6 +24,7 @@ from hashlib import sha256
 from pydantic import BaseModel, JsonValue
 
 from contract.approvals import ApprovalDesk
+from contract.charges import model_failure, model_result
 from contract.observer import (
     AgentSpan,
     ContinuedRuns,
@@ -48,7 +49,6 @@ from contract.runs import StampLog
 from contract.version import VersionStamp
 from kernel.approval import request_hash, request_id
 from kernel.brain import Pins
-from kernel.charges import model_failure, model_result
 from kernel.context import RunContext
 from kernel.control import Boundary
 from kernel.effects import (

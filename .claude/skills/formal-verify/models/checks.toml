@@ -340,21 +340,21 @@ edits = [['Batch(a, n) == n <= 1 /\ calls[a] + n <= MaxCalls', 'Batch(a, n) == c
 
 [[mutant]]
 name = "calls-not-marked"
-code = "kernel/steps.py ModelStep.run (or runtimes/wiring.py): no mark saved before a capped call, so a step that runs again after a kill never knows it lost one and calls again (#83, the bug before ADR 0062)"
+code = "contract/charges.py ModelSettlement._call (or runtimes/wiring.py): no mark saved before a capped call, so a step that runs again after a kill never knows it lost one and calls again (#83, the bug before ADR 0062)"
 check = "cost-cap"
 breaks = "BilledWithinBound"
 edits = [["/\\ marks' = [marks EXCEPT ![a] = @ + 1]", "/\\ marks' = marks"]]
 
 [[mutant]]
 name = "lost-calls-charged-after-the-call"
-code = "kernel/steps.py ModelStep.run: charge the lost calls with the answer but call the model first, so each kill still adds one call per running agent"
+code = "contract/charges.py ModelSettlement._call: charge the lost calls with the answer but call the model first, so each kill still adds one call per running agent"
 check = "cost-cap"
 breaks = "BilledWithinBound"
 edits = [['IF k > 0 /\ Spends(a, k)', 'IF FALSE']]
 
 [[mutant]]
 name = "no-basis-charges-nothing"
-code = "kernel/charges.py lost_charge: with no saved call to estimate from, charge nothing instead of everything left"
+code = "contract/charges.py lost_charge: with no saved call to estimate from, charge nothing instead of everything left"
 check = "cost-cap"
 breaks = "BilledWithinBound"
 edits = [['Spends(a, k) == Each(a) = 0 \/ k * Each(a) >= Left(a)', 'Spends(a, k) == k * Each(a) >= Left(a)']]
@@ -368,21 +368,21 @@ edits = [['Left(a) == IF a = Root /\ phase[Root] = "batch"', 'Left(a) == IF FALS
 
 [[mutant]]
 name = "lost-calls-charged-at-the-basis"
-code = "kernel/charges.py lost_charge (or kernel/steps.py ModelStep): charge a lost call at the basis though the model port bounds its request, so a lost call that cost more than any saved one goes uncounted (#125, the code before ADR 0078)"
+code = "contract/charges.py lost_charge (or kernel/steps.py ModelStep): charge a lost call at the basis though the model port bounds its request, so a lost call that cost more than any saved one goes uncounted (#125, the code before ADR 0078)"
 check = "cost-cap-ceiling"
 breaks = "BilledWithinBound"
 edits = [['Each(a) == IF Ceil > 0 THEN Ceil ELSE Basis(a)', 'Each(a) == Basis(a)']]
 
 [[mutant]]
 name = "no-basis-fails-closed-despite-a-ceiling"
-code = "kernel/charges.py lost_charge: use the ceiling only once a basis exists, so a kill during a capped run's first call charges everything left and stops it (#126)"
+code = "contract/charges.py lost_charge: use the ceiling only once a basis exists, so a kill during a capped run's first call charges everything left and stops it (#126)"
 check = "cost-cap-ceiling"
 breaks = "StopsOnlyWhenBoundSpent"
 edits = [['Each(a) == IF Ceil > 0 THEN Ceil ELSE Basis(a)', 'Each(a) == IF Ceil > 0 /\ Basis(a) > 0 THEN Ceil ELSE Basis(a)']]
 
 [[mutant]]
 name = "kept-answer-charged-as-lost"
-code = "kernel/steps.py ModelStep._answer: charge the lost calls, and stop on a charge that spends what the step may draw on, before reading the answer it kept, so a step killed after keeping its answer stops without folding the answer the stream shows (#129, the code before ADR 0078)"
+code = "contract/charges.py ModelSettlement.answer: charge the lost calls, and stop on a charge that spends what the step may draw on, before reading the answer it kept, so a step killed after keeping its answer stops without folding the answer the stream shows (#129, the code before ADR 0078)"
 check = "cost-cap"
 breaks = "KeptAnswerFolded"
 edits = [["""    /\\ kept[a] = 0
@@ -391,7 +391,7 @@ edits = [["""    /\\ kept[a] = 0
 
 [[mutant]]
 name = "kept-answer-called-again"
-code = "kernel/steps.py ModelStep._answer: call the model outside the kept outcome, so a step killed after keeping its answer calls again when it has budget left and throws that answer away for the kept one (#171, the code before ADR 0103)"
+code = "contract/charges.py ModelSettlement.answer: call the model outside the kept outcome, so a step killed after keeping its answer calls again when it has budget left and throws that answer away for the kept one (#171, the code before ADR 0103)"
 check = "cost-cap"
 breaks = "KeptAnswerCalledOnce"
 edits = [["""    /\\ kept[a] = 0

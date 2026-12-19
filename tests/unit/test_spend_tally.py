@@ -2,8 +2,8 @@
 
 from decimal import Decimal
 
+from contract.runs import Tally
 from kernel.effects import Usage
-from kernel.subagents import Tally
 
 CALL = Usage(input=10, output=1, cost_usd=Decimal("0.01"))
 

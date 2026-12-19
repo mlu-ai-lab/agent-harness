@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from contract.version import VersionStamp
 from kernel.context import RunContext
-from kernel.effects import Choice, Decision
+from kernel.effects import Choice, Decision, Usage
 from kernel.ids import RunScope
 
 type Stamped = dict[tuple[str, ...], list[VersionStamp]]  # agent path -> oldest first
@@ -64,11 +64,43 @@ class CallMarks(Protocol):
     """A durable mark per capped model call, saved before the call starts (K11,
     ADR 0062): a step that runs again after a kill knows how many calls it lost."""
 
+    def count(self, scope: RunScope) -> int:
+        """Read the calls marked so far without recording another send."""
+        raise NotImplementedError
+
     def mark(self, scope: RunScope) -> int:
         """Mark a model call about to start at `scope`; the calls marked there so
         far, this one included. One autocommit statement, so the mark is saved
         before the call starts, and concurrent marks lose no count."""
         raise NotImplementedError
+
+
+class Tally:
+    """What one execution of a run has spent so far: `Paused.usage` (ADR 0065).
+
+    Every agent's gate adds the cost of each result it records, under the
+    result's effect path: a model step's, a charged failure's lost calls, and a
+    finished sub-agent's `AgentResult.usage`, which replaces what the child's own
+    gate added below its path, so no call counts twice. The sum is what
+    `AgentResult.usage` sums, from the same results. Kept in memory for one
+    execution and never saved: a resume replays the run and re-counts each
+    saved result from zero, under the same paths.
+    """
+
+    def __init__(self) -> None:
+        self._spent: dict[tuple[str, ...], Usage] = {}
+
+    def add(self, path: tuple[str, ...], usage: Usage) -> None:
+        below = [
+            p for p in self._spent if len(p) > len(path) and p[: len(path)] == path
+        ]
+        for counted in below:
+            del self._spent[counted]
+        self._spent[path] = usage
+
+    @property
+    def usage(self) -> Usage:
+        return sum((self._spent[p] for p in sorted(self._spent)), Usage())
 
 
 class Answer(Decision):

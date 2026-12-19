@@ -6,19 +6,15 @@
 
 "<doc>" = "44caa503aca220126338da537bde9f5142cef61161e27f1a7fababe593c7e7c4"
 
-"<doc>#2" = "6d3f652575d73f5d93505b89a9546aa84c2fe035213eedd33bb46c4b2e26c1b1"
-
-"<typealias>" = "2cce65b29ef23d16f8838924987f1761c52c94fe590ed6d466ae85bf015ea64d"
-
 "AgentStep" = "56418a845f81420506fc8e119c9454469f8cb89b76f02e4e87709c90a4c4bc47"
 
 "AgentStep.<doc>" = "957b983b32a8491a0b7a67c4a74a2b60a49115aade1089d25baa8445cc402f38"
 
 "AgentStep.__init__" = "1e100c897a6575e25b1596f339f3987647a2f4a354cf843bed727f7be5150c91"
 
-"AgentStep.run" = "e2961e18ec307d143790a6efeb39eb7cbc090a9ee81a65e8234df8a46dc7858d"
+"AgentStep.run" = "3c6ebd9819eb1826e6e0cc1bdfd7946315736ea900ec8b4ffb5a26be0c5f8593"
 
-"AgentStep.start" = "e7770f506c6f879b1f1fc0daee07b0d87110588e2fa555ac18df10336ad98ad1"
+"AgentStep.start" = "0f3c53304f5d9319264b9e5cd00788bddb80db2cf248c2351127d5dc4ad83cc3"
 
 "EffectCall" = "3951cd284c2a939460396405ecdfa6a71528a04eeae055910e4438bf0413f0b8"
 
@@ -28,21 +24,17 @@
 
 "ModelStep" = "14c6b8548aa66f17baa31cd1ef20c7711d78554170f91388dee92e9cb4dd7fff"
 
-"ModelStep.<doc>" = "afa0457a679bd6b2cdb45d1aec4d5d259fb2669b6121dbedc13f73c39fe8d91f"
+"ModelStep.<doc>" = "86493e68946b3973dd114d42dd62835dc2f3cec3ad4679edafc8e1154bd3a389"
 
-"ModelStep.__init__" = "4836f5fa96319c7ef176a4d96257a686766d7171707000ccf03c0082741bd6f6"
-
-"ModelStep._answer" = "57a85bb6ea4385f7553e86d62da2ee34fadc8189337b5d5c6732e0c0d773285a"
+"ModelStep.__init__" = "ed8f06a02458d03cec366e92fc81dee513d28d2872f7ef12e1bf1aa834374dd7"
 
 "ModelStep._complete" = "755071ea78f862ef93e2a49dfdc71bb9579540bcf28ea920c19f25d325693b95"
 
-"ModelStep._failed" = "8e81a4ac91cda5061fcc7fe85f81feffda6e0099c2e2c178c1f14958082da6ae"
-
-"ModelStep._lost" = "a189961f6ef9da55dda2e62ebb0bb6f8f9bf175e281e79588747bd3ea16e30ab"
+"ModelStep._failed" = "875d1aa136e125994e57056ca6c6264df628dcadcbca4d995bd908670c036550"
 
 "ModelStep._timeout" = "ce0b1ef754c78925993e951cff3a4629a28410dd4607ef9b850b3a98bc0ac2fa"
 
-"ModelStep.run" = "08386a3bc7394d7f6ba66408bdaf94b0a8c6cf6b0810207a2374f22b19511b49"
+"ModelStep.run" = "ad3c376a9aacae2c7e437428a32bc17308820b49acee0df0143f902ce31d62e1"
 
 "ToolStep" = "9c210d51fb0eb406595f9e444d70761fe990d93ba2f633d47b6eed609f500255"
 
@@ -62,17 +54,7 @@
 
 "_Boundary.run" = "54a3aabe40bac64794292e20406dca9accca0b3e06e352c19b38c19a929a3260"
 
-"_StoppedModel" = "4803beda52f93a126ce691e74f36bd52f3a0c0ab877c8853656b15bd5d2ca785"
-
-"_StoppedModel.<doc>" = "2cca760663be6761ef129ed32564a108cbc4c4e7b4935cb5a7a59db8d1ccd41c"
-
-"_StoppedModel.lost" = "147ca630f8e514c7ffe29cfa5524ebfa884a22356d1b119f154d5faf0aad7bac"
-
-"_StoppedModel.stopped" = "63cd56812f656d7f57ffd6e9609b586b3ae0c4fd9f223accca8fda2d5d86bc2e"
-
 "_direct_call" = "46035c345ae7e4f24b88becdecebdca2e27f3811cdb418692e530789a4087dfb"
-
-"_model_outcome" = "f79e24810321e36dd4093daa8fd1b3d29e6a51e0508ff7421a7f7adff2a6e1c6"
 
 "_retrieve" = "911bbc5d104600053ec831c144b33c9d4c393c39754b484831ed634a7ff11f08"
 
@@ -82,39 +64,9 @@
 
 "from functools" = "229bdea34d12d6000d11d79387a47b9fe148c43d9f9bc2ade7681e23a6364ff6"
 
-"from kernel.agent" = "5b6e25e54ab99f8ebbe3e79297f9edee7d58f6a212cd1fdf1a0c1f75056f39f5"
-
-"from kernel.agent import Agent" = "bb34e64e46c6cab11bb06965860b5daf4cea35dd29aa881fafc30ac2b6bbbf05"
-
-"from kernel.agent import COST_SPENT" = "e83095cf6849bc560e51d3aac53077d6711c3bd5f0d500dadc174d4aad8eeb11"
-
-"from kernel.agent import DelegationError" = "9d878ca0ffe7abcb7e58822e0f607d59f596e96204677cc5183a8eeec01d2b1f"
-
-"from kernel.agent import FailClosed" = "0d1af33f20c8752320d6ec5a1752d630cf38b0d530cd20110429fbaaf711440f"
-
-"from kernel.agent import Registry" = "3b7b76cc09200ee12eec9607da36535f933c82b0fa8969034dfa75789d718aed"
-
-"from kernel.agent import run_agent" = "219ebd8f24207638de532ba9727b2fedbf5101d4ee7b20a68391b4f259e4d831"
+"from kernel.agent" = "7db1786531845793a7c1cd6c7f08cc3f961cc6c3a4f277bf896715802330ba14"
 
 "from kernel.brain" = "71505d0fdab0a421185052cf2ce0f4fbc6569a50a68e1731ae23b45484e449af"
-
-"from kernel.charges" = "acd61c8cf8c52c984d280989cde85141ddf310e82e66761683608c1c7aa24d83"
-
-"from kernel.charges import ChargedFailure" = "3fbaadd2d3c16ab66fbd60dd52cac5f69ca0eb29af2684d4b02b3e759677b8e3"
-
-"from kernel.charges import ChargedResult" = "6d98d8bb89c0916e9852d195f66dcbd47ef8e67f139aa1ebebdd372ca7dc22b3"
-
-"from kernel.charges import MeteredCall" = "51a394c587f7159ef57723cda75ad994b5d8b4e0ac0fc885052411f0eec4a814"
-
-"from kernel.charges import failure_data" = "7ea90769e6464c3ff0b794aef1c8d0cd418b3b9a5316f2bc86985b8c4a7056a5"
-
-"from kernel.charges import lost_charge" = "189bc4f4f3668329c4db299805de23f1e99a31ea30280c3116ca08ae7cc33344"
-
-"from kernel.charges import model_failure" = "28a7f79e486cd5b22762fcb4c48c4d4cf39b6bb5d9d1a667d60096508ba30c24"
-
-"from kernel.charges import model_result" = "747c589fe53fac9062deafb8970bafed490626099c69216632958214810249b5"
-
-"from kernel.charges import step_cost" = "63c068a70f869d5654b94fc84bf873ed2725a5eca667a55771a5cf0b222dca43"
 
 "from kernel.context" = "2a8818beaefa7b270b45933087d6f6ef96da0186299d9b4e7912787cca497903"
 
@@ -125,8 +77,6 @@
 "from kernel.control import ReadStop" = "8b55b0920f630ea23d104c52262d88e6b20f464ae790054cccbdac79770c2d4b"
 
 "from kernel.control import SaveStop" = "f4244272ebecba8e0e1deee5bb50f58ec8e45eabce211045b7892ab35674316f"
-
-"from kernel.control import StopReason" = "bca3ccb2e256c3e02a0e1a086524c4917a37953847a6d578e850576fd5305012"
 
 "from kernel.control import WaitStop" = "9714659b121804055cdbb0e1ffb9c6e601bbc98602a7628b731bc14d576ec666"
 
@@ -162,11 +112,15 @@
 
 "from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
 
+"from kernel.ports import AddUsage" = "e7b482d54f7a3e3a78551592a9597a7dad1a12115399b7f43a4b209b9db823da"
+
 "from kernel.ports import ArgsValidator" = "249840bb482ef2a38bd414384b985d9a0b50087a556a2eebb27e2163a32826f7"
 
-"from kernel.ports import CallCeiling" = "731d8e17c4d6a84c052e20a666ce04931eaed99e319d6daa87767f56d7767cb6"
+"from kernel.ports import ChargedFailure" = "3fbaadd2d3c16ab66fbd60dd52cac5f69ca0eb29af2684d4b02b3e759677b8e3"
 
 "from kernel.ports import GateEvents" = "a037b29b4d888f316f6d6d8bcde48ddc21416f9291a8f629b05a03ac2b79cc99"
+
+"from kernel.ports import ModelAccounting" = "3c85c8f312d4db3d4c8495f406c5b71d4d4c8955c485444fd79e2be4081a1118"
 
 "from kernel.ports import ModelPort" = "9181ae13088f03acb7d916f886cd2ecfdd6625a5cdcb5768b2efe828505ee68f"
 
@@ -176,8 +130,6 @@
 
 "from kernel.ports import Runtime" = "002e5e34a9257b5a19671d2b36b7495a15ea60e90e80512ee0f9b5f3569ef612"
 
-"from kernel.ports import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
-
 "from kernel.ports import StepEvents" = "49e836c08dc79cc64726188dbc8ba8ffbdc4a22ee66e89ae9c39eb4c74b130b3"
 
 "from kernel.ports import ToolContext" = "bb731b3637fa551c02e67f832b7b18f84f8da755ab331d0aca612c4ada846334"
@@ -186,9 +138,9 @@
 
 "from kernel.spend" = "ea788529293093e8db9d49031c20bb40d3910d6f434246a8639079fb072f7f16"
 
-"from kernel.subagents" = "c12b70eb05d0ab5ac4edbc74be587c40fedffa42dd7f9670cc014967a467a17d"
+"from kernel.subagents" = "a42493fbcd7c3cc295f4e2e251e7371f013c60ac7a0fbaf13b333cce163db759"
 
-"from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
+"from pydantic" = "76b14175274ac54deb0473eb4e0b94a648925ea530781124ec932582bd95815a"
 
 "from typing" = "b6ce1e76fc737bfcafeeee13be5c5753c2075a62c7c0820dcbeb82aa1564b2e0"
 

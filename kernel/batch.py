@@ -2,7 +2,6 @@ import asyncio
 import json
 from collections.abc import Awaitable, Sequence
 
-from kernel.charges import ChargedFailure
 from kernel.control import ModelStopped
 from kernel.effects import (
     AskHuman,
@@ -13,7 +12,7 @@ from kernel.effects import (
     EffectResult,
     RunAgent,
 )
-from kernel.ports import ModelResult, Runtime
+from kernel.ports import ChargedFailure, ModelResult, Runtime
 
 
 class BrainError(Exception):

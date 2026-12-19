@@ -11,6 +11,7 @@ from kernel.context import (
     RunContext,
     lookup,
 )
+from kernel.control import StopReason
 from kernel.effects import (
     AgentResult,
     ApprovalRequest,
@@ -20,6 +21,7 @@ from kernel.effects import (
     Choice,
     Decision,
     EffectResult,
+    ModelFailure,
     Question,
     RunAgent,
     ToolCall,
@@ -42,6 +44,87 @@ class ModelResult(BaseModel):
     usage: Usage = Field(default_factory=Usage)
     response_id: str | None = None
     model: str | None = None  # the model that answered (may be a fallback)
+
+    @property
+    def total_usage(self) -> Usage:
+        return self.usage
+
+
+COST_SPENT = "cost budget spent"
+SPEND_STOP = "spend limit reached"
+
+type FailureKind = Literal["retryable", "permanent"]
+
+
+class MeteredCall(CallLLM):
+    """A capped agent's `CallLLM` as the gate hands it to a host.
+
+    Brains emit plain `CallLLM`; only the gate builds a `MeteredCall`, as it
+    builds a `Delegation`. `left` is what the call may draw on: what the agent
+    has left under its cap, less its batch's cost shares. `basis` is what one
+    lost call is charged: the most any saved model call of the agent has cost,
+    its parent's included when it was delegated; None before any.
+    """
+
+    left: Decimal
+    basis: Decimal | None = None
+
+
+class SpendCallEffect(CallLLM):
+    """A window-metered call without a cap, carrying the price basis."""
+
+    basis: Decimal | None = None
+
+
+class ChargedResult(ModelResult):
+    """A model step's answer after calls it lost to kills: `usage` is the call
+    that answered, `lost` the charge for the lost ones."""
+
+    lost: Usage
+
+    @property
+    def total_usage(self) -> Usage:
+        return self.usage + self.lost
+
+
+class ChargedFailure(ModelFailure):
+    """A model step that ended without an answer but still cost: `lost` is the
+    charge for the calls it lost to kills. `spent` means the charge spent what
+    the call could draw on, so the step never called the model."""
+
+    def __init__(
+        self,
+        kind: FailureKind,
+        message: str,
+        lost: Usage,
+        *,
+        spent: bool = False,
+        spend_stopped: bool = False,
+        stop: StopReason | None = None,
+    ):
+        super().__init__(kind, message)
+        self.lost, self.spent = lost, spent
+        self.spend_stopped, self.stop = spend_stopped, stop
+
+
+type AddUsage = Callable[[tuple[str, ...], Usage], None]
+type PrepareModelCall = Callable[[], Callable[[], Awaitable[ModelResult]]]
+
+
+class ModelAccounting(Protocol):
+    """Settle one durable model step and describe failures to its observers."""
+
+    def next_attempt(self, effect: CallLLM, scope: RunScope, attempt: int) -> int: ...
+
+    async def answer(
+        self,
+        effect: CallLLM,
+        scope: RunScope,
+        request: ModelRequest,
+        prepare: PrepareModelCall,
+    ) -> ModelResult: ...
+
+    def failure_data(self, failure: ModelFailure) -> dict[str, JsonValue] | None: ...
 
 
 class ToolContext(BaseModel):
