@@ -58,3 +58,34 @@ def test_bad_references_fail_the_build(
     page = tmp_path / "page.md"
     with pytest.raises(ValueError, match=message):
         render(source, page, tmp_path, SHA)
+
+
+def test_published_index_links_to_built_pages(tmp_path: Path) -> None:
+    learn = tmp_path / "docs/learn"
+    learn.mkdir(parents=True)
+    (learn / "index.md").touch()
+    (learn / "architecture.md").touch()
+    (tmp_path / "README.md").touch()
+    site = "https://mlu-ai-lab.github.io/agent-harness/"
+    source = (
+        "[Home](docs/learn/index.md)\n"
+        "[Layers](docs/learn/architecture.md#layers)\n"
+        f"[Graph data]({site}graph.json)\n"
+        "[Readme](README.md)\n"
+    )
+
+    assert render(
+        source,
+        tmp_path / "llms.txt",
+        tmp_path,
+        SHA,
+        site_urls={
+            learn / "index.md": site,
+            learn / "architecture.md": site + "architecture/",
+        },
+    ) == (
+        f"[Home]({site})\n"
+        f"[Layers]({site}architecture/#layers)\n"
+        f"[Graph data]({site}graph.json)\n"
+        f"[Readme]({GITHUB}/blob/{SHA}/README.md)\n"
+    )
