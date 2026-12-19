@@ -8,8 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, JsonValue
 
 from kernel.batch import BrainError, StateNotSerialisable, check_batch
-from kernel.brain import Brain, servers
-from kernel.context import RunContext
+from kernel.brain import Brain, Pins, servers
 from kernel.control import CANCELLED as CANCELLED
 from kernel.control import TIMEOUT as TIMEOUT
 from kernel.control import Boundary, timeout
@@ -53,13 +52,23 @@ class Agent:
     max_steps: int
     extensions: Sequence[Extension]
     max_cost_usd: Decimal | None = None  # this agent's own cost cap (K11)
+    pins: Pins = field(default_factory=Pins)  # this run's pin (C3); MCP tools join
     timeout_s: float | None = None
-    pinned_tools: tuple[ToolSpec, ...] = ()
-    mcp_servers: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def tools(self) -> list[ToolSpec]:
-        return [*self.brain.tools, *self.pinned_tools]
+        """The run's tools: the brain's, then those pinned from its MCP servers (P3)."""
+        return [
+            *self.brain.tools,
+            *(t for tools in self.pins.mcp.values() for t in tools),
+        ]
+
+    @property
+    def mcp_servers(self) -> dict[str, str]:
+        """Each pinned MCP tool -> the server it was pinned from (routing, C4)."""
+        return {
+            tool.name: name for name, tools in self.pins.mcp.items() for tool in tools
+        }
 
 
 @dataclass
@@ -132,14 +141,6 @@ def cost_cap(max_cost_usd: float | None, name: str = "max_cost_usd") -> Decimal 
     if max_cost_usd <= 0:
         raise ValueError(f"{name} must be above 0")
     return Decimal(repr(max_cost_usd))
-
-
-def run_cap(max_cost_usd: float | None, context: RunContext) -> Decimal | None:
-    """The root agent's cost cap: the tighter of the run's and its context's
-    `budget_usd`; `run_agent` adds the agent's own, so the tightest of the three
-    applies (K11, K6). Raises ValueError for either."""
-    caps = (cost_cap(max_cost_usd), cost_cap(context.budget_usd, "budget_usd"))
-    return min((cap for cap in caps if cap is not None), default=None)
 
 
 def make_agent(

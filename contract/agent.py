@@ -1,6 +1,6 @@
 """Prepare each agent's durable run and report its side effects."""
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from decimal import Decimal
 
 from pydantic import JsonValue
@@ -8,15 +8,22 @@ from pydantic import JsonValue
 from contract.events import StepEvents
 from contract.ledger import merge
 from contract.pinning import bind_pins
-from kernel.agent import Agent, FailClosed, Registry, run_agent
+from kernel.agent import Agent, FailClosed, Registry, cost_cap, run_agent
 from kernel.brain import Pins
 from kernel.context import RunContext
-from kernel.effects import AgentResult, EffectResult, RunAgent, Usage
+from kernel.effects import AgentResult, EffectResult, RunAgent, SideEffect, Usage
 from kernel.ids import PIN, VERSION, RunScope, child_scope
 from kernel.observer import NO_OBSERVER, EffectContext, Observer
 from kernel.ports import AddUsage, ArgsValidator, Runtime
 from kernel.steps import admit_child, dispatch_child
-from kernel.subagents import outcome
+
+
+def run_cap(max_cost_usd: float | None, context: RunContext) -> Decimal | None:
+    """The root agent's cost cap: the tighter of the run's and its context's
+    `budget_usd`; `run_agent` adds the agent's own, so the tightest of the three
+    applies (K11, K6). Raises ValueError for either."""
+    caps = (cost_cap(max_cost_usd), cost_cap(context.budget_usd, "budget_usd"))
+    return min((cap for cap in caps if cap is not None), default=None)
 
 
 class AgentStep:
@@ -145,8 +152,29 @@ class AgentStep:
             context=context,
             tally=tally,
         )
-        reported = outcome(effect.effect_id, result, result.side_effects)
+        reported = _outcome(effect.effect_id, result, result.side_effects)
         if self.events is not None:
             self.events.subagent_ended(scope, reported)
         self.observers.effect_finished(watch, effect, reported, Usage())
         return reported
+
+
+def _outcome(
+    effect_id: str, result: AgentResult, side_effects: Sequence[SideEffect]
+) -> EffectResult:
+    """The child's `AgentResult` as the parent's `RunAgent` result.
+
+    `done` is ok. `stopped` and `failed` are `permanent`, carrying the partial
+    answer and the side effects that ran or are `unknown_outcome`, so the parent
+    doesn't blindly re-delegate an irreversible action.
+    """
+    if result.status == "done":
+        return EffectResult(effect_id=effect_id, value=result.model_dump(mode="json"))
+    listed = result.model_copy(update={"side_effects": list(side_effects)})
+    return EffectResult(
+        effect_id=effect_id,
+        value=listed.model_dump(mode="json"),
+        error_kind="permanent",
+        error=f"sub-agent {result.status}: {result.error or 'no reason given'}"
+        f" ({len(side_effects)} side effects ran or are unknown)",
+    )

@@ -14,13 +14,13 @@
 
 "Agent.max_steps" = "244340434dfb574a06df378d04a47ad48a54a8518a4537c1e8bd6bd5b4a16a67"
 
-"Agent.mcp_servers" = "bde2583a1ebb52d1091686d4cddb61e83f8e46574a45c6d64e638a3be068d8d2"
+"Agent.mcp_servers" = "abe43dfd23c4c4d1bd2dcce1592ee2b2ae9159f8be1e3601c6d70eac98124336"
 
-"Agent.pinned_tools" = "f8abb99740e4d2bbc563b2f6ade1c7d0e317c3dfcf541a4e808da029318eba47"
+"Agent.pins" = "1637f03145ff7060520063fb51ead8c521255b2eab86c9d92363a173ff18580b"
 
 "Agent.timeout_s" = "2d0eeee9c2b20d03ea09733b743471619fdd38b600aef2b1ae4c48c86da1efcd"
 
-"Agent.tools" = "82f52749e075f364d128bc9100e4a30cafa5eb719f909c2e80c05941e68625fa"
+"Agent.tools" = "8bc76cfea7c3441c14b3409f8daec802cdc099fc21dcef71dbd4e6237665ae6d"
 
 "DelegationError" = "a3e6d644c3a70ba68183ba6b104cbfbc90819e4fe55848d19d070d95bde2d5ad"
 
@@ -54,9 +54,7 @@
 
 "from kernel.batch" = "17c17ede7cec9f98d94ae0230175fdbbf352e7baa727f5c4144bb3e69fb8d498"
 
-"from kernel.brain" = "2cf7a742efdc73f450e24c396abecc4a460ad84e005334fe74b95b4404cf08af"
-
-"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+"from kernel.brain" = "5ee03f5053adec34cb749ff37684c883c2600fb80f57d097e2b8b16e06470047"
 
 "from kernel.control" = "7e48294363eb32f0fb122ec9de54cae18b975020f2f74aba18b5541f4792ecde"
 
@@ -133,7 +131,5 @@
 "reserved_names" = "ca04ab54488e446aff8adc0bd2478922f18a6bb143e814c42ae9eb6b08040190"
 
 "run_agent" = "692d284cb5e03511aa6b9e1e453c4d965fc69ee0b9ea090c99e17024bbdb6fb7"
-
-"run_cap" = "0b6058052acc5a7d6a090fff6948667882ca503ab1e8d1e6656cc146aba93a37"
 
 "validate_pinned_tools" = "2fad9c462e049075ccb64fea92ba5355680c11428f156871dbd3e21a619bb804"

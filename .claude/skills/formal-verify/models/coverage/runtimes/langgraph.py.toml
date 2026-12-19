@@ -248,7 +248,9 @@
 
 "from contextvars" = "bfd5a0c6e469f8b9329813627ff4efcec2ae2c87db03b2275819f7ae5cbb1479"
 
-"from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
+"from contract.agent" = "f93128f18268a7b6b3800df22718b9f202f548dd5c0c8d7eddeb05e6eaa5dcf7"
+
+"from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
 "from contract.charges" = "406817da798b094dfe431879dfc648f0e50518b303a187d852da97fa2fb6ed03"
 
@@ -318,7 +320,7 @@
 
 "from functools" = "bafbd4965ce4a66ad13d96aa68c0c2859ab0a8728161cecab75e67cf111bedfe"
 
-"from kernel.agent" = "3391cda9041416990b7d726c8d3f950ac87edc5eef03ab4b929791dbda06f6ad"
+"from kernel.agent" = "765bb9e77a8e014849cb31b72b87a1fd69e2473139569474abdb68280b9453bd"
 
 "from kernel.approval" = "2343de383c843b5ec0f2f10976d345d6bc81bb36cf7c6095065e12cf892a0034"
 

@@ -88,7 +88,9 @@
 
 "from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
 
-"from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
+"from contract.agent" = "f93128f18268a7b6b3800df22718b9f202f548dd5c0c8d7eddeb05e6eaa5dcf7"
+
+"from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
 "from contract.charges" = "d527c31f229879e16a4b77d1406a98d60e6d3df0c94b5d4d9be244f79ac52db1"
 
@@ -122,7 +124,7 @@
 
 "from dataclasses" = "10c0ced64ad2be8b72de55102169bfe7aace78d2e7f655f7c645f0c10f8865ad"
 
-"from kernel.agent" = "326e3bb8106810939acd9f3bee12c0c06f62e17f42996033ae9462ac3bd72047"
+"from kernel.agent" = "b96810610da16f255bf23208051dda640bd4e20d1b561528fe1a1a2dfa56d3d6"
 
 "from kernel.approval" = "e2d302bf07872f1a83983b7531135f7febc035b28b21a6097d3dbb2a24505f8d"
 

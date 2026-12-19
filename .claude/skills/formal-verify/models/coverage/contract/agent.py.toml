@@ -12,11 +12,13 @@
 
 "AgentStep.__init__" = "41203698705f256a19bc7fe3004e54ddfde16a02b748979483f2ceb64f8e6505"
 
-"AgentStep.run" = "02743a9b59c822d78fa98eaf305fb74f4707864164ac3d8f107a17bde79d0667"
+"AgentStep.run" = "977a72c2bea0fb78f5bdba548041416a4dc7bc45147963ec0727a024323c3599"
 
 "AgentStep.start" = "88ad7baf8fa7056eb59be2940bfe70419839cc217bbadd66157e8c53c8afca83"
 
-"from collections.abc" = "f84ef26acafca2d90ae9c39bbde488a880e475d31305be008fc565ecc3c756e0"
+"_outcome" = "3b2e6b409baea43a329e7f4c807f41a9f7a792844fbb3fee107c33ef1c5a4705"
+
+"from collections.abc" = "d0da970945c44482a76ea1bd1e85c343d16a83ff9dc5e9e404216a4eaa9b56f1"
 
 "from contract.events" = "b4b1e0811e70e739b8dee6e38afdb4532bdc2517ca6ca907cd76b1b4e064dbfe"
 
@@ -26,13 +28,13 @@
 
 "from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
 
-"from kernel.agent" = "2b532a65b72c17547a892d32745ea3f058b1c9b943ca6861363b766bffc18850"
+"from kernel.agent" = "955a62f83199d43ba79571a04bfdb7d2351a7fa133bdfabf845a91f12992d28c"
 
 "from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
 
 "from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
 
-"from kernel.effects" = "95a703b173f6089a941172fefce8af674b089545dcbfdfc387a0620f68a68cf5"
+"from kernel.effects" = "def496e67fc7c57c2398a0337972a74214163f129782e75ee5ebc2e1287a8ee0"
 
 "from kernel.ids" = "4f5386b24c59d9d60af7c63d55d031d669a3ea4bf6c35c8c395d17a9d61c3860"
 
@@ -42,6 +44,6 @@
 
 "from kernel.steps" = "2867cfaf9e3937040596c91bd26971054a09030d560b44ee88beaeb5200cff7c"
 
-"from kernel.subagents" = "9364d7df167314716e89ac77490a0984668962fc341e00c63aef3b4c7c3acebd"
-
 "from pydantic" = "76b14175274ac54deb0473eb4e0b94a648925ea530781124ec932582bd95815a"
+
+"run_cap" = "0b6058052acc5a7d6a090fff6948667882ca503ab1e8d1e6656cc146aba93a37"

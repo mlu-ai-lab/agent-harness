@@ -96,6 +96,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
+from contract.agent import run_cap
 from contract.attempts import AttemptStore
 from contract.charges import (
     SaveOutcome,
@@ -132,7 +133,7 @@ from contract.runs import (
 from contract.spend import SpendGuard, SpendStep
 from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
-from kernel.agent import Agent, Registry, run_cap
+from kernel.agent import Agent, Registry
 from kernel.approval import request_id
 from kernel.context import CredentialResolver, RunContext
 from kernel.control import Boundary, InputKind, StopReason, run_timeout
