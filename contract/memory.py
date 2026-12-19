@@ -9,12 +9,16 @@ Memory text is untrusted input (invariant 12).
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Protocol
 from urllib.parse import quote, unquote
 
 from pydantic import BaseModel
 
+from contract.fence import in_force
+from contract.leases import held
 from kernel.agent import FailClosed
 from kernel.context import RunContext
 
@@ -22,6 +26,31 @@ from kernel.context import RunContext
 # keeps (ADR 0142): a pin is saved with the run, so both are bounded.
 PIN_LIMIT = 1000
 MAX_TEXT = 4000
+
+live_memory_thread: ContextVar[str | None] = ContextVar(
+    "live_memory_thread", default=None
+)
+
+
+@contextmanager
+def live_memory_call(thread_id: str) -> Generator[None]:
+    """Identify a run's provider call, including through provider wrappers."""
+    token = live_memory_thread.set(thread_id)
+    try:
+        yield
+    finally:
+        live_memory_thread.reset(token)
+
+
+def require_memory_thread_lock(thread_id: str | None = None) -> None:
+    """Require the host's shared lock. A worker lease can expire mid-call."""
+    fence, lease = in_force(), held()
+    if (
+        fence is None
+        or (thread_id is not None and fence.thread_id != thread_id)
+        or (lease is not None and lease.thread_id == fence.thread_id)
+    ):
+        raise FailClosed("Live mem0 memory requires a shared thread lock")
 
 
 class MemoryHit(BaseModel):
