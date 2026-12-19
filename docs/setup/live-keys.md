@@ -42,3 +42,10 @@ gh secret delete GEMINI_API_KEY -R mlu-ai-lab/agent-harness
 ```
 
 From the next run, that provider's job is skipped.
+
+## Doppler SM1 and the GA4 nightly
+
+The repository owner keeps `DOPPLER_TOKEN` and `GA4_BIGQUERY_CREDENTIALS` in Doppler and syncs them to GitHub Actions repository secrets through Doppler's GitHub integration.
+
+- **SM1 (Doppler)** uses a read-only service token scoped to the probe config and the repository variables `HARNESS_SM1_DOPPLER_PROJECT` (`agent-harness`) and `HARNESS_SM1_DOPPLER_CONFIG` (`ci`). Set `USER_SM1_PROBE` to `sm1-probe-value` in that config and leave `USER_SM1_ABSENT` unset. Scheduled and manual nightly runs test Doppler only and record a skip in the run summary if any required setting is missing. [SM1 setup issue](https://github.com/mlu-ai-lab/agent-harness/issues/187)
+- **GA4 nightly** uses `GA4_BIGQUERY_CREDENTIALS` from a personal BigQuery project to fetch the public sample. While the secret is unset, the workflow skips the fetch and records the reason in the run summary.

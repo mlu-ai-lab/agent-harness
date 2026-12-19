@@ -7,6 +7,7 @@ name: nightly
 #   (docs/setup/live-keys.md).
 # - Claude on Vertex AI with a Google identity from Workload Identity Federation, once its
 #   three repo variables exist; no key file (docs/setup/ci-identity.md).
+# - The SM1 Doppler contract on scheduled and manual runs (docs/setup/live-keys.md).
 on:
   schedule:
     - cron: "17 18 * * *" # 04:17 / 05:17 in Sydney
@@ -21,6 +22,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  sm1-doppler:
+    if: github.event_name != 'pull_request'
+    name: SM1 (Doppler)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - id: config
+        env:
+          CONFIGURED: >-
+            ${{ secrets.DOPPLER_TOKEN != '' &&
+                vars.HARNESS_SM1_DOPPLER_PROJECT != '' &&
+                vars.HARNESS_SM1_DOPPLER_CONFIG != '' }}
+        run: |
+          echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "SM1 (Doppler) skipped. Set the DOPPLER_TOKEN repository secret and the HARNESS_SM1_DOPPLER_PROJECT and HARNESS_SM1_DOPPLER_CONFIG repository variables." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.config.outputs.configured == 'true'
+        uses: actions/checkout@v4
+      - if: steps.config.outputs.configured == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - if: steps.config.outputs.configured == 'true'
+        uses: extractions/setup-just@v3
+      - if: steps.config.outputs.configured == 'true'
+        run: uv sync --locked
+      - if: steps.config.outputs.configured == 'true'
+        name: Run the Doppler contract test
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          HARNESS_SM1_DOPPLER_PROJECT: ${{ vars.HARNESS_SM1_DOPPLER_PROJECT }}
+          HARNESS_SM1_DOPPLER_CONFIG: ${{ vars.HARNESS_SM1_DOPPLER_CONFIG }}
+        run: >-
+          just test -rs
+          'tests/contract/test_secret_managers.py::test_SM1_a_resolver_reads_fixed_secrets_through_its_template[doppler]'
+
   keys:
     # Which provider keys exist, as true or false; nothing here reads a key's value.
     # A fork's PR gets no secrets, so every provider is skipped there.
