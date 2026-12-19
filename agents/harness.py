@@ -50,7 +50,7 @@ import time
 import weakref
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -184,8 +184,12 @@ def delegate_tool(agent: str) -> str:
 @dataclass
 class _Built:
     source: str  # where the agent came from, for explain()
-    added: list[Any] = field(default_factory=list)  # extensions the layer added
+    added: tuple[Extension, ...] = ()
     file: AgentFile | None = None
+
+
+def _capabilities(extensions: Sequence[Extension]) -> set[str]:
+    return {capability for extension in extensions for capability in extension.provides}
 
 
 class Harness:
@@ -263,7 +267,7 @@ class Harness:
         self._recordings = stores.recordings
         # What a replay rebuilds the agents from (E2).
         self._tools = list(tools)
-        self._extensions, self._skill_sources = dict(extensions or {}), tuple(skills)
+        self._skill_sources = tuple(skills)
         library = SkillLibrary(skills) if skills else None
         self._library = library
         self._ledger = LedgerExtension(ledger)
@@ -274,14 +278,14 @@ class Harness:
             load_agent_file(Path(a)) if isinstance(a, (Path, str)) else a
             for a in agents
         ]
-        for item in loaded:
-            if isinstance(item, AgentFile):
-                _check_blocks(item)
+        for file in loaded:
+            if isinstance(file, AgentFile) and file.citations and file.data is None:
+                raise ValueError(f"{file.path}: citations: strict needs data:")
         _check_one_sandbox(loaded)
         # Agent files as this harness read them, so a replay runs the agents it
         # was built from even when a file changes on disk afterwards (E2).
-        self._sources: list[Any] = loaded
-        extensions = dict(extensions or {})
+        self._sources = loaded
+        extensions = self._extensions = dict(extensions or {})
         unknown = extensions.keys() - {_name(a) for a in loaded}
         if unknown:
             raise ValueError(f"Extensions for agents not registered: {sorted(unknown)}")
@@ -296,9 +300,7 @@ class Harness:
                     raise ValueError(
                         f"{name!r} is an explicit Agent: give make_agent its extensions"
                     )
-                missing = self._mcp_policy(item.brain) - {
-                    capability for e in item.extensions for capability in e.provides
-                }
+                missing = self._mcp_policy(item.brain) - _capabilities(item.extensions)
                 if missing:
                     raise FailClosed(
                         f"{name!r}: MCP servers require {', '.join(sorted(missing))}"
@@ -306,24 +308,30 @@ class Harness:
                 built.append(item)
                 self._built[name] = _Built("explicit Agent (make_agent)")
                 continue
-            info, max_steps = _Built(f"python brain {_qualname(type(item))}"), 50
-            max_cost_usd = None
+            options: dict[str, Any] = {}
             if isinstance(item, AgentFile):
-                info, max_steps = _Built(str(item.path), file=item), item.max_steps
-                max_cost_usd = item.max_cost_usd
-                item = _markdown_brain(item, pool, described)
-            given = list(extensions.get(name, ()))
-            blocks = self._blocks(info.file, given, _compaction(info.file, item))
-            info.added = [*self._required(item, [*blocks, *given]), *blocks]
-            built.append(
-                make_agent(
-                    item,
-                    max_steps=max_steps,
-                    max_cost_usd=max_cost_usd,
-                    timeout_s=info.file.timeout_s if info.file else None,
-                    extensions=[*info.added, *given],
+                info = _Built(str(item.path), file=item)
+                configs = _file_blocks(item)
+                options = {
+                    "max_steps": item.max_steps,
+                    "max_cost_usd": item.max_cost_usd,
+                }
+                item = _markdown_brain(item, pool, described, configs)
+            else:
+                info = _Built(f"python brain {_qualname(type(item))}")
+                compaction = getattr(item, "compaction", None)
+                configs = (
+                    {"compaction": compaction}
+                    if isinstance(compaction, Compaction)
+                    else {}
                 )
-            )
+            given = list(extensions.get(name, ()))
+            have = _capabilities(given)
+            blocks = self._blocks(info.file, configs, given, have)
+            info.added = (*self._required(item, have | _capabilities(blocks)), *blocks)
+            if info.file is not None:
+                options["timeout_s"] = info.file.timeout_s
+            built.append(make_agent(item, extensions=(*info.added, *given), **options))
             self._built[name] = info
         self.registry: Registry = build_registry(built, run_step_budget=run_step_budget)
 
@@ -340,8 +348,9 @@ class Harness:
             self._mcp,
         )
         for agent in self.registry.agents.values():
-            provides = frozenset(c for e in agent.extensions for c in e.provides)
-            _check_bindings(agent.brain, self.tool_port, provides)
+            _check_bindings(
+                agent.brain, self.tool_port, _capabilities(agent.extensions)
+            )
 
         self._mcp_details = self._inspect_mcp(inspection)
         self._check_mcp_names()
@@ -756,16 +765,13 @@ class Harness:
             message=message,
         )
 
-    def _required(self, brain: Brain, given: Sequence[Extension]) -> list[Any]:
-        """The extensions `brain` needs that `given` doesn't provide."""
-        have = {capability for e in given for capability in e.provides}
+    def _required(self, brain: Brain, have: set[str]) -> list[Any]:
+        """The extensions `brain` needs that its other extensions don't provide."""
         needed = required_capabilities(brain.tools) | self._mcp_policy(brain)
         if any(t.name == ASK_USER for t in getattr(brain, "model_tools", ()) or ()):
             needed |= {"approvals"}  # a question's answer is saved there (F9)
         needed -= have
-        added: list[Any] = []
-        if "ledger" in needed:
-            added.append(self._ledger)
+        added: list[Any] = [self._ledger] if "ledger" in needed else []
         if "approvals" in needed:
             added.append(self._approvals)
         if "skills" not in have and brain.skills:
@@ -781,78 +787,73 @@ class Harness:
     def _blocks(
         self,
         file: AgentFile | None,
+        configs: Mapping[str, Any],
         given: Sequence[Extension],
-        compaction: Compaction | None = None,
+        have: set[str],
     ) -> list[Any]:
-        """The building blocks `file` (or a Python brain's `compaction`) turns on
-        that `given` doesn't provide."""
-        have = {capability for e in given for capability in e.provides}
+        """Build the enabled defaults in pipeline order."""
+        defaults = {
+            name: config for name, config in configs.items() if name not in have
+        }
         added: list[Any] = []
-        if file is not None and file.data is not None and "data" not in have:
-            config = file.data
+        if (data := defaults.get("data")) is not None:
+            assert file is not None
+            folder = file.path.parent
             metrics = (
-                load_metrics(file.path.parent / config.metrics)
-                if config.metrics is not None
-                else ()
+                () if data.metrics is None else load_metrics(folder / data.metrics)
             )
+            engine = DuckDBEngine(folder / data.files)
             added.append(
                 DataExtension(
-                    DuckDBEngine(file.path.parent / config.files),
-                    metrics,
-                    max_rows=config.max_rows,
-                    timeout_s=config.timeout_s,
+                    engine, metrics, max_rows=data.max_rows, timeout_s=data.timeout_s
                 )
             )
-        if compaction is not None and "compaction" not in have:
-            settings = compaction
+        if (compaction := defaults.get("compaction")) is not None:
+            settings = compaction.model_dump()
             added.append(
-                CompactionExtension(
-                    **settings.model_dump(), trim=harness_trims(settings.trims)
-                )
+                CompactionExtension(**settings, trim=harness_trims(compaction.trims))
             )
-        if file is not None and file.outputs and "outputs" not in have:
-            sizes = file.outputs.model_dump()
-            added.append(
-                LargeOutputsExtension(
-                    self._stores.run_files, **sizes, cut=harness_limits(**sizes)
-                )
+        if outputs := defaults.get("outputs"):
+            sizes = outputs.model_dump()
+            files, cut = self._stores.run_files, harness_limits(**sizes)
+            added.append(LargeOutputsExtension(files, **sizes, cut=cut))
+        if (config := defaults.get("sandbox")) is not None:
+            sandbox = self._sandbox(config)
+            added.extend((sandbox, sandbox.reattach))
+        if defaults.get("workspace"):
+            assert file is not None
+            sandbox = next(
+                (e for e in (*added, *given) if isinstance(e, SandboxExtension)), None
             )
-        if file is not None and file.sandbox is not None and "sandbox" not in have:
-            extension = self._sandbox(file.sandbox)
-            added += [extension, extension.reattach]
-        if file is not None and file.workspace and "workspace" not in have:
-            sandboxes = [e for e in [*added, *given] if isinstance(e, SandboxExtension)]
-            if not sandboxes:
+            if sandbox is None:
                 raise ValueError(f"{file.path}: workspace: needs sandbox:")
             workspace = WorkspaceExtension(
                 _workspace(file),
-                sandbox=sandboxes[0],
+                sandbox=sandbox,
                 files=HarnessFileSystem.in_sandbox,
                 approvals=self._approvals.store,
             )
-            added += [workspace, workspace.copy_in]
-        if file is not None and file.memory is not None and "memory" not in have:
-            redacts = file.guardrails is not None and file.guardrails.redact
-            added.append(
-                MemoryExtension(
-                    self.memory,
-                    scope=file.memory.scope,
-                    redactor=HarnessRedactor() if redacts else None,
-                )
+            added.extend((workspace, workspace.copy_in))
+        guardrails = configs.get("guardrails")
+        if (memory := defaults.get("memory")) is not None:
+            provider = self.memory
+            redactor = (
+                HarnessRedactor()
+                if guardrails is not None and guardrails.redact
+                else None
             )
-        if file is not None and file.guardrails and "guardrails" not in have:
-            # Last, so it wraps closer to the tool than `outputs`: an output is
-            # redacted before it is cut and saved (ADR 0109).
-            config = file.guardrails
             added.append(
-                GuardrailsExtension(
-                    redactor=HarnessRedactor() if config.redact else None,
-                    injection=None
-                    if config.injection == "off"
-                    else HarnessInjectionCheck(),
-                    on_injection="replace" if config.injection == "replace" else "warn",
-                )
+                MemoryExtension(provider, scope=memory.scope, redactor=redactor)
             )
+        if guardrails and "guardrails" not in have:
+            # Last so outputs are redacted before being cut and saved (ADR 0109).
+            injection = guardrails.injection
+            extension = GuardrailsExtension(
+                redactor=HarnessRedactor() if guardrails.redact else None,
+                injection=None if injection == "off" else HarnessInjectionCheck(),
+                on_injection="replace" if injection == "replace" else "warn",
+            )
+            added.append(extension)
         return added
 
     def _sandbox(self, config: SandboxConfig) -> SandboxExtension:
@@ -1095,14 +1096,15 @@ class _ReplayHarness(Harness):
     def _blocks(
         self,
         file: AgentFile | None,
+        configs: Mapping[str, Any],
         given: Sequence[Extension],
-        compaction: Compaction | None = None,
+        have: set[str],
     ) -> list[Any]:
         # The recording holds each tool's result after the blocks' wrappers: a
         # shortened output, and what each read_output returned (F5). A block
         # still provides its capability, so its tools pass the build's checks.
         replayed = []
-        for block in super()._blocks(file, given, compaction):
+        for block in super()._blocks(file, configs, given, have):
             hooks = _replayed(block)
             hooks.provides = block.provides
             replayed.append(hooks)
@@ -1144,10 +1146,23 @@ def _replayed(extension: Extension) -> Any:
     return extension
 
 
+def _file_blocks(file: AgentFile) -> dict[str, Any]:
+    return {
+        "data": file.data,
+        "compaction": file.compaction,
+        "outputs": file.outputs,
+        "sandbox": file.sandbox,
+        "workspace": file.workspace,
+        "memory": file.memory,
+        "guardrails": file.guardrails,
+    }
+
+
 def _markdown_brain(
     file: AgentFile,
     pool: Mapping[str, FunctionTool],
     described: Mapping[str, str | None],
+    configs: Mapping[str, Any],
 ) -> Brain:
     """The brain an agent file names, with its tools, its blocks' tools and its
     delegate tools."""
@@ -1159,18 +1174,18 @@ def _markdown_brain(
                 f"{file.path}: tool {ref!r} is not a @tool given to the Harness"
             )
         specs.append(spec)
-    if file.data is not None:
+    if (data := configs.get("data")) is not None:
         specs.append(SQL)
-        if file.data.metrics is not None:
+        if data.metrics is not None:
             specs.append(SEARCH_METRICS)
-    if file.outputs:
-        specs.append(READ_OUTPUT)  # answered by LargeOutputsExtension (F5)
-    if file.sandbox:  # answered by SandboxExtension (F7)
-        specs.append(run_command_spec(network=file.sandbox.network))
-    if file.workspace:  # answered by WorkspaceExtension (F2)
-        specs += workspace_specs(file_tool_specs())
-    if file.memory:  # answered by MemoryExtension (F3)
-        specs += MEMORY_TOOLS
+    if outputs := configs.get("outputs"):
+        specs.append(READ_OUTPUT)
+    if sandbox := configs.get("sandbox"):
+        specs.append(run_command_spec(network=sandbox.network))
+    if configs.get("workspace"):
+        specs.extend(workspace_specs(file_tool_specs()))
+    if memory := configs.get("memory"):
+        specs.extend(MEMORY_TOOLS)
     for target in file.delegates:
         if target not in described:
             raise DelegationError(
@@ -1181,7 +1196,9 @@ def _markdown_brain(
             raise ValueError(f"Delegate {target!r} needs a description for its tool")
         specs.append(delegate_spec(delegate_tool(target), text))
     named: Any = resolve(file.brain) if file.brain else ToolLoopBrain
-    if _is_brain(named):  # a prebuilt instance carries its own tools and settings
+    prebuilt = _is_brain(named)
+    compaction = configs.get("compaction")
+    if prebuilt:  # a prebuilt instance carries its own tools and settings
         carried = [
             k
             for k in ("tools", "delegates", "skills", "model", "mcp", "ask_user")
@@ -1197,26 +1214,26 @@ def _markdown_brain(
             raise ValueError(
                 f"{file.path}: citations: strict needs a brain with citations enabled"
             )
-        if file.data is not None and SQL not in named.tools:
+        if data is not None and SQL not in named.tools:
             raise ValueError(
                 f"{file.path}: data needs the sql tool (features.data.SQL)"
             )
         if SEARCH_METRICS in specs and SEARCH_METRICS not in named.tools:
             raise ValueError(f"{file.path}: data needs the search_metrics tool")
-        if file.outputs and READ_OUTPUT not in named.tools:
+        if outputs and READ_OUTPUT not in named.tools:
             raise ValueError(
                 f"{file.path}: outputs needs the read_output tool, which"
                 f" {file.brain} doesn't list (features.outputs.READ_OUTPUT)"
             )
-        summaries = file.compaction and (
-            file.compaction.threshold_tokens or file.compaction.compact_tool
+        summaries = compaction and (
+            compaction.threshold_tokens or compaction.compact_tool
         )
-        if summaries and getattr(named, "compaction", None) != file.compaction:
+        if summaries and getattr(named, "compaction", None) != compaction:
             raise ValueError(
                 f"{file.path}: compaction summaries are the brain's own, and"
                 f" {file.brain} was built without these settings"
             )
-        if file.memory and not all(t in named.tools for t in MEMORY_TOOLS):
+        if memory and not all(t in named.tools for t in MEMORY_TOOLS):
             raise ValueError(
                 f"{file.path}: memory needs the remember and recall tools, which"
                 f" {file.brain} doesn't list (features.memory.MEMORY_TOOLS)"
@@ -1232,14 +1249,10 @@ def _markdown_brain(
             )
             if value is not None
         }
-        if file.mcp:
-            answers["mcp"] = file.mcp
-        if file.ask_user:  # F9: the brain answers ask_user itself
-            answers["ask_user"] = file.ask_user
-        if file.citations:
-            answers["citations"] = True
-        if file.compaction:  # the summaries' triggers (F4); trims are the extension's
-            answers["compaction"] = file.compaction
+        for key in ("mcp", "ask_user", "citations", "compaction"):
+            value = compaction if key == "compaction" else getattr(file, key)
+            if value:
+                answers[key] = True if key == "citations" else value
         brain = named(
             name=file.name,
             prompt=file.prompt,
@@ -1252,23 +1265,9 @@ def _markdown_brain(
         )
     if brain.name != file.name:
         raise ValueError(f"{file.path}: its brain is named {brain.name!r}")
-    if isinstance(brain, ToolLoopBrain) and not _is_brain(named):
+    if isinstance(brain, ToolLoopBrain) and not prebuilt:
         brain.prompt_hash = file.prompts.hash  # the file is its prompt (A2, K9)
     return brain
-
-
-def _compaction(file: AgentFile | None, brain: Any) -> Compaction | None:
-    """The compaction settings an agent runs with: its file's, or those a Python
-    ToolLoopBrain was built with, whose trims need the extension too (F4)."""
-    if file is not None:
-        return file.compaction
-    found = getattr(brain, "compaction", None)
-    return found if isinstance(found, Compaction) else None
-
-
-def _check_blocks(file: AgentFile) -> None:
-    if file.citations and file.data is None:
-        raise ValueError(f"{file.path}: citations: strict needs data:")
 
 
 def _workspace(file: AgentFile) -> Path:
@@ -1309,9 +1308,7 @@ def _check_one_sandbox(loaded: Sequence[Any]) -> None:
             )
 
 
-def _check_bindings(
-    brain: Brain, port: FunctionTools, provides: frozenset[str] = frozenset()
-) -> None:
+def _check_bindings(brain: Brain, port: FunctionTools, provides: set[str]) -> None:
     """Every tool the brain lists runs a function whose spec matches its own.
 
     A plain ToolSpec may stand for a FunctionTool of its name when the two differ
@@ -1327,15 +1324,13 @@ def _check_bindings(
     for spec in brain.tools:
         if spec.name in brain.delegates or (brain.skills and spec == READ_SKILL):
             continue
-        if spec in (SQL, SEARCH_METRICS) and "data" in provides:
-            continue
-        if spec == READ_OUTPUT and "outputs" in provides:
-            continue
-        if spec.name == RUN_COMMAND and "sandbox" in provides:
-            continue
-        if spec.name in WORKSPACE_TOOLS and "workspace" in provides:
-            continue
-        if spec.name in MEMORY_TOOL_NAMES and "memory" in provides:
+        if (
+            (spec in (SQL, SEARCH_METRICS) and "data" in provides)
+            or (spec == READ_OUTPUT and "outputs" in provides)
+            or (spec.name == RUN_COMMAND and "sandbox" in provides)
+            or (spec.name in WORKSPACE_TOOLS and "workspace" in provides)
+            or (spec.name in MEMORY_TOOL_NAMES and "memory" in provides)
+        ):
             continue
         function = port.tools.get(spec.name)
         if function is None or _binding(function) != _binding(spec):
