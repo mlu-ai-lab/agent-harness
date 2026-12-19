@@ -343,3 +343,7 @@ async def test_each_use_moves_the_expiry_so_only_an_idle_sandbox_is_swept(backen
     await command(extension, ("tool:1.0",), "echo again")  # attached: touched
     assert log.expired(kind, first + 100.01) == []  # its expiry moved past this
     assert log.expired(kind, time.time() + 100) == [sandbox_name("t", "r")]
+
+
+def test_default_sandbox_idle_ttl(backend, log):
+    assert SandboxExtension(backend, log).ttl_s == 86400

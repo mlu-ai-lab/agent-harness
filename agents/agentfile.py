@@ -16,7 +16,7 @@
     timeout_s: 600               # default none; the run's own, if tighter, wins (K10)
     mcp: [github]                # MCP servers from <folder>/mcp.yaml
     # The building blocks (ADRs 0068-0076), each off unless its key is set:
-    sandbox: {backend: docker, image: python:3.14-slim, network: false, ttl_s: 3600}
+    sandbox: {backend: docker, image: python:3.14-slim, network: false, ttl_s: 86400}
     workspace: project           # a folder, copied into the sandbox; needs sandbox
     compaction: {trims: [clear_tool_results], threshold_tokens: 100000}
     outputs: {limit_chars: 20000, head_chars: 2000, tail_chars: 2000}
@@ -41,6 +41,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agents.prompts import Prompts, prompts_of
+from features.sandbox import DEFAULT_IDLE_TTL_S
 from features.skills import split_frontmatter
 
 
@@ -54,7 +55,7 @@ class Sandbox(_Block):
     backend: Literal["docker", "e2b"] = "docker"
     image: str | None = None  # None: the backend's default image
     network: bool = False
-    ttl_s: float = Field(3600, gt=0)
+    ttl_s: float = Field(DEFAULT_IDLE_TTL_S, gt=0)
 
 
 class Compaction(_Block):

@@ -49,6 +49,7 @@ _log = logging.getLogger(__name__)
 
 RUN_COMMAND = "run_command"
 NOTES = frozenset({"applied"})  # log entries a rebuild skips: they change no sandbox
+DEFAULT_IDLE_TTL_S = 86400
 COMMAND_TIMEOUT_S = 300.0  # a command past it is stopped and exits 124
 
 
@@ -88,7 +89,7 @@ class SandboxExtension:
     `image` is the image the agent file names; the backend decides what runs
     (the Harness builds `DockerSandbox(image=...)` from it), so here it only
     shows in explain(). `ttl_s`: a sandbox whose run never finishes is deleted
-    by the sweep once this long has passed since it was created.
+    by the sweep once it has been idle this long.
     """
 
     stage = Stage.TOOL
@@ -101,7 +102,7 @@ class SandboxExtension:
         *,
         image: str | None = None,
         network: bool = False,
-        ttl_s: float = 3600,
+        ttl_s: float = DEFAULT_IDLE_TTL_S,
     ):
         if not (isinstance(ttl_s, (int, float)) and math.isfinite(ttl_s) and ttl_s > 0):
             raise ValueError("ttl_s must be a finite number of seconds above 0")
