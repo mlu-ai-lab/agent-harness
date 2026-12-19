@@ -2,7 +2,7 @@ import json
 import math
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from decimal import ROUND_FLOOR, Decimal, localcontext
 from typing import Literal
 
@@ -100,37 +100,28 @@ class Agent:
             tool.name: name for name, tools in self.pins.mcp.items() for tool in tools
         }
 
-    def with_pins(self, pins: Pins) -> Agent:
-        """This agent for one run under `pins`, keeping only its own servers' tools.
-
-        Raises FailClosed for a pinned tool named like another of its tools
-        (prefixes are F21) or one whose guarantee no extension provides
-        (invariant 9): a server's list is only known at the pin step.
-        """
-        pins = pins.model_copy(
-            update={"mcp": {n: pins.mcp.get(n, []) for n in servers(self.brain)}}
-        )
-        pinned = [tool for tools in pins.mcp.values() for tool in tools]
-        used = reserved_names(self.brain)
-        for tool in pinned:
-            if tool.name in used:
-                raise FailClosed(
-                    f"{self.brain.name!r}: tool name {tool.name!r} used twice"
-                )
-            used.add(tool.name)
-        have = {c for extension in self.extensions for c in extension.provides}
-        missing = required_capabilities(pinned) - have
-        if missing:
-            raise FailClosed(
-                f"{self.brain.name!r}: pinned MCP tools require {sorted(missing)}"
-            )
-        return replace(self, pins=pins)
-
 
 @dataclass
 class Registry:
     agents: dict[str, Agent]
     run_step_budget: int
+
+
+def validate_pinned_tools(agent: Agent, pinned: Sequence[ToolSpec]) -> None:
+    """Apply invariant 9 and reserve the brain's names before admitting pinned tools."""
+    used = reserved_names(agent.brain)
+    for tool in pinned:
+        if tool.name in used:
+            raise FailClosed(
+                f"{agent.brain.name!r}: tool name {tool.name!r} used twice"
+            )
+        used.add(tool.name)
+    have = {c for extension in agent.extensions for c in extension.provides}
+    missing = required_capabilities(pinned) - have
+    if missing:
+        raise FailClosed(
+            f"{agent.brain.name!r}: pinned MCP tools require {sorted(missing)}"
+        )
 
 
 def required_capabilities(

@@ -27,7 +27,7 @@ from contract.events import Events
 from contract.extras import MissingExtra
 from contract.forks import ForkSource, reusable
 from contract.observer import AgentSpan, Observer, Observers
-from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index
+from contract.pinning import MemoryIndex, Pinner, PinStore, bind_pins, memory_index
 from contract.recording import RunRecords
 from contract.runs import CallMarks, RunRequest, RunRequests, Stamped, StampLog
 from contract.spend import SpendGuard, SpendStore
@@ -415,6 +415,7 @@ class HostBase:
             registry,
             runtime=self._runtime,
             pin=self._pin,
+            bind=bind_pins,
             version=self._version,
             validator=validator,
             observers=self.observers,

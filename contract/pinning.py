@@ -1,7 +1,9 @@
 from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
-from kernel.brain import MemoryPin, Pins
+from kernel.agent import Agent, validate_pinned_tools
+from kernel.brain import MemoryPin, Pins, servers
 from kernel.context import RunContext
 from kernel.effects import ToolSpec
 from kernel.ids import RunScope
@@ -116,3 +118,11 @@ class Pinner:
     def _save(self, scope: RunScope, pins: Pins) -> Pins:
         self.store.put(scope, pins)
         return self.store.get(scope) or pins  # a racing writer's pin wins
+
+
+def bind_pins(agent: Agent, pins: Pins) -> Agent:
+    """Bind only this brain's MCP catalogues without changing the agent or stored pin."""
+    catalogue = {name: pins.mcp.get(name, []) for name in servers(agent.brain)}
+    pinned = [tool for tools in catalogue.values() for tool in tools]
+    validate_pinned_tools(agent, pinned)
+    return replace(agent, pins=pins.model_copy(update={"mcp": catalogue}))

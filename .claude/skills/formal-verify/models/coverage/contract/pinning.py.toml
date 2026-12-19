@@ -1,0 +1,67 @@
+# sha256 of each part of contract/pinning.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"MCPToolCatalogue" = "bdd9346fbff526a0a54c8c9eed13c747a4bf78d9edee8c4a052324e01e3bc58a"
+
+"MCPToolCatalogue.<doc>" = "3e05342f88fa31520f9bd4d3bceb34d03e9113fd7fae91e127c0c9fa32699ed6"
+
+"MCPToolCatalogue.pin" = "40637c03257e0fd8c90e1fdd5fca3e95b87fbd0a525d32a1643d76c0e10631af"
+
+"MemoryIndex" = "8089f0fab35a0eb154182e253eec70a0c9d6d9234bca9e5058790f6daf6cd18b"
+
+"MemoryIndex.<doc>" = "0c7434338c5acf242e0e4721395f54f5c888771220a1e7f9696ead001254dbb8"
+
+"MemoryIndex.bound" = "bcc196f2dd98b4ab8c1959877e8dc95ed67456d7e485d6f16c556a25849d8898"
+
+"MemoryIndex.pin_memory" = "5514e76ef94bced42d0f6818f8a5b669f9adffca1dc8b5516501ca8907467c61"
+
+"PinStore" = "51b5e25892ba114015be83a0aa09474f7bdd1c862eb28039f3785beb13b52551"
+
+"PinStore.get" = "6dfe7da71ac5583f10ba1440ec1c752271be538d6a8c4b74ab0e7bf4c5fda36d"
+
+"PinStore.put" = "9b3944e447cc4ebbc8718ec18683614194bbc43697cfc4e3b32640c01a170c8f"
+
+"Pinner" = "305e8880b0e72133f84c70f1e1a90eb528c80bcace277fb6a26bac3c81c55260"
+
+"Pinner.<doc>" = "e422433b09130d726228c4580a7d30df9d943acd89f86a6b4659d87d296fc417"
+
+"Pinner.__init__" = "d05e9871868d093771fc54ad517ab4a10af3dc7761a32a7cbe06c270cf762630"
+
+"Pinner._list_tools" = "e80299c990637e3762e161421d3ac76a2b402257990a89ed479c3fc6357a81cf"
+
+"Pinner._save" = "b82ca30a6d4781c5827e994d3c5c7c64a7d50f04cf65d0ff5cf7377d2bec285d"
+
+"Pinner._skills" = "50e670882070d21c7247edf72309e24d1d58f4cbac8064c68bff7f3bc4b42c4f"
+
+"Pinner.capture" = "08599e947e5572a21dc3ec7a0cece27368716a3ca5019a86c887f2eb011f8bb6"
+
+"Pinner.pin" = "70c0eb4dc98eea701eeee4abd16ff8ea3ac48fd93fe1bfbf50202cfbc7bb8a8c"
+
+"SkillCatalogue" = "0a8d35f07d1afbaccd53c6826bcfa6089db54a6e8d39e3d46a68482e14b81dc6"
+
+"SkillCatalogue.attach" = "b2fdb6d1b5c38d5f7639b5eb6942d9a1beb8893b6cf88e3f97ce47faa04dec6f"
+
+"SkillCatalogue.snapshot" = "85893ab1bfcf8fc420dd2ebe99d09ae8f449ac048498f756d159fe44a3001018"
+
+"bind_pins" = "ac7cbfdc697ce222aebf29ccb0fd7ff54c21acc161d610a2e18fc0595c651062"
+
+"from collections.abc" = "debdca57cf54fca2c46b279ea241eb13c96d8cc8ea3099453341d5c5363e8e22"
+
+"from dataclasses" = "75b5b268eebbb474305f133b6fe8a6ccb8cbf82dc8ed396204187cbd57cc32b3"
+
+"from kernel.agent" = "75cc39c4de4d0db339744555021bd60be28b4eade8ff3cb02518c67f03ef150a"
+
+"from kernel.brain" = "b3cacc5dd14f53eb5569a37be9a141eb575628c9625c96a547e51123ee3e5009"
+
+"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+
+"from kernel.effects" = "d32127fa3f1406befb884d0c728025f57bd742bbc0e26662c8c3c35fc45fa149"
+
+"from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
+
+"from typing" = "8dd1856fbb5eac26d0409b42669cb00a14e788a2b41ece0cff3bbf52342a422a"
+
+"memory_index" = "52e727532e11e99980a6e1ee93c1c27c80e235acfbfd3c13d4b257d7b393959e"

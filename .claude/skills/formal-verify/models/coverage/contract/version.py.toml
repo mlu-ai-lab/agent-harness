@@ -1,0 +1,75 @@
+# sha256 of each part of contract/version.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "36e3cebe64bc4891302dfefdeed4ceaafe354fa510116f91a180ec5360118d98"
+
+"Started" = "db90de94fc68d57af47dea08bea136d5128794904ffdeea1736fd6e7eda51a0c"
+
+"Started.<doc>" = "d2a5bd6245c417c02070b6352410a183f7a29d64ecce514f096c45f5f49ae3ff"
+
+"Started.stamp" = "2474d1fb2b1278cb96d43e70ef303f4c1c39c6b5135f25a4f1953a0b5c607958"
+
+"Started.state" = "6e854b154917176464aa730c3e559ab1a23323496306a7ff4511bc9e7c56cbd3"
+
+"ToolPolicy" = "0c98a5622dd7bf81760f033ab5c1be652e97c3a61a3eaa9beb127f191b6aaa8e"
+
+"ToolPolicy.<doc>" = "1fd981de1eb8e19b118991c34d5ca89304006b068d11973823055fffd2431131"
+
+"ToolPolicy.requires_approval" = "3f762dcf0988dc79ca76478226e3069451f86b0829b74d400dcf943b198d531f"
+
+"ToolPolicy.risk" = "07d07fb5928fd2b245cbc7b81d28d774cfb10adefc4d25b8ff213fc00ec96ccc"
+
+"VersionChanged" = "9fa28fd3754f6ce2b7c2838311d088bbb8fc53fd243443599ecd62b15712ad7a"
+
+"VersionChanged.<doc>" = "7bfbc1fb1625487099183f84303beee694335da077f67fe2ee420d9e81da0afa"
+
+"VersionChanged.__init__" = "2751248bcf2a5149e3c3ac3d324c279d5e604aa072a9293489faea48bb34af82"
+
+"VersionStamp" = "52278f01fc36e9464814d88e671f6064dc5232d01cec86264aaa88b58f9d7519"
+
+"VersionStamp.agent" = "eba94a0f795e0f4663a5ddb1d3ecab1b1ae67718e949d7124b421245b71c0b14"
+
+"VersionStamp.answer_schema" = "12ee428f29effef98574f14991dc202f86128c5fa960ad0c3c61c5f63b0257cc"
+
+"VersionStamp.model" = "db71db25e162862f23385970f8a4610f55116b35dd96d560972b9b319c452000"
+
+"VersionStamp.prompt_hash" = "474f259a6150d7a454f6c657277a51e4f0cab231d0ed6e52de28b0c164b0992a"
+
+"VersionStamp.skills" = "2ac6055e4d0018d31e8fb2a23ce4fcc386854d2ecff783c69b0a66b794fef8df"
+
+"VersionStamp.state_version" = "d2ff3bba538387f4e43a854f894c276ff505c4ee6d9be06ba25dd8cc457d3b98"
+
+"VersionStamp.tool_policies" = "f56f68214e4f9e285580ed8f4464db992254fdadaad38f83c2625818d2125e15"
+
+"VersionStamp.tool_schemas" = "4ada7f80378fa7503ef5251f04d1e1348f15853691a75bfbe31b9d00f9235c3f"
+
+"compare" = "5d6d6a4ab53a2041ad3e7680b80f3b65ba6ec91744f2425ed0fc286753f093db"
+
+"from collections.abc" = "25dfc18b2941c4d0bcf1b2c90fe957e292d1964c79b3d919b5288e386ec667ac"
+
+"from contract.pinning" = "a70d968dd50184fd907ead3bbc876f3fe3393806eeb695da770432adbcaeffb7"
+
+"from hashlib" = "20aae86d13fb9a00e80294a6c5c7e1d512e7e5fcbab2d1754a019decc944ffd8"
+
+"from kernel.agent" = "0099f13d08a6dfcd5068c33972df1f0fd3d27013263cbe5f2e6f2cbeeb32cc24"
+
+"from kernel.brain" = "5ee03f5053adec34cb749ff37684c883c2600fb80f57d097e2b8b16e06470047"
+
+"from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
+
+"from typing" = "0c02fb7121ce36eb0acd65634c78707426c79105b8585049f57f79cb160ca6fa"
+
+"import json" = "37011632dce2c0705df6e46eaab2529ac5644d584ed1ee7ae3223af0f8218b99"
+
+"readable" = "b17dcfe0c33d8283b939937e8577f97fe18086703ad0f8a5ddfddb5aa3465026"
+
+"resumed" = "2a1f28264628aaee7cdbbdbf90cb453c452828dbfb7ee0e4a1fb6d85b82e3a4c"
+
+"schema_hash" = "beca5928debfc8d3596c3545501175ebd70e6a5cebb35a8490ec1b43325e070b"
+
+"stamp" = "f739a2dbf9f6c1b3b4c6528e2b7068666f0e6d5039dc39d0d5d832160c7e11f1"
+
+"started" = "279ed48e972d94a315dfa6bbe65bc8e532d0ee7a3bddd062a9db986059393c37"

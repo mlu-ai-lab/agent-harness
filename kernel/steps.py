@@ -335,6 +335,7 @@ class AgentStep:
         *,
         runtime: Callable[[Agent, RunScope, RunContext], Runtime],
         pin: Callable[[RunScope, Agent, RunContext], Awaitable[Pins]],
+        bind: Callable[[Agent, Pins], Agent],
         version: Callable[
             [RunScope, Agent, str, Pins, Mapping[str, JsonValue] | None],
             Awaitable[dict[str, JsonValue]],
@@ -344,7 +345,7 @@ class AgentStep:
         events: StepEvents | None = None,
     ):
         self.registry, self.runtime, self.pin = registry, runtime, pin
-        self.version = version
+        self.bind, self.version = bind, version
         self.validator = validator
         self.observers = NO_OBSERVER if observers is None else observers
         self.events = events
@@ -385,7 +386,7 @@ class AgentStep:
         """
         context = context or RunContext()
         pins = await self.pin(child_scope(scope, PIN), agent, context)
-        agent = agent.with_pins(pins)  # its MCP tools join; a clash fails closed
+        agent = self.bind(agent, pins)
         state = await self.version(
             child_scope(scope, VERSION), agent, task, pins, previous
         )

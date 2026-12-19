@@ -24,8 +24,6 @@
 
 "Agent.tools" = "8bc76cfea7c3441c14b3409f8daec802cdc099fc21dcef71dbd4e6237665ae6d"
 
-"Agent.with_pins" = "3eec2a4c6b15dd7cb2d74a082e7ea7c30c8aa6d7610b23c87c324338230d617e"
-
 "DelegationError" = "a3e6d644c3a70ba68183ba6b104cbfbc90819e4fe55848d19d070d95bde2d5ad"
 
 "DelegationError.<pass>" = "5445e17aded309745ffda329fcd65862d5296c4ed7b0feceb330475f6e274c61"
@@ -112,7 +110,7 @@
 
 "from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
 
-"from dataclasses" = "825656c0d82e9919eee209caa06d1bddf0e1c72e090985f5aaca9b5d56f4c176"
+"from dataclasses" = "10c0ced64ad2be8b72de55102169bfe7aace78d2e7f655f7c645f0c10f8865ad"
 
 "from decimal" = "e6ae592e05300440faa2a876bad69afedbb8e88e2d815b257b79dff6238fbc66"
 
@@ -239,3 +237,5 @@
 "run_agent" = "692d284cb5e03511aa6b9e1e453c4d965fc69ee0b9ea090c99e17024bbdb6fb7"
 
 "run_cap" = "0b6058052acc5a7d6a090fff6948667882ca503ab1e8d1e6656cc146aba93a37"
+
+"validate_pinned_tools" = "2fad9c462e049075ccb64fea92ba5355680c11428f156871dbd3e21a619bb804"

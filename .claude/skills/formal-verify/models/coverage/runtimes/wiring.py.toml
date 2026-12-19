@@ -98,7 +98,7 @@
 
 "HostBase" = "d1de047a159e8ff40a43436069ea9b9b0f5d7e82011fd225e0e83e574272d9f0"
 
-"HostBase.__init__" = "a81f69ff0da42507e3e495cf9870fb9fb609f5a50448d0d75181b0b0c1cedb39"
+"HostBase.__init__" = "cd503b79fc013d257b0af61c99cdd0aa1856781d54225351b94f9b3358681b01"
 
 "HostBase._boundary" = "a751353e26a2ae53d57d168c38d51fea3eaea4f8680f0e7b748ab4c5aed436b5"
 
@@ -166,7 +166,7 @@
 
 "from contract.observer" = "1cf95d4b6b9a28ac779806a22f3fc40144a118dccf0f6ce1a89389bfe600b5f2"
 
-"from contract.pinning" = "8fe8fafe9fd847b1291ec79e6cd7f9a17654178e7d223642b59a766efdbca2dc"
+"from contract.pinning" = "5fbd78cf6ec3ba033d6f89d68a1592357ef130aa1e85351bb637cf44fa333aad"
 
 "from contract.recording" = "cb3069c1c4510d19b19f86a7541cfab1f9a6873cd6825bad0fc5cf4ab3d3bb1d"
 
