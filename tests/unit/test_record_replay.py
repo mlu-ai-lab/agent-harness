@@ -39,7 +39,7 @@ from ports.replay import (
     ReplayTools,
     live_calls,
 )
-from tests.support import ScriptedModel, approve, response, spec
+from tests.support import ScriptedModel, approve, backends, response, spec
 
 MESSAGES = [{"role": "user", "parts": [{"type": "text", "text": "Hi"}]}]
 
@@ -404,3 +404,21 @@ async def test_recorded_cache_policy_participates_in_the_model_request_hash(tmp_
             await replay.complete(request(llm(settings={"cache": not enabled})))
 
     assert hashes[0] != hashes[1]
+
+
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
+@pytest.mark.parametrize("recorded_hash", ["original", "shown"])
+def test_approval_recording_preserves_both_hash_fields(tmp_stores, recorded_hash):
+    store = tmp_stores.recordings
+    recorded = RecordedDecision(
+        thread_id="t",
+        run_id="r",
+        path=("tool:1.0",),
+        approval_id="tool:1.0/ask:1",
+        args_hash=recorded_hash,
+        decision=Decision(approved=True, args_hash="shown", approver="Mi"),
+    )
+    store.decide(recorded)
+    store.decide(recorded.model_copy(update={"args_hash": "replacement"}))
+
+    assert store.decisions("r") == [recorded]
