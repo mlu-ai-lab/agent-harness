@@ -7,13 +7,17 @@ import subprocess
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from agents.tools import tool
 from kernel.effects import ToolFailure
 
 REPO = Path(__file__).resolve().parents[2]
-DOCS = ("GLOSSARY.md", "docs/adr", "docs/learn", "prd.md")
+DOCS = {
+    "all": ("GLOSSARY.md", "docs/adr", "docs/learn", "prd.md"),
+    "guide": ("docs/learn",),
+    "adrs": ("docs/adr",),
+}
 SOURCE_ROOTS = (
     "agents",
     "contract",
@@ -73,12 +77,7 @@ def _source_path(path: str) -> bool:
     )
 
 
-@tool
-def search_docs(query: str, commit: str = "HEAD") -> dict:
-    """Find up to 20 literal, case-insensitive matches in the learning guide, PRD,
-    ADRs and glossary at HEAD or a full commit SHA. Read the matching lines with
-    read_source before citing them.
-    """
+def _search(query: str, commit: str, paths: tuple[str, ...]) -> dict:
     if not query.strip() or len(query) > 120 or any(c in query for c in "\0\r\n"):
         raise ToolFailure(
             "invalid_args", "Search for one literal phrase of 1–120 characters"
@@ -98,7 +97,7 @@ def search_docs(query: str, commit: str = "HEAD") -> dict:
         query,
         sha,
         "--",
-        *DOCS,
+        *paths,
         accepted=(0, 1),
     )
     matches = []
@@ -112,6 +111,26 @@ def search_docs(query: str, commit: str = "HEAD") -> dict:
             if len(matches) == MAX_HITS:
                 break
     return {"commit": sha, "matches": matches}
+
+
+@tool
+def search_docs(
+    query: str, commit: str = "HEAD", scope: Literal["all", "guide", "adrs"] = "all"
+) -> dict:
+    """Find up to 20 literal, case-insensitive documentation matches at HEAD
+    or a full commit SHA. Use guide for the learning guide, adrs for decisions,
+    or all for both plus the PRD and glossary. Read hits before citing them.
+    """
+    return _search(query, commit, DOCS[scope])
+
+
+@tool
+def search_code(query: str, commit: str = "HEAD") -> dict:
+    """Find up to 20 literal, case-insensitive matches in committed harness
+    Python source. Use a distinctive identifier or definition to locate code
+    without a graph. Read hits before citing them.
+    """
+    return _search(query, commit, SOURCE_ROOTS)
 
 
 @tool
