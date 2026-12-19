@@ -84,6 +84,9 @@ from pydantic_ai.workspaces import (
 )
 from pydantic_core import to_jsonable_python
 
+from contract.charges import (
+    CallCeiling,
+)
 from contract.embeddings import Embedder
 from contract.extras import MissingExtra, extra_imports
 from contract.messages import (
@@ -99,7 +102,6 @@ from contract.messages import (
 )
 from kernel.effects import ModelFailure
 from kernel.ports import (
-    CallCeiling,
     ModelPort,
     ModelRequest,
     ModelResult,

@@ -60,6 +60,8 @@
 
 "_LedgeredTools.run" = "fccd224b156d0446567bbf2482f47929876d28095db7e0ac5b0aa31aecd68b7c"
 
+"from collections.abc" = "1a210f27616c5a4e5bc95741b65ed20fd3b431b99f1528f15d591dd0f8d2903b"
+
 "from kernel.agent" = "f204470276a693e28153a97d923e9d0381affb94f593e888ad7faa88f821cab7"
 
 "from kernel.effects" = "30fc5d0562aee80ecbf8ed26b4e7e5585ea0449fced68c100340cc785844f940"
@@ -73,3 +75,5 @@
 "from pydantic" = "4f7f008375b448cdf262412f6fe4abd48da4c141fae7c042cb799ae9c4ff06ef"
 
 "from typing" = "f794ee2638d0af85514ad1ed1fec74da6eeaaf338637c107fc41f65df92d12d6"
+
+"merge" = "d2c0d74fbe8a9ea6c73422f2445b2b71295808ae1319a209ccf40942fb519f0f"

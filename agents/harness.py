@@ -66,7 +66,10 @@ from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
 from contract.extras import MissingExtra
-from contract.ledger import LedgerExtension
+from contract.ledger import (
+    LedgerExtension,
+    merge,
+)
 from contract.memory import MemoryProvider
 from contract.observer import Observer
 from contract.outbox import Outbox
@@ -137,7 +140,6 @@ from kernel.ports import (
     ToolContext,
     ToolPort,
 )
-from kernel.subagents import merge
 from ports.credentials import EnvCredentials
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools

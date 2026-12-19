@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, JsonValue
@@ -146,3 +147,14 @@ class _LedgeredTools(ToolPort):
             except KeyError:  # another worker claimed it between get and start
                 continue
         return entry
+
+
+def merge(lists: Sequence[Sequence[SideEffect]]) -> list[SideEffect]:
+    """One entry per path, ordered by path; if sources disagree, unknown wins."""
+    merged: dict[tuple[str, ...], SideEffect] = {}
+    for side_effects in lists:
+        for side in side_effects:
+            if merged.get(side.path, side).status == "unknown_outcome":
+                side = side.model_copy(update={"status": "unknown_outcome"})
+            merged[side.path] = side
+    return [merged[path] for path in sorted(merged)]

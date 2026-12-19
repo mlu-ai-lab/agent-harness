@@ -54,6 +54,16 @@
 
 "ShownCall.effect_id" = "d96fdef4ea333b7f67af9105ace761f48eefccad4243b30a30783da48ecc0203"
 
+"StepEvents" = "67bdf7d2efd4d9053a0dc0d93f2b27d166321db5c449616c478f87c1bdee6d20"
+
+"StepEvents.<doc>" = "aa54121158cefe5638ffbf5a6ba7fed6cc7a51470766aa4d0970efe57a6e0a5a"
+
+"StepEvents.model_said" = "ac2acabdc9ced570436efd9122ee0b468e8b674b824b567a193ab149c57c8ca1"
+
+"StepEvents.subagent_ended" = "86229f1cb1aa3502e85a5ba167cfd1e958975e4bc9a9941f09b0ba14407c037d"
+
+"StepEvents.subagent_started" = "be0fa9ac429f547d9cd75b58dcb24054fcc65ea1a23200f4c19513420afd11f6"
+
 "event_key" = "9ed1f5b42d08d51c94e07a564ade43b17aec8e933d65857c4be19c7495171c4f"
 
 "from collections.abc" = "1a210f27616c5a4e5bc95741b65ed20fd3b431b99f1528f15d591dd0f8d2903b"
@@ -80,8 +90,10 @@
 
 "from kernel.ids" = "920540f5e803caf1fe0f0a899cef0c72c4b58f6e685d7944adfad2193ac9dfc3"
 
-"from kernel.ports" = "78d9e6577003db4711cd2797e1b44d252ade75ff4a671baa86a956d91b0bc580"
+"from kernel.ports" = "99dd5f33dfb9d2a5f0edef343e689f487979eb982bf9a42f20718ec8ca303d16"
 
 "from pydantic" = "dc0d886403ea66bf28e25077cc87a81e53ee0b06fa370fbc48d279664d54e6c9"
+
+"from typing" = "ca7adff352e4eca11ce19838b4be09c2f6351d469266d6048a370dd5a9f3c161"
 
 "import json" = "37011632dce2c0705df6e46eaab2529ac5644d584ed1ee7ae3223af0f8218b99"

@@ -83,28 +83,25 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
             effect_id=effect.effect_id, value=result.model_dump(mode="json")
         )
 
-    pending: list[Awaitable[EffectResult]] = []
-    started: list[str] = []  # the effect id each pending awaitable was started for
+    pending: dict[str, Awaitable[EffectResult]] = {}
     humans: list[AskHuman] = []
     registration_error = None
     try:
         for effect_id, effect in zip(effect_ids, effects, strict=True):
             match effect:
                 case CallLLM():
-                    pending.append(model_result(effect, rt.llm(effect)))
+                    pending[effect_id] = model_result(effect, rt.llm(effect))
                 case CallTool():
-                    pending.append(rt.tool(effect))
+                    pending[effect_id] = rt.tool(effect)
                 case RunAgent():
-                    pending.append(rt.agent(effect))
+                    pending[effect_id] = rt.agent(effect)
                 case AskHuman():
                     humans.append(effect)
-                    continue
-            started.append(effect_id)
     except BaseException as exc:
         registration_error = exc
 
     # Join even failed/paused siblings before allowing any exception to escape.
-    outcomes = await asyncio.gather(*pending, return_exceptions=True)
+    outcomes = await asyncio.gather(*pending.values(), return_exceptions=True)
     if registration_error is not None:
         raise registration_error
     failures = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
@@ -114,7 +111,7 @@ async def run_batch(effects: Sequence[Effect], rt: Runtime) -> list[EffectResult
         raise failures[0]
     results = {
         effect_id: _checked(effect_id, outcome)
-        for effect_id, outcome in zip(started, outcomes, strict=True)
+        for effect_id, outcome in zip(pending, outcomes, strict=True)
         if not isinstance(outcome, BaseException)
     }
     if humans:

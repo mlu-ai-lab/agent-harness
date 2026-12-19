@@ -97,7 +97,11 @@ from uuid import uuid4
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from contract.attempts import AttemptStore
-from contract.charges import saved_model_failure, saved_model_result
+from contract.charges import (
+    SaveOutcome,
+    saved_model_failure,
+    saved_model_result,
+)
 from contract.extras import extra_imports
 from contract.fence import Fence, ThreadBusy, fenced
 from contract.forks import (
@@ -158,7 +162,6 @@ from kernel.ports import (
     NoActiveRun,
     Paused,
     RunStatus,
-    SaveOutcome,
     ToolPort,
 )
 from ports.postgres import PostgresLeaseStore, one_at_a_time

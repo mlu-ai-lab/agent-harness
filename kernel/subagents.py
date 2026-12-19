@@ -91,17 +91,6 @@ def spend(result: EffectResult) -> Usage:
     return Usage()
 
 
-def merge(lists: Sequence[Sequence[SideEffect]]) -> list[SideEffect]:
-    """One entry per path, ordered by path; if sources disagree, unknown wins."""
-    merged: dict[tuple[str, ...], SideEffect] = {}
-    for side_effects in lists:
-        for side in side_effects:
-            if merged.get(side.path, side).status == "unknown_outcome":
-                side = side.model_copy(update={"status": "unknown_outcome"})
-            merged[side.path] = side
-    return [merged[path] for path in sorted(merged)]
-
-
 def outcome(
     effect_id: str, result: AgentResult, side_effects: Sequence[SideEffect]
 ) -> EffectResult:

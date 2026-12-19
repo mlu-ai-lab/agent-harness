@@ -1,0 +1,47 @@
+# sha256 of each part of contract/agent.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "5078b6e60f1a67728c649e6310fd81b61df18d9a13ff72ee4b36c6b2cf547b49"
+
+"AgentStep" = "56418a845f81420506fc8e119c9454469f8cb89b76f02e4e87709c90a4c4bc47"
+
+"AgentStep.<doc>" = "957b983b32a8491a0b7a67c4a74a2b60a49115aade1089d25baa8445cc402f38"
+
+"AgentStep.__init__" = "41203698705f256a19bc7fe3004e54ddfde16a02b748979483f2ceb64f8e6505"
+
+"AgentStep.run" = "02743a9b59c822d78fa98eaf305fb74f4707864164ac3d8f107a17bde79d0667"
+
+"AgentStep.start" = "88ad7baf8fa7056eb59be2940bfe70419839cc217bbadd66157e8c53c8afca83"
+
+"from collections.abc" = "f84ef26acafca2d90ae9c39bbde488a880e475d31305be008fc565ecc3c756e0"
+
+"from contract.events" = "b4b1e0811e70e739b8dee6e38afdb4532bdc2517ca6ca907cd76b1b4e064dbfe"
+
+"from contract.ledger" = "dea1626d6efb950abcd8a42d0c99da68cf1dd1fa664fbd33b8b6f89023c48f74"
+
+"from contract.pinning" = "b96a38c7aee15820224f156d360351e704fb588dbf3f5fcd9e1f1740446c1dab"
+
+"from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
+
+"from kernel.agent" = "2b532a65b72c17547a892d32745ea3f058b1c9b943ca6861363b766bffc18850"
+
+"from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
+
+"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+
+"from kernel.effects" = "95a703b173f6089a941172fefce8af674b089545dcbfdfc387a0620f68a68cf5"
+
+"from kernel.ids" = "4f5386b24c59d9d60af7c63d55d031d669a3ea4bf6c35c8c395d17a9d61c3860"
+
+"from kernel.observer" = "d84103f3411c35da9196cf353d6d4acff7d8f78c358d60c0be6e8ae50c628d14"
+
+"from kernel.ports" = "5cdc41b35fcebcdaa9ed004f2c3b8172bc5fb3aae6570266b71669c409ef9c35"
+
+"from kernel.steps" = "2867cfaf9e3937040596c91bd26971054a09030d560b44ee88beaeb5200cff7c"
+
+"from kernel.subagents" = "9364d7df167314716e89ac77490a0984668962fc341e00c63aef3b4c7c3acebd"
+
+"from pydantic" = "76b14175274ac54deb0473eb4e0b94a648925ea530781124ec932582bd95815a"

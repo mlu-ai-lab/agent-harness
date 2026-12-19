@@ -10,9 +10,12 @@ class LedgerCapability:
     provides = frozenset({"ledger"})
 
 
+class PinnedBrain(ScriptBrain):
+    mcp = ("selected",)
+
+
 def test_pin_binding_is_local_to_the_agent_and_the_run():
-    brain = ScriptBrain(tools=[spec("local")])
-    brain.mcp = ["selected"]
+    brain = PinnedBrain(tools=[spec("local")])
     agent = make_agent(brain, extensions=[LedgerCapability()])
     pins = Pins(mcp={"other": [spec("local")], "selected": [spec("pinned")]})
 

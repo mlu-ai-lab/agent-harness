@@ -4,6 +4,9 @@ import asyncio
 
 import pytest
 
+from contract.agent import (
+    AgentStep,
+)
 from contract.ledger import LedgerEntry, LedgerExtension, LedgerRecord
 from contract.sqlite import SQLiteAttemptStore, SQLiteLedgerStore
 from contract.version import started
@@ -27,7 +30,9 @@ from kernel.effects import (
 from kernel.ids import RunScope, child_path, idempotency_key
 from kernel.pipeline import Stage
 from kernel.ports import ModelRequest, ModelResult
-from kernel.steps import AgentStep, ToolStep
+from kernel.steps import (
+    ToolStep,
+)
 from kernel.subagents import Delegation, shares
 from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host

@@ -19,7 +19,15 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, Field, JsonValue
 
-from contract.charges import ModelSettlement, failure_data, model_failure, model_result
+from contract.charges import (
+    ChargedResult,
+    ModelSettlement,
+    PrepareModelCall,
+    SaveOutcome,
+    failure_data,
+    model_failure,
+    model_result,
+)
 from kernel.context import RunContext
 from kernel.control import CANCELLED, TIMEOUT, ModelStopped
 from kernel.effects import (
@@ -37,12 +45,9 @@ from kernel.ports import (
     COST_SPENT,
     SPEND_STOP,
     ChargedFailure,
-    ChargedResult,
     MeteredCall,
     ModelRequest,
     ModelResult,
-    PrepareModelCall,
-    SaveOutcome,
 )
 
 type Dollars = Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]

@@ -1,7 +1,8 @@
 """Physical model accounting and the saved outcome format (K11)."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from decimal import Decimal
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, JsonValue
 
@@ -13,15 +14,62 @@ from kernel.ids import RunScope
 from kernel.ports import (
     COST_SPENT,
     ChargedFailure,
-    ChargedResult,
     FailureKind,
     MeteredCall,
     ModelRequest,
     ModelResult,
-    PrepareModelCall,
-    SaveOutcome,
     SpendCallEffect,
 )
+
+
+class ChargedResult(ModelResult):
+    """A model step's answer after calls it lost to kills: `usage` is the call
+    that answered, `lost` the charge for the lost ones."""
+
+    lost: Usage
+
+    @property
+    def total_usage(self) -> Usage:
+        return self.usage + self.lost
+
+
+type PrepareModelCall = Callable[[], Callable[[], Awaitable[ModelResult]]]
+
+
+class ModelAccounting(Protocol):
+    """Settle one durable model step and describe failures to its observers."""
+
+    def next_attempt(self, effect: CallLLM, scope: RunScope, attempt: int) -> int: ...
+
+    async def answer(
+        self,
+        effect: CallLLM,
+        scope: RunScope,
+        request: ModelRequest,
+        prepare: PrepareModelCall,
+    ) -> ModelResult: ...
+
+    def failure_data(self, failure: ModelFailure) -> dict[str, JsonValue] | None: ...
+
+
+@runtime_checkable
+class CallCeiling(Protocol):
+    """Optional beside `ModelPort`: the most one request can cost (ADR 0078).
+
+    A bound, not an estimate: `ceiling(request)` must be at least what the
+    provider bills for that request, whatever it answers; None when the port
+    can't bound it. A model step charges each call a kill lost at its ceiling,
+    since a lost call is the same request again (K11).
+    """
+
+    def ceiling(self, request: ModelRequest) -> Decimal | None:
+        raise NotImplementedError
+
+
+type SaveOutcome = Callable[
+    [RunScope, Callable[[], Awaitable[JsonValue]]], Awaitable[JsonValue]
+]
+"""A host saves a step's outcome and returns it on replay without running it again."""
 
 
 def lost_charge(

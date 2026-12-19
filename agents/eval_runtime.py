@@ -12,6 +12,9 @@ from pydantic import JsonValue
 
 from agents.agentfile import AgentFile
 from agents.harness import Harness, _name, _ReplayHarness
+from contract.charges import (
+    CallCeiling,
+)
 from contract.evals import Case
 from contract.messages import Msg, ToolCallPart
 from contract.pinning import Pinner
@@ -30,7 +33,6 @@ from kernel.effects import (
 )
 from kernel.ids import RunScope
 from kernel.ports import (
-    CallCeiling,
     Finished,
     ModelPort,
     ModelRequest,

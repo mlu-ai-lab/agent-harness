@@ -4,7 +4,7 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"<doc>" = "e318a34c5eb690bdf52ddbe05f8f943b40f3f321ebcf17cbe90556ce762c7966"
+"<doc>" = "d21bcded263d90d19fe541adfb3a207aef8e5daf041fe5d87e8a8c897a2b08a3"
 
 "<if>" = "cccafefea5ff12bbb7d53b8184e3b408aec41780a8ae75d64198f70558241159"
 
@@ -98,7 +98,7 @@
 
 "HostBase" = "d1de047a159e8ff40a43436069ea9b9b0f5d7e82011fd225e0e83e574272d9f0"
 
-"HostBase.__init__" = "cd503b79fc013d257b0af61c99cdd0aa1856781d54225351b94f9b3358681b01"
+"HostBase.__init__" = "0f5c9d8e258ea7c69e5dc2e602bc310e7eddd9e407a63e5a8336dcae58b0800e"
 
 "HostBase._boundary" = "a751353e26a2ae53d57d168c38d51fea3eaea4f8680f0e7b748ab4c5aed436b5"
 
@@ -152,11 +152,21 @@
 
 "from contextlib" = "74494dc56372da3335890cfa11402961ec7a586b1bd4e6b87e8e1b9497c94a3c"
 
-"from contract.approvals" = "8255a666d2f0f64a1045a5e51eacbb0d5ce2f083afaa7a66f57908a5c2efbba7"
+"from contract.agent" = "3a166fee6229148f0663f5136a606b49b8df0bc363a43d754da369c54d4368fe"
+
+"from contract.agent import AgentStep" = "9db9aa39a78d02d953e219b34ce0ab9c6ff367d45bc3567c7b5551b89e5a14c4"
+
+"from contract.approvals" = "8de6a0c764d976761c6a0764e11dda037767c8a2fdc6cc3ff6f3ba4391eeb54a"
 
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
-"from contract.charges" = "39ebba2380532f0e2a3190298eeee05b91d0d2a530549b96cc70fbaf13bc6464"
+"from contract.charges" = "406817da798b094dfe431879dfc648f0e50518b303a187d852da97fa2fb6ed03"
+
+"from contract.charges import CallCeiling" = "731d8e17c4d6a84c052e20a666ce04931eaed99e319d6daa87767f56d7767cb6"
+
+"from contract.charges import ModelSettlement" = "553cbc5cc211af4f6f8f88b17c5a417b496985544b91416a42de529461b8da0f"
+
+"from contract.charges import SaveOutcome" = "d325fa988ae10c041ca5503c78ce73519ed6d4ba360f278a649a5d5b861233e5"
 
 "from contract.events" = "f6bd2f131a58c8480739faad953f9c03e6a35f3cb7d97af40021b323ef15c721"
 
@@ -164,9 +174,13 @@
 
 "from contract.forks" = "e1affdb29d8b0adad99762543f11345e4c288e28f491ff9ba8b1903227aa5646"
 
+"from contract.model_step" = "2e47d5154cad0287500f281c00e192c4ce37902f727caf1625b152212860359e"
+
+"from contract.model_step import ModelStep" = "043808abbcff6d2b3c3be6702269c3b9b0f5e9b1608e25ed89be6a69e3c75eea"
+
 "from contract.observer" = "1cf95d4b6b9a28ac779806a22f3fc40144a118dccf0f6ce1a89389bfe600b5f2"
 
-"from contract.pinning" = "5fbd78cf6ec3ba033d6f89d68a1592357ef130aa1e85351bb637cf44fa333aad"
+"from contract.pinning" = "b3026f0bc40ba0665ce2a49cd460661983fa25ff8ab5581cf7a07526ce3c3889"
 
 "from contract.recording" = "cb3069c1c4510d19b19f86a7541cfab1f9a6873cd6825bad0fc5cf4ab3d3bb1d"
 
@@ -236,7 +250,7 @@
 
 "from hashlib" = "20aae86d13fb9a00e80294a6c5c7e1d512e7e5fcbab2d1754a019decc944ffd8"
 
-"from kernel.agent" = "b96810610da16f255bf23208051dda640bd4e20d1b561528fe1a1a2dfa56d3d6"
+"from kernel.agent" = "765bb9e77a8e014849cb31b72b87a1fd69e2473139569474abdb68280b9453bd"
 
 "from kernel.brain" = "194a79d4546d7a9648f22387598e95ce559d0817aed83431da94b293eddf213a"
 
@@ -252,8 +266,6 @@
 
 "from kernel.ports import ArgsValidator" = "249840bb482ef2a38bd414384b985d9a0b50087a556a2eebb27e2163a32826f7"
 
-"from kernel.ports import CallCeiling" = "731d8e17c4d6a84c052e20a666ce04931eaed99e319d6daa87767f56d7767cb6"
-
 "from kernel.ports import EventSink" = "6a2d61cb8b924b2c97b0a81db7deacd351d24b59f8cef1a310da542031348bad"
 
 "from kernel.ports import ModelPort" = "9181ae13088f03acb7d916f886cd2ecfdd6625a5cdcb5768b2efe828505ee68f"
@@ -262,11 +274,11 @@
 
 "from kernel.ports import Runtime" = "002e5e34a9257b5a19671d2b36b7495a15ea60e90e80512ee0f9b5f3569ef612"
 
-"from kernel.ports import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
-
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
-"from kernel.steps" = "630d3c62c02dbf51985dffd38a49f395ece94b37dea22ac030b55378c744e3e9"
+"from kernel.steps" = "d771db16901d8cf5fe027120ee36e04483b5291bf44cb2059b854cc25c422668"
+
+"from kernel.steps import ToolStep" = "cc72ff041d70ae12ebb3d11f35cb1f397620c5a0a5a699e65f42ac128c9eaf57"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 

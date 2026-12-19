@@ -5,11 +5,13 @@ from contextvars import ContextVar
 
 import pytest
 
+from contract.model_step import (
+    ModelStep,
+)
 from contract.observer import Observers
 from kernel.effects import ApprovalRequest, CallLLM, Decision, Usage
 from kernel.ids import RunScope
 from kernel.observer import EffectContext
-from kernel.steps import ModelStep
 from tests.support import ScriptedModel, response
 
 CONTEXT = ContextVar("observer_test", default="caller")

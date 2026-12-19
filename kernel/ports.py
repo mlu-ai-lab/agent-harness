@@ -1,10 +1,9 @@
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from decimal import Decimal
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field, JsonValue, PrivateAttr, SecretStr
 
-from kernel.brain import Brain
 from kernel.context import (
     CredentialMissing,
     CredentialResolver,
@@ -76,17 +75,6 @@ class SpendCallEffect(CallLLM):
     basis: Decimal | None = None
 
 
-class ChargedResult(ModelResult):
-    """A model step's answer after calls it lost to kills: `usage` is the call
-    that answered, `lost` the charge for the lost ones."""
-
-    lost: Usage
-
-    @property
-    def total_usage(self) -> Usage:
-        return self.usage + self.lost
-
-
 class ChargedFailure(ModelFailure):
     """A model step that ended without an answer but still cost: `lost` is the
     charge for the calls it lost to kills. `spent` means the charge spent what
@@ -108,23 +96,6 @@ class ChargedFailure(ModelFailure):
 
 
 type AddUsage = Callable[[tuple[str, ...], Usage], None]
-type PrepareModelCall = Callable[[], Callable[[], Awaitable[ModelResult]]]
-
-
-class ModelAccounting(Protocol):
-    """Settle one durable model step and describe failures to its observers."""
-
-    def next_attempt(self, effect: CallLLM, scope: RunScope, attempt: int) -> int: ...
-
-    async def answer(
-        self,
-        effect: CallLLM,
-        scope: RunScope,
-        request: ModelRequest,
-        prepare: PrepareModelCall,
-    ) -> ModelResult: ...
-
-    def failure_data(self, failure: ModelFailure) -> dict[str, JsonValue] | None: ...
 
 
 class ToolContext(BaseModel):
@@ -188,20 +159,6 @@ class ModelPort(Protocol):
         raise NotImplementedError
 
 
-@runtime_checkable
-class CallCeiling(Protocol):
-    """Optional beside `ModelPort`: the most one request can cost (ADR 0078).
-
-    A bound, not an estimate: `ceiling(request)` must be at least what the
-    provider bills for that request, whatever it answers; None when the port
-    can't bound it. A model step charges each call a kill lost at its ceiling,
-    since a lost call is the same request again (K11).
-    """
-
-    def ceiling(self, request: ModelRequest) -> Decimal | None:
-        raise NotImplementedError
-
-
 class ToolPort(Protocol):
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         raise NotImplementedError
@@ -221,12 +178,6 @@ class ArgsValidator(Protocol):
         raise NotImplementedError
 
 
-type SaveOutcome = Callable[
-    [RunScope, Callable[[], Awaitable[JsonValue]]], Awaitable[JsonValue]
-]
-"""A host saves a step's outcome and returns it on replay without running it again."""
-
-
 class GateEvents(Protocol):
     """Emissions at the kernel's tool gate, separate from effect observers."""
 
@@ -241,18 +192,6 @@ class GateEvents(Protocol):
         call_id: str | None,
         result: EffectResult,
     ) -> None: ...
-
-
-class StepEvents(GateEvents, Protocol):
-    """Emissions at the model and sub-agent step boundaries."""
-
-    def model_said(self, scope: RunScope, brain: Brain, message: JsonValue) -> None: ...
-
-    def subagent_started(
-        self, scope: RunScope, effect: RunAgent, segment: int
-    ) -> None: ...
-
-    def subagent_ended(self, scope: RunScope, outcome: EffectResult) -> None: ...
 
 
 class EventSink(Protocol):

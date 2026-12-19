@@ -2,7 +2,7 @@ from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
-from kernel.agent import Agent, validate_pinned_tools
+from kernel.agent import Agent, FailClosed, Registry, validate_pinned_tools
 from kernel.brain import MemoryPin, Pins, servers
 from kernel.context import RunContext
 from kernel.effects import ToolSpec
@@ -123,6 +123,20 @@ class Pinner:
 def bind_pins(agent: Agent, pins: Pins) -> Agent:
     """Bind only this brain's MCP catalogues without changing the agent or stored pin."""
     catalogue = {name: pins.mcp.get(name, []) for name in servers(agent.brain)}
-    pinned = [tool for tools in catalogue.values() for tool in tools]
+    pinned = tuple(tool for tools in catalogue.values() for tool in tools)
     validate_pinned_tools(agent, pinned)
-    return replace(agent, pins=pins.model_copy(update={"mcp": catalogue}))
+    routes = {tool.name: name for name, tools in catalogue.items() for tool in tools}
+    return replace(agent, pinned_tools=pinned, mcp_servers=routes)
+
+
+def require_pinner(registry: Registry, pinner: Pinner | None) -> None:
+    """Refuse a registry that needs pins this host cannot take."""
+    if pinner is not None:
+        return
+    agents = registry.agents.values()
+    if any(agent.brain.skills for agent in agents):
+        raise FailClosed("Agents with skills need a Pinner (invariant 10)")
+    if any(servers(agent.brain) for agent in agents):
+        raise FailClosed("Agents with MCP servers need a Pinner")
+    if any(memory_index(agent.extensions) is not None for agent in agents):
+        raise FailClosed("Agents with memory need a Pinner (invariant 10)")

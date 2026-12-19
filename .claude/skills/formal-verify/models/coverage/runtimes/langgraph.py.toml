@@ -250,7 +250,13 @@
 
 "from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
 
-"from contract.charges" = "18984eabbdbb677ef04c9278f782da925a938b1d1fd9ad15afca07a37d3cd30a"
+"from contract.charges" = "406817da798b094dfe431879dfc648f0e50518b303a187d852da97fa2fb6ed03"
+
+"from contract.charges import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
+
+"from contract.charges import saved_model_failure" = "f76b713c8e9438f9f7ed958dab2c3e161102f9a2c26613485416ee7c9a711ee4"
+
+"from contract.charges import saved_model_result" = "3d3e5903a835f7842d37dd43e355e7a2406cfab16a25383404bec58d5c5f9166"
 
 "from contract.extras" = "f8ddbcc54227b8b8bb29ab896662e7cce972564c020c1b12d2aa6a4d319a396e"
 
@@ -369,8 +375,6 @@
 "from kernel.ports import Paused" = "44b672b63d94e8adf6e2c6f007f023b0ab82762d3f12cfbe83bd2692fdc6b382"
 
 "from kernel.ports import RunStatus" = "43707bf8a7c61af0bad6c4ff59f157115f7a4dd6c540bd1bbcc70b46184cd5a4"
-
-"from kernel.ports import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
 
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 

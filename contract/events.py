@@ -37,6 +37,7 @@ Where each event is written (the step is durable on LangGraphHost):
 
 import json
 from collections.abc import Sequence
+from typing import Protocol
 
 from pydantic import BaseModel, Field, JsonValue
 
@@ -52,7 +53,7 @@ from kernel.effects import (
     ToolCall,
 )
 from kernel.ids import RunScope, child_path
-from kernel.ports import EventSink
+from kernel.ports import EventSink, GateEvents
 
 
 class ShownCall(BaseModel):
@@ -81,6 +82,18 @@ def event_key(path: Sequence[str], kind: str, *qualifiers: JsonValue) -> str:
     return json.dumps(
         [list(path), kind, *qualifiers], separators=(",", ":"), ensure_ascii=False
     )
+
+
+class StepEvents(GateEvents, Protocol):
+    """Emissions at the model and sub-agent step boundaries."""
+
+    def model_said(self, scope: RunScope, brain: Brain, message: JsonValue) -> None: ...
+
+    def subagent_started(
+        self, scope: RunScope, effect: RunAgent, segment: int
+    ) -> None: ...
+
+    def subagent_ended(self, scope: RunScope, outcome: EffectResult) -> None: ...
 
 
 class Events:
