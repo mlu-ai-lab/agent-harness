@@ -17,6 +17,7 @@ from pydantic import JsonValue, TypeAdapter
 from contract.approvals import SavedChoice
 from contract.audit import AuditLine
 from contract.feedback import Feedback
+from contract.files import RunFile, check_window, file_path
 from contract.forks import ForkSource
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
@@ -463,3 +464,221 @@ class _RecordingQueries(_QueryStore):
                 (run_id,),
             ).fetchall()
         return [recorded_decision(run_id, row) for row in rows]
+
+
+class _StampQueries(_QueryStore):
+    def begin(self, thread_id: str, run_id: str) -> None:
+        with self._query(fenced=True) as query:
+            query(
+                "INSERT INTO langgraph_runs (thread_id, run_id, waiting, tenant_id)"
+                " VALUES (?, ?, '[]', " + _TENANT + ") ON CONFLICT (thread_id)"
+                " DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
+                (thread_id, run_id, thread_id),
+            )
+
+    def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
+        """The paths of the questions the thread's segment paused on; [] while a
+        segment runs, so a kill leaves none."""
+        with self._query(fenced=True) as query:
+            query(
+                "UPDATE langgraph_runs SET waiting = ? WHERE thread_id = ?",
+                (json.dumps(list(waiting)), thread_id),
+            )
+
+    def waiting(self, thread_id: str) -> list[tuple[str, ...]]:
+        with self._query() as query:
+            row = query(
+                "SELECT waiting FROM langgraph_runs WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+        return [] if row is None else [tuple(path) for path in json.loads(row[0])]
+
+    def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
+        with self._query(fenced=True) as query:
+            query(
+                "INSERT INTO langgraph_stamps (thread_id, run_id, path, idx, stamp,"
+                " tenant_id) VALUES (?, ?, ?, ?, ?, " + _TENANT + ") ON CONFLICT"
+                " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
+                (
+                    scope.thread_id,
+                    scope.run_id,
+                    stamp_path(scope),
+                    index,
+                    stamp.model_dump_json(),
+                    scope.thread_id,
+                ),
+            )
+
+    def latest(self, thread_id: str) -> tuple[str, Stamped] | None:
+        with self._query() as query:
+            run = query(
+                "SELECT run_id FROM langgraph_runs WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+            if run is None:
+                return None
+            rows = query(
+                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = ?"
+                " AND run_id = ? ORDER BY idx",
+                (thread_id, run[0]),
+            ).fetchall()
+        return run[0], stamped(rows)
+
+    def for_run(self, thread_id: str, run_id: str) -> Stamped:
+        with self._query() as query:
+            rows = query(
+                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = ?"
+                " AND run_id = ? ORDER BY path, idx",
+                (thread_id, run_id),
+            ).fetchall()
+        return stamped(rows)
+
+
+class _FileQueries(_QueryStore):
+    _file_slice: str
+
+    def put(self, scope: RunScope, data: bytes) -> RunFile:
+        saved = RunFile(path=file_path(scope), size=len(data))
+        with self._query(fenced=True) as query:
+            query(
+                "INSERT INTO run_files (thread_id, run_id, path, data, tenant_id)"
+                " VALUES (?, ?, ?, ?, " + _TENANT + ") ON CONFLICT"
+                " (thread_id, run_id, path) DO UPDATE SET data = excluded.data",
+                (scope.thread_id, scope.run_id, saved.path, data, scope.thread_id),
+            )
+        return saved
+
+    def read(
+        self,
+        thread_id: str,
+        run_id: str,
+        path: str,
+        *,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> bytes:
+        check_window(offset, limit)
+        with self._query() as query:
+            row = query(
+                f"SELECT {self._file_slice} FROM run_files"
+                " WHERE thread_id = ? AND run_id = ? AND path = ?",
+                (offset + 1, limit, thread_id, run_id, path),
+            ).fetchone()
+        if row is None:
+            raise FileNotFoundError(f"{path!r} is not a file of this run")
+        return bytes(row[0])
+
+
+class _AuditQueries(_QueryStore):
+    _audit_tenant_param: str
+
+    def write(self, line: AuditLine) -> None:
+        with self._query() as query:
+            query(
+                "INSERT INTO audit (at, who, tenant_id, action, thread_id, run_id,"
+                " outcome, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                audit_row(line),
+            )
+
+    def lines(self, *, tenant_id: str | None = None) -> list[AuditLine]:
+        with self._query() as query:
+            rows = query(
+                "SELECT at, who, tenant_id, action, thread_id, run_id, outcome,"
+                f" detail FROM audit WHERE {self._audit_tenant_param} IS NULL"
+                " OR tenant_id = ? ORDER BY seq",
+                (tenant_id, tenant_id),
+            ).fetchall()
+        return [audit_line(row) for row in rows]
+
+
+FEEDBACK_COLUMNS = "thread_id, run_id, tenant_id, user_id, rating, labels, comment, at"
+
+
+class _FeedbackQueries(_QueryStore):
+    def add(self, feedback: Feedback) -> None:
+        with self._query() as query:
+            query(
+                f"INSERT INTO feedback ({FEEDBACK_COLUMNS})"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                feedback_row(feedback),
+            )
+
+    def run(self, thread_id: str, run_id: str, *, tenant_id: str) -> list[Feedback]:
+        with self._query() as query:
+            rows = query(
+                f"SELECT {FEEDBACK_COLUMNS} FROM feedback WHERE tenant_id = ?"
+                " AND thread_id = ? AND run_id = ? ORDER BY seq",
+                (tenant_id, thread_id, run_id),
+            ).fetchall()
+        return [feedback_entry(row) for row in rows]
+
+
+class _StartKeyQueries(_QueryStore):
+    def claim(
+        self,
+        tenant_id: str,
+        key: str,
+        *,
+        request: str,
+        thread_id: str,
+        after: int,
+        claimed_at: float,
+    ) -> StartKey | None:
+        with self._query() as query:
+            inserted = query(
+                "INSERT INTO start_keys (tenant_id, key, request, thread_id, after_seq,"
+                " claimed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                (tenant_id, key, request, thread_id, after, claimed_at),
+            ).rowcount
+            if inserted:
+                return None
+            row = query(
+                f"SELECT {START_KEY_COLUMNS} FROM start_keys"
+                " WHERE tenant_id = ? AND key = ?",
+                (tenant_id, key),
+            ).fetchone()
+        assert row is not None  # keys are never deleted once settled
+        return start_key(row)
+
+    def get(self, tenant_id: str, key: str) -> StartKey | None:
+        with self._query() as query:
+            row = query(
+                f"SELECT {START_KEY_COLUMNS} FROM start_keys"
+                " WHERE tenant_id = ? AND key = ?",
+                (tenant_id, key),
+            ).fetchone()
+        return None if row is None else start_key(row)
+
+    def settle(self, tenant_id: str, key: str, run_id: str) -> None:
+        with self._query() as query:
+            query(
+                "UPDATE start_keys SET run_id = ?"
+                " WHERE tenant_id = ? AND key = ? AND run_id IS NULL",
+                (run_id, tenant_id, key),
+            )
+
+    def release(self, tenant_id: str, key: str, *, claimed_at: float) -> None:
+        with self._query() as query:
+            query(
+                "DELETE FROM start_keys WHERE tenant_id = ? AND key = ?"
+                " AND run_id IS NULL AND claimed_at = ?",
+                (tenant_id, key, claimed_at),
+            )
+
+    def take_over(
+        self,
+        tenant_id: str,
+        key: str,
+        *,
+        stale_before: float,
+        claimed_at: float,
+        after: int,
+    ) -> bool:
+        with self._query() as query:
+            return (
+                query(
+                    "UPDATE start_keys SET claimed_at = ?, after_seq = ?"
+                    " WHERE tenant_id = ? AND key = ? AND run_id IS NULL"
+                    " AND claimed_at < ?",
+                    (claimed_at, after, tenant_id, key, stale_before),
+                ).rowcount
+                == 1
+            )

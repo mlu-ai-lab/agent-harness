@@ -4,8 +4,6 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"FEEDBACK_COLUMNS" = "937600954a4f35c8a3b1537895513359efaf7f98e537442b5de585317a06f41d"
-
 "FENCES" = "270ead6fb04dc52773c4e17d188c595f2b5352b003ade9ffcbd8404047065b08"
 
 "INSPECTION" = "557b1bf3609e0eb95c4f8a421fbfb0a3c75db0b28a4c5ec12b098a608ab15ca9"
@@ -50,13 +48,11 @@
 
 "SQLiteAttemptStore.increment" = "1d939ed46785eb86e747cda26815e3f9dfa10d5f1f66d7bf75539a9175d3bcbd"
 
-"SQLiteAuditLog" = "6f300d8798b02e3165e7980c4b5041101a3535737b41cefa75af7ba424fe4366"
+"SQLiteAuditLog" = "9c92d335d0805af7c3213068d5064426788825cb0f64a384248199d669e6b4d1"
 
 "SQLiteAuditLog.<doc>" = "7e6c0007d5108f70784167f5bbae78b0f146e85a5188b68a111a5925c4852dc0"
 
-"SQLiteAuditLog.lines" = "b06145a14d2fb27ec89ce7774a7c8e5a36f9c91cec33a4639f02d59706316faa"
-
-"SQLiteAuditLog.write" = "ce0cda2ae49da4f98b54c438af1243eeef4d23f39dfae7a4d196ad4ae710f5c6"
+"SQLiteAuditLog._audit_tenant_param" = "38c591d83396330e33235f07bb5b60fd3e5ab0cb0fc38fb3872c9f640142d12b"
 
 "SQLiteCallMarks" = "4456a3b398b9ef15521c8fe0ba6df8d5f613f37098a8ce8535c635a4fa6a0758"
 
@@ -70,13 +66,9 @@
 
 "SQLiteCallMarks.spend_calls" = "eb829f1fcb7eb74565c33b3fc617bb6e0f4d76e0b968253498c77046f6d79b35"
 
-"SQLiteFeedbackStore" = "c2d443f36363151dc25c0c6305a80b4dc6355b5bfa0457f489ad3c430ccf334f"
+"SQLiteFeedbackStore" = "ff2e820432b945492c58913e4668f0efbf32473e9657d6ab3b1aaec8dcfdf0bd"
 
 "SQLiteFeedbackStore.<doc>" = "d3b286c789fa9786e1f9b02e2a83953a57e15844c06d9cb91bbb5756309fb498"
-
-"SQLiteFeedbackStore.add" = "6a6663ecfee81f0d5d74188f2f365d4251cbfd8b2e158fa66a21c6c087a9bd84"
-
-"SQLiteFeedbackStore.run" = "0c14e1b32839ce5c3fbd5670f3af709aaef9d0d74df39e4b8739a35b7065c3f1"
 
 "SQLiteForkLog" = "60e4620b8c3f8ea931b80e17aa1ff82584cd6520880df3ea963f6006b23dd10a"
 
@@ -152,9 +144,9 @@
 
 "SQLiteRecordingStore._insert_first" = "f771c3f9f2bea3c583b62d20014706396e42f0ad7cb992b277449e1604f42c09"
 
-"SQLiteRecordingStore.boundaries" = "affdfd237d373c21b77cfa0dd55f4dee63219b57e9782e2864c0da9291dfff67"
+"SQLiteRecordingStore.boundaries" = "46ca8bc0aa0908f33d20f8168fc35539b81e2dafcedc0cee69107ed6bf2ffaf6"
 
-"SQLiteRecordingStore.keep_boundary" = "b8d9a60deab5b9e40c4301f5ee6ba6031cd2a94995bc6de415e89c8ea608813c"
+"SQLiteRecordingStore.keep_boundary" = "d835a18ef97994625f95874fea728938cc68d95b8ea8e749ff9e06fa38de2cba"
 
 "SQLiteRetentionStore" = "43d8be58b2738fd0f72c2f194c5c0bdc6e81c7b2e4e15cad5267bbeeb1ad9e57"
 
@@ -168,13 +160,11 @@
 
 "SQLiteRetentionStore.put" = "42090bbc12682b0ebb03265dfe5e04e620cd76bede48ad240b81219c452b3557"
 
-"SQLiteRunFiles" = "0b77d0f3b48d29922186b6fdd7410ace6bd033e21fcb0b765ab7af1038af3278"
+"SQLiteRunFiles" = "db604fae3ed23a1a436c03b6707dd2d30fe5242282cc36bd901ebf1fb2708cb3"
 
 "SQLiteRunFiles.<doc>" = "2186ecbddf5136b206aa5d2c45d2ec9362c95c53ce8c9a3f175ab2d34a07ce1a"
 
-"SQLiteRunFiles.put" = "912dd6b2901bc200d8e8acb7b8aee06932692596b8ab7e62162f631ff608da9e"
-
-"SQLiteRunFiles.read" = "659b520c08df99f7f2805adf2084c287d6f1030f35dcc69a99020a6138d28382"
+"SQLiteRunFiles._file_slice" = "9c1696a3cc85ae954a8ad5c0963cb4381947fa5573b182b7db3455545645130e"
 
 "SQLiteRunRequests" = "45bb79436a09a01858eac6219ff6ad46d35ca943e1550ae413a42f29f9175528"
 
@@ -228,37 +218,15 @@
 
 "SQLiteSpendStore.get_many" = "e18d9d5c9b04f3276bf94fdd36533d9b458939c33d29c3e3a620633afd7ae9de"
 
-"SQLiteStampLog" = "009acb2677ccaf033c3c64c4810e0fdce75afa25b494831c50e9aed1a16020c2"
+"SQLiteStampLog" = "e4a5e2e23839c0b9a37d7e1bc9a48f6314b1ac3f956d5462c023d5e88502f77e"
 
 "SQLiteStampLog.<doc>" = "852668464bccd9697f55de364a8bcbf0ae2a3fbeeae44cb724a7deea6c34afe6"
 
 "SQLiteStampLog.SCHEMA" = "fe35829960c00a839eaa71e6b5055b97b61e445b785c23ed330017d22d2a9ede"
 
-"SQLiteStampLog.begin" = "c1101c9c2e1e39003376653a2b5daa56c35cfd7090a57f4d9271c362134e112b"
-
-"SQLiteStampLog.for_run" = "057b41bd3c59d4ada07e075f9af6abad0200e731ec3201f0eefce6aa113e1f8b"
-
-"SQLiteStampLog.latest" = "dfb1bbbc497e781952cf2a5673caa102c9b39912946e1855d52e729b1bf5cc63"
-
-"SQLiteStampLog.paused" = "4a58348c5970836aae982e312d82c20a9175d7e46744d6428968051cc53bc7f3"
-
-"SQLiteStampLog.put" = "e4d14a1c513c9e36ea1854f3fcf2820e10ef27a186f8226760deae81bb6d00ed"
-
-"SQLiteStampLog.waiting" = "8e834d1472260da94763aedaf4f48c29f09adfa927d0d2ecc0965c6eb2f6b027"
-
-"SQLiteStartKeys" = "364f9bbf65ec6554ce0ddf2da89b43ec7be1e7e510054076dbc648df3a13f31e"
+"SQLiteStartKeys" = "a2cad14384be4c4a10d8ec0b476f32994b5370a319c72ce69e246c6a0c0b0096"
 
 "SQLiteStartKeys.<doc>" = "0159d6ff592d50f6ab0d636eb815cae316a328d9025acc8e3a1935fc479a1468"
-
-"SQLiteStartKeys.claim" = "7db51328b94a6c2403f991eef63cbd9f06a41f4d3a46501026d03a042f081113"
-
-"SQLiteStartKeys.get" = "53ee60aa5fd642456ea0d5a43b2899c16bf80b1006508e5d07f291993f96853a"
-
-"SQLiteStartKeys.release" = "ea6fcad3f1350d2c2bef13b61b2e86b9a617537a2fe751ba8113d43949b8e6ae"
-
-"SQLiteStartKeys.settle" = "300dd616a4a795d9485e8d32d8113c323990b3c04abb7dfe7a542dfc8b5cff9b"
-
-"SQLiteStartKeys.take_over" = "8d0933c40609d05a16f51d66d7a73412d23ebb74bf3a19dc9f731a2456eaaf45"
 
 "SQLiteThreadLock" = "9a4c6dc49705579efe3ffae426b5b24e3489a8eb3e5b03c2d00c00b5c530c982"
 
@@ -326,13 +294,13 @@
 
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
-"from contract.audit" = "03b5837d370657cb7ab8c5e6b49b8c0370dfdcc8dc23dede02efe39b0311427d"
+"from contract.audit" = "c597106bf2368d6e270b437d979ac0a2643c05513fa95b4ce1d840e4a4f309e2"
 
-"from contract.feedback" = "5aa863696414d682056dfccb08671983024d2ebc92ac32f2026a906496ccef68"
+"from contract.feedback" = "b9a8e9dca5eeb8b2ba456c08154325c5e75eebf4ef7cca9339b00a0af4392f03"
 
 "from contract.fence" = "896c7fc83e911edebf07579e4ac30ae932796dd1056ad42cc2e98fe94f2a7a07"
 
-"from contract.files" = "b40fa55ac2bfc182f9c68b69dfa59fa41e105f7fc842d0f31a9e4ba9c1e4ab55"
+"from contract.files" = "9b1396cff480da260502d06caa4b0e6a2927565fc8e5bf2c8e318df9e8ef5c20"
 
 "from contract.forks" = "916cb330f9b7a2d51ed6ff80e1e0153d0201e739706d86e03c70efd97caaed2b"
 
@@ -400,9 +368,17 @@
 
 "from contract.rows" = "3f8c2f99c2002320ed1ca5fc3059025357c5587d27f4326bfaae9307f5c8d9d6"
 
-"from contract.rows import START_KEY_COLUMNS" = "0bb51ebe3c34524a154e574198daad5c6833c195c2b7fac99a557bc38997f122"
+"from contract.rows import _AuditQueries" = "bd98becd6194483d1058c1a7e197f396c122cff53f7afe58dc88b619feb78983"
+
+"from contract.rows import _FeedbackQueries" = "de0288d06a1ca3e026e002d430a6e88470739bda4fe338f0a21d26d26b167720"
+
+"from contract.rows import _FileQueries" = "38dea1f180aeb81a406614d9d1510b1f4dc072ffda1ded43aea228f6db7c15d6"
 
 "from contract.rows import _RecordingQueries" = "4ca8f472b791b6ea9f98c68857610c7fb829fa6f6be96109e0c0a6dceaef595b"
+
+"from contract.rows import _StampQueries" = "c391e017bdeb14ccdb3c5a7d65d06a8a1e322088ad21f636518b2cfa8af55856"
+
+"from contract.rows import _StartKeyQueries" = "89ad28b16cc5247f732c1555c527ecd9ec5ef5c8a2d7f4ebe861e7e53122a2d5"
 
 "from contract.rows import answer_rows" = "d3e8a715809d01f42094c9db596b674f042365c6fba3d1a47b1bc1d98e707d5e"
 
@@ -411,14 +387,6 @@
 "from contract.rows import approval_answer" = "6d5a996fa2dfe2023a5ef77e05b79dbe090fe5a847f0efff454fe19bdae8932a"
 
 "from contract.rows import approval_row" = "742ba5a8be2ffd87350faeabd66527ec1bd99a32e63c28b2cf0d9a1dc1ac81da"
-
-"from contract.rows import audit_line" = "5f5a19debe94d61e4bf93040b6618443dd4f5a5c58ee2b3e88895dfbf149a325"
-
-"from contract.rows import audit_row" = "6582d063e5a7ebd402a41748b1343f653dca45d8441d71c83480c78fc7dd2a74"
-
-"from contract.rows import feedback_entry" = "396110da8956b994c7038580ecb31a69087abf30bb8dccb2ad49bfb97b971694"
-
-"from contract.rows import feedback_row" = "e156a96013497c622940b775cb074b9441414a7f29f96db4a04ca0f34f1ce25a"
 
 "from contract.rows import fork_source" = "7381f0e9fe05c00a363131f0af73dea4d71b8da16fd67642685faabd0a1caf89"
 
@@ -429,12 +397,6 @@
 "from contract.rows import ledger_records" = "a760d75aeb060ddc5b67fc75f8b21cb808635ae864596d61f2ddf16d87401c61"
 
 "from contract.rows import scope_key" = "da6430c758902cdd58d634d3facb4c1d680c10add7ec39b282c984341f269436"
-
-"from contract.rows import stamp_path" = "b9b502e6bd8c0c78909ee8756af78a6749eca6f370de0083e5ac637e4498a638"
-
-"from contract.rows import stamped" = "fc7299e0b5867cd6cf748b37c331b9f15c65ed7fb60190e224240c6834c915c1"
-
-"from contract.rows import start_key" = "9c5dab7de84e61889650049fc46deb40f6c8f1c1e1173180991d2770eb2b495e"
 
 "from contract.rows import still_open" = "99132a03b410a0f4144cae1a4f0e371343eb16a452db4eb2900752f931df8554"
 
@@ -454,13 +416,11 @@
 
 "from contract.runs import StampLog" = "4629b8b414e70d0904a5f6a5b8c7694e24a2c7101f8c09be2cc16502872e607c"
 
-"from contract.runs import Stamped" = "d3262173ac94d56bd91704e1ebc16c583c4f964a04f1aabc8498b738305dba8b"
-
 "from contract.sandbox" = "c88e3932acceeef9d02e0c6aa5ece38d6e0b0d29d9613ab65f417038c857d330"
 
 "from contract.spend" = "8419ba719e9ec4e5296057156daba9a62f689d71a87c6f4157a59798157ba6a5"
 
-"from contract.start_keys" = "7b7c40759241a03c38b331048360607805780ad2ec13e9e91b65c300e825f9d4"
+"from contract.start_keys" = "54bf555378efdcb3d258c6dc799f0361d66ae310891d73967b229f9fc99d31d4"
 
 "from contract.tenancy" = "af1d9133674c799fab3ba62885b4f2e35757b0c0a94f13b7c4c105028bbe6de6"
 
@@ -477,8 +437,6 @@
 "from kernel.ids" = "c2e2a7c0a2ca19db0d4bc5511393ca8282caf09bafd98fc92f9916b4968ae235"
 
 "from kernel.spend" = "b9fb3f83bedcf2cf9f2921b5350f40007462e9d6bd50453349f0ec715b1a375c"
-
-"from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 

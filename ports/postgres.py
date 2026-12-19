@@ -32,10 +32,10 @@ from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
-from contract.audit import AuditLine, AuditLog
-from contract.feedback import Feedback, FeedbackStore
+from contract.audit import AuditLog
+from contract.feedback import FeedbackStore
 from contract.fence import Fence, StaleFence, ThreadBusy, ThreadLock, check, in_force
-from contract.files import RunFile, RunFiles, check_window, file_path
+from contract.files import RunFiles
 from contract.forks import ForkLog, ForkSource
 from contract.inbox import (
     ENTRIES,
@@ -73,24 +73,21 @@ from contract.retention import (
     spent,
 )
 from contract.rows import (
-    START_KEY_COLUMNS,
+    _AuditQueries,
+    _FeedbackQueries,
+    _FileQueries,
     _RecordingQueries,
+    _StampQueries,
+    _StartKeyQueries,
     answer_rows,
     api_key,
     approval_answer,
     approval_row,
-    audit_line,
-    audit_row,
-    feedback_entry,
-    feedback_row,
     fork_source,
     json_text,
     ledger_entry,
     ledger_records,
     scope_key,
-    stamp_path,
-    stamped,
-    start_key,
     still_open,
     timeline_fact,
 )
@@ -100,12 +97,11 @@ from contract.runs import (
     RunRequest,
     RunRequests,
     SegmentStore,
-    Stamped,
     StampLog,
 )
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import spend_tenant
-from contract.start_keys import StartKey, StartKeys
+from contract.start_keys import StartKeys
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
@@ -114,7 +110,6 @@ from kernel.control import Boundary
 from kernel.effects import Decision, EffectResult
 from kernel.ids import RunScope
 from kernel.spend import SpendCall
-from kernel.version import VersionStamp
 
 # The shared pool's type, for modules that may not import psycopg_pool (invariant 1).
 Pool = ConnectionPool
@@ -600,27 +595,15 @@ class PostgresRecordingStore(_Store, _RecordingQueries, RecordingStore, RunRecor
     )
 
     def keep_boundary(self, scope: RunScope, boundary: Boundary) -> None:
-        with self._fenced() as db:
-            record_boundary(
-                lambda sql, params: db.execute(
-                    cast(LiteralString, sql.replace("?", "%s")), params
-                ),
-                scope,
-                boundary.model_dump_json(),
-            )
+        with self._query(fenced=True) as query:
+            record_boundary(query, scope, boundary.model_dump_json())
 
     def boundaries(self, thread_id: str, run_id: str):
-        with self._db() as db:
-            return read_boundaries(
-                lambda sql, params: db.execute(
-                    cast(LiteralString, sql.replace("?", "%s")), params
-                ),
-                thread_id,
-                run_id,
-            )
+        with self._query() as query:
+            return read_boundaries(query, thread_id, run_id)
 
 
-class PostgresStampLog(_Store, StampLog):
+class PostgresStampLog(_Store, _StampQueries, StampLog):
     """The stamps each thread's latest run recorded, as SQLiteStampLog keeps them
     (K9). Also keeps the `waiting` paths a clean pause saves (#80)."""
 
@@ -631,70 +614,6 @@ class PostgresStampLog(_Store, StampLog):
         " run_id TEXT NOT NULL, path TEXT NOT NULL, idx INTEGER NOT NULL,"
         " stamp TEXT NOT NULL, PRIMARY KEY (thread_id, run_id, path, idx))",
     )
-
-    def begin(self, thread_id: str, run_id: str) -> None:
-        with self._fenced() as db:
-            db.execute(
-                "INSERT INTO langgraph_runs (thread_id, run_id, waiting, tenant_id)"
-                " VALUES (%s, %s, '[]', " + _TENANT + ") ON CONFLICT"
-                " (thread_id) DO UPDATE SET run_id = excluded.run_id, waiting = '[]'",
-                (thread_id, run_id, thread_id),
-            )
-
-    def paused(self, thread_id: str, waiting: Sequence[tuple[str, ...]]) -> None:
-        """The paths of the questions the thread's segment paused on; [] while a
-        segment runs, so a kill leaves none."""
-        with self._fenced() as db:
-            db.execute(
-                "UPDATE langgraph_runs SET waiting = %s WHERE thread_id = %s",
-                (json.dumps(list(waiting)), thread_id),
-            )
-
-    def waiting(self, thread_id: str) -> list[tuple[str, ...]]:
-        with self._db() as db:
-            row = db.execute(
-                "SELECT waiting FROM langgraph_runs WHERE thread_id = %s", (thread_id,)
-            ).fetchone()
-        return [] if row is None else [tuple(path) for path in json.loads(row[0])]
-
-    def put(self, scope: RunScope, index: int, stamp: VersionStamp) -> None:
-        with self._fenced() as db:
-            db.execute(
-                "INSERT INTO langgraph_stamps (thread_id, run_id, path, idx, stamp,"
-                " tenant_id) VALUES (%s, %s, %s, %s, %s, " + _TENANT + ") ON CONFLICT"
-                " (thread_id, run_id, path, idx) DO UPDATE SET stamp = excluded.stamp",
-                (
-                    scope.thread_id,
-                    scope.run_id,
-                    stamp_path(scope),
-                    index,
-                    stamp.model_dump_json(),
-                    scope.thread_id,
-                ),
-            )
-
-    def latest(self, thread_id: str) -> tuple[str, Stamped] | None:
-        with self._db() as db:
-            run = db.execute(
-                "SELECT run_id FROM langgraph_runs WHERE thread_id = %s", (thread_id,)
-            ).fetchone()
-            if run is None:
-                return None
-            rows = db.execute(
-                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = %s"
-                " AND run_id = %s ORDER BY idx",
-                (thread_id, run[0]),
-            ).fetchall()
-        return run[0], stamped(rows)
-
-    def for_run(self, thread_id: str, run_id: str) -> Stamped:
-        with self._db() as db:
-            rows = db.execute(
-                "SELECT path, stamp FROM langgraph_stamps WHERE thread_id = %s"
-                " AND run_id = %s ORDER BY path, idx",
-                (thread_id, run_id),
-            ).fetchall()
-        return stamped(rows)
 
 
 class PostgresSegmentStore(_Store, SegmentStore):
@@ -1008,40 +927,11 @@ class PostgresSandboxLog(_Store, SandboxLog, SandboxIndex):
         return [name for (name,) in rows]
 
 
-class PostgresRunFiles(_Store, RunFiles):
+class PostgresRunFiles(_Store, _FileQueries, RunFiles):
     """Tools' full outputs over the agent's limit, with their run (F5), as
     SQLiteRunFiles keeps them: a step that runs again writes its file again."""
 
-    def put(self, scope: RunScope, data: bytes) -> RunFile:
-        saved = RunFile(path=file_path(scope), size=len(data))
-        with self._fenced() as db:
-            db.execute(
-                "INSERT INTO run_files (thread_id, run_id, path, data, tenant_id)"
-                " VALUES (%s, %s, %s, %s, " + _TENANT + ") ON CONFLICT"
-                " (thread_id, run_id, path) DO UPDATE SET data = excluded.data",
-                (scope.thread_id, scope.run_id, saved.path, data, scope.thread_id),
-            )
-        return saved
-
-    def read(
-        self,
-        thread_id: str,
-        run_id: str,
-        path: str,
-        *,
-        offset: int = 0,
-        limit: int | None = None,
-    ) -> bytes:
-        check_window(offset, limit)
-        with self._db() as db:
-            row = db.execute(
-                "SELECT substring(data FROM %s::int FOR coalesce(%s::int, length(data)))"
-                " FROM run_files WHERE thread_id = %s AND run_id = %s AND path = %s",
-                (offset + 1, limit, thread_id, run_id, path),
-            ).fetchone()
-        if row is None:
-            raise FileNotFoundError(f"{path!r} is not a file of this run")
-        return bytes(row[0])
+    _file_slice = "substring(data FROM ?::int FOR coalesce(?::int, length(data)))"
 
 
 class PostgresInboxStore(_Store, InboxTransactions):
@@ -1057,48 +947,14 @@ class PostgresInboxStore(_Store, InboxTransactions):
             )
 
 
-class PostgresAuditLog(_Store, AuditLog):
+class PostgresAuditLog(_Store, _AuditQueries, AuditLog):
     """`audit(...)`: one row per line, never rewritten (S3)."""
 
-    def write(self, line: AuditLine) -> None:
-        with self._db() as db:
-            db.execute(
-                "INSERT INTO audit (at, who, tenant_id, action, thread_id, run_id,"
-                " outcome, detail) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                audit_row(line),
-            )
-
-    def lines(self, *, tenant_id: str | None = None) -> list[AuditLine]:
-        with self._db() as db:
-            rows = db.execute(
-                "SELECT at, who, tenant_id, action, thread_id, run_id, outcome,"
-                " detail FROM audit WHERE %s::text IS NULL OR tenant_id = %s"
-                " ORDER BY seq",
-                (tenant_id, tenant_id),
-            ).fetchall()
-        return [audit_line(row) for row in rows]
+    _audit_tenant_param = "?::text"
 
 
-class PostgresFeedbackStore(_Store, FeedbackStore):
+class PostgresFeedbackStore(_Store, _FeedbackQueries, FeedbackStore):
     """Feedback on runs, as SQLiteFeedbackStore keeps it (E4)."""
-
-    def add(self, feedback: Feedback) -> None:
-        with self._db() as db:
-            db.execute(
-                "INSERT INTO feedback (thread_id, run_id, tenant_id, user_id, rating,"
-                " labels, comment, at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                feedback_row(feedback),
-            )
-
-    def run(self, thread_id: str, run_id: str, *, tenant_id: str) -> list[Feedback]:
-        with self._db() as db:
-            rows = db.execute(
-                "SELECT thread_id, run_id, tenant_id, user_id, rating, labels,"
-                " comment, at FROM feedback WHERE tenant_id = %s AND thread_id = %s"
-                " AND run_id = %s ORDER BY seq",
-                (tenant_id, thread_id, run_id),
-            ).fetchall()
-        return [feedback_entry(row) for row in rows]
 
 
 class PostgresThreadOwners(_Store, ThreadOwners):
@@ -1194,79 +1050,8 @@ class PostgresMCPTokenRows(_Store, MCPTokenRows):
             )
 
 
-class PostgresStartKeys(_Store, StartKeys):
+class PostgresStartKeys(_Store, _StartKeyQueries, StartKeys):
     """Start keys, as SQLiteStartKeys keeps them (S5)."""
-
-    def claim(
-        self,
-        tenant_id: str,
-        key: str,
-        *,
-        request: str,
-        thread_id: str,
-        after: int,
-        claimed_at: float,
-    ) -> StartKey | None:
-        with self._db() as db:
-            inserted = db.execute(
-                "INSERT INTO start_keys (tenant_id, key, request, thread_id, after_seq,"
-                " claimed_at) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                (tenant_id, key, request, thread_id, after, claimed_at),
-            ).rowcount
-            if inserted:
-                return None
-            row = db.execute(
-                f"SELECT {START_KEY_COLUMNS} FROM start_keys"
-                " WHERE tenant_id = %s AND key = %s",
-                (tenant_id, key),
-            ).fetchone()
-        assert row is not None  # keys are never deleted once settled
-        return start_key(row)
-
-    def get(self, tenant_id: str, key: str) -> StartKey | None:
-        with self._db() as db:
-            row = db.execute(
-                f"SELECT {START_KEY_COLUMNS} FROM start_keys"
-                " WHERE tenant_id = %s AND key = %s",
-                (tenant_id, key),
-            ).fetchone()
-        return None if row is None else start_key(row)
-
-    def settle(self, tenant_id: str, key: str, run_id: str) -> None:
-        with self._db() as db:
-            db.execute(
-                "UPDATE start_keys SET run_id = %s"
-                " WHERE tenant_id = %s AND key = %s AND run_id IS NULL",
-                (run_id, tenant_id, key),
-            )
-
-    def release(self, tenant_id: str, key: str, *, claimed_at: float) -> None:
-        with self._db() as db:
-            db.execute(
-                "DELETE FROM start_keys WHERE tenant_id = %s AND key = %s"
-                " AND run_id IS NULL AND claimed_at = %s",
-                (tenant_id, key, claimed_at),
-            )
-
-    def take_over(
-        self,
-        tenant_id: str,
-        key: str,
-        *,
-        stale_before: float,
-        claimed_at: float,
-        after: int,
-    ) -> bool:
-        with self._db() as db:
-            return (
-                db.execute(
-                    "UPDATE start_keys SET claimed_at = %s, after_seq = %s"
-                    " WHERE tenant_id = %s AND key = %s AND run_id IS NULL"
-                    " AND claimed_at < %s",
-                    (claimed_at, after, tenant_id, key, stale_before),
-                ).rowcount
-                == 1
-            )
 
 
 # Changes made after the first ones, oldest first: append, never edit or reorder.
