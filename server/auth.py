@@ -60,6 +60,7 @@ class Caller(BaseModel):
     user_id: str
     tenant_id: str
     via: Literal["oidc", "api_key", "webhook"]  # webhook: a signed delivery (S5)
+    role: Literal["tenant_admin"] | None = None
 
 
 class OIDCConfig(BaseModel):
@@ -88,7 +89,7 @@ class OIDCVerifier:
         )
 
     def verify(self, token: str) -> Caller:
-        """The token's user and tenant; raises Unauthorized."""
+        """The token's user, tenant and tenant admin role; raises Unauthorized."""
         config = self.config
         try:
             key = self.jwks.get_signing_key_from_jwt(token)
@@ -108,7 +109,8 @@ class OIDCVerifier:
             raise Unauthorized(f"token has no {config.user_claim!r}")
         if not isinstance(tenant, str) or not tenant:
             raise Unauthorized(f"token has no {config.tenant_claim!r}")
-        return Caller(user_id=user, tenant_id=tenant, via="oidc")
+        role = "tenant_admin" if claims.get("role") == "tenant_admin" else None
+        return Caller(user_id=user, tenant_id=tenant, via="oidc", role=role)
 
 
 class APIKeyStore(Protocol):

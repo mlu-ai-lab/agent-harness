@@ -445,8 +445,7 @@ def create_app(
             run_id,
             body.answers or {},
             body.resume or [],
-            caller=who.user_id,
-            tenant_id=who.tenant_id,
+            caller=who,
         )
 
     @app.post("/threads/{thread_id}/runs/{run_id}/input", dependencies=OWNED)
