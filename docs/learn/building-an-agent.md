@@ -26,3 +26,20 @@ The [README quickstart](../../README.md#installation) runs the counter with its 
 ## When should I write a custom brain?
 
 Start with the Markdown tool loop when the agent can act by choosing tools and ending with an answer. Use a `ToolLoopBrain` subclass for a custom decision point, or supply a full brain when you need different state and control flow. Both use the shared execution guarantees. [PRD §7, public interface](../../prd.md#public-interface-m0) · [ADR 0017](../adr/0017-loop-control.md)
+
+## How do I ask questions about this repository?
+
+From the checkout root, run the Repo Q&A example with an OpenAI key supplied through Doppler.
+
+```sh
+doppler run -- just run repo_qa 'Do read tools go through the ledger?'
+```
+
+Run `just docs-build` first if your question needs a call graph or a path between symbols. Documentation search and committed source reads are available without the graph. The agent uses `openai:gpt-6.2-sol`, the model adapter's default prompt caching, and a $0.50 per-question harness cost cap. The harness checks spend before starting another model call, so the last call can take the total above the cap. [Agent file](../../examples/repo_qa/agents/repo_qa.md) · [Cost cap](../../prd.md#requirements)
+
+The result contains a `claims` list. Each claim includes one or more citations with a commit SHA, file path and inclusive line range from a completed source read in that question. An empty list means there was insufficient evidence. The check verifies that the cited lines were read. Readers can open those lines to judge whether they support the claim. [ADR 0168](../adr/0168-repo-qa-cited-answers.md)
+
+The checkout includes a scripted model for the ledger question. Pass
+`--model python:tests.unit.test_repo_qa_cli:sample_model` to run it without a
+provider key. Its answer is “Read tools bypass the ledger,” with the line 13
+citation for the current commit. [Ledger ADR](../adr/0009-ledger-and-tool-step.md#L13)

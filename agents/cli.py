@@ -3,7 +3,8 @@
     just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>] [--thread <id>]
 
 The agent comes from the agent files in the current folder's `agents/`
-(`Harness.from_dir`), and the run's stores live in `.harness/` beside it.
+(`Harness.from_dir`). The repository checkout also offers `repo_qa` from
+`examples/repo_qa/agents/`. Run stores live in the current folder's `.harness/`.
 `--tools` imports a module and collects every `@tool` function in it; give it
 once per module. An agent that names a tool no module provides fails closed,
 before any model call. `--model` replaces every agent file's model.
@@ -94,7 +95,7 @@ class Options:
 
 app = App(
     name="just run",
-    help="Run an agent from ./agents once.",
+    help="Run an agent from ./agents once. The checkout also offers repo_qa.",
     result_action="return_value",
     exit_on_error=False,
     version_flags=(),
@@ -214,9 +215,17 @@ def build(
     `.harness` by default."""
     home, url = stores
     where: dict[str, Path | str] = {} if home is None else {"home": home}
-    files = {p.stem: load_agent_file(p) for p in sorted(AGENTS.glob("*.md"))}
+    folder = AGENTS
+    repo_qa = Path("examples/repo_qa/agents")
+    if (
+        given.agent == "repo_qa"
+        and not os.path.lexists(folder / "repo_qa.md")
+        and (repo_qa / "repo_qa.md").is_file()
+    ):
+        folder = repo_qa
+    files = {p.stem: load_agent_file(p) for p in sorted(folder.glob("*.md"))}
     if given.agent not in files:
-        raise ValueError(f"no agent file {AGENTS / given.agent}.md")
+        raise ValueError(f"no agent file {folder / given.agent}.md")
     if given.model is not None:
         files = {
             name: file.model_copy(update={"model": given.model})
@@ -226,7 +235,7 @@ def build(
         named = files[given.agent].model
         if named is None:
             raise ValueError(
-                f"{AGENTS / given.agent}.md names no model: add `model:` or pass --model"
+                f"{folder / given.agent}.md names no model: add `model:` or pass --model"
             )
         if named.startswith("python:"):
             try:
@@ -240,7 +249,7 @@ def build(
             model = PydanticAIModel(named)
     found = {id(t): t for module in given.tools for t in tools_in(module)}
     return Harness.from_dir(
-        AGENTS,
+        folder,
         agents=list(files.values()),
         model=model,
         tools=list(found.values()),

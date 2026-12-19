@@ -1,0 +1,120 @@
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from agents import cli
+from tests.support import USAGE, ScriptedModel, response, text
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = "docs/adr/0009-ledger-and-tool-step.md"
+QUESTION = "Do read tools go through the ledger?"
+CLAIM = "Read tools bypass the ledger."
+READ = ("source", "read_source", {"path": SOURCE, "start": 13, "end": 13})
+
+
+@pytest.fixture(autouse=True)
+def checkout(tmp_path, monkeypatch):
+    (tmp_path / "examples").symlink_to(ROOT / "examples", target_is_directory=True)
+    monkeypatch.chdir(tmp_path)
+
+
+def sample_model():
+    return ScriptedModel(
+        {
+            ("llm:0",): response(calls=[READ]),
+            ("llm:1",): lambda request: answer(json.loads(text(request.messages[-1]))),
+        }
+    )
+
+
+def answer(read, *, extra=()):
+    citation = {key: read[key] for key in ("commit", "path", "start", "end")}
+    return response(
+        calls=[
+            *extra,
+            (
+                "answer",
+                "final_answer",
+                {"claims": [{"text": CLAIM, "citations": [citation]}]},
+            ),
+        ]
+    )
+
+
+def test_shell_defaults_and_cited_answer(monkeypatch, capsys):
+    model = sample_model()
+
+    def provider(name):
+        assert name == "openai:gpt-6.2-sol"
+        return model
+
+    monkeypatch.setattr(cli, "PydanticAIModel", provider)
+    assert cli.main(["repo_qa", QUESTION]) == 0
+    claims = json.loads(capsys.readouterr().out)["claims"]
+    assert claims[0]["text"] == CLAIM
+    citation = claims[0]["citations"][0]
+    assert len(citation["commit"]) == 40
+    assert {k: citation[k] for k in ("path", "start", "end")} == READ[2]
+    assert model.requests[0].settings["max_tokens"] == 4096
+
+
+@pytest.mark.parametrize(
+    "forged", [{"end": 14}, {"commit": "0" * 40}, {"path": "prd.md"}]
+)
+def test_shell_rejects_citation_outside_evidence(capsys, forged):
+    model = sample_model()
+    model.script[("llm:1",)] = lambda request: answer(
+        {**json.loads(text(request.messages[-1])), **forged}
+    )
+    assert cli.main(["repo_qa", QUESTION, "--json"], model=model) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["answer"] is None
+    assert "citation" in captured.err
+
+
+def test_shell_cannot_cite_tool_results_from_same_turn(capsys):
+    model = sample_model()
+    model.script[("llm:1",)] = lambda request: answer(
+        {**json.loads(text(request.messages[-1])), "end": 14},
+        extra=[
+            ("another_source", "read_source", {"path": SOURCE, "start": 13, "end": 14})
+        ],
+    )
+    assert cli.main(["repo_qa", QUESTION], model=model) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "citation" in captured.err
+
+
+def test_shell_stops_model_calls_once_the_question_cap_is_spent(capsys):
+    charged = USAGE.model_copy(update={"cost_usd": Decimal("0.50")})
+    model = ScriptedModel({("llm:0",): response(calls=[READ], usage=charged)})
+    assert cli.main(["repo_qa", QUESTION, "--json"], model=model) == 3
+    assert json.loads(capsys.readouterr().out)["reason"] == "cost"
+    assert len(model.requests) == 1
+
+
+def test_shell_rejects_an_uncited_claim(capsys):
+    missing = response(
+        calls=[
+            ("answer", "final_answer", {"claims": [{"text": CLAIM, "citations": []}]}),
+        ]
+    )
+    model = ScriptedModel({(f"llm:{n}",): missing for n in range(3)})
+    assert cli.main(["repo_qa", QUESTION, "--json"], model=model) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["answer"] is None
+    assert "citations" in captured.err
+
+
+def test_shell_rejects_citations_reused_across_questions(capsys):
+    args = ["repo_qa", QUESTION, "--thread", "repo-qa-thread"]
+    assert cli.main(args, model=sample_model()) == 0
+    citation = json.loads(capsys.readouterr().out)["claims"][0]["citations"][0]
+    model = ScriptedModel({("llm:0",): answer(citation)})
+    assert cli.main(args, model=model) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "citation" in captured.err
