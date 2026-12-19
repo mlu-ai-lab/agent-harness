@@ -275,6 +275,8 @@ Each reference agent gets a journey in the verify-agent-harness skill, driven wi
 
 ### CI checks (M1b, M3)
 
+The core install job installs the Agent Harness wheel in a fresh Python 3.14 virtual environment with no extras, runs the scripted counter through the installed CLI from outside the checkout, and runs the core unit tests against that wheel.
+
 | ID | Check |
 |---|---|
 | CI1 | `.github/workflows/nightly.yml` runs `just live` every night and on manual dispatch: each provider's live checks run when its key is a repository secret (L2 on Ollama in Docker with Gemini), skipping the rest, and Vertex runs once its Workload Identity Federation variables exist, with no key file. Done when one run is green on a key (#55, ADR 0064) |
