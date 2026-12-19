@@ -1,0 +1,29 @@
+# Which add-ons can an agent enable?
+
+## What can I opt into per agent?
+
+The agent file selects capabilities. The harness wires the relevant extensions and adapters. The default agent file leaves the optional building blocks off. [Frontmatter schema](../../agents/agentfile.py "symbol:Frontmatter") · [PRD §7, building blocks](../../prd.md#public-interface-building-blocks) · [ADR 0069](../adr/0069-borrow-from-pydantic-ai-harness.md)
+
+| Setting | Use it for |
+| --- | --- |
+| `skills`, `mcp` | Load named skills or expose tools discovered from named MCP servers. The run pins the selected skills and server tool lists. [ADR 0059](../adr/0059-mcp-pins-and-routing.md) |
+| `sandbox`, `workspace` | Run commands in a sandbox and edit a workspace copy. Applying the patch outside that copy requires approval. [ADR 0070](../adr/0070-sandbox.md) · [ADR 0071](../adr/0071-workspace.md) |
+| `compaction`, `outputs` | Reduce context sent to the model and keep oversized tool results in files that the model can read as needed. [ADR 0072](../adr/0072-compaction.md) · [ADR 0073](../adr/0073-large-outputs.md) |
+| `memory`, `guardrails` | Recall scoped notes and apply configured redaction or injection handling. [ADR 0142](../adr/0142-memory-as-built.md) · [ADR 0109](../adr/0109-guardrails-as-built.md) |
+| `ask_user` | Let the brain ask a typed question through the durable pause flow. [ADR 0076](../adr/0076-ask-the-user.md) |
+| `data`, `citations` | Query local data, look up metric definitions and check the answer's citations against tool evidence. [ADR 0114](../adr/0114-data-tools-duckdb-sql-metricflow.md) · [ADR 0138](../adr/0138-strict-citation-grammar.md) |
+
+## How does an add-on declare tool risk?
+
+The workspace's `apply_changes` tool declares its policy through a tool spec. These policy fields from [apply_changes_spec](../../features/workspace.py "symbol:apply_changes_spec") put the patch behind the irreversible-tool policy and require approval.
+
+```text
+risk="irreversible",
+requires_approval=True,
+```
+
+[View on GitHub](../../features/workspace.py "symbol:apply_changes_spec")
+
+## Where are working configurations?
+
+The [coding agent](../../examples/coding/agents/coding.md) enables a sandbox, workspace and question flow. The [chat agent](../../examples/chat/agents/chat.md) shows user-scoped memory. The [data agent](../../examples/data_agent/agents/data_agent.md) uses SQL and strict citations. The [installation extras table](../../README.md#installation) lists dependencies by capability.

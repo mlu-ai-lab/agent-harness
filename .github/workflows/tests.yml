@@ -26,6 +26,7 @@ jobs:
       - run: |
           just lint fmt-check typecheck layers
           just glossary check
+          just docs-build
           just formal-stale
   core:
     name: core install

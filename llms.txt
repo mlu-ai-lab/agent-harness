@@ -1,0 +1,36 @@
+# Agent Harness
+
+> A framework-independent Python harness for production AI agents. It owns the execution loop, durable work and controls such as approvals and budgets, with provider and runtime integrations behind ports.
+
+Base URL: https://raw.githubusercontent.com/mlu-ai-lab/agent-harness/main/
+
+The learning pages describe the implementation in this checkout. Use the PRD for requirements and invariants, the ADRs for decisions, and the linked source and tests for current behaviour.
+
+## Learning guide
+
+- [Rendered learning guide](https://mlu-ai-lab.github.io/agent-harness/): Searchable HTML with commit-pinned code citations.
+- [Why the harness exists](docs/learn/index.md): The problem it solves and where it draws the boundary with borrowed tools.
+- [Architecture and layers](docs/learn/architecture.md): How packages fit together and where imports are allowed.
+- [Core loop](docs/learn/core-loop.md): Brains, effects, batches and durable execution.
+- [Guarantees and failure](docs/learn/guarantees.md): Crash recovery, ledger outcomes, approval and version checks.
+- [Building an agent](docs/learn/building-an-agent.md): Agent files, Python tools and the counter example.
+- [Add-ons](docs/learn/add-ons.md): Skills, MCP, sandbox, memory and other optional capabilities.
+- [Running in production](docs/learn/production.md): Persistence, run API, workers and operations.
+- [Evals and replay](docs/learn/evals-and-replay.md): Recorded outcomes, public run records and isolated trials.
+- [Extending the harness](docs/learn/extending.md): Ports, pure hooks, wrappers and observation.
+- [FAQ](docs/learn/faq.md): Threads, delegates, cost caps and reference material.
+
+## Reference
+
+- [README](README.md): Setup, installation extras and CLI examples.
+- [PRD](prd.md): Invariants, architecture and requirements by component.
+- [Glossary index](GLOSSARY.md): Terms and links to individual definitions.
+- [Test plan](docs/test-plan.md): Acceptance, contract, crash and verification coverage.
+- [Harness source](agents/harness.py): Agent assembly and the Python entry points for runs.
+- [Counter example](examples/counter/demo.py): A scripted model, rule-based brain and Python tools.
+
+## Optional
+
+- [Deploy and drain](docs/deploy-drain.md): Version-tagged Postgres worker procedure.
+- [Orca runbook](docs/RUNBOOK.md): Repository development and coordination workflow.
+- [Design background](docs/background/harness_brief.html): Original design rationale and evidence.

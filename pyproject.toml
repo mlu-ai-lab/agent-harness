@@ -70,6 +70,7 @@ evals = ["**/*.yml"]
 examples = ["**/*.md", "**/*.json", "**/*.csv", "**/*.yml"]
 
 [dependency-groups]
+docs = ["mkdocs==1.6.1", "mkdocs-material==9.8.2"]
 dev = [
     "agent-harness[all]",
     # Exact pins: lint, format and type results must not drift between machines and CI.

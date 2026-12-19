@@ -1,0 +1,30 @@
+# How do I run Agent Harness in production?
+
+## Which runtime and storage do I need?
+
+Use the durable host for checkpointed runs and human pauses. It supports SQLite and Postgres. Use Postgres when you need shared state for version-tagged workers. Set a release identifier for each deployment and follow the [deploy and drain guide](../deploy-drain.md) when two releases overlap. [PRD §7, public interface (M2)](../../prd.md#public-interface-m2) · [ADR 0046](../adr/0046-postgres-for-stores-and-tests.md) · [ADR 0141](../adr/0141-worker-presence-and-version-drain.md)
+
+## How do clients follow and control a run?
+
+The run API is scoped to the authenticated tenant. Start a run on a thread, then follow its SSE stream. Reconnect with `Last-Event-ID` to read later events from the persisted outbox. The API has run-scoped input, cancel and resume routes. Steer input reaches the agent at the next boundary after current work settles. Follow-up input waits until the run would otherwise finish. Cancellation is also observed at step boundaries. [Run API implementation](../../server/app.py "symbol:create_app") · [ADR 0082](../adr/0082-run-api.md) · [ADR 0143](../adr/0143-durable-input-and-boundary-cancellation.md)
+
+The [SSE route](../../server/app.py "symbol:create_app.stream") uses the stored event sequence as the event ID.
+
+```python
+async for stored in runs.follow(
+    thread_id, run_id, last_event_id, tenant_id=who.tenant_id
+):
+    yield ServerSentEvent(
+        id=str(stored.seq), event=str(stored.event["type"]), data=stored.event
+    )
+```
+
+[View on GitHub](../../server/app.py "symbol:create_app.stream")
+
+## What recovers work after a worker dies?
+
+A worker renews a lease while running. A worker of the matching code version can take over an expired lease with a higher fencing token. Paused runs release their leases and wait for answers. The HTTP launcher currently executes inline. Use the worker-backed entry points for lease-managed execution. [Worker](../../server/worker.py "symbol:Worker") · [ADR 0106](../adr/0106-leases-fencing-takeover.md) · [Deploy and drain guide](../deploy-drain.md)
+
+## Where do operators configure access and data lifetime?
+
+The server supports OIDC and API-key authentication. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)

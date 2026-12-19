@@ -1,0 +1,21 @@
+site_name: Agent Harness
+site_url: https://mlu-ai-lab.github.io/agent-harness/
+repo_url: https://github.com/mlu-ai-lab/agent-harness
+docs_dir: docs/learn
+theme:
+  name: material
+hooks:
+  - scripts/learn_links.py
+plugins:
+  - search
+nav:
+  - Why Agent Harness: index.md
+  - Architecture and layers: architecture.md
+  - Core loop: core-loop.md
+  - Guarantees and failure: guarantees.md
+  - Building an agent: building-an-agent.md
+  - Add-ons: add-ons.md
+  - Running in production: production.md
+  - Evals and replay: evals-and-replay.md
+  - Extending the harness: extending.md
+  - FAQ: faq.md

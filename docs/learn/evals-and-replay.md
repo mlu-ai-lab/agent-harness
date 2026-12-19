@@ -1,0 +1,24 @@
+# How do evals, replay and run records fit together?
+
+## What does replay tell me?
+
+`Harness.replay(run_id)` reruns decisions with recorded model and tool results and recorded human answers. It stops at the first effect whose request diverges and reports its path. Try a change by supplying an agent replacement by name. Replay runs in an isolated host over the recorded inputs and uses no live provider calls. A fork instead reuses the first k turns and runs later turns live. [Harness.replay](../../agents/harness.py "symbol:Harness.replay") · [ADR 0044](../adr/0044-replay-edges-closed.md) · [ADR 0122](../adr/0122-inspector-and-fork-as-built.md)
+
+The [replay report](../../ports/replay.py "symbol:ReplayReport") gives the caller the outcome, divergence location and live call count.
+
+```python
+class ReplayReport(BaseModel):
+    result: AgentResult | None  # None when the replay stopped at a divergence
+    first_divergence: tuple[str, ...] | None
+    live_calls: int
+```
+
+[View on GitHub](../../ports/replay.py "symbol:ReplayReport")
+
+## What can I grade from a run record?
+
+`Harness.record(run_id)` builds a public record for a finished run from recordings, version stamps and ledger facts. A scorer can inspect the answer, which tools ran, which writes occurred and what the run spent. Observation and grading are separate from the running agent's decisions. [RunRecord](../../contract/records.py "symbol:RunRecord") · [Harness.record](../../agents/harness.py "symbol:Harness.record") · [ADR 0135](../adr/0135-public-run-record-observer.md)
+
+## How are eval cases exercised?
+
+A case supplies a task, expected evidence or behaviour and an environment fixture. Trials use isolated environments. The data agent's synthetic cases have planted causes that graders can check. The eval workflow runs the development split on relevant pull requests when configured, and the nightly run includes held-out cases. [Data agent cases](../../evals/data_agent/cases/) · [Trial](../../agents/eval_runtime.py "symbol:Trial") · [Eval workflow](../../.github/workflows/evals.yml) · [ADR 0112](../adr/0112-evals-pydantic-evals-braintrust-sample.md) · [PRD §7, public interface (M3)](../../prd.md#public-interface-m3)

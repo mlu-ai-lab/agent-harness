@@ -13,6 +13,8 @@ A small, framework-independent Python harness for running AI agents in productio
 | `reference/` | Read-only prototype and spikes; never imported |
 | `docs/architecture.html` | The architecture page: the main modules, a run's path through them, the reading order as guided views (open it in a browser; its source is `docs/architecture.archify.json`, rendered with the archify skill) |
 
+Read the [learning guide](https://mlu-ai-lab.github.io/agent-harness/) for an introduction with code citations, or use [llms.txt](llms.txt) to find the Markdown sources and key reference files. Run `just docs-build` to render the guide locally.
+
 ## Architecture
 
 For overlapping Postgres releases, see [Deploy and drain version-tagged workers](docs/deploy-drain.md).
