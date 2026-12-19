@@ -23,32 +23,35 @@ always gives the same messages.
 import json
 from typing import Any
 
-from a2ui.builder.v0_9 import (
-    Action,
-    ActionEvent,
-    Button,
-    Card,
-    ChoicePicker,
-    ChoicePickerOption,
-    Column,
-    ComponentBuilderNode,
-    DataBinding,
-    Divider,
-    Row,
-    Text,
-    TextField,
-)
-from a2ui.core.schema.v0_9 import (
-    CreateSurface,
-    CreateSurfaceMessage,
-    UpdateComponents,
-    UpdateComponentsMessage,
-    UpdateDataModel,
-    UpdateDataModelMessage,
-)
 from pydantic import JsonValue
 
+from contract.extras import extra_imports
 from kernel.effects import ApprovalRequest, Option, Question
+
+with extra_imports("ui"):
+    from a2ui.builder.v0_9 import (
+        Action,
+        ActionEvent,
+        Button,
+        Card,
+        ChoicePicker,
+        ChoicePickerOption,
+        Column,
+        ComponentBuilderNode,
+        DataBinding,
+        Divider,
+        Row,
+        Text,
+        TextField,
+    )
+    from a2ui.core.schema.v0_9 import (
+        CreateSurface,
+        CreateSurfaceMessage,
+        UpdateComponents,
+        UpdateComponentsMessage,
+        UpdateDataModel,
+        UpdateDataModelMessage,
+    )
 
 CATALOG = "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"
 MARKS = (("recommended", "Recommended"), ("current", "What we do today"))

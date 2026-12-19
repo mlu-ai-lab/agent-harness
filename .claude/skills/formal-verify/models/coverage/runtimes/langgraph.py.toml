@@ -6,6 +6,10 @@
 
 "<doc>" = "ec865128ade9059590eda7dee6fc228fd25614e675edefd08e1e86cfce926c52"
 
+"<if>" = "fb0bccd41f284dd7b42614a62c7ee6f13bf5022cf4184253ae0970eed8b9f2c3"
+
+"<with>" = "dbd8f7c2ce4ddb1b6da0ef92d73a9733613fc48ac8de296c832b755f3a606a0a"
+
 "LangGraphHost" = "4993ae2336183bbf2cdda269097629bd6ab1527b14856a8423207a01a0888cae"
 
 "LangGraphHost.__init__" = "200e7f78bf72bc866c02c1241e29a81c4875b1c4cfaaad0f23e3896a4d8582ef"
@@ -106,12 +110,6 @@
 
 "_LIVE" = "35aaaae5a5fd1455b87e7eb4878d259554451b08c4370015ff3a3c1c36a05f7e"
 
-"_PostgresSaver" = "3daa259a0b0fe2199ba30d361491a8701c94085c53fe150b8004c0b7c731c986"
-
-"_PostgresSaver.<doc>" = "0e330a6f25a12836eeae9e95a9b506ef2c5ab8cfa47f11765aa3722ca44f236f"
-
-"_PostgresSaver._cursor" = "5c1e005c11b54dbfec1de5ed1e28ea8d314b808891821b1f15bb3e07cee4fb20"
-
 "_REQUEST" = "807cb7963a873368892ab07a638bcb2dc811d9a126d8ead84c7fdfa24202151e"
 
 "_RETURN" = "583b38099590b31deb28fd56c4df19f1ad589bff1fbf335605a7e788bb44012f"
@@ -208,7 +206,7 @@
 
 "_parsed" = "c7f4e18012ac8f5806dd2ae259966ab6b783afe9d536a085278116d3d6f1c784"
 
-"_postgres_saver" = "f8ce0362684408232c39f0375e98684918c323cb39df4d8f0f0cba0da274bb4f"
+"_postgres_saver" = "92f5aeeea019acb6b65ae0be45f16176e7df5cd061241b8d93f258afebd797de"
 
 "_raised" = "001e73e4ae39cd750d8b442bbda9677f1f2a627287f34d7c470d2aaccb04eb44"
 
@@ -249,6 +247,8 @@
 "from contextvars" = "bfd5a0c6e469f8b9329813627ff4efcec2ae2c87db03b2275819f7ae5cbb1479"
 
 "from contract.attempts" = "c2d9fb37301edb82f1c208c2a2f78e0c627729bd411d5f8901274003488ef11a"
+
+"from contract.extras" = "f8ddbcc54227b8b8bb29ab896662e7cce972564c020c1b12d2aa6a4d319a396e"
 
 "from contract.fence" = "3b7f661afaac61bee7bcf61501276b6353e13bffcae429d84f127380cd165737"
 
@@ -372,41 +372,13 @@
 
 "from kernel.subagents" = "402f5149610b0f42f1cef876f979412df5511218bf252011ef1528e87b3fa0a1"
 
-"from langgraph.checkpoint.base" = "99d3fa24299acc62ad09df7ec2b11c34759749b442e749688e73465863cb5a1c"
-
-"from langgraph.checkpoint.base import BaseCheckpointSaver" = "5e60a47bcada83f51ed78b908c3a4fb4be6dd496b598bba7d478f28ebbe887e8"
-
-"from langgraph.checkpoint.base import ChannelVersions" = "6927d3e4d82e629eb5822d898bb94238ae628b828d0312eee985e15f4a883bcb"
-
-"from langgraph.checkpoint.base import Checkpoint" = "8c9c886612ef28ab97471c8e8a735def40210571b6a6d54918705e5a8221c8fa"
-
-"from langgraph.checkpoint.base import CheckpointMetadata" = "ae9316cfb7d08bebbf61a77a86136f64b387dcc3aec38064824a3641ff6ef4ec"
-
-"from langgraph.checkpoint.base import CheckpointTuple" = "e584aecdd8043c3bcdfb1438e085fb63c50b062ac1f152e391aa9aa82ea0846a"
-
-"from langgraph.checkpoint.postgres" = "11aaeeb9ec7f94552a6600e650b8bc6c39e72fd6cf821babaadaa64e076423f3"
-
-"from langgraph.checkpoint.sqlite" = "6a22dbc912c7676f0a64bc2b23d6f695c4069c365020c3dfe25d9d797013186c"
-
-"from langgraph.config" = "5ea914e72f51518f74d5303a53d2ec8560ea84c26235002ce6324374b7c6d6ec"
-
-"from langgraph.constants" = "99a2a2b8701abf0e90893d8a46fcc30180b5c0d2584a4ceec4eadd746fdcdbb9"
-
-"from langgraph.errors" = "4e345cd94d2dae2731140b8a048dcc5f13cf95813448dbb42589fe5c0dd45bcf"
-
-"from langgraph.func" = "0380a25217bc672894dd3a40b572b5c88c6a1418d1b01bdaa0adfe2b98c1c135"
-
-"from langgraph.pregel" = "c47bc2e3ded57a02242f2702d8dbcd1013590517f767ec894f900ca2b2f21b30"
-
-"from langgraph.types" = "f5a41b5b1102ea10bd55dbb179ca214158f2433e6c0e72502c4990feabfddcea"
-
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 
-"from ports.postgres" = "c0f17ee7a96f1d3854268441bfd47fa92df0554fe91ef4ee4f29db32ec2900e3"
+"from ports.postgres" = "807e68af5e754374d3c6f0050097d7fc341b1ffa0b35faeb31cd07e7ad3b85d6"
 
 "from ports.postgres#2" = "22f5196bff7e1af6a941a37abfdd44be0a59f29a1efc9e53118b4e7d1ff3eeb3"
 
-"from pydantic" = "8addcbe5fe0d6370796d529462b148814bfc5756f6fe0ce2dd7c6a3ac3ea9a5b"
+"from pydantic" = "52eea40cd2ceb9513b17fea04889b0950d7862a7908ca747171e311d26c0951c"
 
 "from runtimes.wiring" = "bc381f28afecf376867b0406d49700890a521ca37397f09f7625407180bacb6e"
 
@@ -424,7 +396,7 @@
 
 "from runtimes.wiring import new_trace_id" = "3050a1572f13c321c984c71decc525134c35714afce9ce792efbcb278d81b175"
 
-"from typing" = "83e3efb2d74ca315d09a10e58993364de3d3e4b846020cf1e8651166152b288c"
+"from typing" = "ea391f547ffb3c688f24e25b6676539af42d5ca7ef292b7850a8723d1ff14583"
 
 "from uuid" = "bfc1294e2831a4708101009636bb0e78fbe437440b3a644d1e695b0e1b01cecb"
 

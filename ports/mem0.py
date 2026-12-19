@@ -18,12 +18,14 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from contract.extras import extra_imports
 from contract.memory import MemoryHit, MemoryProvider
 
 # mem0 reads this once, at import: nothing leaves for its telemetry unless asked.
 os.environ.setdefault("MEM0_TELEMETRY", "False")
 
-from mem0 import Memory  # after the telemetry default above
+with extra_imports("mem0"):
+    from mem0 import Memory  # after the telemetry default above
 
 # The metadata key that carries a memory's idempotency key (hashed).
 KEY = "harness_idempotency_key"

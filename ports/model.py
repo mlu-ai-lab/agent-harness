@@ -43,7 +43,6 @@ from decimal import Decimal
 from itertools import groupby
 from typing import Any, Literal, cast, get_args
 
-from anthropic import AsyncAnthropicVertex
 from pydantic import JsonValue
 from pydantic_ai import ConcurrencyLimiter, ModelSettings, Tool, ToolDefinition
 from pydantic_ai import messages as pai
@@ -72,14 +71,10 @@ from pydantic_ai.models import (
     ModelRequestParameters,
     infer_model,
 )
-from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.concurrency import ConcurrencyLimitedModel
 from pydantic_ai.models.fallback import FallbackModel
-from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.instrumented import InstrumentationSettings
 from pydantic_ai.models.wrapper import WrapperModel
-from pydantic_ai.providers.anthropic import AnthropicProvider
-from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.workspaces import (
     FileEntry,
     Workspace,
@@ -90,6 +85,7 @@ from pydantic_ai.workspaces import (
 from pydantic_core import to_jsonable_python
 
 from contract.embeddings import Embedder
+from contract.extras import MissingExtra, extra_imports
 from contract.messages import (
     Citation,
     DocumentPart,
@@ -376,16 +372,28 @@ def _build(model: str | Model) -> Model:
     strict schemas, which Ollama doesn't take. A key goes only to its provider's
     client: never into a message, a result, a recording or a span (ADR 0064)."""
     if isinstance(model, str) and model.startswith(VERTEX):
+        with extra_imports("models"):
+            from anthropic import AsyncAnthropicVertex
+            from pydantic_ai.models.anthropic import AnthropicModel
+            from pydantic_ai.providers.anthropic import AnthropicProvider
+
         client = AsyncAnthropicVertex()
         provider = AnthropicProvider(anthropic_client=client)
         return AnthropicModel(model.removeprefix(VERTEX), provider=provider)
     if isinstance(model, str) and model.startswith(GEMINI):
+        with extra_imports("models"):
+            from pydantic_ai.models.google import GoogleModel
+            from pydantic_ai.providers.google import GoogleProvider
+
         key = os.environ.get(GEMINI_KEY)
         if not key:
             raise UserError(f"set {GEMINI_KEY} to use {model!r}")
         provider = GoogleProvider(api_key=key)
         return GoogleModel(model.removeprefix(GEMINI), provider=provider)
-    return infer_model(model)
+    try:
+        return infer_model(model)
+    except ImportError as error:
+        raise MissingExtra("models") from error
 
 
 class _Named(WrapperModel):

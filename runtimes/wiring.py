@@ -16,12 +16,13 @@ from contextlib import suppress
 from functools import cached_property, partial
 from hashlib import sha256
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from pydantic import JsonValue, ValidationError
 
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
+from contract.extras import MissingExtra
 from contract.forks import ForkSource, reusable
 from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index
 from contract.recording import RunRecords
@@ -75,10 +76,8 @@ from kernel.ports import (
 )
 from kernel.steps import AgentStep, Mark, ModelStep, ToolStep
 from kernel.version import Started, VersionChanged, VersionStamp, resumed
-from ports.harness import CacheObserver
 from ports.jsonschema import JsonSchemaValidator
 from ports.postgres import (
-    Pool,
     PostgresAnswerStore,
     PostgresAPIKeys,
     PostgresApprovalStore,
@@ -107,6 +106,9 @@ from ports.postgres import (
 )
 from ports.postgres import migrations as postgres_migrations
 from ports.postgres import schema_version as postgres_version
+
+if TYPE_CHECKING:
+    from ports.postgres import Pool
 
 
 class Backend:
@@ -397,7 +399,12 @@ class HostBase:
         self.spend = spend
         self.count_marks = count_marks
         self.marks = marks  # a durable host's capped model call marks (ADR 0062)
-        self.observers = Observers([*observers, CacheObserver()])
+        observers = list(observers)
+        with suppress(MissingExtra):
+            from ports.harness import CacheObserver
+
+            observers.append(CacheObserver())
+        self.observers = Observers(observers)
         self.events = Events(sink, keep)
         self.versions = versions or MemoryStamps()
         # The trace id of the run each thread's execution is running (P4).

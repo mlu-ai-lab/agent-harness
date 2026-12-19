@@ -28,62 +28,15 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-import e2b
-import pydantic_ai_harness  # noqa: F401  # the pinned library each block's adapter borrows from
 from pydantic import BaseModel, JsonValue
-from pydantic_ai_harness._unicode_fold import MAX_ADDED_CHARS
-from pydantic_ai_harness.compaction import (
-    ClampOversizedMessages,
-    ClearToolResults,
-    DeduplicateFileReads,
-)
-from pydantic_ai_harness.docker_container import (
-    DockerContainer,
-    DockerContainerBackend,
-)
-from pydantic_ai_harness.e2b_sandbox import E2BSandbox as HarnessE2B
-from pydantic_ai_harness.e2b_sandbox import E2BSandboxBackend
-from pydantic_ai_harness.file_system import FileSystem, FileSystemToolset
-from pydantic_ai_harness.guardrails.detectors import (
-    DEFAULT_PII_PATTERNS,
-    DEFAULT_SECRET_PATTERNS,
-    _compile,
-    _redactor,
-)
-from pydantic_ai_harness.memory import (
-    MemoryConflictError,
-    MemoryOperation,
-    PostgresMemoryStore,
-    SqliteMemoryStore,
-)
-from pydantic_ai_harness.prompt_injection_defender import PromptInjectionDefender
-from pydantic_ai_harness.prompt_injection_defender._capability import _flagged
-from pydantic_ai_harness.spend_limits import (
-    BatchSpendStore,
-    InMemorySpendStore,
-    PostgresSpendStore,
-)
-from pydantic_ai_harness.spend_limits import (
-    SpendEntry as HarnessSpendEntry,
-)
-from pydantic_ai_harness.spend_limits import (
-    Spent as HarnessSpent,
-)
-from pydantic_ai_harness.tool_output_limits import Band, Spill
-from pydantic_ai_harness.tool_output_limits._capability import _select_action
-from pydantic_ai_harness.tool_output_limits._payload import measure
-from pydantic_ai_harness.warn_on_cache_busts._capability import (
-    MIN_MISSED_RATIO,
-    MIN_MISSED_TOKENS,
-)
 
 from contract.memory import (
     MAX_TEXT,
@@ -126,7 +79,58 @@ from ports.model import (
     workspace_gone,
     workspace_ref,
 )
-from ports.postgres import Pool, SpendPool
+from ports.postgres import SpendPool
+
+if TYPE_CHECKING:
+    from ports.postgres import Pool
+
+from contract.extras import MissingExtra, extra_imports
+
+with extra_imports("blocks"):
+    import pydantic_ai_harness  # noqa: F401  # the pinned library each block's adapter borrows from
+    from pydantic_ai_harness._unicode_fold import MAX_ADDED_CHARS
+    from pydantic_ai_harness.compaction import (
+        ClampOversizedMessages,
+        ClearToolResults,
+        DeduplicateFileReads,
+    )
+    from pydantic_ai_harness.docker_container import (
+        DockerContainer,
+        DockerContainerBackend,
+    )
+    from pydantic_ai_harness.file_system import FileSystem, FileSystemToolset
+    from pydantic_ai_harness.guardrails.detectors import (
+        DEFAULT_PII_PATTERNS,
+        DEFAULT_SECRET_PATTERNS,
+        _compile,
+        _redactor,
+    )
+    from pydantic_ai_harness.memory import (
+        MemoryConflictError,
+        MemoryOperation,
+        PostgresMemoryStore,
+        SqliteMemoryStore,
+    )
+    from pydantic_ai_harness.prompt_injection_defender import PromptInjectionDefender
+    from pydantic_ai_harness.prompt_injection_defender._capability import _flagged
+    from pydantic_ai_harness.spend_limits import (
+        BatchSpendStore,
+        InMemorySpendStore,
+        PostgresSpendStore,
+    )
+    from pydantic_ai_harness.spend_limits import (
+        SpendEntry as HarnessSpendEntry,
+    )
+    from pydantic_ai_harness.spend_limits import (
+        Spent as HarnessSpent,
+    )
+    from pydantic_ai_harness.tool_output_limits import Band, Spill
+    from pydantic_ai_harness.tool_output_limits._capability import _select_action
+    from pydantic_ai_harness.tool_output_limits._payload import measure
+    from pydantic_ai_harness.warn_on_cache_busts._capability import (
+        MIN_MISSED_RATIO,
+        MIN_MISSED_TOKENS,
+    )
 
 # The release the blocks are written and pinned against (ADR 0069).
 HARNESS_VERSION = "0.82.0"
@@ -269,9 +273,15 @@ class E2BSandbox(SandboxBackend):
 
     def __init__(self, *, template: str | None = None):
         self.template = template
+        with extra_imports("sandbox"):
+            from pydantic_ai_harness.e2b_sandbox import E2BSandbox as HarnessE2B
+
         self._harness = HarnessE2B(template=template)  # attaches and kills by ref
 
     async def _ids(self, name: str) -> list[str]:
+        with extra_imports("sandbox"):
+            import e2b
+
         query = e2b.SandboxQuery(metadata={SANDBOX_LABEL: name})
         pages = e2b.AsyncSandbox.list(query=query)
         ids: list[str] = []
@@ -288,12 +298,18 @@ class E2BSandbox(SandboxBackend):
     async def create(self, name: str, *, network: bool = False) -> Sandbox:
         if await self._ids(name):
             raise FileExistsError(f"a sandbox called {name!r} exists")
+        with extra_imports("sandbox"):
+            import e2b
+
         sandbox = await e2b.AsyncSandbox.create(
             template=self.template,
             timeout=E2B_LIFETIME_S,
             metadata={SANDBOX_LABEL: name},
             allow_internet_access=network,
         )
+        with extra_imports("sandbox"):
+            from pydantic_ai_harness.e2b_sandbox import E2BSandboxBackend
+
         backend = E2BSandboxBackend(sandbox=sandbox, allow_internet_access=network)
         return await _checked(name, backend)
 
@@ -1174,7 +1190,6 @@ class CacheObserver(Observer):
             if verdict is not None and verdict.warn:
                 # Keep OpenTelemetry in its adapter. The provider span is
                 # still current while the model port calls this observer.
-                from ports.otel import cache_bust_event
 
                 logging.getLogger(__name__).warning(
                     "Prompt cache hit collapsed for %s/%s (%s, %d missed tokens)",
@@ -1183,9 +1198,16 @@ class CacheObserver(Observer):
                     verdict.reason,
                     verdict.missed_tokens,
                 )
-                cache_bust_event(
-                    model_span, provider, model, verdict.reason, verdict.missed_tokens
-                )
+                with suppress(MissingExtra):
+                    from ports.otel import cache_bust_event
+
+                    cache_bust_event(
+                        model_span,
+                        provider,
+                        model,
+                        verdict.reason,
+                        verdict.missed_tokens,
+                    )
 
         token = CACHE_USAGE.set(observe)
         try:

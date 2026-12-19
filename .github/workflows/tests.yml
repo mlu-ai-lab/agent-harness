@@ -27,6 +27,42 @@ jobs:
           just lint fmt-check typecheck layers
           just glossary check
           just formal-stale
+  core:
+    name: core install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install the wheel without extras
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/wheel"
+          uv venv "$RUNNER_TEMP/core"
+          uv export --locked --no-default-groups --no-emit-project --no-hashes \
+            --quiet -o "$RUNNER_TEMP/core-dependencies.txt"
+          uv pip sync --python "$RUNNER_TEMP/core/bin/python" "$RUNNER_TEMP/core-dependencies.txt"
+          uv pip install --python "$RUNNER_TEMP/core/bin/python" --no-deps "$RUNNER_TEMP"/wheel/*.whl
+          uv pip check --python "$RUNNER_TEMP/core/bin/python"
+      - name: Run the installed counter from outside the checkout
+        run: |
+          mkdir "$RUNNER_TEMP/counter"
+          cp -r examples/counter/agents "$RUNNER_TEMP/counter/"
+          cd "$RUNNER_TEMP/counter"
+          answer=$("$RUNNER_TEMP/core/bin/agent-harness" lead "How many words in 'the quick brown fox'?" \
+            --tools examples.counter.demo --model python:examples.counter.demo:ScriptedModel)
+          test "$answer" = "Counter said: [LLM counter] 4 words"
+          test -f .harness/harness.sqlite
+      - name: Run core tests against the installed wheel
+        run: |
+          uv pip install --python "$RUNNER_TEMP/core/bin/python" pytest==9.1.1 pytest-asyncio==1.4.1
+          mkdir "$RUNNER_TEMP/core-tests"
+          cp tests/unit/test_{core_install,agent_files,approval_store,content_hash,function_tools,rows,sqlite_connect}.py \
+            "$RUNNER_TEMP/core-tests/"
+          cd "$RUNNER_TEMP/core-tests"
+          "$RUNNER_TEMP/core/bin/python" -I -m pytest --noconftest -c "$GITHUB_WORKSPACE/pyproject.toml" \
+            -o pythonpath= .
   fast-1:
     name: fast tests (1/2)
     uses: ./.github/workflows/pytest-shard.yml
@@ -54,7 +90,7 @@ jobs:
   # Use each shard's own result. GitHub can report a matrix as successful
   # if a shard was cancelled before any runner picked it up.
   check:
-    needs: [static, fast-1, fast-2, crash-1, crash-2, crash-3, crash-4]
+    needs: [static, core, fast-1, fast-2, crash-1, crash-2, crash-3, crash-4]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

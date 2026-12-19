@@ -3,59 +3,74 @@ name = "agent-harness"
 version = "0.0.1"
 description = "A small, framework-independent harness for running AI agents in production. See prd.md."
 requires-python = ">=3.14,<3.15"
-# M0 runtime dependencies (prd.md section 10). Later milestones add theirs in the ticket that needs them.
 dependencies = [
     "pydantic>=2.13,<2.14",
-    "langgraph==1.2.17",
-    "langgraph-checkpoint-sqlite==3.1.2",
-    "ag-ui-protocol==1.0.0",
     "pyyaml>=6",
     "jsonschema==4.26.0",
-    "referencing==0.37.0",  # JSON Schema references in ports/jsonschema.py only.
-    "pydantic-ai-slim[openai,google]==2.82.0",  # openai: the Ollama provider (#54); google: Gemini (ADR 0064)
-    "pydantic-evals==2.82.0",  # E3 (ADR 0112); imported only in ports/evals.py.
-    "scipy==1.18.1",  # E3 paired confidence intervals, in ports/evals.py.
-    # Building blocks (ADR 0069): requires pydantic-ai-slim 2.82.0 exactly; imported only in ports/harness.py.
-    "pydantic-ai-harness[e2b,prompt-injection-defender]==0.82.0",
-    "anthropic[vertex]==2.3.0",
-    "genai-prices==0.3.0",  # pydantic-ai-slim 2.82.0 needs >=0.3.0 (ADR 0091)
-    # M1b (ADR 0046–0048): each is imported only in its adapter (G2).
+    "referencing==0.37.0",
+    "cyclopts==5.7.6",
+    # P2's @tool builds and validates schemas with the provider-free base.
+    "pydantic-ai-slim==2.82.0",
+    "genai-prices==0.3.0",
+]
+
+[project.scripts]
+agent-harness = "agents.cli:main"
+
+[project.optional-dependencies]
+models = ["pydantic-ai-slim[openai,google]==2.82.0", "anthropic[vertex]==2.3.0"]
+ui = ["ag-ui-protocol==1.0.0", "a2ui-agent-sdk==0.14.1"]
+langgraph = [
+    "agent-harness[ui]",
+    "langgraph==1.2.17",
+    "langgraph-checkpoint-sqlite==3.1.2",
+]
+postgres = [
     "psycopg[binary]==3.3.10",
     "psycopg-pool==3.3.4",
     "langgraph-checkpoint-postgres==3.2.1",
-    "mcp==2.3.0",
-    "opentelemetry-sdk==1.46.1",
-    "opentelemetry-exporter-otlp-proto-http==1.46.1",
-    # Developer tools (D2, ADR 0067): `just run` parses its options with it, in agents/cli.py only.
-    "cyclopts==5.7.6",
-    # M2a (ADR 0082): the server; imported only in server/ (invariant 1 lets it).
+]
+mcp = ["mcp==2.3.0", "cryptography==51.0.1"]
+server = [
+    "agent-harness[langgraph,mcp]",
     "fastapi==0.168.1",
-    # S3 (#176, ADR 0105): OIDC token verification (`jwt.PyJWKClient`), in server/auth.py only.
     "pyjwt[crypto]==2.15.1",
-    # F9 (#132, ADR 0110): A2UI cards for questions and approvals; imported only in ports/a2ui.py.
-    "a2ui-agent-sdk==0.14.1",
-    # S4 (#103, ADR 0119): MCP OAuth tokens encrypted with AES-GCM, in ports/mcp.py only.
-    "cryptography==51.0.1",
-    "duckdb==1.5.6",
-    # S5 (#181, ADR 0087): Standard Webhooks signatures, in ports/webhooks.py only.
     "standardwebhooks==1.4.2",
 ]
-
-# S4 (#103, ADR 0119): each secret manager's SDK, imported only in ports/secrets.py.
-[project.optional-dependencies]
+data = ["duckdb==1.5.6"]
+evals = ["pydantic-evals==2.82.0", "scipy==1.18.1"]
+blocks = ["pydantic-ai-harness[prompt-injection-defender]==0.82.0"]
+sandbox = ["agent-harness[blocks]", "pydantic-ai-harness[e2b]==0.82.0"]
+tracing = [
+    "opentelemetry-sdk==1.46.1",
+    "opentelemetry-exporter-otlp-proto-http==1.46.1",
+]
 google-secrets = ["google-cloud-secret-manager==2.34.0"]
 aws-secrets = ["boto3==1.45.3"]
 braintrust = ["braintrust==0.58.0"]
-# Nightly GA4 download (ADR 0111), imported only by ports/bigquery.py.
 ga4 = ["google-cloud-bigquery==3.47.2"]
-# F3 (#164, ADR 0142): mem0 as an external memory provider, imported only in ports/mem0.py.
-# Optional because it forces protobuf down to 6.x: `uv sync --extra mem0 --no-group protobuf7`.
-mem0 = ["mem0ai==2.2.1"]
-# E4 (#178, ADR 0144): feedback scores to Langfuse; imported only in ports/langfuse.py.
 langfuse = ["langfuse==5.3.0"]
+# mem0 is tested in a separate protobuf 6 environment (ADR 0142).
+mem0 = ["mem0ai==2.2.1"]
+all = [
+    "agent-harness[aws-secrets,braintrust,data,evals,ga4,google-secrets,langfuse,models,postgres,sandbox,server,tracing]",
+]
+
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["agents*", "contract*", "evals*", "examples*", "features*", "kernel*", "ports*", "runtimes*", "server*"]
+
+[tool.setuptools.package-data]
+contract = ["*.json"]
+evals = ["**/*.yml"]
+examples = ["**/*.md", "**/*.json", "**/*.csv", "**/*.yml"]
 
 [dependency-groups]
 dev = [
+    "agent-harness[all]",
     # Exact pins: lint, format and type results must not drift between machines and CI.
     "pytest==9.1.1",
     "pytest-asyncio==1.4.1",
@@ -67,18 +82,13 @@ dev = [
     # M2a T0 (#174): the server tests' client (fake_oidc signs with the runtime pyjwt).
     "httpx==0.28.1",
     "uvicorn==0.56.0",  # tests/server_app.py: the server in its own process (J4)
-    # S4 (#103): the secret managers' optional extras, so ty and SM1 see their SDKs.
-    "google-cloud-secret-manager==2.34.0",
-    "boto3==1.45.3",
     "pydantic-ai-slim[sentence-transformers]==2.82.0",
     # The upstream extra excludes Python 3.14. Install its backend explicitly on 3.14.
     "sentence-transformers==6.3.0",
     "torch==2.16.0",
-    "braintrust==0.58.0",  # BT1 drives the optional adapter against a local HTTP fake.
     "dbt-semantic-interfaces==0.9.0",  # MF1 validates the MetricFlow catalogue.
-    "langfuse==5.3.0",  # the `langfuse` extra, so ports/langfuse.py's tests run
 ]
-# The core install's protobuf (7.x, for OpenTelemetry's exporter). mem0ai caps protobuf
+# The dev install's protobuf (7.x, for OpenTelemetry's exporter). mem0ai caps protobuf
 # below 7, so this group and the mem0 extra resolve apart (ADR 0142): a default group,
 # left out with `--no-group protobuf7` when installing `--extra mem0`.
 protobuf7 = ["protobuf>=7"]
@@ -110,9 +120,8 @@ type = "layers"
 layers = ["agents", "runtimes", "features | ports", "contract", "kernel"]
 
 [tool.uv]
-package = false
 default-groups = ["dev", "protobuf7"]
-# mem0ai needs protobuf<7; the core keeps 7.x. One lock, two resolutions (ADR 0142).
+# mem0ai needs protobuf<7; development keeps 7.x. One lock, two resolutions (ADR 0142).
 conflicts = [[{ extra = "mem0" }, { group = "protobuf7" }]]
 
 [tool.uv.sources]

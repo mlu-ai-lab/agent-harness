@@ -33,6 +33,7 @@ from typing import Any, Protocol
 from pydantic import SecretStr
 
 from contract.audit import AuditLine, AuditLog
+from contract.extras import extra_imports
 from kernel.context import CredentialMissing, CredentialResolver, CredentialsHandle
 
 READ_TIMEOUT = 10  # seconds, for each manager's one read
@@ -156,7 +157,8 @@ class GoogleSecretManagerCredentials(SecretManagerCredentials):
         template: str = "{kind}-{id}-{name}",
         audit: AuditLog | None = None,
     ):
-        import google.cloud.secretmanager  # noqa: F401  (the extra is installed)
+        with extra_imports("google-secrets"):
+            import google.cloud.secretmanager  # noqa: F401  (the extra is installed)
 
         self.store: _GoogleStore = _GoogleStore(project)
         super().__init__(self.store, template=template, audit=audit)
@@ -164,8 +166,9 @@ class GoogleSecretManagerCredentials(SecretManagerCredentials):
 
 class _AWSStore(SecretStore):
     def __init__(self, region: str):
-        import boto3
-        from botocore.config import Config
+        with extra_imports("aws-secrets"):
+            import boto3
+            from botocore.config import Config
 
         timeouts = Config(connect_timeout=READ_TIMEOUT, read_timeout=READ_TIMEOUT)
         self.client: Any = boto3.client(

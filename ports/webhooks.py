@@ -14,7 +14,11 @@ import json
 from collections.abc import Mapping
 
 from pydantic import JsonValue
-from standardwebhooks.webhooks import Webhook, WebhookVerificationError
+
+from contract.extras import extra_imports
+
+with extra_imports("server"):
+    from standardwebhooks.webhooks import Webhook, WebhookVerificationError
 
 
 class WebhookRejected(Exception):

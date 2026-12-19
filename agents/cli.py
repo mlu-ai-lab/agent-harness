@@ -45,7 +45,7 @@ from cyclopts import App, Parameter
 from cyclopts.exceptions import CycloptsError
 from pydantic import JsonValue, TypeAdapter
 
-from agents.agentfile import load_agent_file
+from agents.agentfile import load_agent_file, resolve
 from agents.harness import Harness
 from agents.inspector import inspect_thread, render
 from agents.tools import FunctionTool
@@ -61,9 +61,7 @@ from kernel.context import RunContext
 from kernel.effects import ApprovalRequest, Choice, Decision, Question, Usage
 from kernel.ports import ModelPort, Paused, RunStatus
 from kernel.version import VersionChanged
-from ports.agui import REASON
 from ports.model import PydanticAIModel
-from runtimes.langgraph import LangGraphStores
 from runtimes.wiring import Backend
 
 AGENTS = Path("agents")
@@ -231,7 +229,10 @@ def build(
             raise ValueError(
                 f"{AGENTS / given.agent}.md names no model: add `model:` or pass --model"
             )
-        model = PydanticAIModel(named)
+        if named.startswith("python:"):
+            model = resolve(named.removeprefix("python:"))()
+        else:
+            model = PydanticAIModel(named)
     found = {id(t): t for module in given.tools for t in tools_in(module)}
     return Harness.from_dir(
         AGENTS,
@@ -447,6 +448,8 @@ def read_answer(
     fields: dict[str, JsonValue],
     who: str,
 ) -> Decision | Choice:
+    from ports.agui import REASON
+
     if reason == REASON:
         args_hash = metadata["args_hash"]
         if "args_hash" in fields and fields["args_hash"] != args_hash:
@@ -777,6 +780,8 @@ def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) ->
     except ValueError as error:
         print(f"just retention: {error}", file=sys.stderr)
         return USAGE_ERROR
+    from runtimes.langgraph import LangGraphStores
+
     stores = LangGraphStores(database())
     now = clock()
     if dry_run:

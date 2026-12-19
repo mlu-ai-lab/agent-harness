@@ -24,15 +24,12 @@ from contextlib import (
 from threading import Lock
 from typing import LiteralString, cast
 
-import psycopg
-from psycopg import sql
-from psycopg.rows import tuple_row
-from psycopg_pool import ConnectionPool
 from pydantic import JsonValue
 
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLog
+from contract.extras import MissingExtra
 from contract.feedback import FeedbackStore
 from contract.fence import Fence, StaleFence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFiles
@@ -112,7 +109,23 @@ from kernel.ids import RunScope
 from kernel.spend import SpendCall
 
 # The shared pool's type, for modules that may not import psycopg_pool (invariant 1).
-Pool = ConnectionPool
+# The SQLite backend imports these store definitions without opening Postgres.
+# Keep the SDK import failure until a Postgres connection is requested.
+try:
+    import psycopg
+    from psycopg import sql
+    from psycopg.rows import tuple_row
+    from psycopg_pool import ConnectionPool
+except ModuleNotFoundError as error:
+    _postgres_import_error = error
+else:
+    _postgres_import_error = None
+    Pool = ConnectionPool
+
+
+def _require_postgres() -> None:
+    if _postgres_import_error is not None:
+        raise MissingExtra("postgres") from _postgres_import_error
 
 
 def open_pool(url: str, *, max_size: int = 16) -> ConnectionPool:
@@ -125,6 +138,7 @@ def open_pool(url: str, *, max_size: int = 16) -> ConnectionPool:
     out for its execution, so `max_size` bounds the executions one process runs
     at once, with room for their stores' calls. The caller closes it.
     """
+    _require_postgres()
     pool = ConnectionPool(
         url,
         min_size=1,
@@ -155,6 +169,7 @@ def _shared(db: psycopg.Connection) -> psycopg.Connection:
 def _connection(url: str, pool: ConnectionPool | None) -> Generator[psycopg.Connection]:
     """One operation's connection: the pool's, handed back after, or a new one
     from the URL, closed after."""
+    _require_postgres()
     if pool is None:
         with psycopg.connect(url, autocommit=True) as db:
             yield db
@@ -1302,6 +1317,7 @@ class AsyncPool:
     no shared pool does (ADR 0009)."""
 
     def __init__(self, url: str):
+        _require_postgres()
         self.url = url
 
     @asynccontextmanager

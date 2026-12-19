@@ -27,29 +27,9 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from ag_ui.core import (
-    CustomEvent,
-    Interrupt,
-    ResumeEntry,
-    RunFinishedEvent,
-    RunFinishedInterruptOutcome,
-    RunFinishedSuccessOutcome,
-    RunStartedEvent,
-    SubagentErrorEvent,
-    SubagentFinishedEvent,
-    SubagentFinishedSuccessOutcome,
-    SubagentFinishedSuspendedOutcome,
-    SubagentStartedEvent,
-    TextMessageContentEvent,
-    TextMessageEndEvent,
-    TextMessageStartEvent,
-    ToolCallArgsEvent,
-    ToolCallEndEvent,
-    ToolCallResultEvent,
-    ToolCallStartEvent,
-)
 from pydantic import BaseModel, JsonValue, TypeAdapter
 
+from contract.extras import extra_imports
 from contract.outbox import Outbox
 from kernel.effects import (
     AgentResult,
@@ -62,6 +42,29 @@ from kernel.effects import (
 from kernel.ids import RunScope
 from kernel.ports import EventSink
 from ports.a2ui import to_a2ui
+
+with extra_imports("ui"):
+    from ag_ui.core import (
+        CustomEvent,
+        Interrupt,
+        ResumeEntry,
+        RunFinishedEvent,
+        RunFinishedInterruptOutcome,
+        RunFinishedSuccessOutcome,
+        RunStartedEvent,
+        SubagentErrorEvent,
+        SubagentFinishedEvent,
+        SubagentFinishedSuccessOutcome,
+        SubagentFinishedSuspendedOutcome,
+        SubagentStartedEvent,
+        TextMessageContentEvent,
+        TextMessageEndEvent,
+        TextMessageStartEvent,
+        ToolCallArgsEvent,
+        ToolCallEndEvent,
+        ToolCallResultEvent,
+        ToolCallStartEvent,
+    )
 
 REASON = "tool_approval"
 QUESTION = "question"  # a question's interrupt reason (F9)

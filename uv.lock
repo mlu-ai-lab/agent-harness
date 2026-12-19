@@ -57,18 +57,31 @@ wheels = [
 [[package]]
 name = "agent-harness"
 version = "0.0.1"
-source = { virtual = "." }
+source = { editable = "." }
 default-groups = ["dev", "protobuf7"]
 dependencies = [
+    { name = "cyclopts" },
+    { name = "genai-prices" },
+    { name = "jsonschema" },
+    { name = "pydantic" },
+    { name = "pydantic-ai-slim" },
+    { name = "pyyaml" },
+    { name = "referencing" },
+]
+
+[package.optional-dependencies]
+all = [
     { name = "a2ui-agent-sdk" },
     { name = "ag-ui-protocol" },
     { name = "anthropic", extra = ["vertex"] },
+    { name = "boto3" },
+    { name = "braintrust" },
     { name = "cryptography" },
-    { name = "cyclopts" },
     { name = "duckdb" },
     { name = "fastapi" },
-    { name = "genai-prices" },
-    { name = "jsonschema" },
+    { name = "google-cloud-bigquery" },
+    { name = "google-cloud-secret-manager" },
+    { name = "langfuse" },
     { name = "langgraph" },
     { name = "langgraph-checkpoint-postgres" },
     { name = "langgraph-checkpoint-sqlite" },
@@ -77,23 +90,28 @@ dependencies = [
     { name = "opentelemetry-sdk" },
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg-pool" },
-    { name = "pydantic" },
     { name = "pydantic-ai-harness", extra = ["e2b", "prompt-injection-defender"] },
     { name = "pydantic-ai-slim", extra = ["google", "openai"] },
     { name = "pydantic-evals" },
     { name = "pyjwt", extra = ["crypto"] },
-    { name = "pyyaml" },
-    { name = "referencing" },
     { name = "scipy" },
     { name = "standardwebhooks" },
 ]
-
-[package.optional-dependencies]
 aws-secrets = [
     { name = "boto3" },
 ]
+blocks = [
+    { name = "pydantic-ai-harness", extra = ["prompt-injection-defender"] },
+]
 braintrust = [
     { name = "braintrust" },
+]
+data = [
+    { name = "duckdb" },
+]
+evals = [
+    { name = "pydantic-evals" },
+    { name = "scipy" },
 ]
 ga4 = [
     { name = "google-cloud-bigquery" },
@@ -104,20 +122,58 @@ google-secrets = [
 langfuse = [
     { name = "langfuse" },
 ]
+langgraph = [
+    { name = "a2ui-agent-sdk" },
+    { name = "ag-ui-protocol" },
+    { name = "langgraph" },
+    { name = "langgraph-checkpoint-sqlite" },
+]
+mcp = [
+    { name = "cryptography" },
+    { name = "mcp" },
+]
 mem0 = [
     { name = "mem0ai" },
+]
+models = [
+    { name = "anthropic", extra = ["vertex"] },
+    { name = "pydantic-ai-slim", extra = ["google", "openai"] },
+]
+postgres = [
+    { name = "langgraph-checkpoint-postgres" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
+]
+sandbox = [
+    { name = "pydantic-ai-harness", extra = ["e2b", "prompt-injection-defender"] },
+]
+server = [
+    { name = "a2ui-agent-sdk" },
+    { name = "ag-ui-protocol" },
+    { name = "cryptography" },
+    { name = "fastapi" },
+    { name = "langgraph" },
+    { name = "langgraph-checkpoint-sqlite" },
+    { name = "mcp" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "standardwebhooks" },
+]
+tracing = [
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+]
+ui = [
+    { name = "a2ui-agent-sdk" },
+    { name = "ag-ui-protocol" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "boto3" },
-    { name = "braintrust" },
+    { name = "agent-harness", extra = ["all"] },
     { name = "dbt-semantic-interfaces" },
-    { name = "google-cloud-secret-manager" },
     { name = "httpx" },
     { name = "hypothesis" },
     { name = "import-linter" },
-    { name = "langfuse" },
     { name = "pydantic-ai-slim" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -135,51 +191,54 @@ protobuf7 = [
 
 [package.metadata]
 requires-dist = [
-    { name = "a2ui-agent-sdk", specifier = "==0.14.1" },
-    { name = "ag-ui-protocol", specifier = "==1.0.0" },
-    { name = "anthropic", extras = ["vertex"], specifier = "==2.3.0" },
+    { name = "a2ui-agent-sdk", marker = "extra == 'ui'", specifier = "==0.14.1" },
+    { name = "ag-ui-protocol", marker = "extra == 'ui'", specifier = "==1.0.0" },
+    { name = "agent-harness", extras = ["aws-secrets", "braintrust", "data", "evals", "ga4", "google-secrets", "langfuse", "models", "postgres", "sandbox", "server", "tracing"], marker = "extra == 'all'" },
+    { name = "agent-harness", extras = ["blocks"], marker = "extra == 'sandbox'" },
+    { name = "agent-harness", extras = ["langgraph", "mcp"], marker = "extra == 'server'" },
+    { name = "agent-harness", extras = ["ui"], marker = "extra == 'langgraph'" },
+    { name = "anthropic", extras = ["vertex"], marker = "extra == 'models'", specifier = "==2.3.0" },
     { name = "boto3", marker = "extra == 'aws-secrets'", specifier = "==1.45.3" },
     { name = "braintrust", marker = "extra == 'braintrust'", specifier = "==0.58.0" },
-    { name = "cryptography", specifier = "==51.0.1" },
+    { name = "cryptography", marker = "extra == 'mcp'", specifier = "==51.0.1" },
     { name = "cyclopts", specifier = "==5.7.6" },
-    { name = "duckdb", specifier = "==1.5.6" },
-    { name = "fastapi", specifier = "==0.168.1" },
+    { name = "duckdb", marker = "extra == 'data'", specifier = "==1.5.6" },
+    { name = "fastapi", marker = "extra == 'server'", specifier = "==0.168.1" },
     { name = "genai-prices", specifier = "==0.3.0" },
     { name = "google-cloud-bigquery", marker = "extra == 'ga4'", specifier = "==3.47.2" },
     { name = "google-cloud-secret-manager", marker = "extra == 'google-secrets'", specifier = "==2.34.0" },
     { name = "jsonschema", specifier = "==4.26.0" },
     { name = "langfuse", marker = "extra == 'langfuse'", specifier = "==5.3.0" },
-    { name = "langgraph", specifier = "==1.2.17" },
-    { name = "langgraph-checkpoint-postgres", specifier = "==3.2.1" },
-    { name = "langgraph-checkpoint-sqlite", specifier = "==3.1.2" },
-    { name = "mcp", specifier = "==2.3.0" },
+    { name = "langgraph", marker = "extra == 'langgraph'", specifier = "==1.2.17" },
+    { name = "langgraph-checkpoint-postgres", marker = "extra == 'postgres'", specifier = "==3.2.1" },
+    { name = "langgraph-checkpoint-sqlite", marker = "extra == 'langgraph'", specifier = "==3.1.2" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = "==2.3.0" },
     { name = "mem0ai", marker = "extra == 'mem0'", specifier = "==2.2.1" },
-    { name = "opentelemetry-exporter-otlp-proto-http", specifier = "==1.46.1" },
-    { name = "opentelemetry-sdk", specifier = "==1.46.1" },
-    { name = "psycopg", extras = ["binary"], specifier = "==3.3.10" },
-    { name = "psycopg-pool", specifier = "==3.3.4" },
+    { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'tracing'", specifier = "==1.46.1" },
+    { name = "opentelemetry-sdk", marker = "extra == 'tracing'", specifier = "==1.46.1" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = "==3.3.10" },
+    { name = "psycopg-pool", marker = "extra == 'postgres'", specifier = "==3.3.4" },
     { name = "pydantic", specifier = ">=2.13,<2.14" },
-    { name = "pydantic-ai-harness", extras = ["e2b", "prompt-injection-defender"], specifier = "==0.82.0" },
-    { name = "pydantic-ai-slim", extras = ["openai", "google"], specifier = "==2.82.0" },
-    { name = "pydantic-evals", specifier = "==2.82.0" },
-    { name = "pyjwt", extras = ["crypto"], specifier = "==2.15.1" },
+    { name = "pydantic-ai-harness", extras = ["e2b"], marker = "extra == 'sandbox'", specifier = "==0.82.0" },
+    { name = "pydantic-ai-harness", extras = ["prompt-injection-defender"], marker = "extra == 'blocks'", specifier = "==0.82.0" },
+    { name = "pydantic-ai-slim", specifier = "==2.82.0" },
+    { name = "pydantic-ai-slim", extras = ["openai", "google"], marker = "extra == 'models'", specifier = "==2.82.0" },
+    { name = "pydantic-evals", marker = "extra == 'evals'", specifier = "==2.82.0" },
+    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'server'", specifier = "==2.15.1" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "referencing", specifier = "==0.37.0" },
-    { name = "scipy", specifier = "==1.18.1" },
-    { name = "standardwebhooks", specifier = "==1.4.2" },
+    { name = "scipy", marker = "extra == 'evals'", specifier = "==1.18.1" },
+    { name = "standardwebhooks", marker = "extra == 'server'", specifier = "==1.4.2" },
 ]
-provides-extras = ["google-secrets", "aws-secrets", "braintrust", "ga4", "mem0", "langfuse"]
+provides-extras = ["models", "ui", "langgraph", "postgres", "mcp", "server", "data", "evals", "blocks", "sandbox", "tracing", "google-secrets", "aws-secrets", "braintrust", "ga4", "langfuse", "mem0", "all"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "boto3", specifier = "==1.45.3" },
-    { name = "braintrust", specifier = "==0.58.0" },
+    { name = "agent-harness", extras = ["all"] },
     { name = "dbt-semantic-interfaces", specifier = "==0.9.0" },
-    { name = "google-cloud-secret-manager", specifier = "==2.34.0" },
     { name = "httpx", specifier = "==0.28.1" },
     { name = "hypothesis", specifier = "==6.170.11" },
     { name = "import-linter", specifier = "==2.17" },
-    { name = "langfuse", specifier = "==5.3.0" },
     { name = "pydantic-ai-slim", extras = ["sentence-transformers"], specifier = "==2.82.0" },
     { name = "pytest", specifier = "==9.1.1" },
     { name = "pytest-asyncio", specifier = "==1.4.1" },

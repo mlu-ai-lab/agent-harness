@@ -43,24 +43,9 @@ from copy import copy
 from dataclasses import dataclass
 from typing import Any
 
-from opentelemetry import context as otel_context
-from opentelemetry import trace
-from opentelemetry.context import Context
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.trace import Span, SpanProcessor, Tracer, TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from opentelemetry.sdk.trace.id_generator import IdGenerator
-from opentelemetry.trace import (
-    NonRecordingSpan,
-    SpanContext,
-    SpanKind,
-    Status,
-    StatusCode,
-    TraceFlags,
-)
-from opentelemetry.util.types import AttributeValue
 from pydantic import JsonValue
 
+from contract.extras import extra_imports
 from contract.guardrails import Redactor
 from kernel.effects import (
     AgentResult,
@@ -90,6 +75,24 @@ from kernel.observer import (
 from kernel.ports import Finished, RunStatus
 from kernel.version import VersionStamp
 from ports.model import TRACE_CONTENT
+
+with extra_imports("tracing"):
+    from opentelemetry import context as otel_context
+    from opentelemetry import trace
+    from opentelemetry.context import Context
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.trace import Span, SpanProcessor, Tracer, TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    from opentelemetry.sdk.trace.id_generator import IdGenerator
+    from opentelemetry.trace import (
+        NonRecordingSpan,
+        SpanContext,
+        SpanKind,
+        Status,
+        StatusCode,
+        TraceFlags,
+    )
+    from opentelemetry.util.types import AttributeValue
 
 _log = logging.getLogger(__name__)
 
