@@ -50,7 +50,7 @@
 
 "_PlainRuntime.<doc>" = "f45daacf65a549cc210dd5051b903785009c03eba5304ff6bd702bd00884a879"
 
-"_PlainRuntime.__init__" = "77af809fac6fefc98fbe5b7e9b36f877c0f038dc52e9cd5d20cd612602bc29de"
+"_PlainRuntime.__init__" = "f7758d2e31eca0f13bb6ad0d13fda624ea02e0db3fb19330d755afa9fde55d21"
 
 "_PlainRuntime._ask" = "7dedc03bfc6c642ac7f885aad581e2b60713cbb77b362c04cf9b87b81d0f3190"
 
@@ -66,7 +66,7 @@
 
 "_PlainRuntime.is_control_flow" = "58e62275f22e27c2748c68e0b6c8f78f5e15f48a5c31449cf71b6d7a09f94446"
 
-"_PlainRuntime.llm" = "e42c73a01e3b03e7148a19f6aedaa135fba61eabb788736c0943f717957e664f"
+"_PlainRuntime.llm" = "e89d7ea306f863119536119b7fac1a7aa1f877f12f79fa86d6ef4ee56cc6e4fe"
 
 "_PlainRuntime.tool" = "0ec23f2f0633913146841142a1ecfa31b2006d92b8301225a43832f42bcf8093"
 
@@ -118,6 +118,8 @@
 
 "from contract.runs" = "471b38ed14bb29adaf41b8635d72f7661be699528a4d216a7b5f1dce8920ae59"
 
+"from contract.spend" = "7ca256800e0b27483bb68223db611b43e30f04b13146d633f5933d7a3129f205"
+
 "from dataclasses" = "10c0ced64ad2be8b72de55102169bfe7aace78d2e7f655f7c645f0c10f8865ad"
 
 "from kernel.agent" = "326e3bb8106810939acd9f3bee12c0c06f62e17f42996033ae9462ac3bd72047"
@@ -168,11 +170,7 @@
 
 "from kernel.ports import RunStatus" = "43707bf8a7c61af0bad6c4ff59f157115f7a4dd6c540bd1bbcc70b46184cd5a4"
 
-"from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
-
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
-
-"from kernel.spend" = "ea788529293093e8db9d49031c20bb40d3910d6f434246a8639079fb072f7f16"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 

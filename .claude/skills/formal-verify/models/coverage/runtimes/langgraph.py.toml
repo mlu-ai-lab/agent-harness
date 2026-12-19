@@ -146,7 +146,7 @@
 
 "_Runtime.<doc>" = "c335839c7707d29ee8e90959ca1132817d07242641959463f288077b86eeb4da"
 
-"_Runtime.__init__" = "0f4d08567fac2e3c6e888b4008091f144d9341689bb472a2d9329cfc7afd9665"
+"_Runtime.__init__" = "91481b9385d11546189ba9fec61b8b5b28fad61705327498b8cf9a608a1b9ef1"
 
 "_Runtime._ask" = "5563574a99bdff4024a2f65c352541c793b79d6085cf7f117860468896badae6"
 
@@ -162,7 +162,7 @@
 
 "_Runtime.is_control_flow" = "046ffd8da53a6785e9570195f10f9bb930b6d22af9b94c2a30012b5a86c3086c"
 
-"_Runtime.llm" = "77b19e25fb6ed40e34b07e4f3d6e76498b96a8854927627b9160bc07f6af781b"
+"_Runtime.llm" = "45f961c1b010264adc063314017d5e75f58814eaa40d2aa3a4b8c08e81eb0d2c"
 
 "_Runtime.tool" = "79a712420cc99d918d0949c517224b1224c70f06a9f72b9afb6e0b48a941631f"
 
@@ -302,6 +302,8 @@
 
 "from contract.runs import previous_state" = "cf0d8056401df656520ee5605eaeb734ddf7ed0afd77bf5e4157c08186a990d3"
 
+"from contract.spend" = "7ca256800e0b27483bb68223db611b43e30f04b13146d633f5933d7a3129f205"
+
 "from contract.sqlite" = "57731c943a8f10d5290cf7b67921ec3ea05408e84a584b55ce60516136e1adc7"
 
 "from contract.sqlite#2" = "4d87fa0959712d21fe082c960273b2582be696b3cc94da494f0b10f3f29abe08"
@@ -370,11 +372,7 @@
 
 "from kernel.ports import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
 
-"from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
-
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
-
-"from kernel.spend" = "ea788529293093e8db9d49031c20bb40d3910d6f434246a8639079fb072f7f16"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 

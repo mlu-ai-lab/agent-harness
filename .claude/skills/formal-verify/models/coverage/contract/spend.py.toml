@@ -1,0 +1,195 @@
+# sha256 of each part of contract/spend.py, as last confirmed against the models.
+# Written by `just formal sync` (SKILL.md, Keep it in step); never edit by hand.
+# One part per top-level statement, class header, class statement and line of a
+# long import; every line of the file is in one part. Sorted, a blank line
+# between parts: branches that change different parts merge cleanly (ADR 0123).
+
+"<doc>" = "ff8af91ebcf37d00fd1c0a3aecde9f44c5aa24adb1f5c142f8e5ea5089726fd8"
+
+"<typealias>" = "8d30af429e59ba3dfa43bd37e80dbec31da930458cb3c49d22103908ba5ceff7"
+
+"<typealias>#2" = "882fc8a38a2cb1147cfe6000a16d1f62e0633780aae75973c806b9dbe81da648"
+
+"<typealias>#3" = "e1abe82144472b01238a70d52a4dbeced56fcd88908533e959f9f8f5cd08e0b2"
+
+"SpendCall" = "3a99458539026e76c76669c3c187ec265392491d0e67418c64a9d15b12e816a7"
+
+"SpendCall.at" = "552b895010ca8df107fc514ee7f6a1a5494e6b9ea6f105a664a14aa4b4d6cd52"
+
+"SpendCall.usage" = "c0c5ebff1c7fe62121e4fa79ca61905effd0560acd04af2058a272fdcbb9abff"
+
+"SpendCheck" = "fd8751272b285452f1aba0349885285a00ea8254f9f0860d0add878b5bd8998e"
+
+"SpendCheck.<doc>" = "d7945fdb3797c52e7a613b26be321827845b203907c52c1d29fe48ea5916a1d7"
+
+"SpendCheck.allow_usd" = "d2f4ef69411c7db8234df7205be2a72c2e23c4f3f532773e6c12d1a1735fd5e3"
+
+"SpendCheck.limit_usd" = "ef678e15d1e4483d20b8de2e787c06fc022ba1d65842fa092850d94832271c5d"
+
+"SpendCheck.spent_usd" = "720f6f5921b72a6f0299aa10b0ed874f4efa15aa118730e1e19bf5ad0b4a8e25"
+
+"SpendCheck.verdict" = "c986ffa486c7a65f30308ce025b55475833d815b0efb47230cbcf810c72bfae9"
+
+"SpendCheck.window" = "6deebcc5ed0435f0c9f4766c64dbe91349ca1de34a9bd78ad3818dedf678a89d"
+
+"SpendEntry" = "989a129a41cd76dd4f8e434980b6d017b0f19218b66a263b6f0d357460b6e763"
+
+"SpendEntry.<doc>" = "687921f99b142bc812ece316816d97a69a6078d1798a02ede9572029b558dc70"
+
+"SpendEntry.key" = "d7c7d5e65167258a014e0ce77de3c2f5207cdc589f1cc1378e5f94bf0d5cce81"
+
+"SpendEntry.requests" = "e2ee5c4c27b876751bfa8779ca1ee6dc3b2dcaab0f208bfffa474b0168d77b13"
+
+"SpendEntry.token" = "88b9bc513f951b7c05efc2fe40269d0b5cc416565c532397a3e11ae9f40eea3b"
+
+"SpendEntry.tokens" = "ac6aab8a97952e08a4bc71ca120c29de15544b46f28ae47e7373f776008f033f"
+
+"SpendEntry.ttl_s" = "64ffa962b8c00fa9ba519216df8af5344ddf7ac1f6d8de056bf9e632b994e011"
+
+"SpendEntry.unpriced" = "17595c45842fda88be17ba9d37fd749b606155c2fd05673bb777d17ebb802f2b"
+
+"SpendEntry.usd" = "85088b08ff36c250ef2677def4b7e8b8f991432b8b72229bc2759fb5be180bd1"
+
+"SpendGuard" = "8fa79b710b6b0290beac41597c062f338277bacd45af583dea0fb5d68a19ab7d"
+
+"SpendGuard.<doc>" = "6d4fcf6d1edcbbc13c31c7467fcad820b6f3fa82d289160e859e6cc57a20cb89"
+
+"SpendGuard.allow" = "7f5182207496be78d10b888e984c1d3d4f269e584707fb19d46385453779e191"
+
+"SpendGuard.charge" = "85ce391eacdc6bfbd70fded2d0e5f458bbf29f69f6243738a36bf4c4d83c95c7"
+
+"SpendGuard.check" = "ebbcbd288f554ea71e0939897251f76b35c4d9fd64c7f488111d4476669b9c6f"
+
+"SpendLimit" = "fe59dba5c38d47aea694d74b3b4ef357750a6a73c76f832ae2553e2754e5648d"
+
+"SpendLimit.allow_usd" = "0aad67d4755c072668eb3400939b4ed1508da1cda214fda04c03f80dfc143670"
+
+"SpendLimit.ceiling" = "9f604d3691c06c52c7ad240ae72ea427132f16412175994b7aff31fc598e60c3"
+
+"SpendLimit.overrides" = "0b0b3f6e6b527cc3d6ccd2e27e43f438e31e2e95151a8fcd12961e2ee8545249"
+
+"SpendLimit.scope" = "b6746eaf454755620931dae790f1422162b738ec059d7ab812dae2d7cc828ed8"
+
+"SpendLimit.usd" = "e62af3fa4e42d3e61d33a39332cd03e5c04d260f7b28f062b6b949439ef9a2ce"
+
+"SpendLimit.window" = "e40adc27221f581c0f9330593a3099537339f52f9d179016ae78e251e242d681"
+
+"SpendStep" = "7672b4bc6a33dbf64ada9885770909d5cffd218696057eb8161c913e45aca2cd"
+
+"SpendStep.<doc>" = "314e9e06aeb1cedd9729d2cb1e2c80eb3d745d0404964d09e0a6a17e556f259b"
+
+"SpendStep.__init__" = "9c8a5d9fdbb06becd23421bd4d2c65e829bca56e1f59f3a09dd9a05c0a2b08f5"
+
+"SpendStep._allow" = "6c0c3d76078ff16e06694224c78c36e95bde3678923d689fcaa0fc79279ee6a5"
+
+"SpendStep._call" = "617f168aa0d33e18cfd3d29af5798679b5c1e3f89a548d0cfa404620b94dbaf8"
+
+"SpendStep._charge" = "658cf21616f99f6f8603e568aec8234e8eb646ea6a827e3e43d8e95eee39f548"
+
+"SpendStep._question" = "a25e8ff08fb0ab6b1c861c88b13a04f2243165f87185150dd677091d86641602"
+
+"SpendStep._round" = "e0f80cafea5566fadc32a0c7d3ca6be36d032870279532a65c39f49a31d91560"
+
+"SpendStep.answer" = "937537295b154906ced38afd0b301167158e8525ce4800192e285aaeff6be4f8"
+
+"SpendStep.failure_data" = "c72f152cb559684a6d8d01cb8b041366a960f1ef342cb1be0fcb6147f5842b53"
+
+"SpendStep.next_attempt" = "5ec057c2c6e37e3bcdaa63c2f9463a4b2803e8773c8ebe1b9282c35efb98f721"
+
+"SpendStore" = "b976c86b25aefcbba2d4bb6554648750dd38fa1db051a4022cc662b323756012"
+
+"SpendStore.add_many" = "760a1b2494a48b5bedacbc8de73dd5a9c8525195252f696520110b71e87d67db"
+
+"SpendStore.get_many" = "a8635a4f12b7e8434dea48fa0eb986adc1b30a37e913e094bf5b7a0848e71cb6"
+
+"Spent" = "25f14d3267259e78fbc7ad6ba8b4deac49745ac50cbe67cc5a71c6d38e4fb0f3"
+
+"Spent.<doc>" = "2110b9a39fced07fbefe282f1bab04ee4bbd2581d58c3d665cb3b7f4f7a372c9"
+
+"Spent.requests" = "e2ee5c4c27b876751bfa8779ca1ee6dc3b2dcaab0f208bfffa474b0168d77b13"
+
+"Spent.tokens" = "ac6aab8a97952e08a4bc71ca120c29de15544b46f28ae47e7373f776008f033f"
+
+"Spent.unpriced_requests" = "379228fb66a46aa44305a5990267e85e17e0a1c1ab470c721698a358178382ca"
+
+"Spent.usd" = "15e0615a40693cd14bd44cfcc74bc03bf59a9b9c05aa5268226f750b543d8a65"
+
+"WindowCheck" = "e620314067211882dc2c2e787ed823f366c060057092246b9ff87f4197b920f6"
+
+"WindowCheck.<doc>" = "b7366de775e0b758dd1dfc2f2e4ae3aa726bf216323cd0d886a57e0ff3fc7827"
+
+"WindowCheck.at" = "d3eb101e5fc22e51abc305da4ce217b03eeddb5d30e1a6fe73b387ea92b5a832"
+
+"_Round" = "c403a877114f57d189450d3dcb02a61a44826669dee7fd5fff4d53b3e1ddf2e3"
+
+"_Round.answer" = "516821793113b15a82db972fdf0e745feb12d56121a76ba9696b09ed63c78b69"
+
+"_Round.charges" = "16074e636efa72b03c771f37f1ba4312630f014d17929b177a352fc2cb12ce84"
+
+"_Round.check" = "8963b72b509eda7aa074058ff16ea2d2a2cb7d0de84f192e581fa47ed64e9868"
+
+"_Round.failure" = "6bac59b8df3890bff3931d3e9286f6278ba01722a8a7af6ef2255782d354ca5c"
+
+"_Round.lost" = "1ad06b9727c1f70e2f2db08acdb703f06125b3379008f126490ec1573e2856ba"
+
+"_Round.message" = "ae138b7ee1f8416f105b82c43d673459e90283d14c2451aff366268ce10d0134"
+
+"from collections.abc" = "d0da970945c44482a76ea1bd1e85c343d16a83ff9dc5e9e404216a4eaa9b56f1"
+
+"from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
+
+"from contract.charges" = "839f38272bb780f5442715632ecf913ecd0fd3db2d7c868abd14d2f5825638cc"
+
+"from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
+
+"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
+
+"from kernel.control" = "51db7d207078ec3c6bd508e77fa16a200a63f3d925d1c1c9f9eea4ec4a129303"
+
+"from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
+
+"from kernel.effects import AskHuman" = "7e6eb9204854df9875d88d38a2f1f4f2bb09c0bf3499dc780d5d22537f92ae03"
+
+"from kernel.effects import CallLLM" = "48055acf5a9c2f2a70946fa6523b3c48687168f162ec1beeec2b470b81979a8e"
+
+"from kernel.effects import Choice" = "05336261496df007b46f66669553e95cab83d138236fbedff001fa1e296ae50c"
+
+"from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
+
+"from kernel.effects import ModelFailure" = "181d230b70223893bf5d17767501ff2896186026fc1829c0dae903c7c118c5f8"
+
+"from kernel.effects import Option" = "49caa42529c489c57cd5725cadfd7b962d2930b10782699c40500c137d409091"
+
+"from kernel.effects import Question" = "318bbe3df5c54cad83cc54d9a32727b5cf766b720f0727d679eecd9b2baf92d0"
+
+"from kernel.effects import Usage" = "b4cb4ed656b6d3116b25bcf219e29dfcca3b04e97d72e4285b2826c55641ff9c"
+
+"from kernel.ids" = "40870fa28477cd8c3bff96ed75fcf036ba79e28135af5d2152794bbf922ea8bb"
+
+"from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
+
+"from kernel.ports import COST_SPENT" = "e83095cf6849bc560e51d3aac53077d6711c3bd5f0d500dadc174d4aad8eeb11"
+
+"from kernel.ports import ChargedFailure" = "3fbaadd2d3c16ab66fbd60dd52cac5f69ca0eb29af2684d4b02b3e759677b8e3"
+
+"from kernel.ports import ChargedResult" = "6d98d8bb89c0916e9852d195f66dcbd47ef8e67f139aa1ebebdd372ca7dc22b3"
+
+"from kernel.ports import MeteredCall" = "51a394c587f7159ef57723cda75ad994b5d8b4e0ac0fc885052411f0eec4a814"
+
+"from kernel.ports import ModelRequest" = "1864fad0d25cf37c61de7cf542153565e4e07fefd1ae8220d1fbd348bdcf1d27"
+
+"from kernel.ports import ModelResult" = "6ba0d209d68af1756d610d1f51bc0ebead7ec206bda94727ad2ad94b02d84375"
+
+"from kernel.ports import PrepareModelCall" = "4cea31c76c1c8adc240fc467b9d03430ef2a73fda3dfce06d2bd677f1b62df60"
+
+"from kernel.ports import SPEND_STOP" = "e02fe874d21556d252405e6c914e88fa68821b73402bb615458e9598409f0f06"
+
+"from kernel.ports import SaveOutcome" = "d325fa988ae10c041ca5503c78ce73519ed6d4ba360f278a649a5d5b861233e5"
+
+"from pydantic" = "dc0d886403ea66bf28e25077cc87a81e53ee0b06fa370fbc48d279664d54e6c9"
+
+"from typing" = "21a0b1ff7cd03ccc10599a1afda2c72a8db4c108caf9adaa39ef3c61902a2d73"
+
+"spend_at" = "69e2e893189358dd1c499724cec7e027c000d2376bea8c1f51bfab860802eeee"
+
+"spend_tenant" = "d10898d8b4c644a7d1a9bfe9c762c00a5d644632640b7c86c3908d36af384e70"

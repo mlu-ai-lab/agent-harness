@@ -407,7 +407,7 @@ holds = ["TypeOK", "NoStartAtCeiling", "AllowanceOnce"]
 
 [[mutant]]
 name = "skip-spend-check"
-code = "kernel/spend.py SpendStep._call: start the model call without reading either threshold"
+code = "contract/spend.py SpendStep._call: start the model call without reading either threshold"
 check = "spend-limits"
 breaks = "NoStartAtCeiling"
 edits = [['/\ ~Hard(period) /\ ~Soft(period)', '/\ TRUE']]

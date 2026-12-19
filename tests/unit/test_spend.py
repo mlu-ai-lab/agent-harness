@@ -309,11 +309,12 @@ async def test_capped_spend_cancellation_uses_the_admitted_period_and_replays(
     from agents.harness import Harness
     from contract.spend import SpendGuard
     from features.spend import SpendLimits
+    from runtimes.langgraph import LangGraphHost
     from runtimes.wiring import Backend
+    from tests.blocks import agent_files
     from tests.server import Gate
     from tests.spec.test_mid_run_input import GatedModel
     from tests.spec.test_spend_limits import LEAD, tallies, tally_tool
-    from tests.blocks import agent_files
 
     midnight = datetime(2027, 1, 1, tzinfo=UTC).timestamp()
     fake_clock.set(midnight - 1)
@@ -327,6 +328,7 @@ async def test_capped_spend_cancellation_uses_the_admitted_period_and_replays(
     harness = Harness.from_dir(files, spend=[limit], **options)
     backend = Backend(harness.database)
     guard: SpendGuard = SpendLimits([limit], backend.spend, clock=fake_clock)
+    assert isinstance(harness.host, LangGraphHost)
     harness.host.spend = guard
     running = asyncio.create_task(
         harness.run("lead", "Count.", thread="t", context=ACTOR, max_cost_usd=3 * PRICE)

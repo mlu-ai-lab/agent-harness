@@ -202,41 +202,6 @@ class CallCeiling(Protocol):
         raise NotImplementedError
 
 
-class SpendCheck(BaseModel):
-    """What a spend guard says before a model call (F8, #223, ADR 0113)."""
-
-    verdict: Literal["ok", "ask", "stop"]
-    spent_usd: Decimal | None = None
-    limit_usd: Decimal | None = None
-    allow_usd: Decimal | None = None  # what "allow" would add
-    window: str | None = None  # "user:day", "tenant:month", ...
-
-
-class SpendGuard(Protocol):
-    """Optional beside `ModelPort`: spend limits across runs (F8, #223, ADR 0113).
-
-    A host given one runs `check` in a durable step before each model call: at
-    "ask" the kernel pauses with a `Question` (id `<model effect id>/spend:<n>`,
-    options allow and stop); at "stop" the agent ends `stopped`, error "spend
-    limit reached". `charge` runs inside the model step, idempotent per (scope,
-    attempt); `cost` is the step's cost, lost-call charge included (K11).
-    """
-
-    async def check(self, scope: RunScope, context: RunContext) -> SpendCheck:
-        raise NotImplementedError
-
-    async def charge(
-        self, scope: RunScope, context: RunContext, cost: Usage, *, attempt: int
-    ) -> None:
-        raise NotImplementedError
-
-    async def allow(
-        self, question_id: str, context: RunContext, window: str, usd: Decimal
-    ) -> None:
-        """Idempotent per question id."""
-        raise NotImplementedError
-
-
 class ToolPort(Protocol):
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         raise NotImplementedError

@@ -30,7 +30,7 @@ from contract.observer import AgentSpan, Observer, Observers
 from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index
 from contract.recording import RunRecords
 from contract.runs import CallMarks, RunRequest, RunRequests, Stamped, StampLog
-from contract.spend import SpendStore
+from contract.spend import SpendGuard, SpendStore
 from contract.sqlite import (
     SQLiteAnswerStore,
     SQLiteAPIKeys,
@@ -75,7 +75,6 @@ from kernel.ports import (
     RunStatus,
     Runtime,
     SaveOutcome,
-    SpendGuard,
     ToolPort,
 )
 from kernel.steps import AgentStep, ModelStep, ToolStep

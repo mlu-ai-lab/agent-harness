@@ -156,30 +156,6 @@
 
 "SpendCallEffect.basis" = "5000e5d2443aeb8993a40e8662ffd4970ae8c313ba210d0007ccf078ecc3526d"
 
-"SpendCheck" = "fd8751272b285452f1aba0349885285a00ea8254f9f0860d0add878b5bd8998e"
-
-"SpendCheck.<doc>" = "d7945fdb3797c52e7a613b26be321827845b203907c52c1d29fe48ea5916a1d7"
-
-"SpendCheck.allow_usd" = "d2f4ef69411c7db8234df7205be2a72c2e23c4f3f532773e6c12d1a1735fd5e3"
-
-"SpendCheck.limit_usd" = "ef678e15d1e4483d20b8de2e787c06fc022ba1d65842fa092850d94832271c5d"
-
-"SpendCheck.spent_usd" = "720f6f5921b72a6f0299aa10b0ed874f4efa15aa118730e1e19bf5ad0b4a8e25"
-
-"SpendCheck.verdict" = "c986ffa486c7a65f30308ce025b55475833d815b0efb47230cbcf810c72bfae9"
-
-"SpendCheck.window" = "6deebcc5ed0435f0c9f4766c64dbe91349ca1de34a9bd78ad3818dedf678a89d"
-
-"SpendGuard" = "8fa79b710b6b0290beac41597c062f338277bacd45af583dea0fb5d68a19ab7d"
-
-"SpendGuard.<doc>" = "e434404c0f37f28f9c41e6d0b45a8e034ac0522ba9fdbd7e608fecd54906bc69"
-
-"SpendGuard.allow" = "7f5182207496be78d10b888e984c1d3d4f269e584707fb19d46385453779e191"
-
-"SpendGuard.charge" = "85ce391eacdc6bfbd70fded2d0e5f458bbf29f69f6243738a36bf4c4d83c95c7"
-
-"SpendGuard.check" = "ebbcbd288f554ea71e0939897251f76b35c4d9fd64c7f488111d4476669b9c6f"
-
 "StepEvents" = "67bdf7d2efd4d9053a0dc0d93f2b27d166321db5c449616c478f87c1bdee6d20"
 
 "StepEvents.<doc>" = "aa54121158cefe5638ffbf5a6ba7fed6cc7a51470766aa4d0970efe57a6e0a5a"

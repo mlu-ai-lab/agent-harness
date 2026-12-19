@@ -125,6 +125,7 @@ from contract.runs import (
     carried,
     previous_state,
 )
+from contract.spend import SpendGuard, SpendStep
 from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
 from kernel.agent import Agent, Registry, run_cap
@@ -158,10 +159,8 @@ from kernel.ports import (
     Paused,
     RunStatus,
     SaveOutcome,
-    SpendGuard,
     ToolPort,
 )
-from kernel.spend import SpendStep
 from ports.postgres import PostgresLeaseStore, one_at_a_time
 from ports.postgres import fenced_transaction as postgres_fenced
 from runtimes.wiring import (
@@ -1020,15 +1019,16 @@ class _Runtime(AgentRuntime):
             else SpendStep(
                 execution.spend,
                 context,
-                accounting=self.model_accounting,
+                settlement=self.model_accounting,
                 save=host._saved,
                 ask=self._ask,
                 journal=host.backend.marks.spend_calls,
                 tally=execution.tally.add,
-                read_stop=self.model_accounting.read_stop,
             )
         )
         self.window_metered = self.spend_step is not None
+        if self.spend_step is not None:
+            self.model.accounting = self.spend_step
         if self.window_metered and self.desk.store is None:
             self.desk.store = host.backend.approvals
         self.activated = not host.executions[
@@ -1066,9 +1066,7 @@ class _Runtime(AgentRuntime):
 
         async def body(attempt: int) -> JsonValue:
             try:
-                result = await self.model.run(
-                    effect, scope, attempt, spend=self.spend_step
-                )
+                result = await self.model.run(effect, scope, attempt)
             except ModelFailure as failure:
                 # Saved like any result, so a replay hands the kernel the same
                 # failure without calling the model again (K5), with the charge

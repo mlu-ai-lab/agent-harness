@@ -34,7 +34,7 @@
 
 "ModelStep._timeout" = "ce0b1ef754c78925993e951cff3a4629a28410dd4607ef9b850b3a98bc0ac2fa"
 
-"ModelStep.run" = "ad3c376a9aacae2c7e437428a32bc17308820b49acee0df0143f902ce31d62e1"
+"ModelStep.run" = "3a6eedeef30279e7a36b6297c0a2500978d3e542f31e6ad1877d9009563728df"
 
 "ToolStep" = "9c210d51fb0eb406595f9e444d70761fe990d93ba2f633d47b6eed609f500255"
 
@@ -135,8 +135,6 @@
 "from kernel.ports import ToolContext" = "bb731b3637fa551c02e67f832b7b18f84f8da755ab331d0aca612c4ada846334"
 
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
-
-"from kernel.spend" = "ea788529293093e8db9d49031c20bb40d3910d6f434246a8639079fb072f7f16"
 
 "from kernel.subagents" = "a42493fbcd7c3cc295f4e2e251e7371f013c60ac7a0fbaf13b333cce163db759"
 
