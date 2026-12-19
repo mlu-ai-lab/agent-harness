@@ -29,11 +29,7 @@ Start with the Markdown tool loop when the agent can act by choosing tools and e
 
 ## How do I ask questions about this repository?
 
-From the checkout root, run the Repo Q&A example with an OpenAI key supplied through Doppler.
-
-```sh
-doppler run -- just run repo_qa 'Do read tools go through the ledger?'
-```
+From the checkout root, run `doppler run -- just run repo_qa 'Do read tools go through the ledger?'` with an OpenAI key supplied through Doppler.
 
 Run `just docs-build` first if your question needs a call graph or a path between symbols. Documentation search and committed source reads are available without the graph. The agent uses `openai:gpt-6.2-sol`, the model adapter's default prompt caching, and a $0.50 per-question harness cost cap. The harness checks spend before starting another model call, so the last call can take the total above the cap. [Agent file](../../examples/repo_qa/agents/repo_qa.md) · [Cost cap](../../prd.md#requirements)
 
