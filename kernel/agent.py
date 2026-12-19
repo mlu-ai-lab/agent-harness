@@ -36,7 +36,6 @@ from kernel.effects import (
     ToolSpec,
     Usage,
 )
-from kernel.events import Events
 from kernel.ids import RunScope, ask_id, child_path, child_scope
 from kernel.pipeline import (
     Block,
@@ -47,7 +46,7 @@ from kernel.pipeline import (
     Stage,
     most_restrictive,
 )
-from kernel.ports import ArgsValidator, ModelResult, Runtime
+from kernel.ports import ArgsValidator, GateEvents, ModelResult, Runtime
 from kernel.spend import SpendCallEffect
 from kernel.subagents import (
     Delegation,
@@ -321,7 +320,7 @@ class _Gate(Runtime):
         rt: Runtime,
         validator: ArgsValidator | None,
         scope: RunScope,
-        events: Events,
+        events: GateEvents | None,
         basis: Decimal | None = None,
         tally: Tally | None = None,
     ):
@@ -361,6 +360,8 @@ class _Gate(Runtime):
 
     def _settled(self, effect: CallTool | RunAgent, result: EffectResult) -> None:
         """A result the kernel decided itself reaches the UI on the call it answers."""
+        if self.events is None:
+            return
         call_id = effect.call.id if isinstance(effect, CallTool) else None
         self.events.result(self.scope, self._path(effect.effect_id), call_id, result)
 
@@ -471,11 +472,12 @@ class _Gate(Runtime):
         """
         effect_ids = check_batch(effects)
         self.order, self.usages = effect_ids, {}
-        for effect in effects:
-            if isinstance(effect, (CallTool, RunAgent)):
-                self.events.announce_effect(
-                    self.scope, self._path(effect.effect_id), effect
-                )
+        if self.events is not None:
+            for effect in effects:
+                if isinstance(effect, (CallTool, RunAgent)):
+                    self.events.announce_effect(
+                        self.scope, self._path(effect.effect_id), effect
+                    )
         results: dict[str, EffectResult] = {}
         held: dict[str, _Held] = {}
         first: list[Effect] = []
@@ -563,9 +565,10 @@ class _Gate(Runtime):
                 effect_id=effect.effect_id, error_kind="permanent", error=reason
             )
             if isinstance(effect, (CallTool, RunAgent)):
-                self.events.announce_effect(
-                    self.scope, self._path(effect.effect_id), effect
-                )
+                if self.events is not None:
+                    self.events.announce_effect(
+                        self.scope, self._path(effect.effect_id), effect
+                    )
                 self._settled(effect, result)
             settled.append(result)
         return settled
@@ -718,7 +721,7 @@ async def run_agent(
     cost: Decimal | None = None,
     validator: ArgsValidator | None = None,
     scope: RunScope,
-    events: Events | None = None,
+    events: GateEvents | None = None,
     basis: Decimal | None = None,
     tally: Tally | None = None,
     keep: Callable[[dict[str, JsonValue]], None] | None = None,
@@ -740,7 +743,7 @@ async def run_agent(
     host keeps for the thread's next run (ADR 0095). The kernel never reads it.
     """
     brain = agent.brain
-    gate = _Gate(agent, rt, validator, scope, events or Events(None), basis, tally)
+    gate = _Gate(agent, rt, validator, scope, events, basis, tally)
     state = load_state(brain, start)
     cap = min((c for c in (cost, agent.max_cost_usd) if c is not None), default=None)
     steps = used = 0  # own steps (max_steps); steps charged incl. sub-agents (budget)

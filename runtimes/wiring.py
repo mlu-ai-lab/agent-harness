@@ -22,6 +22,7 @@ from pydantic import JsonValue, ValidationError
 
 from contract.approvals import ApprovalDesk
 from contract.attempts import AttemptStore
+from contract.events import Events
 from contract.extras import MissingExtra
 from contract.forks import ForkSource, reusable
 from contract.observer import AgentSpan, Observer, Observers
@@ -62,7 +63,6 @@ from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins, servers
 from kernel.context import CredentialResolver, RunContext
 from kernel.control import Boundary, StopReason
-from kernel.events import Events, Keep
 from kernel.ids import PIN, RunScope, child_scope, parent_scope
 from kernel.pipeline import Extension
 from kernel.ports import (
@@ -71,6 +71,7 @@ from kernel.ports import (
     ModelPort,
     RunStatus,
     Runtime,
+    SaveOutcome,
     SpendGuard,
     ToolPort,
 )
@@ -369,7 +370,6 @@ class HostBase:
         pinner: Pinner | None,
         attempts: AttemptStore | None,
         observers: Sequence[Observer],
-        keep: Keep | None = None,
         versions: StampLog | None = None,
         credentials: CredentialResolver | None = None,
         marks: Mark | None = None,
@@ -405,7 +405,7 @@ class HostBase:
 
             observers.append(CacheObserver())
         self.observers = Observers(observers)
-        self.events = Events(sink, keep)
+        self.events = Events(sink)
         self.versions = versions or MemoryStamps()
         # The trace id of the run each thread's execution is running (P4).
         self.traces: dict[str, str] = {}
@@ -602,7 +602,13 @@ class AgentRuntime:
     under the run's `context`, which its sub-agents inherit (K6)."""
 
     def __init__(
-        self, host: HostBase, agent: Agent, scope: RunScope, context: RunContext
+        self,
+        host: HostBase,
+        agent: Agent,
+        scope: RunScope,
+        context: RunContext,
+        *,
+        save_outcome: SaveOutcome | None = None,
     ):
         self.control_host, self.scope, self.context = host, scope, context
         self.fork_boundaries: ForkBoundaries | None = None
@@ -617,6 +623,7 @@ class AgentRuntime:
             effect_call=host.observers.around_call,
             mark=host.marks,
             count=host.count_marks,
+            save_outcome=save_outcome,
             read_stop=None if host.replaying else lambda: host._stop_reason(scope),
             wait_stop=None if host.replaying else lambda: host._wait_stop(scope),
             save_stop=None

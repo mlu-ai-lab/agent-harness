@@ -1,6 +1,6 @@
 """AG-UI 1.0 over the outbox: the only module that imports `ag_ui` (invariant 1).
 
-`AgUiSink` maps each kernel fact (`kernel/events.py`) to one AG-UI event,
+`AgUiSink` maps each UI fact (`contract/events.py`) to one AG-UI event,
 validated by the `ag-ui-protocol` models and stored, serialised, through the
 outbox under the fact's key. The ids a UI sees are derived from the run scope, so
 they are the same on every replay:

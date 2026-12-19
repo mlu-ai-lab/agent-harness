@@ -324,24 +324,30 @@ async def test_a_tool_step_returns_the_ledger_outcome_never_a_kept_one(tmp_path)
     # Keeping an earlier `retryable` after a replay claimed and sent would tell
     # the brain nothing was sent (formal-verify RetryableMeansNothingSent), so a
     # tool step's result comes from the ledger, whatever the host has kept.
+    from contract.events import Events
     from contract.ledger import LedgerExtension
     from contract.sqlite import SQLiteLedgerStore
-    from kernel.effects import EffectResult
-    from kernel.events import Events
+    from kernel.effects import ToolFailure
     from kernel.ids import RunScope
     from kernel.steps import ToolStep
 
-    async def stale(scope, outcome):
-        return EffectResult(
-            effect_id="tool:0.0", error_kind="retryable", error="earlier"
-        ).model_dump(mode="json")
+    class RetryOnce(Tools):
+        async def run(self, call, ctx):
+            if ctx.attempt == 1:
+                raise ToolFailure("retryable", "earlier", nothing_sent=True)
+            return await super().run(call, ctx)
 
     db = stores(tmp_path).database
+    sink = MemorySink()
     step = ToolStep(
-        Tools("sent"),
+        RetryOnce("sent"),
         [LedgerExtension(SQLiteLedgerStore(db))],
-        events=Events(MemorySink(), keep=stale),
+        events=Events(sink),
     )
     scope = RunScope(thread_id="t", run_id="r", path=("tool:0.0",))
-    result = await step.run(call("write"), scope, spec("write", risk="write"), 1)
+    effect, tool = call("write"), spec("write", risk="write")
+    first = await step.run(effect, scope, tool, 1)
+    assert first.error_kind == "retryable"
+    result = await step.run(effect, scope, tool, 2)
     assert result.error_kind is None and result.value == "sent"
+    assert await step.run(effect, scope, tool, 3) == result

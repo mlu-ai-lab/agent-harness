@@ -5,11 +5,11 @@ from ag_ui.core import Interrupt
 from pydantic import ValidationError
 
 from contract.approvals import args_hash, review
+from contract.events import Events
 from contract.outbox import Outbox
 from contract.sqlite import SQLiteOutboxStore
 from kernel.brain import Pins, SkillPin
 from kernel.effects import AgentResult, ApprovalRequest, EffectResult, RunAgent
-from kernel.events import Events
 from kernel.ids import RunScope
 from ports.agui import AgUiSink, decision_from_resume, to_interrupt
 from tests.support import EVENT, check_stream, run_scope

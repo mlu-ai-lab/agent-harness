@@ -9,7 +9,7 @@
 (*   contract/outbox.py    Outbox.emit, outbox_key                         *)
 (*   contract/sqlite.py    SQLiteOutboxStore.append/read                   *)
 (*   ports/postgres.py     PostgresOutboxStore.append/read                 *)
-(*   kernel/events.py      event_key, Events (which kinds carry a segment) *)
+(*   contract/events.py      event_key, Events (which kinds carry a segment) *)
 (*   kernel/steps.py       ToolStep/ModelStep/AgentStep write inside steps *)
 (*   SQLiteSegmentStore/PostgresSegmentStore, the entrypoint (RUN_STARTED) *)
 (*   prd.md                C5, invariant 14; ADR 0014                      *)

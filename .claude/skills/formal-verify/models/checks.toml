@@ -265,14 +265,14 @@ edits = [
 
 [[mutant]]
 name = "per-run-key-has-segment"
-code = "kernel/events.py: key TOOL_CALL_RESULT (or any once-per-run event) by segment, so a step re-run in a later segment writes it again"
+code = "contract/events.py: key TOOL_CALL_RESULT (or any once-per-run event) by segment, so a step re-run in a later segment writes it again"
 check = "outbox"
 breaks = "DeliveredOnce"
 edits = [['IF PerSegment(ev) THEN ev.seg ELSE 0>>', 'ev.seg>>']]
 
 [[mutant]]
 name = "segment-key-lacks-segment"
-code = "kernel/events.py Events.run_started: key RUN_STARTED without the segment, so a resumed segment's start dedupes against the first"
+code = "contract/events.py Events.run_started: key RUN_STARTED without the segment, so a resumed segment's start dedupes against the first"
 check = "outbox"
 breaks = "InsideStartedSegment"
 edits = [['IF PerSegment(ev) THEN ev.seg ELSE 0>>', '0>>']]

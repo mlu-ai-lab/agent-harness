@@ -19,7 +19,6 @@ from contract.sqlite import SQLiteLedgerStore, SQLiteRecordingStore
 from kernel.agent import Registry, make_agent
 from kernel.charges import ChargedResult, MeteredCall
 from kernel.effects import AgentResult, ToolSpec, Usage
-from kernel.events import Events
 from kernel.ids import RunScope
 from kernel.ports import ModelRequest
 from kernel.steps import ModelStep
@@ -31,7 +30,6 @@ from runtimes.plain import PlainHost
 from tests.function_model import NAME, counter_model
 from tests.support import (
     PRICE,
-    MemorySink,
     ScriptBrain,
     ScriptedModel,
     response,
@@ -237,7 +235,7 @@ async def test_a_step_that_kept_its_answer_does_not_call_the_model():
         return answer.model_dump(mode="json")
 
     model = bounded("0.01")
-    step = ModelStep(model, [], events=Events(MemorySink(), keep=saved), mark=Marks(1))
+    step = ModelStep(model, [], save_outcome=saved, mark=Marks(1))
     result = await step.run(metered("0.10", basis="0.01"), SCOPE, 2)
     assert model.requests == []
     assert result == answer  # its earlier lost calls were saved with it
@@ -247,17 +245,72 @@ async def test_a_step_that_kept_its_answer_does_not_call_the_model():
 
 
 @pytest.mark.crash
-async def test_a_step_rerun_without_attempts_replays_with_its_charge(tmp_path):
+def test_a_sinkless_run_reuses_its_kept_answer_and_lost_charge(tmp_path):
+    assert (
+        run_module(
+            DRIVER, tmp_path, "start", "0.05", "record", crash="after_llm:/llm:2"
+        )
+        is None
+    )
+    assert (
+        run_module(
+            DRIVER, tmp_path, "resume", "0.05", "record", crash="after_finished:/llm:2"
+        )
+        is None
+    )
+    resumed = run_module(DRIVER, tmp_path, "resume", "0.05", "record")
+    result = AgentResult.model_validate(resumed["result"])
+    assert result.status == "done"
+    assert result.usage.cost_usd == 4 * PRICE
+    log = (tmp_path / "executions.log").read_text().splitlines()
+    assert log.count("llm /llm:2") == 2
+
+
+@pytest.mark.crash
+def test_a_sinkless_run_reuses_its_kept_failure_and_lost_charge(tmp_path):
+    assert (
+        run_module(
+            DRIVER, tmp_path, "start", "0.05", "record", crash="after_llm:/llm:2"
+        )
+        is None
+    )
+    assert (
+        run_module(
+            DRIVER,
+            tmp_path,
+            "resume",
+            "0.05",
+            "record",
+            "fail",
+            crash="after_finished:/llm:2",
+        )
+        is None
+    )
+    # Give the new process a healthy provider. The saved failure still settles
+    # the run, with the same charge for the call lost before it.
+    resumed = run_module(DRIVER, tmp_path, "resume", "0.05", "record")
+    result = AgentResult.model_validate(resumed["result"])
+    assert (result.status, result.error) == ("failed", "provider failed")
+    assert result.usage.cost_usd == 2 * PRICE
+    log = (tmp_path / "executions.log").read_text().splitlines()
+    assert log.count("llm /llm:2") == 2
+
+
+@pytest.mark.crash
+@pytest.mark.parametrize("options, calls", [(["record"], 3), (["record", "legacy"], 4)])
+async def test_a_step_rerun_without_attempts_replays_with_its_charge(
+    tmp_path, options, calls
+):
     run = tmp_path / "run"
     killed = run_module(
-        DRIVER, run, "start", "0.05", "record", crash="after_finished:/llm:2"
+        DRIVER, run, "start", "0.05", *options, crash="after_finished:/llm:2"
     )
     assert killed is None
-    resumed = run_module(DRIVER, run, "resume", "0.05", "record")
+    resumed = run_module(DRIVER, run, "resume", "0.05", *options)
     paid = AgentResult.model_validate(resumed["result"])
-    # llm:2 answered and was recorded, then the kill lost its saved result: it
-    # ran again, charged for the call the kill lost.
-    assert (paid.status, paid.usage.cost_usd) == ("done", 4 * PRICE)
+    # In both layouts the kill loses the outer step's result. Only the marked
+    # run has a saved inner outcome, so the legacy run must pay for a retry.
+    assert (paid.status, paid.usage.cost_usd) == ("done", calls * PRICE)
     database = run / "harness.sqlite"
     with sqlite3.connect(database) as db:
         [(run_id,)] = db.execute("select distinct run_id from recordings").fetchall()

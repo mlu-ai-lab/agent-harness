@@ -4,6 +4,7 @@ import pytest
 
 from agents.prompts import load_prompts
 from agents.toolloop import FINAL_ANSWER, Msg, ToolLoopBrain, delegate_spec
+from contract.events import Shown
 from kernel.brain import Pins, SkillPin
 from kernel.effects import (
     AgentResult,
@@ -13,7 +14,6 @@ from kernel.effects import (
     EffectResult,
     RunAgent,
 )
-from kernel.events import Shown
 from tests.support import model_turn, response, spec, text
 
 

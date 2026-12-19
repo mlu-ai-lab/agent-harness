@@ -62,17 +62,19 @@ from kernel.effects import (
     ToolSpec,
     Usage,
 )
-from kernel.events import Events
 from kernel.ids import PIN, VERSION, RunScope, child_scope, idempotency_key
 from kernel.observer import NO_OBSERVER, EffectContext, Observer
 from kernel.pipeline import Extension, Pipeline
 from kernel.ports import (
     ArgsValidator,
     CallCeiling,
+    GateEvents,
     ModelPort,
     ModelRequest,
     ModelResult,
     Runtime,
+    SaveOutcome,
+    StepEvents,
     ToolContext,
     ToolPort,
 )
@@ -129,7 +131,7 @@ class ModelStep:
     again (K11, ADR 0062), each at its request's ceiling when `model` gives one
     (`CallCeiling`, ADR 0078). Without it nothing is charged: a host that can't
     be resumed after a kill loses no call. The charge and the call run inside
-    the step's kept outcome (`Events.kept`), so a step that kept its answer
+    the step's saved outcome, so a step that kept its answer
     before a kill folds it, with the charge saved with it, and neither charges
     nor calls again (#129, #171).
     """
@@ -139,12 +141,13 @@ class ModelStep:
         model: ModelPort,
         extensions: Sequence[Extension],
         observers: Observer | None = None,
-        events: Events | None = None,
+        events: StepEvents | None = None,
         brain: Brain | None = None,
         *,
         effect_call: EffectCall = _direct_call,
         mark: Mark | None = None,
         count: Mark | None = None,
+        save_outcome: SaveOutcome | None = None,
         read_stop: ReadStop | None = None,
         wait_stop: WaitStop | None = None,
         save_stop: SaveStop | None = None,
@@ -154,9 +157,10 @@ class ModelStep:
         self.ceiling = model.ceiling if isinstance(model, CallCeiling) else None
         self.observers = NO_OBSERVER if observers is None else observers
         self.effect_call = effect_call
-        self.events = events or Events(None)
+        self.events = events
         self.brain = brain
         self.mark, self.count = mark, count
+        self.save_outcome = save_outcome
         self.read_stop, self.wait_stop, self.save_stop = read_stop, wait_stop, save_stop
         self.replaying = replaying
 
@@ -201,7 +205,7 @@ class ModelStep:
         except ModelFailure as failure:
             self._failed(watch, effect, failure)
             raise
-        if self.brain is not None:
+        if self.events is not None and self.brain is not None:
             self.events.model_said(scope, self.brain, result.message)
         # The value the brain folds (kernel/batch.py), so observers see the same.
         value = EffectResult(
@@ -253,7 +257,14 @@ class ModelStep:
                 raise ChargedFailure(failure.kind, str(failure), charge) from failure
             return ChargedResult(**dict(result), lost=charge) if lost else result
 
-        outcome = await self.events.kept(scope, first, _model_outcome)
+        async def saved() -> JsonValue:
+            return (await first()).model_dump(mode="json")
+
+        outcome = (
+            await first()
+            if self.save_outcome is None
+            else _model_outcome(await self.save_outcome(scope, saved))
+        )
         if isinstance(outcome, _StoppedModel):
             saved: dict[str, JsonValue] = {"stop": outcome.stopped}
             if outcome.lost is not None:
@@ -329,7 +340,7 @@ class ToolStep:
         tools: ToolPort,
         extensions: Sequence[Extension],
         observers: Observer | None = None,
-        events: Events | None = None,
+        events: GateEvents | None = None,
         *,
         effect_call: EffectCall = _direct_call,
         context: RunContext | None = None,
@@ -339,7 +350,7 @@ class ToolStep:
         self.tools = Pipeline(list(extensions)).wrap_tools(_Boundary(tools))
         self.observers = NO_OBSERVER if observers is None else observers
         self.effect_call = effect_call
-        self.events = events or Events(None)
+        self.events = events
         self.context = context or RunContext()
         self.credentials = credentials
         self.mcp_servers = mcp_servers or {}
@@ -372,7 +383,8 @@ class ToolStep:
         # The events stage: after ledger, tool and redaction, inside the step. No
         # `kept` here: the ledger decides a replay's outcome, and keeping an earlier
         # `retryable` after a replay sent would break RetryableMeansNothingSent.
-        self.events.result(scope, scope.path, effect.call.id, result)
+        if self.events is not None:
+            self.events.result(scope, scope.path, effect.call.id, result)
         self.observers.effect_finished(watch, effect, result, Usage())
         return result
 
@@ -443,13 +455,13 @@ class AgentStep:
         version: Callable[[RunScope, Callable[[], Started]], Awaitable[Started]],
         validator: ArgsValidator | None = None,
         observers: Observer | None = None,
-        events: Events | None = None,
+        events: StepEvents | None = None,
     ):
         self.registry, self.runtime, self.pin = registry, runtime, pin
         self.version = version
         self.validator = validator
         self.observers = NO_OBSERVER if observers is None else observers
-        self.events = events or Events(None)
+        self.events = events
         # Every agent's extensions, each once: those that list side effects (K4).
         unique = {id(e): e for a in registry.agents.values() for e in a.extensions}
         self.listings = Pipeline(list(unique.values()))
@@ -540,7 +552,8 @@ class AgentStep:
         agent = self.registry.agents.get(effect.agent)
         if agent is None:
             raise DelegationError(f"{effect.agent!r} is not registered")
-        self.events.subagent_started(scope, effect, segment)
+        if self.events is not None:
+            self.events.subagent_started(scope, effect, segment)
         if effect.budget < 1:
             result = AgentResult(
                 status="stopped", answer=None, steps=0, error="run step budget spent"
@@ -557,6 +570,7 @@ class AgentStep:
                 tally=tally,
             )
         reported = outcome(effect.effect_id, result, result.side_effects)
-        self.events.subagent_ended(scope, reported)
+        if self.events is not None:
+            self.events.subagent_ended(scope, reported)
         self.observers.effect_finished(watch, effect, reported, Usage())
         return reported

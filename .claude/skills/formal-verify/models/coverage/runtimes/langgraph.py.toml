@@ -12,11 +12,11 @@
 
 "LangGraphHost" = "4993ae2336183bbf2cdda269097629bd6ab1527b14856a8423207a01a0888cae"
 
-"LangGraphHost.__init__" = "200e7f78bf72bc866c02c1241e29a81c4875b1c4cfaaad0f23e3896a4d8582ef"
+"LangGraphHost.__init__" = "3d85a1f58f0b88ca0c8d3558eb7de25fe9a8a5e3374dfc95dcc9532db3eac43b"
 
 "LangGraphHost._active_run" = "3e967e7d8bbd16ad776fe0826abb15287a91e3b76885d40ff84220a2e65c4c4f"
 
-"LangGraphHost._begin" = "10b0606727e33eba44b012ef618cbb3246177a0c818bda5c2eb4bd9b51fe4d26"
+"LangGraphHost._begin" = "bdcc577f72128c2ca30903b1db8d5a3e211278f66494e3480f1dfa77666de037"
 
 "LangGraphHost._boundary" = "d8a18496cea4e8cc1c942c64196992735e942945f8e6228eded8b7d235b289fb"
 
@@ -26,9 +26,9 @@
 
 "LangGraphHost._fenced" = "7a79a1cdac47ffc21855866e2096b96befd0faa392b1c6a19810ea0ddf4b804a"
 
-"LangGraphHost._fork" = "c85bfcff1db8f0c54455aed2df32d6b0deafc1a3ddfe784c120e193279c0c86d"
+"LangGraphHost._fork" = "077cfb2a314dd42100242a6ff5c1039a4b758325a2d570fe8591034908b3b2e8"
 
-"LangGraphHost._graph" = "0193758cd4a2473df0fc09f90f373260b317dc0d6cc1ddebaa844a3eb29feb6d"
+"LangGraphHost._graph" = "36b2dcabb8e86de1e164bd4db2d9fff7699ee2745196384d6287c419e9526da3"
 
 "LangGraphHost._invoke" = "cc1e4a82d19261095afc3f2e4beb96ef15f63d7c1f3356377b1e26243c6e5d95"
 
@@ -102,6 +102,8 @@
 
 "_Execution.run" = "327f1675857e879e1c03100bb9920ea7f9cb0862238431336d552c1126d31a3e"
 
+"_Execution.save_model_outcome" = "a0f6fd01314d559424c07b3aaf4fbc7e52b3b23af9428fbb49f7e828769e2dc5"
+
 "_Execution.segment" = "7e5a2dbf648394ee5fb897e1e955d1d054e61a12b2e9af1d7c1368b1e1e325ed"
 
 "_Execution.spend" = "c97e31c13b002ffccbf15c395ce77a48b04eb9ac5bc733208ad9585ae10d15cd"
@@ -109,6 +111,8 @@
 "_Execution.tally" = "0776836d9e45e67613f237dfbef5ee5861c64e01fcfb9ef87c46d1040702796e"
 
 "_LIVE" = "35aaaae5a5fd1455b87e7eb4878d259554451b08c4370015ff3a3c1c36a05f7e"
+
+"_MODEL_OUTCOME_LAYOUT" = "b25c7c0ee0ea75a58962a806ac2e7f661a5b10607692585dc9da8f4b04c3121b"
 
 "_REQUEST" = "807cb7963a873368892ab07a638bcb2dc811d9a126d8ead84c7fdfa24202151e"
 
@@ -142,7 +146,7 @@
 
 "_Runtime.<doc>" = "c335839c7707d29ee8e90959ca1132817d07242641959463f288077b86eeb4da"
 
-"_Runtime.__init__" = "0a0b2968ba47fa4b6d2a97ab852cb2ea3b2c989384a4832f2f4c7689d8b2b19f"
+"_Runtime.__init__" = "fbb7b9a3432924d371576b99834365a4fa6fff4415d727539f00390501b96611"
 
 "_Runtime._ask" = "5563574a99bdff4024a2f65c352541c793b79d6085cf7f117860468896badae6"
 
@@ -158,7 +162,7 @@
 
 "_Runtime.is_control_flow" = "046ffd8da53a6785e9570195f10f9bb930b6d22af9b94c2a30012b5a86c3086c"
 
-"_Runtime.llm" = "ef93e92e547b812ca5f27b4a83d35b6f4c3fdb0340ec22a42b4e5bd3b3bcbfcf"
+"_Runtime.llm" = "7740fd9c6886485344636fb974228c21f0f077f58a2a977ecaaa94c2832d08bd"
 
 "_Runtime.tool" = "79a712420cc99d918d0949c517224b1224c70f06a9f72b9afb6e0b48a941631f"
 
@@ -196,7 +200,7 @@
 
 "_joined" = "bd98582515a63e67792fb4807296a1ebcb8a3787754d34d83274f44a6985fae6"
 
-"_kept" = "f5a1c6b5b4ab3883e20aa724d4bbf2e72e4f60564312364256f99c13712ae030"
+"_kept" = "947e2e5a51434828a1230071d9f9d8f26a4773fa66ef79629cbfcaf8a0425a04"
 
 "_log" = "a4a8e96fd8bcd54d75f3bba7264e1f0b427d165f43753c64b7d252727d09359a"
 
@@ -215,6 +219,8 @@
 "_request" = "ce97dffebcc20333bf218e1a5cd79d8cafa2ff8958cf92bb4b4f76dbb862f46c"
 
 "_run_checkpoint" = "d035dd32a964e9b11781fbdbfd23f852193d0a70d8d417a5202a68961ecf9191"
+
+"_saved_model_failure" = "8a0059e4cfa979935a7cdeb24c6ed5a1016c7ab98e2265c46c7f8669d6fb67fa"
 
 "_saved_run" = "8db9e2b2e23ebc8ae1f47a8774631c5ae9b42f838202166b32110aedce791a7e"
 
@@ -302,7 +308,7 @@
 
 "from dataclasses" = "10c0ced64ad2be8b72de55102169bfe7aace78d2e7f655f7c645f0c10f8865ad"
 
-"from functools" = "332f9549d63d53e20e2bfd526986fa64f5847284e94e1586e44df7655c0b8d63"
+"from functools" = "bafbd4965ce4a66ad13d96aa68c0c2859ab0a8728161cecab75e67cf111bedfe"
 
 "from kernel.agent" = "3391cda9041416990b7d726c8d3f950ac87edc5eef03ab4b929791dbda06f6ad"
 
@@ -363,6 +369,8 @@
 "from kernel.ports import Paused" = "44b672b63d94e8adf6e2c6f007f023b0ab82762d3f12cfbe83bd2692fdc6b382"
 
 "from kernel.ports import RunStatus" = "43707bf8a7c61af0bad6c4ff59f157115f7a4dd6c540bd1bbcc70b46184cd5a4"
+
+"from kernel.ports import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
 
 "from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
 

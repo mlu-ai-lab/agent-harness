@@ -12,7 +12,7 @@
 
 "AgentRuntime.<doc>" = "9c0fe94cbe2ee39b9de3b6dff531cdbd662bc0d965f5bf340a8cff9d6db2712b"
 
-"AgentRuntime.__init__" = "7530d4c3a8e04499684a70e4170a84536c823f3bb419d560ec478337372d10d2"
+"AgentRuntime.__init__" = "dfe821abc34ba239cb5f96373b0ebcd21233262584c4a097ab10f3d0d66b94e9"
 
 "AgentRuntime.boundary" = "983656ca0f62f0a2bc8227b0e7df8f9db8276c4cf04c143cf44038a7072a41b8"
 
@@ -98,7 +98,7 @@
 
 "HostBase" = "d1de047a159e8ff40a43436069ea9b9b0f5d7e82011fd225e0e83e574272d9f0"
 
-"HostBase.__init__" = "7a4aa49d98072b10147fc219e284d486256c24a2479328836361fb87c83fe12f"
+"HostBase.__init__" = "dce78f8ae69a438a1decc5cd8453b7296085a3bec79ddd7b9d2123c241fa3403"
 
 "HostBase._boundary" = "a751353e26a2ae53d57d168c38d51fea3eaea4f8680f0e7b748ab4c5aed436b5"
 
@@ -155,6 +155,8 @@
 "from contract.approvals" = "8255a666d2f0f64a1045a5e51eacbb0d5ce2f083afaa7a66f57908a5c2efbba7"
 
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
+
+"from contract.events" = "f6bd2f131a58c8480739faad953f9c03e6a35f3cb7d97af40021b323ef15c721"
 
 "from contract.extras" = "7353126806ce30de66c8eabc84785ace9dccc0bffd1290762416641b5e4f45fa"
 
@@ -238,8 +240,6 @@
 
 "from kernel.control" = "85f72654233812e221ee7ca24244638f30bea496437260a8490434d962e80cda"
 
-"from kernel.events" = "157014dbc1f9050728969d9cdfc308ca68d52fb5ce8778fd5aa27b914357f4a4"
-
 "from kernel.ids" = "cab9d1f9f370da869e380f8609ecab79ee730793460efdd3f2cbe737d473f427"
 
 "from kernel.pipeline" = "6f4b534932075a2e34be7b1ed86356caff360340dd5d925c5a480480f6489caf"
@@ -255,6 +255,8 @@
 "from kernel.ports import RunStatus" = "43707bf8a7c61af0bad6c4ff59f157115f7a4dd6c540bd1bbcc70b46184cd5a4"
 
 "from kernel.ports import Runtime" = "002e5e34a9257b5a19671d2b36b7495a15ea60e90e80512ee0f9b5f3569ef612"
+
+"from kernel.ports import SaveOutcome" = "44d45158d08b42fd7a41203febf7613aaeb2da1f764aadc83550703cfcbf377c"
 
 "from kernel.ports import SpendGuard" = "ae1d45ed8d401b7b3e487cd696368c141dbdc825ce6f3cc1980f6d21262a132b"
 

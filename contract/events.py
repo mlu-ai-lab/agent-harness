@@ -1,11 +1,11 @@
-"""UI events: what the kernel and hosts tell the event sink, inside durable steps (C5).
+"""Project kernel and host activity into UI facts inside durable steps (C5).
 
-The kernel reports what happened in its own terms: one fact per AG-UI event, named
+This contract writes one fact per AG-UI event, named
 by its AG-UI event type so any sink can filter on `event["type"]`, carrying run
 data (effect paths, `ToolCall`, `EffectResult`, `ApprovalRequest`, segments).
 `ports/agui.py` maps each fact to the AG-UI 1.0 event the outbox stores, ids
-included. Message formats stay out (invariant 15): model text and the tool calls a
-model made reach the kernel only through the brain's optional, pure `show` hook.
+included. The brain interprets model text and calls through its optional, pure
+`show` hook (invariant 15).
 
 Every fact's key names the event, never the step that writes it: compact JSON
 `[subject effect path, kind, qualifiers...]`, where the subject is the effect the
@@ -36,7 +36,7 @@ Where each event is written (the step is durable on LangGraphHost):
 """
 
 import json
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, JsonValue
 
@@ -83,41 +83,11 @@ def event_key(path: Sequence[str], kind: str, *qualifiers: JsonValue) -> str:
     )
 
 
-type Keep = Callable[
-    [RunScope, Callable[[], Awaitable[JsonValue]]], Awaitable[JsonValue]
-]
-
-
 class Events:
-    """Writes the kernel's UI facts to an optional sink; with none, does nothing.
+    """Writes UI facts to an optional sink."""
 
-    `keep` is a durable host's way to save a model step's outcome before any event
-    about it is written: `keep(scope, first)` runs `first` and saves what it
-    returns, and a step that runs again gets that saved value back without
-    running `first`. A model step killed after writing events runs again and a
-    live model may answer differently; keeping the first means the stream and
-    the brain both see the one the stream already shows. Tool steps don't use
-    it: the ledger decides a replay's outcome.
-    """
-
-    def __init__(self, sink: EventSink | None, keep: Keep | None = None):
-        self.sink, self.keep = sink, keep
-
-    async def kept[M: BaseModel](
-        self,
-        scope: RunScope,
-        first: Callable[[], Awaitable[M]],
-        parse: Callable[[JsonValue], M],
-    ) -> M:
-        """The step's outcome as first saved, before events about it are written:
-        `first()` the first time, the value it saved (through `parse`) after."""
-        if self.sink is None or self.keep is None:
-            return await first()
-
-        async def saved() -> JsonValue:
-            return (await first()).model_dump(mode="json")
-
-        return parse(await self.keep(scope, saved))
+    def __init__(self, sink: EventSink | None):
+        self.sink = sink
 
     def _emit(
         self,

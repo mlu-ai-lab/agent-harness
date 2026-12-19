@@ -89,7 +89,7 @@ from collections.abc import (
 from contextlib import AbstractContextManager, closing, contextmanager, suppress
 from contextvars import Context
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import uuid4
@@ -156,6 +156,7 @@ from kernel.ports import (
     NoActiveRun,
     Paused,
     RunStatus,
+    SaveOutcome,
     SpendGuard,
     ToolPort,
 )
@@ -202,6 +203,7 @@ _log = logging.getLogger(__name__)
 # entrypoint's input is read from (LangGraph's own names).
 _RETURN = "__return__"
 _START = "__start__"
+_MODEL_OUTCOME_LAYOUT = 1
 _LIVE = object()  # a fork's task that runs live
 
 
@@ -239,7 +241,6 @@ class LangGraphHost(HostBase, Host):
             pinner=pinner,
             attempts=attempts,
             observers=observers,
-            keep=_kept,
             versions=backend.stamps,
             credentials=credentials,
             marks=backend.marks.mark,
@@ -541,6 +542,7 @@ class LangGraphHost(HostBase, Host):
             "deadline": None if timeout_s is None else time.time() + timeout_s,
             "max_cost_usd": max_cost_usd,  # read back on every resume (K11)
             "spend_enabled": self.spend is not None,
+            "model_outcome_layout": _MODEL_OUTCOME_LAYOUT,
             # Read back on every resume, never re-supplied; only the
             # credentials handle, never a secret (K6).
             "context": context.model_dump(mode="json"),
@@ -584,6 +586,7 @@ class LangGraphHost(HostBase, Host):
             "trace_id": new_trace_id(),
             "deadline": None if limit is None else time.time() + limit,
             "spend_enabled": self.spend is not None,
+            "model_outcome_layout": _MODEL_OUTCOME_LAYOUT,
             # Read back by the entrypoint on every execution (`_Reuse`).
             "fork": {
                 **origin.model_dump(mode="json"),
@@ -890,6 +893,15 @@ class LangGraphHost(HostBase, Host):
                 thread_id=start["thread_id"], run_id=start["run_id"], path=()
             )
             agent = self.registry.agents[start["agent"]]
+            execution = self.executions[scope.thread_id]
+            layout = start.get("model_outcome_layout")
+            if layout not in (None, _MODEL_OUTCOME_LAYOUT):
+                raise RuntimeError(f"Unsupported model outcome layout: {layout!r}")
+            if layout == _MODEL_OUTCOME_LAYOUT:
+                execution.save_model_outcome = partial(_kept, save_failures=True)
+            elif self.events.sink is not None:
+                # Unmarked inputs used this host configuration to choose the layout.
+                execution.save_model_outcome = _kept
             self.backend.inbox.begin(
                 scope.thread_id,
                 scope.run_id,
@@ -904,7 +916,6 @@ class LangGraphHost(HostBase, Host):
                 agent=start["agent"],
                 context=context,
             )
-            execution = self.executions[scope.thread_id]
             if start.get("spend_enabled", False):
                 if self.spend is None:
                     raise RuntimeError("This run requires its spend limits to resume")
@@ -996,9 +1007,11 @@ class _Runtime(AgentRuntime):
     def __init__(
         self, host: LangGraphHost, agent: Agent, scope: RunScope, context: RunContext
     ):
-        super().__init__(host, agent, scope, context)
-        self.host = host
         execution = host.executions[scope.thread_id]
+        super().__init__(
+            host, agent, scope, context, save_outcome=execution.save_model_outcome
+        )
+        self.host = host
         if execution.reuse is not None:
             self.fork_boundaries = execution.reuse.boundaries
         self.spend_step = (
@@ -1059,12 +1072,7 @@ class _Runtime(AgentRuntime):
                 # Saved like any result, so a replay hands the kernel the same
                 # failure without calling the model again (K5), with the charge
                 # for the calls it lost to kills, if any (ADR 0062).
-                saved: dict[str, JsonValue] = {
-                    "failure": failure.kind,
-                    "message": str(failure),
-                }
-                saved |= failure_data(failure) or {}
-                return saved
+                return _saved_model_failure(failure)
             saved = result.model_dump(mode="json")
             if self.spend_step is not None:
                 saved["spend_questions"] = self.spend_step.questions
@@ -1273,6 +1281,7 @@ class _Execution:
     # The run this invocation replays, as its entrypoint read it.
     run: RunInfo | None = None
     spend: SpendGuard | None = None
+    save_model_outcome: SaveOutcome | None = None
     # What the run has spent, counted from zero as this invocation replays it:
     # a pause reports it (ADR 0065).
     tally: Tally = field(default_factory=Tally)
@@ -1455,16 +1464,34 @@ def _task(path: tuple[str, ...], body: Callable[[], Awaitable[JsonValue]]):
 
 
 async def _kept(
-    scope: RunScope, first: Callable[[], Awaitable[JsonValue]]
+    scope: RunScope,
+    first: Callable[[], Awaitable[JsonValue]],
+    *,
+    save_failures: bool = False,
 ) -> JsonValue:
-    """Run `first` as a model step's nested outcome task, saved before events
-    about it are written.
+    """Save the model outcome, including charges, before emitting UI facts."""
+    path = (*scope.path, "outcome")
+    if not save_failures:
+        return await _task(path, first)
 
-    A model step killed after writing events runs again; this task then returns
-    the outcome saved first without running `first`, so the brain folds what the
-    stream already shows (C5).
-    """
-    return await _task((*scope.path, "outcome"), first)
+    async def outcome() -> JsonValue:
+        try:
+            return await first()
+        except ModelFailure as failure:
+            return _saved_model_failure(failure)
+
+    saved = await _task(path, outcome)
+    if isinstance(saved, dict) and "failure" in saved:
+        _model_result(saved)  # Raise the same typed failure with its saved charge.
+    return saved
+
+
+def _saved_model_failure(failure: ModelFailure) -> dict[str, JsonValue]:
+    return {
+        "failure": failure.kind,
+        "message": str(failure),
+        **(failure_data(failure) or {}),
+    }
 
 
 def _model_result(value: Any) -> ModelResult:
