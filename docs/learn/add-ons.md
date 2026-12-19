@@ -15,6 +15,8 @@ The agent file selects capabilities. The harness wires the relevant extensions a
 
 With the optional mem0 provider, a successful host forget leaves a receipt with the original memory ID and hashed operation key. Recall excludes the receipt, and resuming the original write leaves the note deleted. [ADR 0172](../adr/0172-mem0-forget-receipts.md)
 
+Guardrails preserve full Git commit SHAs that contain digits resembling an Australian mobile or tax file number. Secret detectors still scan the full text, including citation URLs. [ADR 0179](../adr/0179-preserve-repo-qa-commit-shas.md)
+
 ## How does an add-on declare tool risk?
 
 The workspace's `apply_changes` tool declares its policy through a tool spec. These policy fields from [apply_changes_spec](../../features/workspace.py "symbol:apply_changes_spec") put the patch behind the irreversible-tool policy and require approval.

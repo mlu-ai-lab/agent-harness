@@ -1,11 +1,14 @@
 import asyncio
 import json
+import os
+import subprocess
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from agents import cli
+from examples.repo_qa import tools
 from tests.support import USAGE, ScriptedModel, response, text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,10 +16,44 @@ SOURCE = "docs/adr/0009-ledger-and-tool-step.md"
 QUESTION = "Do read tools go through the ledger?"
 CLAIM = "Read tools bypass the ledger."
 READ = ("source", "read_source", {"path": SOURCE, "start": 13, "end": 13})
+COMMIT = "2442be8ddad16fe62b8a363d494da4f10601908d"
 
 
 @pytest.fixture(autouse=True)
 def checkout(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    source = repo / SOURCE
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "\n" * 12
+        + "Read tools pass through the ledger untouched.\nWrites use the ledger.\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    env = {
+        **os.environ,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.org",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.org",
+        "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
+        "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
+    }
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", *args], cwd=repo, env=env, text=True
+        ).strip()
+
+    git("init", "-q", "--object-format=sha1")
+    git("add", SOURCE)
+    # This fixed snapshot has digits in its SHA that pass the TFN checksum.
+    sha = git("commit-tree", git("write-tree"), "-m", "Repo Q&A fixture 43")
+    assert sha == COMMIT
+    git("update-ref", "HEAD", sha)
+    monkeypatch.setattr(tools, "REPO", repo)
     (tmp_path / "examples").symlink_to(ROOT / "examples", target_is_directory=True)
     monkeypatch.chdir(tmp_path)
 
@@ -56,7 +93,7 @@ def test_shell_defaults_and_cited_answer(monkeypatch, capsys):
     claims = json.loads(capsys.readouterr().out)["claims"]
     assert claims[0]["text"] == CLAIM
     citation = claims[0]["citations"][0]
-    assert len(citation["commit"]) == 40
+    assert citation["commit"] == COMMIT
     assert {k: citation[k] for k in ("path", "start", "end")} == READ[2]
     assert model.requests[0].settings["max_tokens"] == 4096
 
