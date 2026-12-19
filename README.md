@@ -126,6 +126,11 @@ cd gated && just run announcer "Count the words in 'the quick brown fox' and ann
     --tools examples.counter.demo --runtime langgraph --json --model anthropic-vertex:claude-sonnet-4-6   # exits 2, paused
 ```
 
+Use `just run … --thread <id>` to keep a conversation across shell calls. If
+the thread's last saved conversation had no user identity, the first run under
+`shell:<OS user>` in tenant `local` starts fresh. After that run succeeds,
+later calls on the same thread continue for the same agent and shell user.
+
 From the same folder, use the paused result's `thread_id` and a request's
 `approval_id` or `question_id` to continue the run.
 
