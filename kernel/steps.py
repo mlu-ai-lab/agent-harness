@@ -80,7 +80,6 @@ from kernel.ports import (
 )
 from kernel.spend import SpendStep
 from kernel.subagents import Delegation, Tally, outcome
-from kernel.version import Started, started
 
 type Mark = Callable[[RunScope], int]
 """A durable host's call marks: saves a mark for the model call about to start
@@ -442,8 +441,8 @@ class AgentStep:
     context)` builds the Runtime whose steps live under `scope.path`, acting for
     the run's context, `pin(scope, agent, context)` runs the durable pin step at
     `scope`, pinning the agent's skills and its MCP servers' tool lists with the
-    run's credentials (C3, P3), and `version(scope, first)` the durable version
-    step at `scope`, saving what `first()` returns (K9).
+    run's credentials (C3, P3). The host's version step saves the stamp
+    and returns the validated start state (K9).
     """
 
     def __init__(
@@ -452,7 +451,10 @@ class AgentStep:
         *,
         runtime: Callable[[Agent, RunScope, RunContext], Runtime],
         pin: Callable[[RunScope, Agent, RunContext], Awaitable[Pins]],
-        version: Callable[[RunScope, Callable[[], Started]], Awaitable[Started]],
+        version: Callable[
+            [RunScope, Agent, str, Pins, Mapping[str, JsonValue] | None],
+            Awaitable[dict[str, JsonValue]],
+        ],
         validator: ArgsValidator | None = None,
         observers: Observer | None = None,
         events: StepEvents | None = None,
@@ -493,19 +495,19 @@ class AgentStep:
         ledger can list (ADR 0096).
 
         A host continuing its thread (ADR 0095) passes the root's `previous`
-        state, which the version step starts from (`started`), and `keep`,
+        state, which the version step starts from, and `keep`,
         which gets the root's final state if it ends done. Sub-agents get
         neither: each starts fresh.
         """
         context = context or RunContext()
         pins = await self.pin(child_scope(scope, PIN), agent, context)
         agent = agent.with_pins(pins)  # its MCP tools join; a clash fails closed
-        first = await self.version(
-            child_scope(scope, VERSION), lambda: started(agent, task, pins, previous)
+        state = await self.version(
+            child_scope(scope, VERSION), agent, task, pins, previous
         )
         result = await run_agent(
             agent,
-            first.state,
+            state,
             self.runtime(agent, scope, context),
             budget=budget,
             cost=cost,

@@ -91,8 +91,8 @@ def check_golden(paths, golden, state_version, upgrades):
 
 
 async def test_U22_changed_effect_paths_need_a_k9_migration(tmp_path, skill_factory):
+    from contract.version import stamp
     from kernel.brain import Pins
-    from kernel.version import stamp
     from ports.recording_observer import RecordingObserver
 
     skill_factory()

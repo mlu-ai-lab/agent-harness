@@ -25,11 +25,11 @@ import pytest
 
 from agents.harness import Harness
 from agents.tools import tool
+from contract.version import VersionStamp
 from kernel.approval import args_hash
 from kernel.context import RunContext
 from kernel.effects import ToolFailure, Usage
 from kernel.ports import Finished, Paused, ToolContext
-from kernel.version import VersionStamp
 from tests.server import database_text
 from tests.support import (
     FakeService,

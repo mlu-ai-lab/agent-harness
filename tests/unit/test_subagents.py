@@ -6,6 +6,7 @@ import pytest
 
 from contract.ledger import LedgerEntry, LedgerExtension, LedgerRecord
 from contract.sqlite import SQLiteAttemptStore, SQLiteLedgerStore
+from contract.version import started
 from kernel.agent import (
     DelegationError,
     FailClosed,
@@ -597,8 +598,8 @@ async def no_pins(at, agent, context):
     return Pins()
 
 
-async def unsaved_version(at, first):
-    return first()
+async def unsaved_version(at, agent, task, pins, previous):
+    return started(agent, task, pins, previous).state
 
 
 class DurableHost:

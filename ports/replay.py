@@ -45,6 +45,7 @@ from contract.recording import (
 )
 from contract.records import EffectRecord
 from contract.runs import StampLog
+from contract.version import VersionStamp
 from kernel.approval import request_hash, request_id
 from kernel.brain import Pins
 from kernel.charges import model_failure, model_result
@@ -80,7 +81,6 @@ from kernel.ports import (
     ToolContext,
     ToolPort,
 )
-from kernel.version import VersionStamp
 
 # The paths at which the replay running in this context diverged, if any.
 _DIVERGED: ContextVar[list[tuple[str, ...]] | None] = ContextVar(

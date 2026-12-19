@@ -134,7 +134,9 @@
 
 "from contextvars" = "eb28f3daf65d7d05157ebc25dce4b4c066d9eb745ed6bdedde812035390e4e9b"
 
-"from kernel.context" = "53a095a3f6bdf27f5eecae738898004748f06c3effbcd62a024da1058e6d6a77"
+"from contract.version" = "fe6f7e2d8a0dd7cadb05df1adfc66050b5d040525af07107dc59b59e796874d7"
+
+"from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
 
 "from kernel.control" = "7d44a4fa8c20c83117c1c914405aad1b3a3e9ed113337744a6280d08ba9270e5"
 
@@ -163,8 +165,6 @@
 "from kernel.observer#2" = "60b813d4a1900c5ce1a8cfe97361db63317f44e84c40e008afb4ea5ebd54ede8"
 
 "from kernel.ports" = "160e6d3d7da0431ac4116ef8b0c513826919b2cc5733aac9c0d222939d119a08"
-
-"from kernel.version" = "ae562d14fec005b91cb40cb278e4d466efd8847f0407e01e11d9c79f0f632acc"
 
 "from pydantic" = "c6f83ec4a79e09f0bed04d753872bdecb8669d6d24e85166d484e0240ba4ea50"
 

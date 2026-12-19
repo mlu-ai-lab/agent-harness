@@ -15,10 +15,10 @@ import pytest
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from contract.approvals import ApprovalsExtension
 from contract.sqlite import SQLiteApprovalStore
+from contract.version import VersionChanged, stamp
 from kernel.brain import Pins
 from kernel.effects import Decision
 from kernel.ports import Finished, Paused
-from kernel.version import VersionChanged, stamp
 from ports.jsonschema import JsonSchemaValidator
 from tests.harness import host
 from tests.support import ScriptBrain, ScriptedModel, State, call, response, spec

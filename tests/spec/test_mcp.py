@@ -12,10 +12,10 @@ import pytest
 from agents.harness import Harness
 from agents.toolloop import ToolLoopBrain
 from agents.tools import tool
+from contract.version import schema_hash
 from kernel.agent import FailClosed, make_agent
 from kernel.context import CredentialsHandle, RunContext
 from kernel.ports import Finished, Paused
-from kernel.version import schema_hash
 from ports.mcp import MCPToolConfig
 from tests.support import ScriptedModel, final, mcp_tool, response, text
 

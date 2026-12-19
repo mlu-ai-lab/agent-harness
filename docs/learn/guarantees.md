@@ -25,4 +25,4 @@ Approval binds the decision to the exact arguments and run scope. The harness sa
 
 ## Can I resume after changing the deployed agent?
 
-The durable host checks the recorded version stamp. A changed prompt can finish with its saved text. A model or tool-schema change can require explicit acceptance. On Postgres, a fencing token also protects the stores when a former worker attempts a write after takeover. [ADR 0025](../adr/0025-version-stamps.md) · [ADR 0060](../adr/0060-fence-in-force-checked-in-each-write.md)
+Before dispatching a resume, the durable host checks the recorded version stamp using the contract’s version policy. A changed prompt can finish with its saved text. A model or tool-schema change can require explicit acceptance. On Postgres, a fencing token also protects the stores when a former worker attempts a write after takeover. [VersionStamp](../../contract/version.py "symbol:VersionStamp") · [ADR 0163](../adr/0163-version-policy-outside-the-kernel.md) · [ADR 0060](../adr/0060-fence-in-force-checked-in-each-write.md)

@@ -11,6 +11,7 @@ from typing import Annotated, Any, Protocol, runtime_checkable
 
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
+from contract.version import VersionStamp
 from kernel.context import RunContext
 from kernel.control import Boundary
 from kernel.effects import (
@@ -27,7 +28,6 @@ from kernel.ids import RunScope
 from kernel.observer import EffectContext
 from kernel.observer import Observer as EffectObserver
 from kernel.ports import RunStatus
-from kernel.version import VersionStamp
 
 _log = logging.getLogger(__name__)
 

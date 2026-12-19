@@ -9,8 +9,8 @@ import json
 
 import pytest
 
+from contract.version import stamp
 from kernel.brain import Pins
-from kernel.version import stamp
 from tests.scenario import build
 from tests.spec.test_toolloop import GOLDEN, check_golden
 

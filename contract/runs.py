@@ -11,10 +11,10 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
+from contract.version import VersionStamp
 from kernel.context import RunContext
 from kernel.effects import Choice, Decision
 from kernel.ids import RunScope
-from kernel.version import VersionStamp
 
 type Stamped = dict[tuple[str, ...], list[VersionStamp]]  # agent path -> oldest first
 

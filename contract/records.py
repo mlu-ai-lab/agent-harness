@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from pydantic import BaseModel, JsonValue
 
 from contract.data import Citation
+from contract.version import VersionStamp
 from kernel.effects import Usage
-from kernel.version import VersionStamp
 
 if TYPE_CHECKING:
     from contract.evals import Score

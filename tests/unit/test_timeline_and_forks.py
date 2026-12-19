@@ -6,6 +6,7 @@ import pytest
 from contract.forks import ForkSource, check_step, reusable, turn, turns
 from contract.observer import AgentSpan
 from contract.timeline import TimelineObserver
+from contract.version import VersionStamp
 from kernel.approval import args_hash
 from kernel.effects import (
     AgentResult,
@@ -21,7 +22,6 @@ from kernel.effects import (
 )
 from kernel.ids import RunScope
 from kernel.observer import EffectContext
-from kernel.version import VersionStamp
 from runtimes.wiring import Backend
 from tests.support import backends
 

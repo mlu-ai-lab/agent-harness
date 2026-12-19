@@ -22,12 +22,12 @@ from contract.observer import (
     Observers,
     RunInfo,
 )
+from contract.version import VersionStamp
 from kernel.agent import Registry
 from kernel.effects import CallTool, EffectResult, ToolCall
 from kernel.ids import RunScope
 from kernel.observer import EffectContext
 from kernel.ports import Finished, ModelRequest, Paused
-from kernel.version import VersionStamp
 from ports.model import TRACE_CONTENT, PydanticAIModel
 from ports.otel import HarnessSpanProcessor, OpenTelemetryObserver
 from ports.recording_observer import RecordingObserver

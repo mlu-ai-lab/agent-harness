@@ -16,11 +16,11 @@ from pathlib import Path
 from contract.approvals import ApprovalsExtension
 from contract.ledger import LedgerExtension
 from contract.sqlite import SQLiteApprovalStore, SQLiteAttemptStore, SQLiteLedgerStore
+from contract.version import VersionChanged
 from kernel.agent import Registry, make_agent
 from kernel.brain import Pins
 from kernel.context import CredentialsHandle, RunContext
 from kernel.effects import CallLLM, Done, ModelFailure, RunAgent
-from kernel.version import VersionChanged
 from ports.jsonschema import JsonSchemaValidator
 from runtimes.langgraph import LangGraphHost
 from tests.support import (

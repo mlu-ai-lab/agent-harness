@@ -31,11 +31,11 @@ from pydantic import JsonValue, ValidationError
 from agents.harness import Harness
 from contract.fence import ThreadBusy
 from contract.outbox import StoredEvent
+from contract.version import VersionChanged
 from kernel.context import RunContext
 from kernel.control import InputKind
 from kernel.effects import Choice, Decision
 from kernel.ports import NoActiveRun, RunStatus
-from kernel.version import VersionChanged
 from ports.agui import REASON, decision_from_resume
 from runtimes.wiring import Backend
 

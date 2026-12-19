@@ -21,8 +21,8 @@ from typing import Any
 
 from contract.data import QueryResult
 from contract.records import SCHEMA_VERSION, EffectRecord, RunRecord, SideEffectRecord
+from contract.version import VersionStamp
 from kernel.effects import Usage
-from kernel.version import VersionStamp
 
 ROOT = Path(__file__).resolve().parents[1]
 DIMENSIONS = ("section", "device", "region", "source")

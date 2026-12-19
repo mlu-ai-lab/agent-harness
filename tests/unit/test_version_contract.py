@@ -4,6 +4,7 @@ import pytest
 
 from contract.leases import leased
 from contract.runs import RunRequest
+from contract.version import VersionStamp
 from ports.postgres import PostgresLeaseStore
 from tests.unit.kernel_compatibility import (
     FIXTURES,
@@ -17,13 +18,13 @@ from tests.unit.kernel_compatibility import (
 
 @pytest.mark.parametrize("tmp_stores", ["postgres"], indirect=True)
 async def test_replacement_worker_reads_pre_moveout_version_step(tmp_stores, tmp_path):
-    from contract.version import VersionStamp
-
     database = tmp_stores.database
     scenario = "kept_charge"
     await step(database, tmp_path, scenario, "init")
     expected = restore(database, FIXTURES / f"{scenario}.postgres.jsonl")
-    runtime, backend, guard, log, agent = build(database, tmp_path, scenario)
+    runtime, backend, guard, log, agent = build(
+        database, tmp_path, scenario, spend_enabled=False
+    )
     run_id = expected["after"]["status"]["run_id"]
     code_version = "captured-v1"
     backend.requests.put(
@@ -33,6 +34,7 @@ async def test_replacement_worker_reads_pre_moveout_version_step(tmp_stores, tmp
             agent=agent,
             task="Compatibility test.",
             code_version=code_version,
+            max_cost_usd=expected["before"]["profile"]["max_cost_usd"],
         ),
     )
 
