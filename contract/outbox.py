@@ -80,6 +80,12 @@ def thread_prefix(thread_id: str) -> str:
     return json.dumps([thread_id], separators=(",", ":"), ensure_ascii=False)[:-1] + ","
 
 
+def prefix_end(prefix: str) -> str:
+    """Exclusive bytewise bound for an outbox prefix ending with a comma."""
+    # A hyphen is the next byte after a comma.
+    return prefix[:-1] + "-"
+
+
 def key_thread(key: str) -> str | None:
     """The thread of a stored key (`outbox_key`); None for any other key."""
     try:

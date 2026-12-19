@@ -35,6 +35,7 @@ from contract.outbox import (
     StoredEvent,
     ThreadEvents,
     key_thread,
+    prefix_end,
     stored_event,
     thread_prefix,
 )
@@ -366,14 +367,14 @@ class SQLiteOutboxStore(_Store, OutboxStore, ThreadEvents):
     def thread(
         self, thread_id: str, after: int = 0, *, tenant_id: str | None = None
     ) -> list[StoredEvent]:
-        """By the stored key's prefix, compared exactly (no LIKE wildcards)."""
+        """By the stored key's bytewise prefix range."""
         prefix = thread_prefix(thread_id)
         with self._db() as db:
             rows = db.execute(
                 "SELECT seq, key, event FROM outbox"
-                " WHERE seq > ? AND substr(key, 1, ?) = ?"
+                " WHERE seq > ? AND key >= ? AND key < ?"
                 " AND (? IS NULL OR tenant_id = ?) ORDER BY seq",
-                (after, len(prefix), prefix, tenant_id, tenant_id),
+                (after, prefix, prefix_end(prefix), tenant_id, tenant_id),
             ).fetchall()
         return [stored_event(*row) for row in rows]
 

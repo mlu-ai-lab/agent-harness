@@ -120,7 +120,7 @@
 
 "SQLiteOutboxStore.read" = "d4dea81e16966fd6e0be780188fd5c80ca8debeddb4f63baec6246d0bdc7ff53"
 
-"SQLiteOutboxStore.thread" = "e1614f73b8e5714d75e8448c757ae6d72df5edf2d5223acfc7fa8ee56c625484"
+"SQLiteOutboxStore.thread" = "bd2b8bed8d4a689cf921eb796dcbfd1396653cc5c76848a95e46200c551b0e2e"
 
 "SQLitePinStore" = "0bc6a617fe263d4f6d234cb02f8ba028389b3e37dedf7ebf3e51607d212f5ed0"
 
@@ -335,6 +335,8 @@
 "from contract.outbox import ThreadEvents" = "fcaa184f0e020540e23b5a45c4b31c048f614d7d08d9a999d9e79214c2b6ac3c"
 
 "from contract.outbox import key_thread" = "f60fb4dff591e1f9452526eb3635d531c7478df17e3bee5968347451ea77617b"
+
+"from contract.outbox import prefix_end" = "b0c56ea346103ab3d56afc296c1e82389371419e80b7c8a007aa9231f6d9fc31"
 
 "from contract.outbox import stored_event" = "be594fa75c9e3009bc1ce564c53940dbe260ff16064cc19936d1b6a9fa1b62cb"
 
