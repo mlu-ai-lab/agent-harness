@@ -14,6 +14,8 @@
 
 A port is an interface the harness owns. The repository's ports directory holds adapters that implement those interfaces. See the [architecture diagram](../architecture.html) and [PRD §5](../../prd.md#5-architecture).
 
+The effect-level `Observer` and `EffectContext` still come from `kernel.observer`. For run and human callbacks, import the richer `Observer` and `RunInfo` from `contract.observer`. Import version stamps and compatibility policy from `contract.version`, UI event projection from `contract.events`, model accounting from `contract.charges` and spend windows from `contract.spend`. [Kernel observer](../../kernel/observer.py) · [Contract observer](../../contract/observer.py) · [ADR 0165](../adr/0165-verify-kernel-moveout.md)
+
 ## Which imports are allowed?
 
 The six packages in the layer contract may import downward. Features and adapters are siblings and must stay independent. That lets the assembly layer select a feature and its backing adapter without either package knowing about the other. [ADR 0065](../adr/0065-ideas-from-pi.md)
