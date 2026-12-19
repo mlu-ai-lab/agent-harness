@@ -22,7 +22,9 @@ from typing import Literal
 
 from pydantic import BaseModel, JsonValue
 
+from contract.messages import Msg
 from contract.pinning import bind_pins
+from contract.run_input import RunTask, task_text
 from kernel.agent import Agent, load_state
 from kernel.brain import Brain, Pins, servers
 
@@ -63,7 +65,7 @@ class Started(BaseModel):
 
 def started(
     agent: Agent,
-    task: str,
+    task: RunTask,
     pins: Pins,
     previous: Mapping[str, JsonValue] | None = None,
 ) -> Started:
@@ -75,10 +77,16 @@ def started(
     """
     brain = agent.brain
     go_on = getattr(brain, "continue_thread", None)
+    text = task_text(task)
     if previous is None or go_on is None or not readable(brain, previous):
-        begun = brain.start(task, pins)
+        begun = brain.start(text, pins)
     else:
-        begun = go_on(load_state(brain, previous), task, pins)
+        begun = go_on(load_state(brain, previous), text, pins)
+    if not isinstance(task, str):
+        attach = getattr(brain, "attach_start_message", None)
+        if attach is None:
+            raise ValueError("This brain does not accept a structured user message")
+        begun = attach(begun, Msg.model_validate(task))
     state = load_state(brain, begun)
     return Started(stamp=stamp(agent, pins), state=state.model_dump(mode="json"))
 

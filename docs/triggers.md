@@ -24,6 +24,25 @@ Idempotency-Key: daily-report-2026-12-17
 - A start that fails (a `404`, `409` or `422`) frees its key, so a retry with
   the same key starts afresh.
 
+To include an image, send a user message as `task`. Each image part takes either
+canonical base64 in `data` or an HTTPS `url`. The API accepts PNG, JPEG, WebP and
+GIF, up to four images and 5 MiB of inline image data per message. The run saves
+the parts under the authenticated tenant, and the parts count toward the
+idempotency key's request comparison.
+
+```json
+{
+  "agent": "repo_qa",
+  "task": {
+    "role": "user",
+    "parts": [
+      {"type": "text", "text": "What does this error mean?"},
+      {"type": "image", "media_type": "image/png", "url": "https://example.org/screenshot.png"}
+    ]
+  }
+}
+```
+
 **Choose the key from the schedule and its fire time**: the schedule's name and
 its nominal fire time, truncated to the schedule's period, such as
 `daily-report-2026-12-17` for a daily job or `hourly-sync-2026-12-17T09` for an

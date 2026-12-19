@@ -39,6 +39,7 @@ from contract.model_step import (
 from contract.observer import AgentSpan, Observer, Observers
 from contract.pinning import MemoryIndex, Pinner, PinStore, memory_index, require_pinner
 from contract.recording import RunRecords
+from contract.run_input import RunTask
 from contract.runs import CallMarks, RunRequest, RunRequests, Stamped, StampLog
 from contract.spend import SpendGuard, SpendStore
 from contract.sqlite import (
@@ -264,7 +265,7 @@ class Backend:
         thread_id: str,
         run_id: str,
         agent: str,
-        task: str,
+        task: RunTask,
         max_cost_usd: float | None,
         context: RunContext,
         code_version: str | None,
@@ -502,7 +503,7 @@ class HostBase:
         self,
         scope: RunScope,
         agent: Agent,
-        task: str,
+        task: RunTask,
         pins: Pins,
         previous: Mapping[str, JsonValue] | None,
     ) -> dict[str, JsonValue]:

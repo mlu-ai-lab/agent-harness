@@ -1,0 +1,9 @@
+case_id: screenshot-graph
+task: >-
+  What revision information does the node in the screenshot put in the artifact? Cite the implementation and its build ADR.
+image_files: [../screenshots/graph.png]
+tags: [public-or-synthetic, screenshot]
+expected:
+  files: [scripts/learn_diagrams.py]
+  adrs: [docs/adr/0160-build-learning-guide-diagrams.md]
+environment: {}

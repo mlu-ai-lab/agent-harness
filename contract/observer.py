@@ -11,6 +11,7 @@ from typing import Annotated, Any, Protocol, runtime_checkable
 
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
+from contract.run_input import RunTask, task_text
 from contract.version import VersionStamp
 from kernel.context import RunContext
 from kernel.control import Boundary
@@ -215,8 +216,20 @@ class Observers(
     def run_started(self, run: RunInfo) -> None:
         self._each("run_started", run)
 
-    def run_input(self, run: RunInfo, task: str, max_cost_usd: float | None) -> None:
-        self._each("run_input", run, task, max_cost_usd)
+    def run_input(
+        self, run: RunInfo, task: RunTask, max_cost_usd: float | None
+    ) -> None:
+        if isinstance(task, str):
+            self._each("run_input", run, task, max_cost_usd)
+            return
+        text = task_text(task)
+        for observer in self.observers:
+            _call(
+                observer,
+                "run_message",
+                (run, task, max_cost_usd),
+                fallback=("run_input", (run, text, max_cost_usd)),
+            )
 
     def run_continues(self, run: RunInfo, previous: dict[str, JsonValue]) -> None:
         self._each("run_continues", run, previous)
@@ -324,13 +337,24 @@ def _leave_scope(scope: AbstractContextManager[object]) -> None:
         _log.warning("observer failed leaving effect_scope", exc_info=True)
 
 
-def _call(observer: object, callback: str, args: tuple[object, ...]) -> None:
+def _call(
+    observer: object,
+    callback: str,
+    args: tuple[object, ...],
+    *,
+    fallback: tuple[str, tuple[object, ...]] | None = None,
+) -> None:
     """Give each observer its own payload and context bindings."""
 
     def invoke() -> None:
         try:
             method = getattr(observer, callback, None)
-            if method is not None:
+            if method is None and fallback is not None:
+                other, alternate_args = fallback
+                alternate = getattr(observer, other, None)
+                if alternate is not None:
+                    alternate(*copy.deepcopy(alternate_args))
+            elif method is not None:
                 method(*copy.deepcopy(args))
         except Exception, asyncio.CancelledError:
             _log.warning("observer failed in %s", callback, exc_info=True)

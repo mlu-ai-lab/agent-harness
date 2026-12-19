@@ -31,6 +31,8 @@ Start with the Markdown tool loop when the agent can act by choosing tools and e
 
 From the checkout root, run `doppler run -- just run repo_qa 'Do read tools go through the ledger?'` with an OpenAI key supplied through Doppler.
 
+For a screenshot, run `doppler run -- just run repo_qa 'What does this error mean?' --image screenshot.png`. Repeat `--image` to attach up to four PNG, JPEG, WebP or GIF files, with a combined limit of 5 MiB. The agent uses the screenshot to look up evidence and cites the repository source it reads.
+
 Run `just docs-build` first if your question needs a call graph or a path between symbols. The agent can search the learning guide, ADRs and committed Python code and read source lines without the graph. It uses `openai:gpt-6.2-sol`, the model adapter's default prompt caching, and a $0.50 per-question harness cost cap. The harness checks spend before starting another model call, so the last call can take the total above the cap. [Agent file](../../examples/repo_qa/agents/repo_qa.md) · [Cost cap](../../prd.md#requirements)
 
 The result contains a `claims` list. Each claim includes one or more citations with a commit SHA, file path and inclusive line range from a completed source read in that question. The agent can retry a rejected citation within its answer limit. An empty list means there was insufficient evidence. Readers can open the cited lines to judge whether they support the claim. [ADR 0168](../adr/0168-repo-qa-cited-answers.md) · [ADR 0170](../adr/0170-scoped-repo-qa-search.md)

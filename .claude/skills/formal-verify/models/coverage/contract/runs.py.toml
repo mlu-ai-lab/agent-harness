@@ -72,7 +72,7 @@
 
 "RunRequest.run_id" = "6df2342d488490a69efe5851cffd2d7028fef37dbaf885c7e348454a70e9afec"
 
-"RunRequest.task" = "fbfde48d86c5c11b7df90c4cd90e164a54ef292fa8eb9819b88aa1b3030b2543"
+"RunRequest.task" = "7f00a1cbd89026183917ec3859560edd5eaa4c675bc37ce341371292e8e53a91"
 
 "RunRequest.timeout_s" = "2d0eeee9c2b20d03ea09733b743471619fdd38b600aef2b1ae4c48c86da1efcd"
 
@@ -116,7 +116,9 @@
 
 "from collections.abc" = "16c36ffc3d849b7c943db9672f25d8fdb82f05bd72f18937e449a455e060c7f6"
 
-"from contract.version" = "fe6f7e2d8a0dd7cadb05df1adfc66050b5d040525af07107dc59b59e796874d7"
+"from contract.run_input" = "2c6958cfdb8cd005aea2fbad7a71554b3fe45193cccc9da3f622dd777ac2e1d8"
+
+"from contract.version" = "e1b7569a40fd58bab75aab3df15a4d6bad1373da7752d894a4dd75520511d16c"
 
 "from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
 

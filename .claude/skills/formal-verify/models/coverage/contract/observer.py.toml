@@ -84,7 +84,7 @@
 
 "Observers.run_finished" = "fed3f4a8fdaee8525f324bedc1300651d4e61b31c52eccb133056e625b360ee8"
 
-"Observers.run_input" = "636fdc5b923f17c8b2944bd5d74fd1ef55e95891a50edd9865ca5c73b799c7d7"
+"Observers.run_input" = "4765df9bb0d4b92f8f179aa4304f2785a57ab5eddf586526507ec674b11073e5"
 
 "Observers.run_raised" = "2c6b6f8228a011f42a57c202ceed1ccfa6f25a8777c51ef9b6e27fe0fc8e76d5"
 
@@ -118,7 +118,7 @@
 
 "RunInputs.run_input" = "0104e0c77d7722be17126bb2f2568ab29d387cc2bb4a139fc020cae9dc64b705"
 
-"_call" = "b16130b0f8638487ff489838feaeaece81ce6ce4055ec7b0d354a27a310ebeb0"
+"_call" = "6f2d397e78efcb21a94b104341fa365b32c551267ac67acaa03a3c26db52547c"
 
 "_enter_scope" = "10863fa4ae9b7713dc3a470de047b6e768819a07eb4de45a3deed5dfb7a9cbea"
 
@@ -134,7 +134,9 @@
 
 "from contextvars" = "eb28f3daf65d7d05157ebc25dce4b4c066d9eb745ed6bdedde812035390e4e9b"
 
-"from contract.version" = "fe6f7e2d8a0dd7cadb05df1adfc66050b5d040525af07107dc59b59e796874d7"
+"from contract.run_input" = "6b5442a5000348207fd53f33f3036c3a2a5e62b3ce15b59088a71826612404f6"
+
+"from contract.version" = "e1b7569a40fd58bab75aab3df15a4d6bad1373da7752d894a4dd75520511d16c"
 
 "from kernel.context" = "82bb03c78774179675f8e1cd3e4b07c796432f99d6e9b1a735a28c96167d8469"
 

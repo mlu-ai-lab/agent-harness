@@ -49,6 +49,7 @@ from contract.recording import (
     tool_request_hash,
 )
 from contract.records import EffectRecord
+from contract.run_input import RunTask
 from contract.runs import StampLog
 from contract.version import VersionStamp
 from kernel.approval import request_hash, request_id
@@ -166,7 +167,9 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
     def run_continues(self, run: RunInfo, previous: dict[str, JsonValue]) -> None:
         self.continues[run.run_id] = previous
 
-    def run_input(self, run: RunInfo, task: str, max_cost_usd: float | None) -> None:
+    def run_input(
+        self, run: RunInfo, task: RunTask, max_cost_usd: float | None
+    ) -> None:
         previous = self.continues.pop(run.run_id, None)
         if isinstance(self.store, RunRecords):  # every segment; the first is kept
             self.store.begin(
@@ -181,6 +184,8 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
                     redact=self.redact,
                 )
             )
+
+    run_message = run_input
 
     def run_boundary(self, scope: RunScope, boundary: Boundary) -> None:
         keep = getattr(self.store, "keep_boundary", None)

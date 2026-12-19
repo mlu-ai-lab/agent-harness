@@ -1,6 +1,6 @@
 """`just run` (D2, ADR 0065, ADR 0067): run one agent once from the shell.
 
-    just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>] [--thread <id>]
+    just run <agent> '<ask>' [--json] [--tools pkg.module] [--runtime plain|langgraph] [--model <id>] [--thread <id>] [--image <path>]...
 
 The agent comes from the agent files in the current folder's `agents/`
 (`Harness.from_dir`). The repository checkout also offers `repo_qa` from
@@ -54,6 +54,7 @@ from contract.audit import AuditLine
 from contract.leases import Clock
 from contract.outbox import Outbox, StoredEvent
 from contract.retention import RETENTION_DAYS, due, parse_windows, retain
+from contract.run_input import attach_images
 from contract.runs import PauseAnswers, PauseChanged
 from contract.spend import SpendLimit
 from contract.version import VersionChanged
@@ -91,6 +92,7 @@ class Options:
     runtime: Literal["plain", "langgraph"] | None  # None: langgraph with a thread
     model: str | None
     thread: str | None = None
+    image: tuple[Path, ...] = ()
 
 
 app = App(
@@ -113,6 +115,7 @@ def options(
     runtime: Literal["plain", "langgraph"] | None = None,
     model: str | None = None,
     thread: str | None = None,
+    image: Annotated[tuple[Path, ...], Parameter(negative=())] = (),
 ) -> Options:
     """Run AGENT on ASK once.
 
@@ -135,8 +138,10 @@ def options(
         The thread to run on: a run continues the thread's last done run of
         the same agent. Needs langgraph, which keeps the thread between calls.
         Default: a fresh thread.
+    image
+        Attach a PNG, JPEG, WebP or GIF, once per path (5 MiB total).
     """
-    return Options(agent, ask, json, tools, runtime, model, thread)
+    return Options(agent, ask, json, tools, runtime, model, thread, image)
 
 
 def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -> int:
@@ -159,6 +164,11 @@ def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         )
         return USAGE_ERROR
     try:
+        task = attach_images(given.ask, given.image)
+    except (OSError, ValueError) as error:
+        print(f"just run: {error}", file=sys.stderr)
+        return USAGE_ERROR
+    try:
         spend = _spend_limits()
         harness = build(given, model, spend=spend)
     except SETUP_ERRORS as error:
@@ -167,7 +177,7 @@ def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
     thread = given.thread or str(uuid4())
     try:
         status = asyncio.run(
-            harness.run(given.agent, given.ask, thread=thread, context=shell_context())
+            harness.run(given.agent, task, thread=thread, context=shell_context())
         )
     finally:
         harness.close()
@@ -851,12 +861,20 @@ def evals(argv: Sequence[str] | None = None) -> int:
         paths = sorted([*cases_dir.glob("*.yaml"), *cases_dir.glob("*.yml")])
         if not paths:
             raise ValueError(f"No YAML cases in {cases_dir}")
-        cases = [
-            Case.model_validate(
+        cases = []
+        for path in paths:
+            case = Case.model_validate(
                 yaml_mapping(path.read_text(encoding="utf-8"), document=str(path))
             )
-            for path in paths
-        ]
+            cases.append(
+                case.model_copy(
+                    update={
+                        "image_files": tuple(
+                            path.parent / image for image in case.image_files
+                        )
+                    }
+                )
+            )
         scorers = importlib.import_module(f"evals.{agent}.scorers")
         project = root / "examples" / agent
         files = project / "agents"
@@ -917,6 +935,11 @@ def evals(argv: Sequence[str] | None = None) -> int:
             )
             if case.error:
                 print(f"  {case.error}")
+            for trial in case.trials:
+                grades = ", ".join(
+                    f"{score.grader}={score.value:.3f}" for score in trial.scores
+                )
+                print(f"  Cost USD {trial.record.usage.cost_usd}  {grades}")
         print(
             f"Overall  pass@{trials}={report.pass_at_k:.3f}  pass^{trials}={report.pass_hat_k:.3f}"
         )

@@ -1257,6 +1257,7 @@ _LATER = (
     " comment TEXT, at REAL NOT NULL)",
     "CREATE INDEX IF NOT EXISTS feedback_run ON feedback"
     " (tenant_id, thread_id, run_id, seq)",
+    "ALTER TABLE recorded_runs ADD COLUMN input_message TEXT",
 )
 
 _CHANGES = [

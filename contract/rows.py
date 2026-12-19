@@ -22,6 +22,7 @@ from contract.forks import ForkSource
 from contract.ledger import LedgerEntry, LedgerRecord
 from contract.recording import RecordedDecision, RecordedRun, Recording
 from contract.records import EffectRecord
+from contract.run_input import task_text
 from contract.runs import Stamped, typed
 from contract.start_keys import StartKey
 from contract.tenancy import APIKey
@@ -136,7 +137,9 @@ def recording(run_id: str, row: Sequence[Any]) -> Recording:
 def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
     """Decode a recorded run row, including its optional E1 metadata."""
     thread_id, agent, task, max_cost_usd, context, previous = row[:6]
-    trace, finished, redact = row[6:] or (None, None, False)
+    trace, finished, redact = row[6:9] or (None, None, False)
+    if len(row) > 9 and row[9] is not None:
+        task = json.loads(row[9])
     return RecordedRun(
         thread_id=thread_id,
         run_id=run_id,
@@ -392,19 +395,20 @@ class _RecordingQueries(_QueryStore):
         with self._query(fenced=True) as query:
             query(
                 f"{self._insert_first} INTO recorded_runs (run_id, thread_id, agent, task,"
-                " max_cost_usd, context, previous, redact, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, "
+                " max_cost_usd, context, previous, redact, input_message, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
                 + _TENANT
                 + f"){self._first_conflict}",
                 (
                     run.run_id,
                     run.thread_id,
                     run.agent,
-                    run.task,
+                    task_text(run.task),
                     run.max_cost_usd,
                     run.context.model_dump_json(),
                     None if run.previous is None else json_text(run.previous),
                     run.redact,
+                    None if isinstance(run.task, str) else json_text(run.task),
                     run.thread_id,
                 ),
             )
@@ -412,7 +416,7 @@ class _RecordingQueries(_QueryStore):
     def started(self, run_id: str) -> RecordedRun | None:
         with self._query() as query:
             row = query(
-                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact"
+                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact, input_message"
                 " FROM recorded_runs WHERE run_id=?",
                 (run_id,),
             ).fetchone()

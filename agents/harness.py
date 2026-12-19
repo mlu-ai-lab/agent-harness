@@ -76,6 +76,7 @@ from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
 from contract.records import RecordSink, RunRecord
+from contract.run_input import RunTask
 from contract.sandbox import SandboxBackend
 from contract.spend import SpendLimit
 from contract.timeline import TimelineObserver
@@ -496,7 +497,7 @@ class Harness:
     async def run(
         self,
         agent: str,
-        task: str,
+        task: RunTask,
         *,
         thread: str | None = None,
         max_cost_usd: float | None = None,
@@ -518,6 +519,28 @@ class Harness:
         if self._spend is not None:
             self._spend.validate_context(context or RunContext())
         await self._sweep()
+        if not isinstance(task, str):
+            if not callable(
+                getattr(self.registry.agents[agent].brain, "attach_start_message", None)
+            ):
+                raise ValueError("This brain does not accept a structured user message")
+            if not isinstance(self.host, PlainHost):
+                from runtimes.langgraph import LangGraphHost
+
+                if not isinstance(self.host, LangGraphHost):
+                    raise ValueError(
+                        "This runtime does not accept a structured user message"
+                    )
+            status = await self.host.start(
+                thread,
+                agent,
+                task,
+                max_cost_usd=max_cost_usd,
+                context=context,
+                timeout_s=timeout_s,
+            )
+            await self._release(thread, status)
+            return status
         status = await self.host.start(
             thread,
             agent,
@@ -648,7 +671,7 @@ class Harness:
             )
             status = None
             with contextlib.suppress(Diverged):
-                status = await host.start(
+                status = await cast(PlainHost, host).start(
                     str(uuid4()),
                     started.agent,
                     started.task,

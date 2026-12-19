@@ -1,0 +1,9 @@
+case_id: screenshot-version
+task: >-
+  Answer the question on this page. Cite the guide and the decision that moved this policy outside the kernel.
+image_files: [../screenshots/version.png]
+tags: [public-or-synthetic, screenshot]
+expected:
+  files: [docs/learn/guarantees.md]
+  adrs: [docs/adr/0163-version-policy-outside-the-kernel.md]
+environment: {}

@@ -1,3 +1,4 @@
+import asyncio
 import json
 from decimal import Decimal
 from pathlib import Path
@@ -155,3 +156,38 @@ def test_shell_rejects_citations_reused_across_questions(capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "citation" in captured.err
+
+
+@pytest.mark.parametrize("runtime", ["plain", "langgraph"])
+def test_shell_attaches_repeated_images_and_replays(runtime, capsys):
+    from contract.messages import ImagePart, Msg
+
+    png = ROOT / "evals/repo_qa/screenshots/ledger.png"
+    image = Path("screenshot.png")
+    image.write_bytes(png.read_bytes())
+    model = sample_model()
+    args = ["repo_qa", QUESTION, "--runtime", runtime, "--json", "--image", str(image)]
+    assert cli.main([*args, "--image", str(image)], model=model) == 0
+    message = Msg.model_validate(model.requests[0].messages[1])
+    assert message.parts[0].text == QUESTION
+    assert len(message.parts) == 3
+    assert all(isinstance(part, ImagePart) for part in message.parts[1:])
+    assert message.parts[1] == message.parts[2]
+    run_id = json.loads(capsys.readouterr().out)["run_id"]
+    image.unlink()
+
+    harness = cli.build(cli.app(args), model)
+    try:
+        replay = asyncio.run(harness.replay(run_id))
+        assert replay.first_divergence is None and replay.result.answer is not None
+    finally:
+        harness.close()
+
+
+def test_shell_rejects_invalid_image_before_running(capsys):
+    image = Path("invalid.png")
+    image.write_text("not a PNG")
+    model = sample_model()
+    assert cli.main(["repo_qa", QUESTION, "--image", str(image)], model=model) == 64
+    assert "PNG" in capsys.readouterr().err
+    assert not model.requests

@@ -10,11 +10,11 @@
 
 "AgentStep.<doc>" = "957b983b32a8491a0b7a67c4a74a2b60a49115aade1089d25baa8445cc402f38"
 
-"AgentStep.__init__" = "41203698705f256a19bc7fe3004e54ddfde16a02b748979483f2ceb64f8e6505"
+"AgentStep.__init__" = "4a137972743b84e509866f823aed4e41fb23cbbeae674613aecbde341a4b5668"
 
 "AgentStep.run" = "977a72c2bea0fb78f5bdba548041416a4dc7bc45147963ec0727a024323c3599"
 
-"AgentStep.start" = "88ad7baf8fa7056eb59be2940bfe70419839cc217bbadd66157e8c53c8afca83"
+"AgentStep.start" = "c110843c35bb4391bc7d735f0f57d0a6cb0b199349c01d29e57100603f874a1a"
 
 "_outcome" = "3b2e6b409baea43a329e7f4c807f41a9f7a792844fbb3fee107c33ef1c5a4705"
 
@@ -25,6 +25,8 @@
 "from contract.ledger" = "dea1626d6efb950abcd8a42d0c99da68cf1dd1fa664fbd33b8b6f89023c48f74"
 
 "from contract.pinning" = "b96a38c7aee15820224f156d360351e704fb588dbf3f5fcd9e1f1740446c1dab"
+
+"from contract.run_input" = "b900cccea8b65557bc0c14c8e4795848ef7e39521260b59de52410ff073aa2cd"
 
 "from decimal" = "bdd67e5479755d8a26e98400d93142df85350aef9bd1be8dee3d3c0b42d6b989"
 

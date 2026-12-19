@@ -79,6 +79,7 @@ from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
 from contract.extras import extra_imports
 from contract.retention import RETENTION_DAYS, parse_windows, retain
+from contract.run_input import UserMessage
 from contract.spend import SpendLimit
 from contract.start_keys import StartKeys
 from contract.tenancy import ThreadOwners
@@ -109,7 +110,7 @@ def _json_float(value: float) -> float | str:
 
 class StartRun(BaseModel):
     agent: str
-    task: str
+    task: str | UserMessage
     max_cost_usd: float | None = None
     timeout_s: float | None = None
 
@@ -301,7 +302,14 @@ def create_app(
     async def invalid_request(
         request: Request, error: RequestValidationError
     ) -> JSONResponse:
-        detail = jsonable_encoder(error.errors(), custom_encoder={float: _json_float})
+        errors = error.errors()
+        if request.url.path.endswith("/runs"):
+            # A rejected input may contain a large or private image.
+            errors = [
+                {key: value for key, value in item.items() if key != "input"}
+                for item in errors
+            ]
+        detail = jsonable_encoder(errors, custom_encoder={float: _json_float})
         return JSONResponse({"detail": detail}, status_code=422)
 
     @app.exception_handler(RunError)
@@ -382,7 +390,9 @@ def create_app(
             return await runs.start(
                 thread,
                 body.agent,
-                body.task,
+                body.task
+                if isinstance(body.task, str)
+                else body.task.model_dump(mode="json"),
                 context=context,
                 max_cost_usd=body.max_cost_usd,
                 timeout_s=body.timeout_s,
