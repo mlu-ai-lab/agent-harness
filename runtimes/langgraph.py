@@ -266,6 +266,7 @@ class LangGraphHost(HostBase, Host):
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
         timeout_s: float | None = None,
+        fresh: bool = False,
     ) -> RunStatus:
         """Start a new run; refused while the thread's run is paused or was killed.
 
@@ -277,7 +278,9 @@ class LangGraphHost(HostBase, Host):
         self._validate_spend(context)
         run_cap(max_cost_usd, context)  # a bad cap fails before anything is saved
         return await _drained(
-            self._start(thread_id, agent, task, max_cost_usd, context, limit)
+            self._start(
+                thread_id, agent, task, max_cost_usd, context, limit, fresh=fresh
+            )
         )
 
     async def queue(
@@ -503,6 +506,8 @@ class LangGraphHost(HostBase, Host):
         max_cost_usd: float | None,
         context: RunContext,
         timeout_s: float | None,
+        *,
+        fresh: bool,
     ) -> RunStatus:
         self.registry.agents[agent]  # an unknown agent fails before anything is saved
         with self._execution(thread_id) as graph:
@@ -515,6 +520,7 @@ class LangGraphHost(HostBase, Host):
                 max_cost_usd,
                 context,
                 timeout_s,
+                fresh=fresh,
             )
 
     async def _begin(
@@ -527,6 +533,8 @@ class LangGraphHost(HostBase, Host):
         max_cost_usd: float | None,
         context: RunContext,
         timeout_s: float | None,
+        *,
+        fresh: bool = False,
     ) -> RunStatus:
         state = await graph.aget_state(_config(thread_id))
         if state.interrupts:
@@ -558,7 +566,7 @@ class LangGraphHost(HostBase, Host):
             # continues the same state. A run that raised wrote no output,
             # and the earlier one it leaves isn't the last run's: none.
             "previous": None
-            if raised
+            if fresh or raised
             else previous_state(carried(state.values.get("carried")), agent, context),
         }
         self.versions.begin(thread_id, run_id)

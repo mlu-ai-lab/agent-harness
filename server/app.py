@@ -72,7 +72,7 @@ from hashlib import sha256
 from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
-from pydantic import BaseModel, JsonValue, model_validator
+from pydantic import BaseModel, JsonValue, StrictBool, model_validator
 
 from agents.harness import Harness
 from agents.inspector import inspect_thread
@@ -113,6 +113,7 @@ class StartRun(BaseModel):
     task: str | UserMessage
     max_cost_usd: float | None = None
     timeout_s: float | None = None
+    fresh: StrictBool = False
 
 
 class Resume(BaseModel):
@@ -396,11 +397,15 @@ def create_app(
                 context=context,
                 max_cost_usd=body.max_cost_usd,
                 timeout_s=body.timeout_s,
+                fresh=body.fresh,
             )
 
         if idempotency_key is None:
             return await start(thread_id)
-        request = {"route": "start", "thread_id": thread_id} | body.model_dump()
+        # Preserve hashes made before fresh was available for ordinary starts.
+        request = {"route": "start", "thread_id": thread_id} | body.model_dump(
+            exclude=None if body.fresh else {"fresh"}
+        )
         _, started = await once(
             who.tenant_id, f"start:{idempotency_key}", request, thread_id, start
         )

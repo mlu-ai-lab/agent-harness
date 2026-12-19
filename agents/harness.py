@@ -503,6 +503,7 @@ class Harness:
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
         timeout_s: float | None = None,
+        fresh: bool = False,
     ) -> RunStatus:
         """Start `agent` on `task` in `thread`, a fresh one when None.
 
@@ -511,6 +512,7 @@ class Harness:
         never re-supplied on resume; None is RunContext(). Its `budget_usd` is a
         third cap: the tightest of the three applies. `timeout_s` stops the run
         like a cancel, error "timeout"; the agent file's own, if tighter, wins (K10).
+        `fresh` starts without carrying state from the thread's previous run.
         A memory scope the context lacks the ids for raises FailClosed before
         anything runs (F3).
         """
@@ -538,6 +540,7 @@ class Harness:
                 max_cost_usd=max_cost_usd,
                 context=context,
                 timeout_s=timeout_s,
+                fresh=fresh,
             )
             await self._release(thread, status)
             return status
@@ -548,6 +551,7 @@ class Harness:
             max_cost_usd=max_cost_usd,
             context=context,
             timeout_s=timeout_s,
+            fresh=fresh,
         )
         await self._release(thread, status)
         return status

@@ -8,7 +8,7 @@ M2a's "a run as a service" (S1, S2, K10, ADR 0081, ADR 0082): the FastAPI app fr
 - A steer (`POST .../input`) sent while the run's tool holds reaches the next model call, once (K10, #177).
 - The pause comes out as `RUN_FINISHED` with `Interrupt`s; `POST .../resume` approves it and the run finishes.
 - A stream dropped half way is resumed with `Last-Event-ID`: every event once, across both segments.
-- A second run cancelled mid-tool (`POST .../cancel`) lets the tool finish and ends `stopped`.
+- A second run starts fresh on the same thread with `fresh: true`, skipping the first run's state while keeping its record. Cancelled mid-tool (`POST .../cancel`), it lets the tool finish and ends `stopped`.
 - The server is killed and restarted while the first run is paused, after it finishes and after the cancel.
 
 ## How to get to it (user POV)

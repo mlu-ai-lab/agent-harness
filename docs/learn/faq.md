@@ -4,6 +4,8 @@
 
 A thread can hold several runs. A new task on a thread starts a new run with a fresh run ID. A same-agent thread continuation can carry the previous finished state when the brain supports it. Resuming a pause keeps the existing run ID. [PRD §3](../../prd.md#3-terms) · [ADR 0095](../adr/0095-thread-continuation.md) · [Run identity glossary](../glossary/effects-and-identity/run-id.md)
 
+Use `Host.start(..., fresh=True)` or send `"fresh": true` when creating a run over HTTP to start without that carried state. The thread keeps its prior run records. If the fresh run finishes successfully, the next run can continue from its state. [ADR 0184](../adr/0184-fresh-start-on-a-thread.md)
+
 ## How does a parent agent call a child?
 
 A Markdown agent declares child names in `delegates`. The harness presents each child to the parent under a generated tool name. The example lead sees `ask_counter` because it declares `counter`. [Lead agent](../../examples/counter/agents/lead.md) · [ADR 0018](../adr/0018-simple-agent-api.md)
