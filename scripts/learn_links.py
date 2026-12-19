@@ -57,7 +57,14 @@ def excerpt_lines(source: str, first: int, last: int, snippet: str) -> tuple[int
     return matches[0], matches[0] + size - 1
 
 
-def render(markdown: str, page: Path, repo: Path, sha: str) -> str:
+def render(
+    markdown: str,
+    page: Path,
+    repo: Path,
+    sha: str,
+    *,
+    site_urls: dict[Path, str] | None = None,
+) -> str:
     adr_numbers = {p.name.split("-", 1)[0] for p in (repo / "docs/adr").glob("*.md")}
 
     def replace(match: re.Match[str], snippet: str | None = None) -> str:
@@ -85,7 +92,13 @@ def render(markdown: str, page: Path, repo: Path, sha: str) -> str:
                 first, last = excerpt_lines(source, first, last, snippet)
             fragment = f"L{first}-L{last}" if first != last else f"L{first}"
         elif target.is_relative_to(repo / "docs/learn"):
-            return match[0]
+            if site_urls is None:
+                return match[0]
+            if target not in site_urls:
+                raise ValueError(f"missing site page {url.path}")
+            query = f"?{url.query}" if url.query else ""
+            anchor = f"#{fragment}" if fragment else ""
+            return f"{match['label']}({site_urls[target]}{query}{anchor})"
 
         kind = "tree" if target.is_dir() else "blob"
         path = quote(target.relative_to(repo).as_posix())

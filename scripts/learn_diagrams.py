@@ -7,7 +7,7 @@ import subprocess
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -167,7 +167,15 @@ def on_files(files, *, config):
 
     sha = revision()
     llms = REPO / "llms.txt"
-    published_index = render(llms.read_text(encoding="utf-8"), llms, REPO, sha)
+    site_urls = {
+        (REPO / "docs/learn" / page.src_uri).resolve(): urljoin(
+            config.site_url, page.url
+        )
+        for page in files.documentation_pages()
+    }
+    published_index = render(
+        llms.read_text(encoding="utf-8"), llms, REPO, sha, site_urls=site_urls
+    )
     with TemporaryDirectory(prefix="harness-diagrams-") as directory:
         work = Path(directory)
         diagrams = (build_architecture(work, sha), *build_graph(work, sha))
