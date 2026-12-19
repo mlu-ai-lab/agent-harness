@@ -142,11 +142,13 @@ just formal sync contract/new.py     # the same, and start covering contract/new
 uv run python .claude/skills/formal-verify/scripts/replay_findings.py  # replay the findings on the real code
 ```
 
-`just formal` runs every check and every broken variant in `models/checks.toml`. It exits 0 only when every result matches that file:
+`just formal` runs every check and every broken variant in the model manifests. Each spec has one manifest beside its `.tla` file, named `models/<Spec>.toml`. CostCap uses `models/checks.toml`, the path that crash test X10 reads. In each manifest, `[temporal]` lists properties that go under `PROPERTY` in the TLC config. All other properties go under `INVARIANT`.
+
+The command exits 0 only when every result matches the manifests:
 
 - Each `ok` line under a check name is a set of properties that hold, or a known finding that still breaks.
 - Each `ok mutant` line is a broken variant of the code that the check caught.
-- A `FAIL` line is a result that differs from `checks.toml`. Read it as the start of the next section.
+- A `FAIL` line is a result that differs from the manifest. Read it as the start of the next section.
 - A `WARNING covered code changed` line means the pass does not yet speak for that diff.
 
 Each counterexample is printed as its actions, such as `Send(1)[reached, ok]`. The `(1)` is the execution of the step. The bracket says whether the request reached the service and what the boundary returned.
@@ -171,7 +173,7 @@ A `FAIL` on a mutant that is no longer caught means the model stopped checking t
 When you change covered code on purpose:
 
 1. Change the matching action in `Ledger.tla` so it does what the new code does. Keep one action per atomic step, and cite the code in a comment.
-2. If you removed a check that a mutant in `checks.toml` breaks, the mutant's `edits` no longer match and the script says so. Rewrite the mutant to break the new code's check.
+2. If you removed a guard that a mutant breaks, the mutant's `edits` may no longer match. Rewrite the mutant in that model's manifest to break the new code's guard.
 3. Add a mutant for any new guard. A guard that no mutant breaks is a guard the check has never been seen to need.
 4. Run `just formal` and the replay script.
 5. Run `just formal sync` only after you have confirmed that every model action still matches its code. Commit the new hashes in the same commit as the code change, so the PR needs no follow-up. A rebase conflict in `models/coverage/` means both branches changed the same part: resolve the code, confirm the models against it, and run `just formal sync` again.
@@ -219,11 +221,11 @@ A lock lost while its holder runs (Postgres) brings both findings back without t
 
 ## Broken variants it catches
 
-`models/checks.toml` lists each mutant. Each one names the code change it stands for and the property that must break. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, `finish` overwriting a `done` row, a thread lock released while its holder still runs with no token, a write that skips the token, a ledger read that skips it, an acquire that doesn't bump it, and a resume that doesn't take the lock. For the outbox: an append that takes its number outside one write transaction, a duplicate that consumes a number, a duplicate that replaces the stored event, a once-per-run event keyed by segment, a per-segment event keyed without it, a key without the run id, and a segment counter advanced when a call returns instead of when it begins. For the cost cap: a check after the model call instead of before, a model call batched with delegations that skips the check, a capped batch whose several model calls start after one check, every concurrent child given all that is left, shares of the whole cap instead of what is left, spend counted in memory instead of from the saved results, a capped call with no mark before it, lost calls charged only after the step calls again, a lost call with no basis charged nothing, a batch's own call that draws on its children's shares, a lost call charged at the basis though its request has a ceiling, a first call's loss that fails closed despite a ceiling, a step that charges before reading the answer it kept, and a step that calls again after keeping its answer.
+Each model's manifest lists the code change and property that must break for each mutant. A mutant's `edits` are exact old/new string replacements in that model's `.tla` file. The mutants cover these changes: clearing a key that a replay did not claim, clearing after a send, rerunning a started non-idempotent call, clearing instead of storing `invalid_args` or `permanent`, sending before claiming, retrying a write that may have sent, `start` without `KeyError`, `finish` overwriting a `done` row, a thread lock released while its holder still runs with no token, a write that skips the token, a ledger read that skips it, an acquire that doesn't bump it, and a resume that doesn't take the lock. For the outbox: an append that takes its number outside one write transaction, a duplicate that consumes a number, a duplicate that replaces the stored event, a once-per-run event keyed by segment, a per-segment event keyed without it, a key without the run id, and a segment counter advanced when a call returns instead of when it begins. For the cost cap: a check after the model call instead of before, a model call batched with delegations that skips the check, a capped batch whose several model calls start after one check, every concurrent child given all that is left, shares of the whole cap instead of what is left, spend counted in memory instead of from the saved results, a capped call with no mark before it, lost calls charged only after the step calls again, a lost call with no basis charged nothing, a batch's own call that draws on its children's shares, a lost call charged at the basis though its request has a ceiling, a first call's loss that fails closed despite a ceiling, a step that charges before reading the answer it kept, and a step that calls again after keeping its answer.
 
 ## Next properties
 
-Add each one as its own module next to `Ledger.tla`, with `[[check]]` and `[[mutant]]` entries in `checks.toml` and its files covered with `just formal sync <file>`. Model each one only after its code has merged:
+Add each one as its own module next to `Ledger.tla`, with `[[check]]` and `[[mutant]]` entries in its manifest and its files covered with `just formal sync <file>`. Model each one only after its code has merged:
 
 - **Approvals (#5).** An approval authorises only its exact call, once. It is bound to the arguments' hash and the run scope, and it is recorded before the resume (invariant 7). The approval stage runs before the ledger in the same step, so the first step of the model is to add an approval check in front of `Get`.
 - **Parallel sub-agents (#6).** Parallel sub-agent results never swap after a kill. A batch joins results by effect id in listed order (invariant 4), and each sub-agent has its own durable namespace (invariant 5). Model the siblings, a kill at any point, and the resume.

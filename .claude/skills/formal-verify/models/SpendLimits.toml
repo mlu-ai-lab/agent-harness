@@ -1,0 +1,22 @@
+# Checks and mutants for SpendLimits.tla. See ../SKILL.md.
+
+[[check]]
+name = "spend-limits"
+spec = "SpendLimits"
+about = "overlapping calls, user and tenant ceilings, UTC rollover and allowance replay"
+constants = { Workers = "{1, 2}", Limit = 2, Ceiling = 3, Allowance = 1 }
+holds = ["TypeOK", "NoStartAtCeiling", "AllowanceOnce"]
+
+[[mutant]]
+name = "skip-spend-check"
+code = "contract/spend.py SpendStep._call: start the model call without reading either threshold"
+check = "spend-limits"
+breaks = "NoStartAtCeiling"
+edits = [['/\ ~Hard(period) /\ ~Soft(period)', '/\ TRUE']]
+
+[[mutant]]
+name = "repeat-spend-allowance"
+code = "SpendStore.add_many: accumulate an allowance without claiming its question token"
+check = "spend-limits"
+breaks = "AllowanceOnce"
+edits = [['@ + (IF q \in grants THEN 0 ELSE 1)', '@ + 1']]

@@ -1,7 +1,7 @@
 """Install TLC and check the formal models in this skill (`just formal`).
 
     formal.py install              download the pinned JRE and tla2tools.jar (once)
-    formal.py check                every check and mutant in models/checks.toml
+    formal.py check                every check and mutant in the model manifests
     formal.py tlc CHECK [PROP...]  TLC on one check, full output with traces
     formal.py export CHECK DIR     write the spec and a .cfg for CHECK to DIR
     formal.py stale                covered files whose parts differ from models/coverage/
@@ -9,7 +9,7 @@
                                    and start covering each FILE
 
 Tools go to $FORMAL_HOME (default ~/.cache/agent-harness/formal), outside every
-worktree. `check` exits 0 only when every result matches models/checks.toml.
+worktree. `check` exits 0 only when every result matches the model manifests.
 TLC's Java heap defaults to 2g. Set FORMAL_TLC_HEAP to override it.
 """
 
@@ -199,7 +199,17 @@ def path(output: str) -> str:
 
 
 def _load() -> dict:
-    return tomllib.loads((MODELS / "checks.toml").read_text())
+    checks: list[dict] = []
+    mutants: list[dict] = []
+    temporal: dict[str, list[str]] = {}
+    for path in sorted(MODELS.glob("*.toml")):
+        manifest = tomllib.loads(path.read_text())
+        checks.extend(manifest["check"])
+        mutants.extend(manifest.get("mutant", []))
+        temporal.update(manifest.get("temporal", {}))
+    if not checks:
+        raise ValueError(f"no checks in {MODELS}")
+    return {"check": checks, "mutant": mutants, "temporal": temporal}
 
 
 def _spec(name: str) -> str:
@@ -450,7 +460,7 @@ def check() -> int:
         " then run `just formal sync` (SKILL.md, Keep it in step).",
     )
     print(
-        f"\n{'all results match checks.toml' if not failures else f'{failures} result(s) differ'}"
+        f"\n{'all results match the model manifests' if not failures else f'{failures} result(s) differ'}"
     )
     return 1 if failures else 0
 
