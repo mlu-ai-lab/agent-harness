@@ -4,7 +4,7 @@
 # long import; every line of the file is in one part. Sorted, a blank line
 # between parts: branches that change different parts merge cleanly (ADR 0123).
 
-"<doc>" = "ab3b068673e17b1d7de750dd569e8208321dacd28c711da81dff81fae369ebd4"
+"<doc>" = "6ccf66383c5daeb5174002a8281aaa7ce1c0b8b4fd53a182f8798c89ebf67584"
 
 "EffectCall" = "3951cd284c2a939460396405ecdfa6a71528a04eeae055910e4438bf0413f0b8"
 
@@ -34,11 +34,15 @@
 
 "_Boundary.run" = "54a3aabe40bac64794292e20406dca9accca0b3e06e352c19b38c19a929a3260"
 
+"_retrieve" = "911bbc5d104600053ec831c144b33c9d4c393c39754b484831ed634a7ff11f08"
+
 "admit_child" = "abdd8ce9a4bce6dd4dba92458c6cea8ec1ef2ff3b33d6cda3a049888c574a64b"
 
 "direct_call" = "fc06223a1c9bbb7658e1c70f5fd7c3be8e03111d358ae02b6b7b803efc19addd"
 
 "dispatch_child" = "8223955a6668013b56d2aea1f54a927efe3b090f500e861297626459066fc8a9"
+
+"dispatch_model" = "b7d8d7dc3137b9fc70f3c6fed234d9f0ddd3e96686f756509100bd0a9e9b356e"
 
 "from collections.abc" = "51673047492074281a4c1fa6541b55f9b74286585c3e0b2cfeba6fe7fd6cf63e"
 
@@ -49,6 +53,8 @@
 "from kernel.agent" = "47f54e21452de272d0abebc1cea6661bf264e13f0d2b1891fd27d16b44aa6228"
 
 "from kernel.context" = "2a8818beaefa7b270b45933087d6f6ef96da0186299d9b4e7912787cca497903"
+
+"from kernel.control" = "7bcb35189c67566c24436a4fec97b0816448338c0058dc324d9a32a2e83e1853"
 
 "from kernel.effects" = "19f78c723f4040209f6acef2fc9ec350a59b891476bceca8af28cfdd4bb95484"
 
@@ -76,7 +82,21 @@
 
 "from kernel.pipeline" = "dacce1c55b34f69d3cf819b152b957c23861a625884136012bf157d9426f4187"
 
-"from kernel.ports" = "4d50a9f68d7b483143446d154ad1df19fde6c851cb49bc28f504c03d3dbcddae"
+"from kernel.ports" = "7c35f6edadafb8aa562659e54c40aa81bf82d5f219acdc361701a5407f2b5e70"
+
+"from kernel.ports import AddUsage" = "e7b482d54f7a3e3a78551592a9597a7dad1a12115399b7f43a4b209b9db823da"
+
+"from kernel.ports import GateEvents" = "a037b29b4d888f316f6d6d8bcde48ddc21416f9291a8f629b05a03ac2b79cc99"
+
+"from kernel.ports import ModelPort" = "9181ae13088f03acb7d916f886cd2ecfdd6625a5cdcb5768b2efe828505ee68f"
+
+"from kernel.ports import ModelRequest" = "1864fad0d25cf37c61de7cf542153565e4e07fefd1ae8220d1fbd348bdcf1d27"
+
+"from kernel.ports import ModelResult" = "6ba0d209d68af1756d610d1f51bc0ebead7ec206bda94727ad2ad94b02d84375"
+
+"from kernel.ports import ToolContext" = "bb731b3637fa551c02e67f832b7b18f84f8da755ab331d0aca612c4ada846334"
+
+"from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
 "from kernel.subagents" = "5bd63a5f9b213e117f62ca30a769fd6cba66604a0a548ac05e7ce88705e2e42f"
 

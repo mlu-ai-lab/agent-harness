@@ -450,7 +450,7 @@ edits = [['''/\ m \notin queued
 
 [[mutant]]
 name = "dropped-call-not-charged"
-code = "contract/model_step.py: a dropped call contributes no lost-call charge"
+code = "kernel/steps.py dispatch_model and contract/charges.py: a dropped call contributes no lost-call charge"
 check = "cost-cap-stop"
 breaks = "DroppedCallsCharged"
 edits = [['Saved(a, 0, IF marks[a] = 0 THEN 0 ELSE Charge(a, marks[a]))', 'Saved(a, 0, 0)']]

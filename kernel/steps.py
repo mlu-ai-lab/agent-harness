@@ -1,4 +1,4 @@
-"""Tool dispatch and delegate admission shared by the runtime adapters."""
+"""Effect dispatch and admission shared by the runtime adapters."""
 
 import asyncio
 import json
@@ -11,6 +11,7 @@ from pydantic import JsonValue
 
 from kernel.agent import Agent, DelegationError, FailClosed, Registry
 from kernel.context import CredentialMissing, CredentialResolver, RunContext
+from kernel.control import ModelStopped, SaveStop, WaitStop
 from kernel.effects import (
     AgentResult,
     CallLLM,
@@ -25,7 +26,15 @@ from kernel.effects import (
 from kernel.ids import RunScope, idempotency_key
 from kernel.observer import NO_OBSERVER, EffectContext, Observer
 from kernel.pipeline import Extension, Pipeline
-from kernel.ports import AddUsage, GateEvents, ToolContext, ToolPort
+from kernel.ports import (
+    AddUsage,
+    GateEvents,
+    ModelPort,
+    ModelRequest,
+    ModelResult,
+    ToolContext,
+    ToolPort,
+)
 from kernel.subagents import Delegation
 
 
@@ -47,6 +56,43 @@ async def direct_call[T](
     call: Callable[[], Coroutine[Any, Any, T]],
 ) -> T:
     return await call()
+
+
+async def dispatch_model(
+    model: ModelPort,
+    request: ModelRequest,
+    limit: float | None,
+    wait_stop: WaitStop | None,
+    save_stop: SaveStop | None,
+) -> ModelResult:
+    """Call the model within the run's timeout and stop boundary."""
+    if wait_stop is None and limit is None:
+        return await model.complete(request)
+    call = asyncio.create_task(model.complete(request))
+    stop = None if wait_stop is None else asyncio.ensure_future(wait_stop())
+    pending = [call] if stop is None else [call, stop]
+    try:
+        done, _ = await asyncio.wait(
+            pending, timeout=limit, return_when=asyncio.FIRST_COMPLETED
+        )
+        if call in done and (stop is None or stop not in done):
+            return call.result()
+        reason = "timeout" if stop is None or stop not in done else stop.result()
+        if save_stop is not None:
+            reason = save_stop(reason)
+        raise ModelStopped(reason)
+    finally:
+        for task in pending:
+            if not task.done():
+                task.cancel()
+            task.add_done_callback(_retrieve)
+
+
+def _retrieve(task: asyncio.Future) -> None:
+    # A provider can take time to unwind after cancellation. Its late answer
+    # cannot re-enter a step whose stopped outcome has already been saved.
+    if not task.cancelled():
+        task.exception()
 
 
 class ToolStep:

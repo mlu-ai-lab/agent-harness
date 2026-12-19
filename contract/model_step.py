@@ -1,6 +1,5 @@
 """Shared host body for a model step, including accounting and reporting."""
 
-import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 
@@ -13,7 +12,7 @@ from kernel.ids import RunScope
 from kernel.observer import NO_OBSERVER, EffectContext, Observer
 from kernel.pipeline import Extension, Pipeline
 from kernel.ports import ChargedFailure, ModelPort, ModelRequest, ModelResult
-from kernel.steps import EffectCall, direct_call
+from kernel.steps import EffectCall, direct_call, dispatch_model
 
 
 class ModelStep:
@@ -63,9 +62,15 @@ class ModelStep:
 
         def prepare() -> Callable[[], Awaitable[ModelResult]]:
             limit = self._timeout(effect)
-            return partial(
-                self.effect_call, watch, effect, partial(self._complete, request, limit)
+            call = partial(
+                dispatch_model,
+                self.model,
+                request,
+                limit,
+                self.wait_stop,
+                self.save_stop,
             )
+            return partial(self.effect_call, watch, effect, call)
 
         try:
             if accounting is not None:
@@ -93,32 +98,6 @@ class ModelStep:
         except ValueError as error:
             raise ModelFailure("permanent", str(error)) from error
 
-    async def _complete(
-        self, request: ModelRequest, limit: float | None
-    ) -> ModelResult:
-        if self.wait_stop is None and limit is None:
-            return await self.model.complete(request)
-        call = asyncio.create_task(self.model.complete(request))
-        stop = (
-            None if self.wait_stop is None else asyncio.ensure_future(self.wait_stop())
-        )
-        pending = [call] if stop is None else [call, stop]
-        try:
-            done, _ = await asyncio.wait(
-                pending, timeout=limit, return_when=asyncio.FIRST_COMPLETED
-            )
-            if call in done and (stop is None or stop not in done):
-                return call.result()
-            reason = "timeout" if stop is None or stop not in done else stop.result()
-            if self.save_stop is not None:
-                reason = self.save_stop(reason)
-            raise ModelStopped(reason)
-        finally:
-            for task in pending:
-                if not task.done():
-                    task.cancel()
-                task.add_done_callback(_retrieve)
-
     def _failed(
         self, watch: EffectContext, effect: CallLLM, failure: ModelFailure
     ) -> None:
@@ -137,10 +116,3 @@ class ModelStep:
         )
         usage = failure.lost if isinstance(failure, ChargedFailure) else Usage()
         self.observers.effect_finished(watch, effect, failed, usage)
-
-
-def _retrieve(task: asyncio.Future) -> None:
-    # A provider can take time to unwind after cancellation. Its late answer
-    # cannot re-enter a step whose stopped outcome has already been saved.
-    if not task.cancelled():
-        task.exception()
