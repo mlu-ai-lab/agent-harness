@@ -336,3 +336,53 @@ def workspace_spec():
     from features.workspace import apply_changes_spec
 
     return apply_changes_spec()
+
+
+@pytest.mark.parametrize("tool", ["read_file", "run_command"])
+@pytest.mark.parametrize("limit", [5, 6])
+async def test_workspace_snapshot_byte_limit(tmp_path, fake_sandbox, tool, limit):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "a.txt").write_bytes(b"abc")
+    (folder / "b.bin").write_bytes(b"\x00\xff\x00")
+    (folder / ".git").mkdir()
+    (folder / ".git" / "ignored").write_bytes(b"ignore me")
+    (folder / "link").symlink_to("a.txt")
+    config = f"{{folder: {folder}, max_bytes: {limit}}}"
+    args = (
+        {"path": "a.txt"}
+        if tool == "read_file"
+        else {"command": "cat /workspace/a.txt"}
+    )
+    script = {
+        ("llm:0",): response(calls=[("call_0", tool, args)]),
+        ("llm:1",): final("done"),
+    }
+    harness, model = build(tmp_path, config, fake_sandbox, script)
+    done = await approved(harness, await harness.run("coder", "Read.", thread="t1"))
+    log = SQLiteSandboxLog(harness.database).commands("t1", done.run_id)
+    if limit == 5:
+        assert "Error (permanent)" in seen(model.requests[1])
+        assert "max_bytes=5" in seen(model.requests[1])
+        assert fake_sandbox.written() == []
+        assert fake_sandbox.history() == []
+        assert log == []
+    else:
+        assert "abc" in seen(model.requests[1])
+        assert {e["path"] for e in fake_sandbox.written()} == {
+            "/workspace/a.txt",
+            "/workspace/b.bin",
+        }
+        assert log[0]["copy"] is True
+
+
+def test_agents_sharing_a_workspace_must_agree_on_the_snapshot_limit(
+    tmp_path, fake_sandbox
+):
+    folder = project(tmp_path)
+    files = {
+        "lead": agent(f"{{folder: {folder}, max_bytes: 1024}}", delegates="[helper]"),
+        "helper": agent(f"{{folder: {folder}, max_bytes: 2048}}"),
+    }
+    with pytest.raises(ValueError, match="different workspace: snapshot limits"):
+        blocks_harness(tmp_path, files, ScriptedModel({}), sandbox=fake_sandbox)

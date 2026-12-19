@@ -30,6 +30,10 @@ requires_approval=True,
 
 [View on GitHub](../../features/workspace.py "symbol:apply_changes_spec")
 
+## How large can a workspace be?
+
+A workspace's initial copy can hold up to 16 MiB of file contents by default. Set a different limit in bytes with `workspace: {folder: project, max_bytes: 33554432}`. The harness counts regular files, excluding symlinks and `.git` directories, and rejects oversized folders before writing files into the sandbox. The log keeps the original bytes of an accepted copy so the harness can rebuild the sandbox if it is lost. [ADR 0187](../adr/0187-cap-workspace-snapshots.md)
+
 ## Where are working configurations?
 
 The [coding agent](../../examples/coding/agents/coding.md) enables a sandbox, workspace and question flow. The [chat agent](../../examples/chat/agents/chat.md) shows user-scoped memory. The [data agent](../../examples/data_agent/agents/data_agent.md) uses SQL and strict citations. The [installation extras table](../../README.md#installation) lists dependencies by capability.

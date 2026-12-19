@@ -55,6 +55,7 @@ FILE_TOOLS = frozenset(
     }
 )
 SKIPPED = frozenset({".git"})  # folders the copy leaves out
+DEFAULT_SNAPSHOT_MAX_BYTES = 16 * 1024 * 1024
 COPY = ("workspace",)  # the log scope of the copy, under the run
 NO_CHANGES = "No changes: the workspace copy matches the real folder.\n"
 
@@ -113,6 +114,15 @@ class _Change:
     after: bytes | None
 
 
+class _SnapshotTooLarge(ToolFailure):
+    def __init__(self, max_bytes: int):
+        super().__init__(
+            "permanent",
+            f"The workspace snapshot exceeds max_bytes={max_bytes}. Choose a smaller"
+            " folder or increase the workspace snapshot limit in the agent file.",
+        )
+
+
 class WorkspaceExtension:
     """Provides "workspace": answers the file tools on the copy and `apply_changes`
     (TOOL stage), and shows `apply_changes`'s patch in its approval request.
@@ -135,11 +145,15 @@ class WorkspaceExtension:
         sandbox: SandboxExtension,
         files: OpenFiles,
         approvals: ApprovalStore | None = None,
+        max_bytes: int = DEFAULT_SNAPSHOT_MAX_BYTES,
     ):
         self.folder = Path(folder).resolve()
         if not self.folder.is_dir():
             raise ValueError(f"workspace: {self.folder} is not a folder")
         self.sandbox, self.files, self.approvals = sandbox, files, approvals
+        if type(max_bytes) is not int or max_bytes < 1:
+            raise ValueError("workspace max_bytes must be a positive integer")
+        self.max_bytes = max_bytes
         self.copy_in = _CopyIn(self)
         self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
@@ -193,14 +207,22 @@ class WorkspaceExtension:
             self.sandbox.log.append(copy_scope, {**entry, "copy": True})
 
     def _read(self) -> dict[str, bytes]:
-        """The folder's regular files by relative path, without `.git`."""
+        """Read the initial snapshot and check its size before any sandbox write."""
         found = {}
+        remaining = self.max_bytes
         for dirpath, dirnames, filenames in os.walk(self.folder):
             dirnames[:] = sorted(d for d in dirnames if d not in SKIPPED)
             for name in sorted(filenames):
                 path = Path(dirpath) / name
                 if path.is_file() and not path.is_symlink():
-                    found[path.relative_to(self.folder).as_posix()] = path.read_bytes()
+                    with path.open("rb") as source:
+                        data = bytearray()
+                        while chunk := source.read(min(remaining + 1, 1024 * 1024)):
+                            if len(chunk) > remaining:
+                                raise _SnapshotTooLarge(self.max_bytes)
+                            data.extend(chunk)
+                            remaining -= len(chunk)
+                    found[path.relative_to(self.folder).as_posix()] = bytes(data)
         return found
 
     async def _box(self, scope: RunScope) -> Sandbox:
@@ -429,7 +451,7 @@ class _CopiedTools(ToolPort):
             try:
                 box = await self.extension.sandbox.attached(ctx.scope)
                 await self.extension.copy(ctx.scope, box)
-            except StaleFence:
+            except StaleFence, _SnapshotTooLarge:
                 raise
             except Exception:
                 # Best effort, as the reattach stage: a file tool copies again and

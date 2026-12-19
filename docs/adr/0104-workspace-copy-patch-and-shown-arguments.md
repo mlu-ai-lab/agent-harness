@@ -21,5 +21,5 @@ Status: proposed for Mi's review in the #161 PR, 2026-12-17. Builds on ADR 0071 
 Open edges:
 
 1. A replay (E2) of a run that called `apply_changes` diverges at it: the recording holds the request as shown, with the patch, and a replay's desk shows nothing (#210).
-2. The copy is held whole in the sandbox log, base64, so a large folder makes a large log; a size limit, or a copy that reads unchanged files from the real folder, needs a decision (#211).
+2. The copy is held whole in the sandbox log, base64, so a large folder makes a large log; a size limit, or a copy that reads unchanged files from the real folder, needs a decision (#211). Closed by ADR 0187.
 3. `just run` has no way to approve, so an agent with `apply_changes` can't finish there (#212).

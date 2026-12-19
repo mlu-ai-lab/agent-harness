@@ -43,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from agents.prompts import Prompts, prompts_of
 from features.sandbox import DEFAULT_IDLE_TTL_S
 from features.skills import split_frontmatter
+from features.workspace import DEFAULT_SNAPSHOT_MAX_BYTES
 
 
 class _Block(BaseModel):
@@ -56,6 +57,13 @@ class Sandbox(_Block):
     image: str | None = None  # None: the backend's default image
     network: bool = False
     ttl_s: float = Field(DEFAULT_IDLE_TTL_S, gt=0)
+
+
+class Workspace(_Block):
+    """F2: snapshot a folder relative to the agent file, up to max_bytes raw bytes."""
+
+    folder: str = Field(min_length=1)
+    max_bytes: int = Field(DEFAULT_SNAPSHOT_MAX_BYTES, strict=True, gt=0)
 
 
 class Compaction(_Block):
@@ -132,7 +140,7 @@ class Frontmatter(BaseModel):
     mcp: list[str] = Field(default_factory=list)  # MCP servers by name (P3)
     # The building blocks, off by default (ADRs 0068-0076).
     sandbox: Sandbox | None = None
-    workspace: str | None = None  # a folder relative to the agent file; needs sandbox
+    workspace: str | Workspace | None = None
     compaction: Compaction | None = None
     outputs: Outputs | None = None
     memory: Memory | None = None

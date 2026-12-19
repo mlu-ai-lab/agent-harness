@@ -102,6 +102,7 @@ from features.skills import (
 from features.spend import SpendLimits
 from features.workspace import (
     APPLY_CHANGES,
+    DEFAULT_SNAPSHOT_MAX_BYTES,
     FILE_TOOLS,
     WorkspaceExtension,
     workspace_specs,
@@ -872,11 +873,13 @@ class Harness:
             )
             if sandbox is None:
                 raise ValueError(f"{file.path}: workspace: needs sandbox:")
+            folder, max_bytes = _workspace(file)
             workspace = WorkspaceExtension(
-                _workspace(file),
+                folder,
                 sandbox=sandbox,
                 files=HarnessFileSystem.in_sandbox,
                 approvals=self._approvals.store,
+                max_bytes=max_bytes,
             )
             added.extend((workspace, workspace.copy_in))
         guardrails = configs.get("guardrails")
@@ -1322,10 +1325,13 @@ def _markdown_brain(
     return brain
 
 
-def _workspace(file: AgentFile) -> Path:
-    """The agent file's `workspace:` folder, relative to the file's own folder."""
-    assert file.workspace
-    return (file.path.parent / file.workspace).resolve()
+def _workspace(file: AgentFile) -> tuple[Path, int]:
+    """The resolved workspace folder and the maximum size of its initial copy."""
+    config = file.workspace
+    assert config
+    if isinstance(config, str):
+        return (file.path.parent / config).resolve(), DEFAULT_SNAPSHOT_MAX_BYTES
+    return (file.path.parent / config.folder).resolve(), config.max_bytes
 
 
 def _one_sandbox(file: AgentFile) -> str | None:
@@ -1352,11 +1358,18 @@ def _check_one_sandbox(loaded: Sequence[Any]) -> None:
                 f"{root.name!r} and its delegates share one sandbox per run, but"
                 f" their sandbox: settings differ: {sorted(reach)}"
             )
-        folders = {_workspace(files[n]) for n in reach if files[n].workspace}
-        if len(folders) > 1:  # one copy at /workspace in the run's sandbox (F2)
+        workspaces = {_workspace(files[n]) for n in reach if files[n].workspace}
+        if (
+            len({folder for folder, _ in workspaces}) > 1
+        ):  # one copy at /workspace in the run's sandbox (F2)
             raise ValueError(
                 f"{root.name!r} and its delegates share one sandbox per run, but"
                 f" name different workspace: folders: {sorted(reach)}"
+            )
+        if len(workspaces) > 1:
+            raise ValueError(
+                f"{root.name!r} and its delegates share one sandbox per run, but"
+                f" have different workspace: snapshot limits: {sorted(reach)}"
             )
 
 
