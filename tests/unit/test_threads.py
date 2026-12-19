@@ -480,3 +480,71 @@ def _registry(*agents):
     from kernel.agent import build_registry
 
     return build_registry(list(agents))
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+async def test_fresh_host_start_replaces_only_the_continuation(tmp_path, runtime):
+    model = chat_model()
+    h = harness(tmp_path, SQLITE, runtime, model)
+
+    first = await h.host.start("t", "chat", "one")
+    reset = await h.host.start("t", "chat", "two", fresh=True)
+    third = await h.host.start("t", "chat", "three")
+
+    assert len({first.run_id, reset.run_id, third.run_id}) == 3
+    assert view(model.requests[1]) == [("user", "two")]
+    assert view(model.requests[2]) == [*turn("two"), ("user", "three")]
+    assert h._recordings.started(first.run_id).thread_id == "t"
+    assert h._recordings.started(reset.run_id).previous is None
+    replay = await h.replay(reset.run_id)
+    assert replay.first_divergence is None and replay.live_calls == 0
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+async def test_a_failed_fresh_start_does_not_revive_carried_state(tmp_path, runtime):
+    model = chat_model()
+    h = harness(tmp_path, SQLITE, runtime, model)
+
+    await h.host.start("t", "chat", "one")
+    failed = await h.host.start("t", "chat", "fail", fresh=True)
+    assert isinstance(failed, Finished) and failed.result.status == "failed"
+    await h.host.start("t", "chat", "three")
+
+    assert view(model.requests[1]) == [("user", "fail")]
+    assert view(model.requests[-1]) == [("user", "three")]
+
+
+async def test_http_run_creation_can_start_fresh_on_the_same_thread(api_client):
+    model = chat_model()
+    files = {"chat": "---\ndescription: Chats\n---\nChat.\n"}
+    api = await api_client(files, model, auth="header")
+    client = api.client("alice", "acme")
+    thread, first, _ = await api.start(client, "chat", "one")
+    await api.wait(client, thread, first, "done")
+    url = f"/threads/{thread}/runs"
+
+    headers = {"Idempotency-Key": "reset"}
+    body = {"agent": "chat", "task": "two", "fresh": True}
+    reset = await client.post(url, json=body, headers=headers)
+    assert reset.status_code == 200, reset.text
+    second = reset.json()["run_id"]
+    await api.wait(client, thread, second, "done")
+    retry = await client.post(url, json=body, headers=headers)
+    assert retry.json()["run_id"] == second
+    conflicting = await client.post(url, json=body | {"fresh": False}, headers=headers)
+    assert conflicting.status_code == 422
+
+    continued = await client.post(url, json={"agent": "chat", "task": "three"})
+    assert continued.status_code == 200, continued.text
+    third = continued.json()["run_id"]
+    await api.wait(client, thread, third, "done")
+    assert [r["run_id"] for r in await api.runs(client, thread)] == [
+        first,
+        second,
+        third,
+    ]
+    assert [view(request) for request in model.requests] == [
+        [("user", "one")],
+        [("user", "two")],
+        [*turn("two"), ("user", "three")],
+    ]

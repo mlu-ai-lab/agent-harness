@@ -1547,13 +1547,15 @@ def server_step(variant, scratch, op, url, *args):
         ]
 
     if op == "start":
-        made = checked(client.post("/threads"))
-        thread = made.json()["thread_id"]
-        started = checked(
-            client.post(
-                f"/threads/{thread}/runs", json={"agent": "lead", "task": args[0]}
-            )
-        )
+        task, *existing = args
+        body = {"agent": "lead", "task": task}
+        if existing:
+            [thread] = existing
+            body["fresh"] = True
+        else:
+            made = checked(client.post("/threads"))
+            thread = made.json()["thread_id"]
+        started = checked(client.post(f"/threads/{thread}/runs", json=body))
         return {"code": started.status_code, "thread": thread, **started.json()}
     thread, run = args[0], args[1]
     if op == "steer":

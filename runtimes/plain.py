@@ -184,6 +184,7 @@ class PlainHost(HostBase, Host):
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
         timeout_s: float | None = None,
+        fresh: bool = False,
     ) -> RunStatus:
         if thread_id in self.running:
             raise ThreadBusy(f"Thread {thread_id!r} is already running")
@@ -191,7 +192,13 @@ class PlainHost(HostBase, Host):
         self._validate_spend(context)
         run_cap(max_cost_usd, context)
         self.registry.agents[agent]
-        previous = self._previous(thread_id, agent, context)
+        if fresh:
+            # Consume the old state. Only this run's successful end can
+            # leave state for the next run.
+            self.carried.pop(thread_id, None)
+            previous = None
+        else:
+            previous = self._previous(thread_id, agent, context)
         return await self._run(
             thread_id,
             str(uuid4()),

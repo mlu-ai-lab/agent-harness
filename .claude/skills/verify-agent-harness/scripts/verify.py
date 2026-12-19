@@ -1341,7 +1341,8 @@ def server_journey(run_id, variant, opts):
     try:
         if not up():
             return r.finish()
-        started = step("start", "start", "Publish the signups report")
+        first_task = "Publish the signups report"
+        started = step("start", "start", first_task)
         if r.stub:
             return r.finish()
         thread, run = started.get("thread"), started.get("run_id")
@@ -1409,10 +1410,26 @@ def server_journey(run_id, variant, opts):
             and views.get(("llm:2",), "").count(message) == 1,
         )
 
-        other = step("start-second", "start", "Publish again")
+        second_task = "Publish again"
+        other = step("start-second", "start", second_task, thread)
         second_thread, second = other.get("thread"), other.get("run_id")
+        if not r.check(
+            "a fresh run starts on the same thread",
+            other.get("code") == 200 and second_thread == thread and second != run,
+            other,
+        ):
+            return r.finish()
         until(
             "the second run reaches its tool", lambda: log_count("tool hold:draft") == 2
+        )
+        first_turns = [x["text"] for x in seen() if x["path"] == ["llm:0"]]
+        r.check(
+            "the fresh run only sees its own task",
+            len(first_turns) == 2
+            and first_task in first_turns[0]
+            and second_task in first_turns[1]
+            and first_task not in first_turns[1],
+            first_turns,
         )
         cancelled = step("cancel", "cancel", second_thread, second)
         r.check("the cancel is accepted", cancelled.get("code") == 200, cancelled)
@@ -1426,8 +1443,9 @@ def server_journey(run_id, variant, opts):
             return r.finish()
         listed = step("runs-second", "runs", second_thread, second).get("runs", [])
         r.check(
-            "the second run is listed stopped",
-            [x.get("status") for x in listed] == ["stopped"],
+            "the thread retains the done run and lists the fresh run as stopped",
+            [(x.get("run_id"), x.get("status")) for x in listed]
+            == [(run, "done"), (second, "stopped")],
             listed,
         )
         events = step("stream-second", "stream", second_thread, second).get(

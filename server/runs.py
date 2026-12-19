@@ -236,6 +236,7 @@ class Runs:
         context: RunContext,
         max_cost_usd: float | None = None,
         timeout_s: float | None = None,
+        fresh: bool = False,
     ) -> dict[str, JsonValue]:
         if agent not in self.harness.registry.agents:
             raise Invalid(f"no agent {agent!r}")
@@ -252,6 +253,7 @@ class Runs:
                 max_cost_usd=max_cost_usd,
                 context=context,
                 timeout_s=timeout_s,
+                fresh=fresh,
             ),
             after=before[-1].seq if before else 0,
             tenant_id=tenant_id,

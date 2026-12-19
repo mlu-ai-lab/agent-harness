@@ -231,6 +231,7 @@ class Host(Protocol):
         context: RunContext | None = None,  # None: RunContext(); saved with the run id
         timeout_s: float
         | None = None,  # K10: the agent's own timeout_s, if tighter, wins
+        fresh: bool = False,  # start without carrying the thread's previous state
     ) -> RunStatus:
         raise NotImplementedError
 
