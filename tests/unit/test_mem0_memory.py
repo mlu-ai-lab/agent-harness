@@ -4,6 +4,8 @@ port's promises; these cover how the adapter keeps them on mem0's API.
 Every test here needs the optional mem0 extra (`just mem0`); without it they
 skip, and under HARNESS_REQUIRE_MEM0 they fail (tests/conftest.py)."""
 
+import pytest
+
 ALICE = "tenant:acme/user:alice"
 BOB = "tenant:acme/user:bob"
 
@@ -70,3 +72,48 @@ async def test_any_scope_or_key_string_stays_exact(mem0_local):
     other = await memory.remember(spaced, "Team A eats at noon", idempotency_key="k2")
     assert other != key  # "*" matched nothing but itself
     assert await memory.recall(spaced, "Mondays", limit=0) == []
+
+
+async def test_replayed_remember_does_not_restore_forgotten_memory(mem0_local):
+    memory = provider(mem0_local)
+    text = "Alice likes green tea"
+    try:
+        key = await memory.remember(ALICE, text, idempotency_key="k1")
+        await memory.forget(ALICE, key, idempotency_key="f1")
+    finally:
+        memory.memory.vector_store.client.close()
+
+    reopened = provider(mem0_local)
+    try:
+        assert await reopened.remember(ALICE, text, idempotency_key="k1") == key
+        assert await reopened.recall(ALICE, "") == []
+        assert await reopened.recall(ALICE, "green tea") == []
+        assert await reopened.remember(BOB, text, idempotency_key="k1") != key
+        new_key = await reopened.remember(ALICE, text, idempotency_key="k2")
+        assert [hit.key for hit in await reopened.recall(ALICE, "")] == [new_key]
+    finally:
+        reopened.memory.vector_store.client.close()
+
+
+async def test_forget_can_retry_after_interruption_before_delete(
+    mem0_local, monkeypatch
+):
+    memory = provider(mem0_local)
+    text = "Alice likes green tea"
+    try:
+        key = await memory.remember(ALICE, text, idempotency_key="k1")
+
+        def interrupted(_key):
+            raise OSError("delete interrupted")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(memory.memory, "delete", interrupted)
+            with pytest.raises(OSError, match="delete interrupted"):
+                await memory.forget(ALICE, key, idempotency_key="f1")
+
+        assert [hit.key for hit in await memory.recall(ALICE, "")] == [key]
+        await memory.forget(ALICE, key, idempotency_key="f1")
+        assert await memory.remember(ALICE, text, idempotency_key="k1") == key
+        assert await memory.recall(ALICE, "") == []
+    finally:
+        memory.memory.vector_store.client.close()
