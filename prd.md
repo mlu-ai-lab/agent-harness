@@ -77,7 +77,7 @@ A small, framework-independent Python harness for running AI agents in productio
 | **Query id** | A short hash of a `sql` query's normalised text and its data files' content: the same query on the same data has the same id (A4) |
 | **Held-out case** | An eval case never used while tuning, run nightly only; about a quarter of an agent's cases (E3) |
 
-Full definitions live in `GLOSSARY.md`. We write extensions for our kernel and adapters to other tools. We never write plugins into someone else's framework.
+Full definitions live in `docs/glossary/`, one file per term. `GLOSSARY.md` is the index and contribution guide (#257). We write extensions for our kernel and adapters to other tools. We never write plugins into someone else's framework.
 
 ## 4. Invariants (must always hold)
 
@@ -120,7 +120,8 @@ scripts/       helper scripts
 vendor.toml    every vendored or adapted file: source repo, upstream path, commit, version, mode
 reference/     read-only prototype and spikes; never imported
 docs/          test-plan.md, prompts/ (per role), workflow.html (Orca guide), architecture.html (D4), background/, adr/, agents/
-GLOSSARY.md    terms (seeded from section 3)
+docs/glossary/ one file per glossary term, grouped by section (#257)
+GLOSSARY.md    glossary index and contribution guide
 ```
 
 **Layer rule (D1, #145).** A package imports only packages to its left:
@@ -704,7 +705,7 @@ ports/a2ui.py         to_a2ui                             (the one a2ui module)
 ports/model.py        to_pydantic_ai · from_pydantic_ai   (Msg conversion for ports/harness.py, which never imports pydantic_ai)
 ports/otel.py         OpenTelemetryObserver(redactor)
 ports/agui.py         to_interrupt takes a Question too
-agents/toolloop.py    ToolLoopBrain gains compaction and ask_user; ToolLoopState v3 (the summary)
+agents/toolloop.py    ToolLoopBrain gains compaction and ask_user; ToolLoopState v4 (compaction threshold migration, #251)
 agents/agentfile.py   Frontmatter gains sandbox, workspace, compaction, outputs, memory, guardrails, ask_user
 agents/harness.py     Harness(sandbox, memory)
 examples/             coding/ (B1) · recommender/ (B2) · chat/ (B3)
@@ -772,7 +773,7 @@ GuardrailsExtension(*, redactor: Redactor | None = None, injection: InjectionChe
                     on_injection: Literal["warn", "replace"] = "warn", policies: Sequence[Policy] = ())
 
 # 6. agents/agentfile.py: every block is turned on per agent in its file, off by default
-# sandbox:    {backend: docker | e2b, image: str, network: false, ttl_s: 3600}   (network: true makes run_command a write tool that needs approval)
+# sandbox:    {backend: docker | e2b, image: str, network: false, ttl_s: 86400}  (#206, network: true makes run_command a write tool that needs approval)
 # workspace:  <folder>                       (needs sandbox)
 # compaction: {trims: [clear_tool_results, deduplicate_file_reads, clamp_oversized_messages], threshold_tokens: int, compact_tool: false, keep_tokens: 20000}
 # outputs:    {limit_chars: int, head_chars: int, tail_chars: int}
@@ -791,7 +792,7 @@ Harness(..., sandbox: SandboxBackend | None = None, memory: MemoryProvider | Non
 Fixed in the M2 grilling (17 Dec 2026, ADRs 0081–0090); M2a's T0 (#174) stubs the M2a half and M2b's T0 (#180) the rest, on top of every earlier interface. Changing a module path or signature is a spec change. Everything not listed keeps its earlier signature. `server/` sits outside the layer rule (it imports `agents/` and `runtimes/`; nothing imports it), and invariant 1 lets it import FastAPI directly.
 
 ```
-kernel/ports.py       Host.send_input · Host.cancel · Host.fork · Host.start(timeout_s)                    (K10 #177, S8 #51)
+kernel/ports.py       Host.send_input · Host.cancel · Host.fork · Host.start(timeout_s, fresh)             (K10 #177, S8 #51, #200)
 kernel/agent.py       a cancelled or timed-out run ends stopped, error "cancelled" or "timeout"            (K10 #177)
 contract/inbox.py     InboxEntry · InboxStore                                                              (K10 #177)
 contract/leases.py    Lease · LeaseStore                                                                   (S7 #53, #56)
@@ -814,10 +815,10 @@ server/app.py         the routes below · server/auth.py OIDC and API keys (S3 #
 # 1. server/app.py: names and paths from LangGraph Agent Server. Every route needs an OIDC bearer token or an API key (S3, #176);
 #    another tenant's thread or run is a 404; each request writes an audit line.
 POST /threads                                     -> {thread_id}
-POST /threads/{thread_id}/runs                    {agent, task, max_cost_usd?, timeout_s?}; header Idempotency-Key (S5, #181) -> {run_id, status}
+POST /threads/{thread_id}/runs                    {agent, task, max_cost_usd?, timeout_s?, fresh?}; header Idempotency-Key (S5, #181) -> {run_id, status}
 GET  /threads/{thread_id}/runs                    -> the thread's runs
 GET  /threads/{thread_id}/runs/{run_id}/stream    SSE of AG-UI events from the outbox; id = outbox sequence number; honours Last-Event-ID (#175)
-POST /threads/{thread_id}/runs/{run_id}/resume    {answers: {id: Decision | Choice}} -> Host.resume (#175)
+POST /threads/{thread_id}/runs/{run_id}/resume    {answers: {id: Decision | Choice}}, AG-UI resume entries, or A2UI answer/approve/deny events -> Host.resume (#175, #256)
 POST /threads/{thread_id}/runs/{run_id}/input     {message, kind: "steer" | "follow_up"} -> Host.send_input (#179)
 POST /threads/{thread_id}/runs/{run_id}/cancel    -> Host.cancel (#179)
 POST /threads/{thread_id}/runs/{run_id}/feedback  {rating, labels?, comment?}; GET lists the run's feedback (E4, #178)
@@ -832,7 +833,8 @@ async def send_input(self, thread_id: str, message: JsonValue, *, kind: Literal[
 async def cancel(self, thread_id: str) -> None   # the run stops at its next step boundary; a paused run ends now, its questions denied
 async def fork(self, thread_id: str, *, from_step: int) -> RunStatus
     # a new thread and run id, the same run context; the root agent's turns up to from_step reused, the rest live on the current code
-Host.start(..., timeout_s: float | None = None)  # markdown key timeout_s too; the tighter applies
+Host.start(..., timeout_s: float | None = None, fresh: bool = False)  # keyword-only additions
+    # markdown key timeout_s too; the tighter applies
 
 # 3. contract/inbox.py (K10)
 class InboxEntry(BaseModel): seq: int; kind: Literal["steer", "follow_up"]; message: JsonValue
@@ -876,6 +878,7 @@ def retain(stores: object, *, now: float, windows: Mapping[str, float], default_
 - **Thread continuation (as built, #184, ADR 0095).** A run that ends `done` leaves its thread a carried state (`Carried`: the root agent's name, the tenant and user it acted for, the root brain's final state). `Host.start` on that thread, with the same agent for the same tenant and user, starts the root through `brain.continue_thread` from the carried state, lifted through `upgrades`; anything else starts fresh, and sub-agents always do. LangGraphHost keeps it in the entrypoint's output and saves it in the new run's input; PlainHost keeps it in memory. A replay gets it from `RecordedRun.previous`. `just run --thread <id>` continues on that thread, on the langgraph runtime by default; `--runtime plain --thread` is a usage error (64).
 - **Why steers and cancels wait for a step boundary.** Between steps the kernel holds no open effect, so changing course there keeps invariants 3, 4 and 6 without new rules for half-done calls (ADR 0084).
 - **Why the lease's number is the fence token.** Every store write, checkpoint save and call mark already checks the thread's token (ADR 0060), so a takeover needs no second check (ADR 0086).
+- **Fresh run (#200).** Run creation with `fresh: true` passes `fresh=True` to `Host.start` and skips carried state. The thread ID and prior run records are retained. A successful fresh run supplies the carried state for the next continuation.
 
 ### Public interface (M3)
 Fixed in the M3 grilling (17 Dec 2026, ADRs 0111–0116); T0 (#216) stubs exactly this, on top of every earlier interface. Changing a module path or signature is a spec change. Everything not listed keeps its earlier signature. The spend hook is a kernel change: its shape below is the starting point, and #223 (arena) confirms it in its ADR; any change comes back as a spec change.
@@ -1098,11 +1101,12 @@ RubricJudge(model: ModelPort, rubric: str)                                # a Sc
 - **F3 Memory (building blocks, #164, ADR 0074).** A pluggable `MemoryProvider` port (`recall`, `remember`, `forget`); the model uses the `remember` and `recall` tools the memory extension adds.
   - **Built-in provider:** Harness `SqliteMemoryStore` locally and `PostgresMemoryStore` in production, on the stores' database. Its reads are pinned per run (invariant 10): a run reads what its memory held at its start, through the pin step (C3).
   - **External providers:** mem0 first (`ports/mem0.py`, Apache-2.0). At most one is active beside the built-in one. An external provider's reads are saved steps, recorded, so a resume reuses them and a replay serves them with no live call. Honcho's server is AGPL-3.0: only ever a separate service, never vendored.
-  - **Rules:** every write goes through the ledger with its idempotency key (invariant 6); `RunContext.memory_scope` (`user`, `tenant` or `agent`) picks the scope through `scope_key`, tenants never mix, and a scope whose ids the run context lacks fails closed; memory text is untrusted (invariant 12); redaction runs before any write or sync; procedural knowledge changes only through skill proposals a human approves. Conformance test M1 runs on the built-in provider and on mem0.
+  - **Rules:** every write goes through the ledger with its idempotency key (invariant 6); `RunContext.memory_scope` (`user`, `tenant` or `agent`) picks the scope through `scope_key`, tenants never mix, and a scope whose ids the run context lacks fails closed; memory text is untrusted (invariant 12); procedural knowledge changes only through skill proposals a human approves. Conformance test M1 runs on the built-in provider and on mem0.
+  - **Redaction (#261).** Always redact `remember` text before it reaches any provider, including one supplied through `Harness(memory=...)`. This applies even when agent guardrails are off.
 - **F4 Compaction (building blocks, #162, ADR 0072).** The transcript is never rewritten; only the model view changes.
   - **Trims:** Harness `ClearToolResults`, `DeduplicateFileReads` and `ClampOversizedMessages` run as a pure `model_view` step, so a replay builds the same view. `ports/harness.py` runs them on Pydantic AI messages converted by `ports/model.py`, never inside Pydantic AI's agent loop.
-  - **Summaries:** a summary is a saved model step. The tool-loop brain emits it as a `CallLLM`, keeps it in its state (`ToolLoopState` v3, with an upgrade from v2), and builds the model view from the summary plus the recent turns. A replay serves the summary from the recording; a resume reuses the saved one. If summarising fails, the brain falls back to clearing old tool results and keeps running.
-  - **Triggers:** a token threshold, and a model-callable `compact` tool (Harness `CompactOnRequest`). Both are off by default and set per agent. One compaction layer only, never stacked with provider-native compaction.
+  - **Summaries:** a summary is a saved model step. The tool-loop brain emits it as a `CallLLM`, keeps it in its state (`ToolLoopState` v4, upgraded step by step), and builds the model view from the summary plus the recent turns. A replay serves the summary from the recording; a resume reuses the saved one. If summarising fails, the brain falls back to clearing old tool results and keeps running.
+  - **Triggers:** a token threshold, and a model-callable `compact` tool (Harness `CompactOnRequest`). Both are off by default and set per agent. The v3-to-v4 migration preserves the threshold decisions of in-flight v3 runs. New runs estimate the trimmed model view and include tool schemas (#251, K1). One compaction layer only, never stacked with provider-native compaction.
   - **Strategy:** from Pi (MIT), a structured summary, the last ~20k tokens kept verbatim, each summary built on the previous one, and cumulative file tracking; from Codex (Apache-2.0), the user's own instructions kept verbatim. The prompt is vendored with attribution (`vendor.toml`, `THIRD_PARTY_NOTICES`). The ticket's first step is a replay bake-off of the Pi-based and Codex prompts on recorded long runs (E2, one change).
   - Injected context (reminders, plans, state) goes at the end of the model view, never into the system prompt, so the cached prefix stays stable.
 - **F5 Large outputs (building blocks, #163, ADR 0073).** A tool output over the agent's limit is saved in full in the `RunFiles` store, inside the tool's durable step, keyed by thread, run and effect path. The model receives the head, the tail and the file's path, and reads more with the `read` tool `read_output`, which reads only its own run's files. A replay and a resume see the same file. Harness `ToolOutputLimits` gives the truncation; `RunFiles` takes the place of its `OverflowStore`, so the file lives with the run's stores on either backend. As built (#163, ADR 0097): `LargeOutputsExtension` takes the keyword `cut`, and the Harness passes `harness_limits` (without it, the extension slices by the same sizes); `head_chars + tail_chars` must be under `limit_chars`; a file's path is `outputs/` plus the effect path; `read_output(path, offset, limit)` counts characters; an agent file with `outputs:` gets the tool after its own, and a Brain instance named by `brain:` lists `READ_OUTPUT` itself.
@@ -1114,11 +1118,11 @@ RubricJudge(model: ModelPort, rubric: str)                                # a Sc
   - **Contained risk:** sandbox commands are `contained` tools: no approval, through the ledger like a write, replayable. A kernel change (invariant 17); the ticket writes its ADR.
   - **Crash safety (option D):** the sandbox's name comes from the run (`sandbox_name`). A resume reattaches to it. Only when it is gone (a reboot, another machine) does the run get a fresh sandbox, into which the run's finished contained commands are replayed from the `SandboxLog` in the order they finished; no model call is repeated.
   - **Boundaries:** no network by default. Anything that leaves the sandbox (network access, copying a file out) is a `write` or `irreversible` tool, through the ledger and approvals; with `network: true`, `run_command` is a `write` tool that needs approval. No secrets enter the sandbox (no environment variables or files with credentials); tools that need credentials run outside it (K6, S4).
-  - **Clean up:** the sandbox is deleted when the run finishes, or after its `ttl_s` for a run that never finishes.
+  - **Clean up:** the sandbox is deleted when the run finishes, or when it has been idle for `ttl_s` (default 86,400 seconds, #206).
 - **F8 Spend.** M1b: the run context's `budget_usd`, set by the caller for the run's user and tenant, enforced as a cost cap (K11).
   - **M3 (#223, arena, ADR 0113): limits per user and per tenant, per UTC day and month**, across runs: `SpendLimit(scope, window, usd, ceiling=None, overrides={})` on the Harness and the server. The ids come from the run context (K6); a limit whose scope id the context lacks fails closed at start.
   - **Counting:** Harness's `spend_limits` stores (`PostgresSpendStore`, `InMemorySpendStore`, and a SQLite twin of its `SpendStore` protocol), adapted in `ports/harness.py`. Each model call's `step_cost` (usage plus any lost-call charge) is added to every matching window inside the model's durable step, once per step and attempt; a replay adds nothing.
-  - **At the limit:** before each model call a durable spend check reads the windows. A window at its limit (plus what was allowed) pauses the run at that call with one F9 question in the same pause and store as approvals: "Spend limit reached for <scope> this <window>: $spent of $limit. Allow $X more?" (options allow and stop; `$X` half the limit by default). Allow records the allowance once, by question id; stop ends the run `stopped`, error `spend limit reached` (`just run`'s reason `spend`). A sub-agent's question joins the run's one pause.
+  - **At the limit:** before each model call a durable spend check reads the windows. A window at its limit (plus what was allowed) pauses the run at that call with one F9 question in the same pause and store as approvals: "Spend limit reached for <scope> this <window>: $spent of $limit. Allow $X more?" (options allow and stop; `$X` half the limit by default). Allow records the allowance once, by question id; stop ends the run `stopped`, error `spend limit reached` (`just run`'s reason `spend`). A sub-agent's question joins the run's one pause. A tenant-scope spend allowance may be answered only by a tenant admin, as identified by the S3 token role (#230).
   - **Hard ceiling:** by default 2x the limit; reaching it stops the run with no question. Calls in flight overshoot by at most one model call per running agent, as with K11. A kernel change (invariant 17): #223 writes its ADR, passes the crash suite and adds a `just formal` property.
 - **F9 Ask user (building blocks, #132, ADR 0076).** One pause mechanism with approvals: a question and an approval are both questions in the same pause, saved in the approval store and answered the same way through `Host.resume`, keyed by id. An approval is the yes/no question about one exact call.
   - **Asking:** the model calls `ask_user`, which the tool-loop brain handles itself, like `final_answer`. A question with no options is a free-text clarifying question. A question with options is a decision question: at least two options, each with what it gets and gives up, exactly one recommended, and optional high, medium or low scores on up to 5 named qualities, most decisive first. A malformed question goes back to the model as `invalid_args`, naming the field and rule.
@@ -1128,8 +1132,9 @@ RubricJudge(model: ModelPort, rubric: str)                                # a Sc
 - **F10 Citations (M3, #224, arena, ADR 0115).** Strict. Every number in the answer carries a marker, `[q:<query_id>]` for a `sql` result or `[metric:<name>]` for a definition; the citation list gives each query's id, tables and time. Before the final answer is accepted, `check_citations` (`features/citations.py`, pure, over the run's own `sql` results) finds every number and reports one with no citation, one citing a query the run didn't run, and one its query's result doesn't hold at the precision shown; dates, times and numbers copied from the task are exempt. The tool-loop brain sends the problems back to the model as A3 does; after `citation_retries` (default 2) failed tries the run ends `failed`, error `citations failed`. Agent-file key `citations: strict`. `CitationGrader` scores citation correctness in evals with the same checker.
 
 ### Server
-- **S1 API (M2a, #175, ADR 0082).** FastAPI in `server/`. Resource names and paths are copied from LangGraph Agent Server (threads, runs, stream, resume, cancel); it is not a full clone. Create a thread, start a run, list runs, stream AG-UI events over SSE straight from the outbox (C5), answer an interrupt (S2), send new input and cancel (K10, #179). Each SSE event's id is its outbox sequence number; a client that reconnects with `Last-Event-ID` gets every later event exactly once. In M2a the server runs each run in a task of its own process; from M2b workers run them (S7). The routes are listed in "Public interface (M2)".
-- **S2 Interrupts (M2a, #175).** `Interrupt` out, `ResumeEntry` in, through C2 and `Host.resume`: the same call `just resume` makes (D3), so an answer from the shell is checked exactly like one over HTTP.
+- **S1 API (M2a, #175, ADR 0082).** FastAPI in `server/`. Resource names and paths are copied from LangGraph Agent Server (threads, runs, stream, resume, cancel); it is not a full clone. Create a thread, start a run, list runs, stream AG-UI events over SSE straight from the outbox (C5), answer an interrupt (S2), send new input and cancel (K10, #179). Each SSE event's id is its outbox sequence number; a client that reconnects with `Last-Event-ID` gets every later event exactly once. In M2a the server runs each run in a task of its own process; from M2b workers run them (S7). The run routes are listed in "Public interface (M2)".
+  - **Live memory deletion (#262).** An authenticated host route exposes `Harness.forget` for the caller's tenant and user. Pins, run records and replay receipts follow the existing retention policy.
+- **S2 Interrupts (M2a, #175).** `Interrupt` out, `ResumeEntry` in, through C2 and `Host.resume`: the same call `just resume` makes (D3), so an answer from the shell is checked exactly like one over HTTP. The same resume route accepts A2UI `answer`, `approve` and `deny` events and applies the same paused-run, caller and `Host.resume` checks (#256).
 - **S3 Auth and tenancy (M2a, #176, ADR 0083).** The server verifies company OIDC tokens (issuer, audience and JWKS from config, so the provider is configurable) with a maintained library (Authlib or PyJWT), and per-user API keys for scripts and CI (stored hashed, revocable). The user and tenant come from the token or key and fill the run context (K6); a request never names them. Every store row carries its tenant and every query filters by it: another tenant's thread or run is a 404. Each request writes an audit line (who, tenant, route, thread and run, outcome), so the audit trail records who approved what and which run wrote what.
 - **S4 Credentials (M2a, #103, ADR 0083).** Per-user tokens are injected into tool calls from the run context, never into the model context. The broker is a `CredentialResolver` (K6), so tools and the MCP adapter don't change when it replaces `EnvCredentials`. It reads per-user and per-tenant secrets from an existing secret manager chosen by config (Google Secret Manager, AWS Secrets Manager or Doppler), each behind its own adapter module. MCP OAuth runs through the official `mcp` SDK; its tokens are stored encrypted per user and tenant. Secrets stay out of run state, recordings and traces (ADR 0049).
 - **S5 Triggers (M2b, #181, ADR 0087).** No scheduler inside the harness. One idempotent start route: an `Idempotency-Key` header makes a trigger fired twice start one run. Schedules come from outside tools (Cloud Scheduler, a Kubernetes CronJob, GitHub Actions) calling that route with an API key. Webhooks are checked with the Standard Webhooks library, and the `webhook-id` is the idempotency key.
@@ -1283,8 +1288,8 @@ Python 3.14 · `pydantic` 2.13 · `langgraph` 1.2.17 + `langgraph-checkpoint-sql
 4. If we deploy on LangSmith (R3): re-answer approvals from the store inside the graph, or keep our server in front?
 5. Resolved (ADR 0090): backend-neutral OpenTelemetry; Langfuse Cloud for development, self-hosted Langfuse once real user data flows.
 6. Editing a paused run's state in place and resuming it (S8's old "edit"): not decided in the M2 grilling, which fixes a run by forking it on changed code. Decide before it is built.
-7. Deleting a tenant or a thread on request (S9's old "deletion per tenant and per thread, including derived memory"): whether it leaves retention stubs, and how memory (F3) is deleted. Not decided in the M2 grilling.
-8. Who may allow spend past a tenant's limit (F8, ADR 0113): today whoever answers the run's questions, up to the hard ceiling. A tenant admin role from S3's tokens is the alternative (#230).
+7. Full erasure of a tenant or thread, including derived memory and the treatment of retention stubs, needs a workflow before real user data. Live memory deletion is covered by S1 (#262).
+8. Resolved (#230). F8 specifies who may answer a tenant-scope spend allowance.
 
 The transcript question (Pydantic AI messages or our own) is resolved: our own `Msg` (P6, ADR 0021).
 
