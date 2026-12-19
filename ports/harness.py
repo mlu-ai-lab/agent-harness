@@ -953,15 +953,26 @@ def _digest(*parts: str) -> str:
 # +61 4, then eight digits, spaced as people write them. A tax file number: nine
 # digits (eight for an old one) in groups of three, kept only when its check
 # digit holds, as `credit_card` keeps only a Luhn match.
+# Match a full Git SHA before trying the numeric alternatives. Their validators
+# discard the SHA match so digits inside it cannot be taken for a TFN or mobile.
+# Secret and other personal-data patterns still scan the original text.
+_GIT_SHA = r"\b[0-9a-fA-F]{40}\b"
 AU_PATTERNS: Mapping[str, str] = {
-    "au_mobile": r"(?<![\d+])(?:\+61[ -]?|0)4\d{2}[ -]?\d{3}[ -]?\d{3}(?!\d)",
-    "au_tfn": r"(?<!\d)\d{3}[ -]?\d{3}[ -]?\d{2,3}(?!\d)",
+    "au_mobile": _GIT_SHA
+    + r"|(?<![\d+])(?:\+61[ -]?|0)4\d{2}[ -]?\d{3}[ -]?\d{3}(?!\d)",
+    "au_tfn": _GIT_SHA + r"|(?<!\d)\d{3}[ -]?\d{3}[ -]?\d{2,3}(?!\d)",
 }
 _TFN_WEIGHTS = {9: (1, 4, 3, 7, 5, 8, 6, 9, 10), 8: (10, 7, 8, 4, 6, 3, 5, 1)}
 NOT_SCANNED = "[redacted: text not scanned]"
 
 
+def _mobile(candidate: str) -> bool:
+    return len(candidate) < 40  # only the SHA alternative can be this long
+
+
 def _tfn(candidate: str) -> bool:
+    if len(candidate) == 40:
+        return False
     digits = [int(c) for c in candidate if c.isdigit()]
     weights = _TFN_WEIGHTS.get(len(digits))
     if weights is None:
@@ -979,9 +990,9 @@ class HarnessRedactor:
         # Harness's detector over the three pattern sets; `secret_data()` and
         # `personal_data()` build the same detector over one set each, but take
         # no validator for an extra pattern, which the TFN check needs.
-        au = tuple(
-            (name, re.compile(pattern), _tfn if name == "au_tfn" else None)
-            for name, pattern in AU_PATTERNS.items()
+        au = (
+            ("au_mobile", re.compile(AU_PATTERNS["au_mobile"]), _mobile),
+            ("au_tfn", re.compile(AU_PATTERNS["au_tfn"]), _tfn),
         )
         compiled = (
             *_compile(DEFAULT_SECRET_PATTERNS, None, None),
