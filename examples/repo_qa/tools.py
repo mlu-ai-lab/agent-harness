@@ -34,6 +34,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 SAFE_PATH = re.compile(r"[\w.-]+(?:/[\w.-]+)*", re.ASCII)
 MAX_HITS = 20
 MAX_LINES = 80
+DEFAULT_READ_LINES = 25
 MAX_READ_CHARS = 12000
 MAX_BLOB_BYTES = 512 * 1024
 MAX_GRAPH_BYTES = 32 * 1024 * 1024
@@ -134,16 +135,20 @@ def search_code(query: str, commit: str = "HEAD") -> dict:
 
 
 @tool
-def read_source(path: str, start: int, end: int, commit: str = "HEAD") -> dict:
+def read_source(
+    path: str, start: int, end: int | None = None, commit: str = "HEAD"
+) -> dict:
     """Read an inclusive range of up to 80 lines from a committed documentation
     file or harness Python source. Pass a hit's full commit SHA to pin the read.
-    Each returned line is numbered by its offset from start.
+    Omit end or pass null to read up to 25 lines from start, stopping at EOF.
+    Use the returned start and end when citing. Each line is numbered by its
+    offset from start.
     """
     if not _source_path(path):
         raise ToolFailure(
             "invalid_args", "Use an allowed repository-relative source path"
         )
-    if not 1 <= start <= end < start + MAX_LINES:
+    if start < 1 or (end is not None and not start <= end < start + MAX_LINES):
         raise ToolFailure(
             "invalid_args", "Request 1–80 lines with positive line numbers"
         )
@@ -160,8 +165,10 @@ def read_source(path: str, start: int, end: int, commit: str = "HEAD") -> dict:
         raise ToolFailure("invalid_args", "Source file is not UTF-8 text") from error
     if lines[-1] == "":
         lines.pop()
-    if end > len(lines):
+    if start > len(lines) or (end is not None and end > len(lines)):
         raise ToolFailure("invalid_args", f"The file has {len(lines)} lines")
+    if end is None:
+        end = min(start + DEFAULT_READ_LINES - 1, len(lines))
     excerpt = [line.removesuffix("\r") for line in lines[start - 1 : end]]
     if sum(map(len, excerpt)) > MAX_READ_CHARS:
         raise ToolFailure(

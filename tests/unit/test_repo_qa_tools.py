@@ -95,6 +95,33 @@ def test_search_code_finds_committed_symbols_without_a_graph(
     assert tools.search_code("cost cap")["matches"] == []
 
 
+def test_read_source_can_read_a_window_with_unknown_end(
+    snapshot: tuple[Path, str],
+) -> None:
+    _, sha = snapshot
+    assert tools.read_source("docs/learn/guide.md", start=2, commit=sha) == {
+        "commit": sha,
+        "path": "docs/learn/guide.md",
+        "start": 2,
+        "end": 2,
+        "lines": ["A cost cap bounds each run."],
+    }
+    with pytest.raises(ToolFailure, match="The file has 2 lines"):
+        tools.read_source("docs/learn/guide.md", start=3, commit=sha)
+
+
+def test_default_read_window_is_bounded(snapshot: tuple[Path, str]) -> None:
+    root, _ = snapshot
+    (root / "docs/learn/guide.md").write_text("Guide content\n" * 100)
+    subprocess.run(["git", "add", "docs/learn/guide.md"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", "Extend guide"], cwd=root, check=True)
+
+    read = tools.read_source("docs/learn/guide.md", start=10)
+    assert read["start"] == 10
+    assert read["end"] == 34
+    assert len(read["lines"]) == 25
+
+
 @pytest.mark.parametrize(
     ("path", "start", "end", "commit"),
     [
