@@ -230,7 +230,13 @@ def build(
                 f"{AGENTS / given.agent}.md names no model: add `model:` or pass --model"
             )
         if named.startswith("python:"):
-            model = resolve(named.removeprefix("python:"))()
+            try:
+                factory = resolve(named.removeprefix("python:"))
+            except AttributeError as error:
+                raise ValueError(f"Unknown model factory {named!r}") from error
+            if not callable(factory):
+                raise ValueError(f"Model factory {named!r} must be callable")
+            model = factory()
         else:
             model = PydanticAIModel(named)
     found = {id(t): t for module in given.tools for t in tools_in(module)}

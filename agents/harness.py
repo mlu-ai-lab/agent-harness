@@ -892,7 +892,10 @@ class Harness:
     def _default_sandbox(self, config: SandboxConfig) -> SandboxBackend:
         """`Harness(sandbox=None)`: Docker, or E2B for `backend: e2b`; agents that
         name the same backend and image share one."""
-        from ports.harness import DockerSandbox, E2BSandbox
+        try:
+            from ports.harness import DockerSandbox, E2BSandbox
+        except MissingExtra as error:
+            raise MissingExtra("sandbox") from error
 
         kind = E2BSandbox if config.backend == "e2b" else DockerSandbox
         for extension in self._sandboxes.values():

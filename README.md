@@ -65,7 +65,7 @@ In an installed environment, use `agent-harness` in place of `just run`.
 | `ui` | AG-UI event export and A2UI cards |
 | `server` | FastAPI, OIDC and signed webhooks, with `langgraph` and `mcp` |
 | `data` | DuckDB query engine |
-| `evals` | Pydantic Evals and SciPy statistics |
+| `evals` | Pydantic Evals, SciPy statistics and trial support, with `blocks` and `tracing` |
 | `mcp` | MCP tools and encrypted OAuth token storage |
 | `tracing` | OpenTelemetry tracing and OTLP export |
 | `blocks` | Pydantic AI Harness building blocks, including the Docker sandbox adapter |

@@ -38,7 +38,7 @@ server = [
     "standardwebhooks==1.4.2",
 ]
 data = ["duckdb==1.5.6"]
-evals = ["pydantic-evals==2.82.0", "scipy==1.18.1"]
+evals = ["agent-harness[blocks,tracing]", "pydantic-evals==2.82.0", "scipy==1.18.1"]
 blocks = ["pydantic-ai-harness[prompt-injection-defender]==0.82.0"]
 sandbox = ["agent-harness[blocks]", "pydantic-ai-harness[e2b]==0.82.0"]
 tracing = [

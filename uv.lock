@@ -110,6 +110,9 @@ data = [
     { name = "duckdb" },
 ]
 evals = [
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+    { name = "pydantic-ai-harness", extra = ["prompt-injection-defender"] },
     { name = "pydantic-evals" },
     { name = "scipy" },
 ]
@@ -195,6 +198,7 @@ requires-dist = [
     { name = "ag-ui-protocol", marker = "extra == 'ui'", specifier = "==1.0.0" },
     { name = "agent-harness", extras = ["aws-secrets", "braintrust", "data", "evals", "ga4", "google-secrets", "langfuse", "models", "postgres", "sandbox", "server", "tracing"], marker = "extra == 'all'" },
     { name = "agent-harness", extras = ["blocks"], marker = "extra == 'sandbox'" },
+    { name = "agent-harness", extras = ["blocks", "tracing"], marker = "extra == 'evals'" },
     { name = "agent-harness", extras = ["langgraph", "mcp"], marker = "extra == 'server'" },
     { name = "agent-harness", extras = ["ui"], marker = "extra == 'langgraph'" },
     { name = "anthropic", extras = ["vertex"], marker = "extra == 'models'", specifier = "==2.3.0" },
