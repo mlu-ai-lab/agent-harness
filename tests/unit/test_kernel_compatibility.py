@@ -34,7 +34,12 @@ async def test_old_checkpoint_and_recordings_resume(tmp_path, tmp_stores, scenar
     assert resumed == expected["after"]
     result = resumed["status"]["result"]
     if scenario == "approval":
-        assert expected["before"]["recordings"][0]["path"] == ["llm:0"]
+        assert expected["paid_before"] == {"llm /llm:0": 1}
+        assert [row["path"] for row in expected["before"]["recordings"]] == [
+            ["llm:0"],
+            ["tool:0.0"],
+            ["tool:0.1"],
+        ]
         assert resumed["execution_order"] == ["tool publish", "llm /llm:1"]
         assert result["answer"] == "Published."
         assert len(result["side_effects"]) == 1
@@ -46,6 +51,7 @@ async def test_old_checkpoint_and_recordings_resume(tmp_path, tmp_stores, scenar
         answer = await model.complete(ModelRequest(path=("llm:2",), messages=[]))
         assert answer.model_dump(mode="json")["lost"]["cost_usd"] == "0.01"
     else:
+        assert expected["paid_before"] == {f"llm /llm:{n}": 1 for n in range(3)}
         assert expected["paused"]["requests"][0]["question_id"] == "llm:3/spend:1"
         assert resumed["calls"] == {"llm /llm:3": 1}
         assert Decimal(resumed["spent"]) == Decimal("0.04")
@@ -62,8 +68,11 @@ def test_old_checkpoint_without_stamp_fails_closed(tmp_path, tmp_stores, accept)
     result = run_module(
         DRIVER, database, tmp_path, "approval", accept, json.dumps(expected["paused"])
     )
-    assert result["error"] == "Thread 'compat' has a run started before version stamps"
-    assert result["calls"] == {}
+    assert result == {
+        "error": "Thread 'compat' has a run started before version stamps (K9):"
+        " finish it on the code that started it",
+        "calls": {},
+    }
 
 
 @paired
