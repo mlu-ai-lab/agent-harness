@@ -94,6 +94,8 @@ dev = [
 # below 7, so this group and the mem0 extra resolve apart (ADR 0142): a default group,
 # left out with `--no-group protobuf7` when installing `--extra mem0`.
 protobuf7 = ["protobuf>=7"]
+# CI-only tooling. The audit job installs this group in isolation.
+audit = ["pip-audit==2.10.1"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
