@@ -34,6 +34,7 @@ from kernel.effects import (
     AskHuman,
     CallLLM,
     Choice,
+    Decision,
     EffectResult,
     ModelFailure,
     Option,
@@ -51,6 +52,27 @@ from kernel.ports import (
 )
 
 type Dollars = Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+
+_QUESTION_PREFIX = "Spend limit reached for "
+
+
+def is_tenant_allowance(
+    interrupt: Mapping[str, JsonValue], answer: Choice | Decision
+) -> bool:
+    """Identify a tenant spend grant from the persisted F8 interrupt."""
+    ident, message = interrupt.get("id"), interrupt.get("message")
+    if not isinstance(ident, str):
+        return False
+    _, separator, number = ident.rpartition("/spend:")
+    return (
+        isinstance(answer, Choice)
+        and answer.option_id == "allow"
+        and bool(separator)
+        and number.isdecimal()
+        and isinstance(message, str)
+        and message.startswith(_QUESTION_PREFIX + "tenant this ")
+    )
+
 
 # An accrual has one tenant, including its allowance and deduplication rows.
 # Keep that metadata out of the mirrored upstream batch store protocol.
@@ -356,7 +378,7 @@ class SpendStep:
                 scope=question_scope,
                 question_id="/".join(question_scope.path),
                 text=(
-                    f"Spend limit reached for {scope_name} this {period}: "
+                    f"{_QUESTION_PREFIX}{scope_name} this {period}: "
                     f"${check.spent_usd:f} of ${check.limit_usd:f}. "
                     f"Allow ${check.allow_usd:f} more?"
                 ),

@@ -56,7 +56,7 @@ from contract.outbox import Outbox, StoredEvent
 from contract.retention import RETENTION_DAYS, due, parse_windows, retain
 from contract.run_input import attach_images
 from contract.runs import PauseAnswers, PauseChanged
-from contract.spend import SpendLimit
+from contract.spend import SpendLimit, is_tenant_allowance
 from contract.version import VersionChanged
 from kernel.agent import CANCELLED, COST_SPENT, TIMEOUT, DelegationError, FailClosed
 from kernel.context import RunContext
@@ -460,7 +460,12 @@ def pause_answers(
         if not isinstance(metadata, dict):
             raise ValueError(f"{key!r} has no request metadata")
         try:
-            answers[key] = read_answer(interrupt.get("reason"), metadata, value, who)
+            answer = read_answer(interrupt.get("reason"), metadata, value, who)
+            if is_tenant_allowance(interrupt, answer):
+                raise ValueError(
+                    "a tenant admin must allow additional tenant spend through the run API"
+                )
+            answers[key] = answer
         except ValueError as error:
             raise ValueError(f"{key!r}: {error}") from error
     return answers

@@ -32,6 +32,8 @@ from agents.harness import Harness
 from contract.fence import ThreadBusy
 from contract.outbox import StoredEvent
 from contract.run_input import RunTask
+from contract.runs import PauseAnswers
+from contract.spend import is_tenant_allowance
 from contract.version import VersionChanged
 from kernel.context import RunContext
 from kernel.control import InputKind
@@ -39,6 +41,7 @@ from kernel.effects import Choice, Decision
 from kernel.ports import NoActiveRun, RunStatus
 from ports.agui import REASON, decision_from_resume
 from runtimes.wiring import Backend
+from server.auth import Caller
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +54,10 @@ class RunError(Exception):
 
 class NotFound(RunError):
     status_code = 404
+
+
+class Forbidden(RunError):
+    status_code = 403
 
 
 class Conflict(RunError):
@@ -274,11 +281,11 @@ class Runs:
         answers: Mapping[str, Mapping[str, JsonValue]],
         entries: Sequence[Mapping[str, JsonValue]],
         *,
-        caller: str,
-        tenant_id: str,
+        caller: Caller,
     ) -> dict[str, JsonValue]:
         """Answer the run's pause by approval or question id, or with AG-UI
         `ResumeEntry`s, then continue it through `Harness.resume` (`Host.resume`)."""
+        tenant_id = caller.tenant_id
         events = await self.events(thread_id, tenant_id=tenant_id)
         mine = [e for e in events if e.run_id == run_id]
         if not mine:
@@ -289,7 +296,12 @@ class Runs:
         outcome = mine[-1].event["outcome"]
         assert isinstance(outcome, dict) and isinstance(outcome["interrupts"], list)
         open_ = {str(i["id"]): i for i in outcome["interrupts"] if isinstance(i, dict)}
-        given = _answers(open_, answers, entries, caller)
+        given = PauseAnswers(run_id, mine[-1].seq)
+        given.update(_answers(open_, answers, entries, caller.user_id))
+        if (caller.via != "oidc" or caller.role != "tenant_admin") and any(
+            is_tenant_allowance(open_[key], answer) for key, answer in given.items()
+        ):
+            raise Forbidden("A tenant admin must allow additional tenant spend")
         await self._launch(
             thread_id,
             lambda: self.harness.resume(thread_id, given),

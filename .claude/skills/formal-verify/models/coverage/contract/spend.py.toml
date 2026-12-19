@@ -86,7 +86,7 @@
 
 "SpendStep._charge" = "658cf21616f99f6f8603e568aec8234e8eb646ea6a827e3e43d8e95eee39f548"
 
-"SpendStep._question" = "a25e8ff08fb0ab6b1c861c88b13a04f2243165f87185150dd677091d86641602"
+"SpendStep._question" = "c3251b54d2ea31e2fdfe912074e1b03bf4ac44a28975d1e8a229d531b2842cdc"
 
 "SpendStep._round" = "e0f80cafea5566fadc32a0c7d3ca6be36d032870279532a65c39f49a31d91560"
 
@@ -119,6 +119,8 @@
 "WindowCheck.<doc>" = "b7366de775e0b758dd1dfc2f2e4ae3aa726bf216323cd0d886a57e0ff3fc7827"
 
 "WindowCheck.at" = "d3eb101e5fc22e51abc305da4ce217b03eeddb5d30e1a6fe73b387ea92b5a832"
+
+"_QUESTION_PREFIX" = "31fea2849549f223e32629a151b0f450befaa259b1ac0380627e0990c62fc011"
 
 "_Round" = "c403a877114f57d189450d3dcb02a61a44826669dee7fd5fff4d53b3e1ddf2e3"
 
@@ -168,6 +170,8 @@
 
 "from kernel.effects import Choice" = "05336261496df007b46f66669553e95cab83d138236fbedff001fa1e296ae50c"
 
+"from kernel.effects import Decision" = "c7efe502043b3559ab28fd4fde90f8a39e6f19958175601396ab62d6a146e28a"
+
 "from kernel.effects import EffectResult" = "f740d097696eb24090d57a4e747b310d2127a9dd20b7d98443332c3cee3f0cf0"
 
 "from kernel.effects import ModelFailure" = "181d230b70223893bf5d17767501ff2896186026fc1829c0dae903c7c118c5f8"
@@ -198,6 +202,8 @@
 
 "from typing" = "21a0b1ff7cd03ccc10599a1afda2c72a8db4c108caf9adaa39ef3c61902a2d73"
 
+"is_tenant_allowance" = "3fb17b759bf6005d76a2f28bd0606d3e1e24b949d321402e25c9915545a6b3c0"
+
 "spend_at" = "69e2e893189358dd1c499724cec7e027c000d2376bea8c1f51bfab860802eeee"
 
-"spend_tenant" = "d10898d8b4c644a7d1a9bfe9c762c00a5d644632640b7c86c3908d36af384e70"
+"spend_tenant" = "4bf6d786832a6b1a5980f85fb2e36d16f8400f149a303fea56ceb2c6635d7183"

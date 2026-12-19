@@ -30,3 +30,5 @@ New durable runs save the model outcome and its charge before emitting UI events
 ## Where do operators configure access and data lifetime?
 
 The server supports OIDC and API-key authentication. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)
+
+To grant additional spend after a run reaches a tenant limit, use the run API's resume route with a verified OIDC bearer token for that tenant and the string claim `"role": "tenant_admin"`. The API returns 403 for an allowance from a same-tenant caller without the role. Any caller in the tenant can still stop at the limit or answer a user spend question. [ADR 0185](../adr/0185-tenant-spend-allowances.md)
