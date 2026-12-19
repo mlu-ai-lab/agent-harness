@@ -72,6 +72,7 @@ from contract.sqlite import (
 from contract.sqlite import migrations as sqlite_migrations
 from contract.sqlite import schema_version as sqlite_version
 from contract.version import Started, VersionChanged, VersionStamp, resumed, started
+from features.memory import MemoryExtension
 from kernel.agent import Agent, Registry
 from kernel.brain import Pins, servers
 from kernel.context import CredentialResolver, RunContext
@@ -582,7 +583,13 @@ class HostBase:
 def bound_extensions(extensions: Sequence[Extension], store: PinStore) -> list:
     """`extensions` with each memory block bound to the host's pin store (F3): a
     copy per runtime, so one Agent can serve two hosts."""
-    return [e.bound(store) if isinstance(e, MemoryIndex) else e for e in extensions]
+    bound = [e.bound(store) if isinstance(e, MemoryIndex) else e for e in extensions]
+    for block in bound:
+        if isinstance(block, MemoryExtension) and block.redactor is None:
+            from ports.harness import HarnessRedactor
+
+            block.redactor = HarnessRedactor()
+    return bound
 
 
 def new_trace_id() -> str:

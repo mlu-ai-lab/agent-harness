@@ -99,9 +99,8 @@ class MemoryExtension:
         redactor: Redactor | None = None,
     ):
         """`scope` applies when the run context names no `memory_scope`.
-        `redactor` runs on a remember's text before the provider sees it (F3:
-        redaction runs before any write): the Harness passes the agent's
-        guardrails redactor when its file says `guardrails: {redact: true}`."""
+        `redactor` runs on a remember's text before the provider sees it.
+        Hosts supply their default redactor when binding a memory block."""
         self.provider, self.scope, self.redactor = provider, scope, redactor
         self.store: PinStore | None = None  # set on the copy a host binds
 
@@ -154,8 +153,10 @@ class _MemoryTools(ToolPort):
             text = call.args.get("text")
             if not isinstance(text, str) or not 0 < len(text) <= MAX_TEXT:
                 raise _invalid(f"remember needs a text of 1 to {MAX_TEXT} characters")
-            if self.extension.redactor is not None:
-                text = self.extension.redactor.redact(text)
+            redactor = self.extension.redactor
+            if redactor is None:
+                raise FailClosed("Remember requires a memory redactor")
+            text = redactor.redact(text)
             await _guarded(
                 self.extension.provider.remember(
                     pin.scope, text, idempotency_key=ctx.idempotency_key

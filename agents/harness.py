@@ -884,15 +884,7 @@ class Harness:
             added.extend((workspace, workspace.copy_in))
         guardrails = configs.get("guardrails")
         if (memory := defaults.get("memory")) is not None:
-            provider = self.memory
-            redactor = None
-            if guardrails is not None and guardrails.redact:
-                from ports.harness import HarnessRedactor
-
-                redactor = HarnessRedactor()
-            added.append(
-                MemoryExtension(provider, scope=memory.scope, redactor=redactor)
-            )
+            added.append(MemoryExtension(self.memory, scope=memory.scope))
         if guardrails and "guardrails" not in have:
             from ports.harness import HarnessInjectionCheck, HarnessRedactor
 
