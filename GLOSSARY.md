@@ -33,4 +33,5 @@ A new section is a new folder and a new line below, in reading order.
 - [Data agent and evals (M3)](docs/glossary/data-agent-and-evals-m3/)
 - [Experiment agent (M4)](docs/glossary/experiment-agent-m4/)
 - [Mac and iPhone shells (F2)](docs/glossary/mac-and-iphone-shells-f2/)
+- [Ready for real data (R1)](docs/glossary/ready-for-real-data-r1/)
 - [Process](docs/glossary/process/)

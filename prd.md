@@ -55,6 +55,18 @@
 - Sign under the owner's paid Apple developer account and distribute the iPhone app through TestFlight. ([ADR 0236](docs/adr/0236-sign-with-the-owner-account-and-use-testflight.md))
 - Keep the Apple clients beside the web app in this repo. ([ADR 0237](docs/adr/0237-keep-apple-clients-in-the-harness-repo.md))
 
+**R1 decisions (20 Dec 2026).**
+
+- Turn on all real-data protections with one setting and reject unapproved destinations. ([ADR 0242](docs/adr/0242-enable-real-data-protections-together.md), [ADR 0243](docs/adr/0243-allow-only-approved-destinations.md))
+- Replace personal identifiers with stable codes before the model or a store receives them. ([ADR 0244](docs/adr/0244-mask-personal-data-at-the-edges.md))
+- Require every tool and data source to declare its personal fields. ([ADR 0245](docs/adr/0245-require-personal-field-declarations.md))
+- Mask undeclared matches and warn in the audit trail. ([ADR 0246](docs/adr/0246-mask-undeclared-personal-data.md))
+- Keep full run records for 30 days by default and allow selected masked runs to become eval cases. ([ADR 0247](docs/adr/0247-default-real-data-retention-to-30-days.md))
+- Use the deployment's sign-in to assign runner and admin roles. ([ADR 0248](docs/adr/0248-map-runner-and-admin-roles-from-sign-in.md))
+- Send coded audit events to a sink the deployment can swap. ([ADR 0249](docs/adr/0249-send-audit-events-through-a-swappable-sink.md))
+- Erase one person through every registered store and return a receipt. ([ADR 0250](docs/adr/0250-require-erase-by-code-on-storage-add-ons.md), [ADR 0251](docs/adr/0251-erase-one-person-and-return-a-receipt.md))
+- Ship a generic GCP profile while keeping the harness vendor-neutral. ([ADR 0252](docs/adr/0252-ship-a-generic-gcp-profile.md))
+
 ## 0. How to use this document
 
 - Sections 1–5 explain what we're building and the rules. **Section 4 (invariants) is binding.** If a task seems to need breaking an invariant, stop and ask.
@@ -1316,6 +1328,7 @@ We build what needs knowledge of the run; Pydantic Evals runs and scores every c
 | **F1** front-end plumbing (before M4) | T0 ([#400](https://github.com/mlu-ai-lab/agent-harness/issues/400)), then W1 and W2 ([#410](https://github.com/mlu-ai-lab/agent-harness/issues/410)), W3 ([#411](https://github.com/mlu-ai-lab/agent-harness/issues/411)), F22 and W4 ([#412](https://github.com/mlu-ai-lab/agent-harness/issues/412)), W5 ([#413](https://github.com/mlu-ai-lab/agent-harness/issues/413)), W6 and W7 ([#414](https://github.com/mlu-ai-lab/agent-harness/issues/414)) | A user signs in, sees streaming chat, approves a card, watches the agent drive a UI SDK component, closes the tab during an action and finds the continued run in history. J7 and one nightly L7 run pass. |
 | **M4** experiment agent | See [M4 scope and tickets](#m4-experiment-agent). | An approved campaign can wait through a server restart, stay within its job budget and report one sealed test score. The same agent runs on MovieLens and MIND-small. |
 | **F2** Mac and iPhone shells | See [F2 scope and tickets](#f2-mac-and-iphone-shells). | The [F2 acceptance cases](docs/test-plan.md#f2-mac-and-iphone-shells) and the Mac mini and real-push checks pass. |
+| **R1** ready for real data | See [R1 scope and tickets](#r1-ready-for-real-data). | The [R1 acceptance cases](docs/test-plan.md#r1-ready-for-real-data) pass with synthetic readers. |
 | Later | P9, R3, A5–A6, F11–F21, S6, E6–E10, async sub-agents, external memory adapters other than mem0, memory consolidation, video agent, software factory | — |
 
 ### M4 experiment agent
@@ -1348,6 +1361,18 @@ The [F2 spec issue](https://github.com/mlu-ai-lab/agent-harness/issues/435) defi
 | F2.3 | Mac app | [#439](https://github.com/mlu-ai-lab/agent-harness/issues/439) | 0231, 0234, 0236, 0237 |
 | F2.4 | iPhone app | [#440](https://github.com/mlu-ai-lab/agent-harness/issues/440) | 0231, 0234, 0236, 0237 |
 | F2.5 | Notifications | [#441](https://github.com/mlu-ai-lab/agent-harness/issues/441) | 0234, 0235, 0236 |
+
+### R1 Ready for real data
+
+The [R1 spec issue](https://github.com/mlu-ai-lab/agent-harness/issues/460) defines the scope and decisions. T0 ([#461](https://github.com/mlu-ai-lab/agent-harness/issues/461)) starts after the spec PR merges and writes the cases in the [R1 test plan](docs/test-plan.md#r1-ready-for-real-data). The owning issues define each slice and its dependencies.
+
+| Spec ID | Slice | Owning issue | Decisions (ADR) |
+|---|---|---|---|
+| R1.1 | Real-data mode, destination allowlist and audit add-on | [#462](https://github.com/mlu-ai-lab/agent-harness/issues/462) | 0242, 0243, 0249 |
+| R1.2 | Stand-in codes, field declarations and detector safety net | [#463](https://github.com/mlu-ai-lab/agent-harness/issues/463) | 0244, 0245, 0246 |
+| R1.3 | Runner and admin roles | [#464](https://github.com/mlu-ai-lab/agent-harness/issues/464) | 0248 |
+| R1.4 | Erasure and retention | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) | 0247, 0250, 0251 |
+| R1.5 | Generic GCP deployment profile | [#466](https://github.com/mlu-ai-lab/agent-harness/issues/466) | 0249, 0252 |
 
 ## 10. Stack (pin; verify on install)
 

@@ -536,6 +536,47 @@ Build both targets and use Apple's UI tests against the F1 local launcher. Run t
 
 The owner or a bot runs the [#438 Mac mini check](https://github.com/mlu-ai-lab/agent-harness/issues/438) to verify the services are up after reboot and the web app is reachable on the tailnet and unreachable off it. After Apple enrolment, the owner checks real push on the iPhone and records the result on [#441](https://github.com/mlu-ai-lab/agent-harness/issues/441).
 
+### R1 Ready for real data
+
+[T0 (#461)](https://github.com/mlu-ai-lab/agent-harness/issues/461) writes the cases below against stub interfaces first. Each starts strict-xfail with its single implementation owner as the reason. Use synthetic readers only, a scripted model and stand-ins for external services. Assert what callers and add-ons can observe through the three seams in the [R1 spec](https://github.com/mlu-ai-lab/agent-harness/issues/460).
+
+#### Seam 1 · Real-data run through the server
+
+Drive the public server and settings interfaces. Inspect what the scripted model, test destinations, and the public read and export paths receive. Use the existing redaction and retention cases as prior art and a controlled clock for retention.
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| R1-S1 | Read the deployment's default settings and verify real-data mode is off. Enable it through the existing customisation dials and run against listed destinations successfully. | R1.1 | [#462](https://github.com/mlu-ai-lab/agent-harness/issues/462) |
+| R1-S2 | In real-data mode, exercise unlisted model, trace, storage and other outbound destinations. Each attempt is refused with a clear error and an audit entry, and the unlisted destination receives no call. | R1.1 | [#462](https://github.com/mlu-ai-lab/agent-harness/issues/462) |
+| R1-S3 | Return declared personal fields from a synthetic source. Verify that the scripted model, step log, recordings, memory, traces and audit see stand-in codes wherever they carry those identifiers, and never see the raw values. Repeat with the same reader in another run and verify the same code. | R1.2 | [#463](https://github.com/mlu-ai-lab/agent-harness/issues/463) |
+| R1-S4 | Have the model send a stand-in code to a tool. Verify its adapter resolves it for the call to its own source and no other source receives the resolved value. Supply the key through a stand-in deployment secret store. | R1.2 | [#463](https://github.com/mlu-ai-lab/agent-harness/issues/463) |
+| R1-S5 | Supply an undeclared synthetic email. Verify the safety net masks it before storage, trace export or delivery to the model, and the audit warning omits the raw email. | R1.2 | [#463](https://github.com/mlu-ai-lab/agent-harness/issues/463) |
+| R1-S6 | Enable real-data mode with a tool missing its personal field declaration, then with a source missing its declaration. The deployment refuses each configuration. | R1.2 | [#463](https://github.com/mlu-ai-lab/agent-harness/issues/463) |
+| R1-S7 | With Mac mini sign-in and with an OIDC stand-in for IAP, map authenticated users to runner and admin. Runners start runs and see their own results, and are refused access to another runner's results and admin actions. Admins can see all runs and change settings. | R1.3 | [#464](https://github.com/mlu-ai-lab/agent-harness/issues/464) |
+| R1-S8 | Run automation using the deployment's service identity and verify the authenticated operation succeeds without a shared key. | R1.3 | [#464](https://github.com/mlu-ai-lab/agent-harness/issues/464) |
+| R1-S9 | As an admin, erase a synthetic reader by identifier through the server route and through the command, using fresh fixtures for each. Verify that memory, run records, recordings, sessions and traces no longer hold that reader's data. The receipt lists what each store removed, and the audit trail records the request and completion using the code. | R1.4 | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) |
+| R1-S10 | Run the existing retention job before and after the real-data window expires and verify that it keeps the full record before expiry and only the existing stub after expiry. Exercise the default 30-day window and a changed window. | R1.4 | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) |
+| R1-S11 | Save a chosen run as an eval case and verify that the case stays masked and remains available after the source run becomes a retention stub. | R1.4 | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) |
+
+#### Seam 2 · Storage and audit contracts
+
+Drive each registered storage add-on through its public contract. Use SQLite and Postgres for the database-backed cases and inject crashes with test doubles. Drive the file and Cloud Logging sinks with the same contract events, including synthetic stand-in codes. The sink cases use those events directly, so they can verify the sink independently of the server slices that generate them.
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| R1-C1 | Seed two synthetic readers in each registered store, including traces through the tracing adapter. Erase by code and verify each store reports what it removed, the targeted data is gone, and the other reader's data is still available. Run on both databases. | R1.4 | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) |
+| R1-C2 | Interrupt erase by code with a process crash and exercise it after restart on both databases. Verify through the same contract that the target's data is absent, the other reader's data remains and the completed operation reports what was removed. | R1.4 | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) |
+| R1-C3 | Through the local file sink's audit contract, record run starts, tools and sources touched, destination refusals, detector warnings, erasure requests and completions, and settings changes. Read the emitted events and verify that personal identifiers appear only as stand-in codes. | R1.1 | [#462](https://github.com/mlu-ai-lab/agent-harness/issues/462) |
+| R1-C4 | Run the R1-C3 audit contract with the Cloud Logging sink and a stand-in for the logging service. | R1.5 | [#466](https://github.com/mlu-ai-lab/agent-harness/issues/466) |
+
+#### Seam 3 · Deployment profile contract
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| R1-D1 | With stand-ins in CI, run the same start, sign-in, synthetic-reader run, erase, audit and stop sequence against the Mac mini and GCP profiles. Verify that the caller can complete the sequence and observe the receipt and coded audit events on both profiles. | R1.5 | [#466](https://github.com/mlu-ai-lab/agent-harness/issues/466) |
+
+[#466](https://github.com/mlu-ai-lab/agent-harness/issues/466) also delivers the real-data deployment guide and allowlist preset. The existing strict docs build checks the guide.
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
