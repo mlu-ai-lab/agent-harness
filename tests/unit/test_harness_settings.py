@@ -2,6 +2,7 @@ import pytest
 
 from agents.harness import Harness
 from agents.toolloop import ToolLoopBrain
+from contract.settings import cli_spend_limits, retention_windows
 from tests.support import ScriptedModel
 
 
@@ -56,3 +57,19 @@ def test_unknown_setting_reports_a_typo(tmp_path, monkeypatch):
     (tmp_path / "harness.toml").write_text("max_step = 7\n")
     with pytest.raises(ValueError, match="max_step"):
         Harness.from_dir(tmp_path, model=ScriptedModel({}))
+
+
+def test_explicit_file_and_existing_json_overrides(tmp_path, monkeypatch):
+    config = tmp_path / "owner.toml"
+    config.write_text(
+        '[[spend]]\nscope = "tenant"\nwindow = "day"\nusd = 25\n'
+        "[retention_days]\ntenant-a = 14\n"
+    )
+    monkeypatch.setenv("HARNESS_CONFIG", str(config))
+
+    assert cli_spend_limits()[0].usd == 25
+    assert retention_windows() == {"tenant-a": 14}
+    monkeypatch.setenv("HARNESS_SPEND", '[{"scope":"tenant","window":"day","usd":10}]')
+    monkeypatch.setenv("HARNESS_RETENTION_DAYS", '{"tenant-a":7}')
+    assert cli_spend_limits()[0].usd == 10
+    assert retention_windows() == {"tenant-a": 7}
