@@ -19,13 +19,14 @@ import asyncio
 import base64
 import json
 import os
+import secrets as random
 import time
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Literal
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from pydantic import (
     AnyUrl,
@@ -40,7 +41,12 @@ from pydantic import (
 from contract.extras import MissingExtra
 from contract.messages import DocumentPart, ImagePart, TextPart
 from contract.sqlite import SQLiteMCPTokenRows
-from contract.tokens import MCPTokenRows, TokenKind
+from contract.tokens import (
+    MCPPendingRows,
+    MCPTokenRows,
+    PendingAuthorization,
+    TokenKind,
+)
 from kernel.context import (
     CredentialMissing,
     CredentialResolver,
@@ -57,15 +63,23 @@ try:
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from mcp import ClientSession, StdioServerParameters, stdio_client, types
-    from mcp.client.auth import AuthorizationCodeResult, OAuthClientProvider
+    from mcp.client.auth import (
+        AuthorizationCodeResult,
+        OAuthClientProvider,
+        PKCEParameters,
+    )
+    from mcp.client.auth.utils import validate_authorization_response_iss
     from mcp.client.streamable_http import (
         create_mcp_http_client,
         streamable_http_client,
     )
+    from mcp.shared._httpx_utils import next_request_within_origin
     from mcp.shared.auth import (
         OAuthClientInformationFull,
         OAuthClientMetadata,
+        OAuthMetadata,
         OAuthToken,
+        ProtectedResourceMetadata,
     )
 except ModuleNotFoundError as error:
     _mcp_import_error = error
@@ -150,7 +164,6 @@ class MCPTools(ToolPort):
         if tokens is None and any(server.oauth for server in servers):
             raise ValueError("MCP servers with OAuth need a token database")
         self.tokens, self.redirect_uri = tokens, redirect_uri
-        self._pending: dict[str, _Pending] = {}
         self.servers: dict[str, MCPServer] = {}
         for server in servers:
             if server.name in self.servers:
@@ -320,9 +333,10 @@ class MCPTools(ToolPort):
             )
         handle = CredentialsHandle(ref=f"tenant:{tenant}")
         key = await self._lookup(handle, TOKEN_KEY, context, scope)
-        assert self.tokens is not None  # checked in __init__
+        rows = self._token_rows
+        assert rows is not None  # checked in __init__
         return MCPTokens(
-            self.tokens, server=server.name, user_id=user, tenant_id=tenant, key=key
+            rows, server=server.name, user_id=user, tenant_id=tenant, key=key
         )
 
     async def _auth(
@@ -361,98 +375,113 @@ class MCPTools(ToolPort):
             raise UnknownAuthorization(f"No MCP server {name!r} with OAuth")
         if self.redirect_uri is None:
             raise UnknownAuthorization("MCP OAuth needs a redirect URI")
-        self._expire()
-        secrets = await self._secrets(server, context)
+        rows = self._pending_rows()
+        rows.expire_pending(time.time())
+        headers = await self._secrets(server, context)
         storage = await self._storage(server, context, None)
-        loop = asyncio.get_running_loop()
-        sent: asyncio.Future[str] = loop.create_future()
-        code: asyncio.Future[AuthorizationCodeResult] = loop.create_future()
-
-        async def redirect(url: str) -> None:
-            sent.set_result(url)
-
-        async def callback() -> AuthorizationCodeResult:
-            return await code
-
         assert server.url is not None
-        auth = OAuthClientProvider(
-            server.url,
-            self._client_metadata(),
-            storage,
-            redirect_handler=redirect,
-            callback_handler=callback,
-        )
-        task = asyncio.create_task(self._connect(server, secrets, auth))
-        await asyncio.wait(
-            {sent, task}, timeout=REQUEST_TIMEOUT, return_when="FIRST_COMPLETED"
-        )
-        if not sent.done():
-            if task.done() and task.exception() is None:
-                return None  # the stored tokens work
+        auth = _StartAuthorization(server.url, self._client_metadata(), storage)
+        task = asyncio.create_task(self._connect(server, headers, auth))
+        try:
+            await asyncio.wait(
+                {auth.prepared, task},
+                timeout=REQUEST_TIMEOUT,
+                return_when="FIRST_COMPLETED",
+            )
+            if not auth.prepared.done():
+                if task.done() and task.exception() is None:
+                    return None  # the stored tokens work
+                raise AuthorizationFailed(f"Could not start OAuth with {name!r}")
+            url, state, grant = auth.prepared.result()
+        finally:
             task.cancel()
-            raise AuthorizationFailed(f"Could not start OAuth with {name!r}")
-        url = sent.result()
-        [state] = parse_qs(urlparse(url).query).get("state") or [None]
-        if not state:
-            task.cancel()
-            raise AuthorizationFailed(f"{name!r}'s authorization URL has no state")
-        assert context.user_id is not None and context.tenant_id is not None
-        # One flow per server, user and tenant: a new start replaces the old one.
-        for old, pending in list(self._pending.items()):
-            if (pending.server, pending.user_id, pending.tenant_id) == (
-                name,
-                context.user_id,
-                context.tenant_id,
-            ):
-                pending.task.cancel()
-                del self._pending[old]
-        self._pending[state] = _Pending(
-            server=name,
-            user_id=context.user_id,
-            tenant_id=context.tenant_id,
-            code=code,
-            task=task,
-            expires=time.monotonic() + AUTHORIZE_TTL,
+            await asyncio.gather(task, return_exceptions=True)
+        rows.save_pending(
+            PendingAuthorization(
+                state=state,
+                server=name,
+                user_id=storage.user_id,
+                tenant_id=storage.tenant_id,
+                expires_at=time.time() + AUTHORIZE_TTL,
+                sealed=storage._encrypt(
+                    grant.model_dump(mode="json"), "pending", state
+                ),
+            )
         )
         return url
 
     async def complete(
         self, state: str, code: str, context: RunContext, *, iss: str | None = None
     ) -> str:
-        """Finish the authorization `state` names with the callback's `code`:
-        the SDK exchanges it and stores the tokens. Returns the server's name.
-
-        Only the user and tenant who started it can finish it; for anyone else,
-        or an unknown or expired state, `UnknownAuthorization`, and the flow
-        stays open for its user."""
-        self._expire()
-        pending = self._pending.get(state)
-        if pending is None or (pending.user_id, pending.tenant_id) != (
-            context.user_id,
-            context.tenant_id,
+        """Consume the caller's pending flow and exchange the authorization code."""
+        rows = self._token_rows
+        if not isinstance(rows, MCPPendingRows) or not (
+            context.user_id and context.tenant_id
         ):
             raise UnknownAuthorization("No such authorization in progress")
-        del self._pending[state]
-        pending.code.set_result(
-            AuthorizationCodeResult(code=code, state=state, iss=iss)
+        now = time.time()
+        rows.expire_pending(now)
+        pending = rows.take_pending(
+            state, user_id=context.user_id, tenant_id=context.tenant_id, now=now
         )
+        if pending is None:
+            raise UnknownAuthorization("No such authorization in progress")
+        name, sealed = pending
+        server = self.servers.get(name)
+        if server is None or not server.oauth or server.url is None:
+            raise UnknownAuthorization("No such authorization in progress")
         try:
-            async with asyncio.timeout(REQUEST_TIMEOUT):
-                await pending.task
+            storage = await self._storage(server, context, None)
+            grant = _AuthorizationGrant.model_validate(
+                storage._decrypt(sealed, "pending", state)
+            )
+            if (
+                grant.server_url != server.url
+                or grant.client_metadata.redirect_uris
+                != self._client_metadata().redirect_uris
+                or not code
+            ):
+                raise ValueError("OAuth flow no longer matches the server or callback")
+            headers = await self._secrets(server, context)
+            auth = _RunAuth(name, server.url, storage, grant.client_metadata)
+            auth.context.client_info = grant.client_info
+            auth.context.oauth_metadata = grant.oauth_metadata
+            auth.context.protected_resource_metadata = grant.protected_resource_metadata
+            auth.context.auth_server_url = grant.auth_server_url
+            auth.context.protocol_version = grant.protocol_version
+            validate_authorization_response_iss(iss, grant.oauth_metadata)
+            async with (
+                asyncio.timeout(REQUEST_TIMEOUT),
+                create_mcp_http_client() as client,
+            ):
+                request = await auth._exchange_token_authorization_code(
+                    code, grant.code_verifier
+                )
+                for _ in range(client.max_redirects):
+                    response = await client.send(request, follow_redirects=False)
+                    next_request = next_request_within_origin(response)
+                    if next_request is None:
+                        break
+                    request = next_request
+                else:
+                    response = await client.send(request, follow_redirects=False)
+                await auth._handle_token_response(response)
+                await self._connect(server, headers, auth)
         except Exception:
             raise AuthorizationFailed(
-                f"MCP server {pending.server!r} did not accept the authorization"
+                f"MCP server {name!r} did not accept the authorization"
             ) from None
-        return pending.server
+        return name
 
-    def _expire(self) -> None:
-        now = time.monotonic()
-        for state, pending in list(self._pending.items()):
-            if pending.expires < now or pending.task.done():
-                pending.task.cancel()
-                if pending.task.done() and not pending.task.cancelled():
-                    pending.task.exception()  # retrieved: it failed unasked
-                del self._pending[state]
+    @cached_property
+    def _token_rows(self) -> MCPTokenRows | None:
+        return None if self.tokens is None else _rows(self.tokens)
+
+    def _pending_rows(self) -> MCPPendingRows:
+        rows = self._token_rows
+        if not isinstance(rows, MCPPendingRows):
+            raise AuthorizationFailed("MCP OAuth needs a pending authorization store")
+        return rows
 
     async def _connect(
         self, server: MCPServer, secrets: dict[str, str], auth: OAuthClientProvider
@@ -559,19 +588,76 @@ def _part(content: types.ContentBlock) -> TextPart | ImagePart | DocumentPart:
     raise ToolFailure("permanent", "Unsupported MCP tool result content")
 
 
-@dataclass
-class _Pending:
-    """An authorization waiting for its callback (`MCPTools.authorize`)."""
-
-    server: str
-    user_id: str
-    tenant_id: str
-    code: asyncio.Future[AuthorizationCodeResult]
-    task: asyncio.Task[None]
-    expires: float  # time.monotonic()
-
-
 if _mcp_import_error is None:
+
+    class _AuthorizationGrant(BaseModel):
+        """The SDK's discovered context needed to exchange the code in a new process."""
+
+        server_url: str
+        code_verifier: str = Field(repr=False)
+        client_metadata: OAuthClientMetadata
+        client_info: OAuthClientInformationFull
+        oauth_metadata: OAuthMetadata | None
+        protected_resource_metadata: ProtectedResourceMetadata | None
+        auth_server_url: str | None
+        protocol_version: str | None
+
+    class _StartAuthorization(OAuthClientProvider):
+        """Use SDK discovery and registration, then hand off the browser redirect."""
+
+        def __init__(self, url: str, metadata: OAuthClientMetadata, storage: MCPTokens):
+            super().__init__(url, metadata, storage)
+            self.prepared: asyncio.Future[tuple[str, str, _AuthorizationGrant]] = (
+                asyncio.get_running_loop().create_future()
+            )
+
+        async def _perform_authorization(self):
+            context = self.context
+            assert (
+                context.client_info is not None
+                and context.client_metadata.redirect_uris
+            )
+            pkce = PKCEParameters.generate()
+            state = random.token_urlsafe(32)
+            endpoint = (
+                str(context.oauth_metadata.authorization_endpoint)
+                if context.oauth_metadata
+                and context.oauth_metadata.authorization_endpoint
+                else urljoin(
+                    context.get_authorization_base_url(context.server_url), "/authorize"
+                )
+            )
+            params = {
+                "response_type": "code",
+                "client_id": context.client_info.client_id,
+                "redirect_uri": str(context.client_metadata.redirect_uris[0]),
+                "state": state,
+                "code_challenge": pkce.code_challenge,
+                "code_challenge_method": "S256",
+            }
+            if context.should_include_resource_param(context.protocol_version):
+                params["resource"] = context.get_resource_url()
+            if scope := context.client_metadata.scope:
+                params["scope"] = scope
+                if "offline_access" in scope.split():
+                    params["prompt"] = "consent"
+            grant = _AuthorizationGrant(
+                server_url=context.server_url,
+                code_verifier=pkce.code_verifier,
+                client_metadata=context.client_metadata,
+                client_info=context.client_info,
+                oauth_metadata=context.oauth_metadata,
+                protected_resource_metadata=context.protected_resource_metadata,
+                auth_server_url=context.auth_server_url,
+                protocol_version=context.protocol_version,
+            )
+            target = urlsplit(endpoint)
+            query = "&".join(filter(None, (target.query, urlencode(params))))
+            self.prepared.set_result(
+                (target._replace(query=query).geturl(), state, grant)
+            )
+            # The authorize request cancels and joins discovery before returning the URL.
+            await asyncio.Future()
 
     class _RunAuth(OAuthClientProvider):
         """The SDK's provider for a run: it knows a stored token's expiry when it
@@ -715,22 +801,18 @@ class MCPTokens:
     async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
         self._seal("client", client_info.model_dump(mode="json", exclude_none=True))
 
-    def _bound(self, kind: TokenKind) -> bytes:
+    def _bound(self, kind: str, *identity: str) -> bytes:
         return json.dumps(
-            ["mcp-oauth", 1, self.server, self.user_id, self.tenant_id, kind]
+            ["mcp-oauth", 1, self.server, self.user_id, self.tenant_id, kind, *identity]
         ).encode()
 
     def _seal(self, kind: TokenKind, value: dict) -> None:
-        nonce = os.urandom(12)
-        sealed = nonce + self._aead.encrypt(
-            nonce, json.dumps(value).encode(), self._bound(kind)
-        )
         self.rows.put(
             server=self.server,
             user_id=self.user_id,
             tenant_id=self.tenant_id,
             kind=kind,
-            sealed=sealed,
+            sealed=self._encrypt(value, kind),
         )
 
     def _open(self, kind: TokenKind) -> dict | None:
@@ -740,10 +822,21 @@ class MCPTokens:
             tenant_id=self.tenant_id,
             kind=kind,
         )
-        if sealed is None or len(sealed) < 13:
+        return None if sealed is None else self._decrypt(sealed, kind)
+
+    def _encrypt(self, value: dict, kind: str, *identity: str) -> bytes:
+        nonce = os.urandom(12)
+        return nonce + self._aead.encrypt(
+            nonce, json.dumps(value).encode(), self._bound(kind, *identity)
+        )
+
+    def _decrypt(self, sealed: bytes, kind: str, *identity: str) -> dict | None:
+        if len(sealed) < 13:
             return None
         try:
-            plain = self._aead.decrypt(sealed[:12], sealed[12:], self._bound(kind))
+            plain = self._aead.decrypt(
+                sealed[:12], sealed[12:], self._bound(kind, *identity)
+            )
         except InvalidTag:
             return None  # another tenant's key, or another row's blob
         value = json.loads(plain)

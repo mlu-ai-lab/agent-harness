@@ -103,7 +103,13 @@ from contract.spend import SpendCall, spend_tenant
 from contract.start_keys import StartKeys
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
-from contract.tokens import MCPTokenRows, TokenKind
+from contract.tokens import (
+    PENDING_AUTHORIZATIONS,
+    PENDING_EXPIRY,
+    MCPTokenRows,
+    TokenKind,
+    _PendingAuthorizationQueries,
+)
 from kernel.brain import Pins
 from kernel.control import Boundary
 from kernel.effects import Decision, EffectResult
@@ -1034,7 +1040,7 @@ class PostgresAPIKeys(_Store, APIKeyRows):
             )
 
 
-class PostgresMCPTokenRows(_Store, MCPTokenRows):
+class PostgresMCPTokenRows(_Store, _PendingAuthorizationQueries, MCPTokenRows):
     """Sealed MCP OAuth blobs, as SQLiteMCPTokenRows keeps them (S4)."""
 
     def get(
@@ -1210,6 +1216,8 @@ _LATER: tuple[LiteralString, ...] = (
     'CREATE INDEX IF NOT EXISTS outbox_key_c ON outbox (key COLLATE "C")',
     "CREATE INDEX IF NOT EXISTS outbox_retention_at ON outbox (at)"
     " WHERE strpos(event, '\"RUN_FINISHED\"') > 0",
+    PENDING_AUTHORIZATIONS.format(timestamp="DOUBLE PRECISION", blob="BYTEA"),
+    PENDING_EXPIRY,
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

@@ -86,7 +86,13 @@ from contract.spend import SpendCall, SpendEntry, SpendStore, Spent, spend_tenan
 from contract.start_keys import StartKeys
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
-from contract.tokens import MCPTokenRows, TokenKind
+from contract.tokens import (
+    PENDING_AUTHORIZATIONS,
+    PENDING_EXPIRY,
+    MCPTokenRows,
+    TokenKind,
+    _PendingAuthorizationQueries,
+)
 from kernel.brain import Pins
 from kernel.control import Boundary
 from kernel.effects import Decision, EffectResult
@@ -868,7 +874,7 @@ class SQLiteAPIKeys(_Store, APIKeyRows):
             )
 
 
-class SQLiteMCPTokenRows(_Store, MCPTokenRows):
+class SQLiteMCPTokenRows(_Store, _PendingAuthorizationQueries, MCPTokenRows):
     """`mcp_tokens(server, user_id, tenant_id, kind, sealed, updated_at)`: sealed
     MCP OAuth blobs (S4); the store never sees them in plain text."""
 
@@ -1282,6 +1288,8 @@ _LATER = (
     "ALTER TABLE recorded_runs ADD COLUMN input_message TEXT",
     "CREATE INDEX IF NOT EXISTS outbox_retention_at ON outbox (at)"
     " WHERE instr(event, '\"RUN_FINISHED\"') > 0",
+    PENDING_AUTHORIZATIONS.format(timestamp="REAL", blob="BLOB"),
+    PENDING_EXPIRY,
 )
 
 _CHANGES = [
