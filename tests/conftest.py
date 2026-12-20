@@ -233,6 +233,7 @@ async def api_client(tmp_path, tmp_stores, fake_oidc):
         auth="oidc",
         scores=None,
         webhooks=None,
+        app_options=None,
         **options,
     ):
         from server.app import create_app
@@ -249,7 +250,13 @@ async def api_client(tmp_path, tmp_stores, fake_oidc):
             api = API(harness, None, fake_oidc, keys=keys)
         else:
             checker, api = HeaderAuth(), API(harness, None, None)
-        api.app = create_app(harness, auth=checker, scores=scores, webhooks=webhooks)
+        api.app = create_app(
+            harness,
+            auth=checker,
+            scores=scores,
+            webhooks=webhooks,
+            **(app_options or {}),
+        )
         lifespan = api.app.router.lifespan_context(api.app)
         await lifespan.__aenter__()
         made.append((api, lifespan))

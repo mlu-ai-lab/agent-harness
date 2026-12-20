@@ -31,7 +31,7 @@ def test_required_check_needs_every_parallel_check_to_succeed():
         for job, settings in jobs.items()
         if settings.get("uses") == "./.github/workflows/pytest-shard.yml"
     }
-    assert set(check["needs"]) == {"static", "core", *suites}
+    assert set(check["needs"]) == {"static", "core", "f1-browser", *suites}
     assert all("if" not in jobs[job] for job in check["needs"])
     assert sorted(
         (suite["suite"], int(suite["shard"]), int(suite["shards"]))

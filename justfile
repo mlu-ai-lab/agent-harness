@@ -58,6 +58,18 @@ mem0 *args:
 crash *args:
     uv run pytest tests/crash tests/contract tests/unit -m crash {{args}}
 
+# Install the pinned Playwright runner and Chromium for F1.
+f1-browser-install *args:
+    cd tests/browser && npm ci
+    cd tests/browser && npm run install-browser -- {{args}}
+
+# Scripted by default; the nightly workflow selects the real-model path.
+f1-browser *args:
+    cd tests/browser && npm test -- {{args}}
+
+f1-live-verdict:
+    cd tests/browser && node live-verdict.mjs
+
 # Drive every verify-agent-harness journey and keep evidence
 verify *args:
     uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive all {{args}}

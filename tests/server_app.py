@@ -16,6 +16,7 @@ server verify real tokens; without it the server trusts the test headers.
 
 import asyncio
 import json
+import os
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -123,8 +124,6 @@ def journey_harness(
 
 
 def auth_from_env():
-    import os
-
     from server.auth import Authenticator, OIDCConfig, OIDCVerifier
 
     config = os.environ.get("HARNESS_TEST_OIDC")
@@ -140,9 +139,29 @@ def main(argv: list[str]) -> None:
 
     folder, scenario, port = Path(argv[0]), argv[1], int(argv[2])
     database = argv[3] if len(argv) > 3 else None
-    if scenario != "journey":
+    if scenario == "f1":
+        from fastapi.responses import JSONResponse
+
+        from server.client_tools import ClientToolsPendingImplementation
+        from tests.f1_server import f1_harness
+        from tests.workers import FakeClock
+
+        app = create_app(
+            f1_harness(folder, database),
+            auth=auth_from_env(),
+            client_tool_clock=FakeClock(Path(os.environ["F1_CLOCK"])),
+        )
+
+        @app.exception_handler(ClientToolsPendingImplementation)
+        async def report_f1_stub(request, error):
+            # Preserve the typed stub across this test server's process boundary.
+            return JSONResponse({"f1_stub": str(error)}, status_code=501)
+    elif scenario == "journey":
+        app = create_app(
+            journey_harness(folder, database=database), auth=auth_from_env()
+        )
+    else:
         raise SystemExit(f"unknown scenario {scenario!r}")
-    app = create_app(journey_harness(folder, database=database), auth=auth_from_env())
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 

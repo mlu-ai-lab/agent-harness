@@ -91,6 +91,7 @@ from ports.webhooks import WebhookRejected, verify_webhook
 from runtimes.langgraph import LangGraphStores
 from runtimes.wiring import Backend
 from server.auth import Auth, Caller, Unauthorized
+from server.client_tools import admit_client_tools, resume_client_tools
 from server.feedback import GiveFeedback, send_scores, shown
 from server.runs import Conflict, Invalid, NotFound, RunError, Runs
 from server.triggers import Started, idempotent_start, request_hash
@@ -162,11 +163,13 @@ class StartRun(BaseModel):
     max_cost_usd: float | None = None
     timeout_s: float | None = None
     fresh: StrictBool = False
+    tools: list[dict[str, JsonValue]] | None = None
 
 
 class Resume(BaseModel):
     answers: dict[str, dict[str, JsonValue]] | None = None  # id -> Decision | Choice
     resume: list[dict[str, JsonValue]] | None = None  # AG-UI ResumeEntry
+    messages: list[dict[str, JsonValue]] | None = None
     action: None = None  # a renderer action must validate as A2uiClientActionMessage
 
 
@@ -328,6 +331,7 @@ def create_app(
     spend: Sequence[SpendLimit] | None = None,
     run_worker: bool = False,
     retention_operators: Sequence[tuple[str, str]] = (),
+    client_tool_clock: Callable[[], float] = time.time,
 ) -> FastAPI:
     """Serve the harness, with optional webhook senders and a colocated Postgres worker.
 
@@ -459,6 +463,10 @@ def create_app(
         # Agent Server's `if_not_exists="create"` makes it.
         await claim(thread_id, who)
         context = context_of(who)
+        if body.tools is not None:
+            await admit_client_tools(
+                who, thread_id, body.agent, body.tools, clock=client_tool_clock
+            )
 
         async def start(thread: str, key: StartKey | None = None) -> Started:
             return await runs.start(
@@ -478,7 +486,7 @@ def create_app(
             return await start(thread_id)
         # Preserve hashes made before fresh was available for ordinary starts.
         request = {"route": "start", "thread_id": thread_id} | body.model_dump(
-            exclude=None if body.fresh else {"fresh"}
+            exclude={"tools"} if body.fresh else {"fresh", "tools"}
         )
         _, started = await once(
             who.tenant_id, f"start:{idempotency_key}", request, thread_id, start
@@ -525,6 +533,8 @@ def create_app(
                 raise Invalid(str(error)) from error
             answers, entries = {key: fields}, []
         else:
+            if body.messages is not None:
+                return await resume_client_tools(who, thread_id, run_id, body.messages)
             answers, entries = body.answers or {}, body.resume or []
         named = [*answers, *(e.get("interruptId") for e in entries)]
         request.state.audit_detail = {"answers": [str(n) for n in named]}
