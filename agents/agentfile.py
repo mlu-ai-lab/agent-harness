@@ -4,6 +4,7 @@
     name: counter                # optional; must match the file name
     description: Counts words    # required: describes the agent's delegate tool
     model: small                 # sent as CallLLM.settings["model"]
+    max_tokens: 4096             # optional per-call output limit
     tools: [count_words]         # @tool names passed to the Harness, or module:attr
     delegates: [helper]          # agents this one runs, through ask_<name> tools
     skills: [triage]
@@ -127,6 +128,7 @@ class Frontmatter(BaseModel):
     name: str
     description: str = Field(min_length=1)
     model: str | None = None
+    max_tokens: int | None = Field(None, strict=True, gt=0)
     tools: list[str] = Field(default_factory=list)
     delegates: list[str] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)

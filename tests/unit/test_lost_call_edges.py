@@ -159,11 +159,14 @@ def test_the_ceiling_counts_at_least_a_token_per_byte_of_the_request():
     assert ceiling > floor
 
 
-def test_with_no_max_tokens_the_output_is_bounded_by_the_context_window():
+def test_with_no_max_tokens_the_default_is_smaller_than_the_context_window():
     port = PydanticAIModel(counter_model("x")[0])
     context = window(NAME)
     assert context
-    assert port.ceiling(request()) == port.ceiling(request(max_tokens=context))
+    default = port.ceiling(request())
+    full_window = port.ceiling(request(max_tokens=context))
+    assert default is not None and full_window is not None
+    assert default < full_window
 
 
 def test_a_model_with_no_price_has_no_ceiling():

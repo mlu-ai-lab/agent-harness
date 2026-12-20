@@ -135,7 +135,8 @@ class PydanticAIModel(ModelPort, CallCeiling):
     Each call goes through `pydantic_ai.direct` to a `FallbackModel` of the picked
     model and then `fallback`, in order, under one `ConcurrencyLimitedModel` limiter
     shared by every call. The other settings go to the provider as Pydantic AI
-    `ModelSettings`. With `strict`, tools go with strict schemas, except to a model
+    `ModelSettings`. Each candidate gets an output limit unless the request
+    supplies one. With `strict`, tools go with strict schemas, except to a model
     named (or whose provider is named) in HARNESS_STRICT_OFF, read when the port is
     built (`strict_off`). Provider errors raise `ModelFailure` after the SDK's own
     retries; this adapter retries nothing (invariant 13).
@@ -182,12 +183,15 @@ class PydanticAIModel(ModelPort, CallCeiling):
         self.strict = strict
         self.strict_off = strict_off()
         self._fallback = [_Named(f, self.strict_off, cache) for f in fallback]
-        self._name = model if isinstance(model, str) else model.model_name
+        self._primary = _Named(model, self.strict_off, self.cache)
         self._limiter = ConcurrencyLimiter(max_concurrency) if max_concurrency else None
-        self._default = self._chain(model)
+        self._default = self._chain(self._primary)
         self._picked: dict[str, Model] = {}
 
     async def complete(self, request: ModelRequest) -> ModelResult:
+        asked = request.settings.get("max_tokens")
+        if asked is not None and (type(asked) is not int or asked < 1):
+            raise ModelFailure("permanent", "max_tokens must be a positive integer")
         model = self._pick(request.settings.get("model"))
         messages = to_pydantic_ai([Msg.model_validate(m) for m in request.messages])
         settings = {
@@ -227,17 +231,26 @@ class PydanticAIModel(ModelPort, CallCeiling):
         """The most `request` can cost on whichever model of its chain answers
         (ADR 0078): its input at a token per byte of its messages and tools, plus
         the provider's framing (`FRAMING`), at the dearer of the input and cache
-        write prices, and its output at `max_tokens`, or the context window when
-        unset, both within that window. None when a model has no price, or no
-        `max_tokens` and no known window."""
+        write prices, and its output at the same `max_tokens` sent to each
+        candidate. None when any candidate has no price."""
         picked = request.settings.get("model")
-        names = [picked if isinstance(picked, str) else self._name]
-        names += [f.name for f in self._fallback]
+        if picked is not None and not isinstance(picked, str):
+            return None
+        asked = request.settings.get("max_tokens")
+        if asked is not None and (type(asked) is not int or asked < 1):
+            return None
+        primary = (
+            (picked, _output_limit(picked, asked))
+            if picked is not None
+            else (self._primary.name, self._primary.output_limit(asked))
+        )
+        candidates = [
+            primary,
+            *((f.name, f.output_limit(asked)) for f in self._fallback),
+        ]
         sent = [request.messages, [t.model_dump(mode="json") for t in request.tools]]
         size = len(json.dumps(sent, separators=(",", ":")).encode())
-        asked = request.settings.get("max_tokens")
-        output = asked if type(asked) is int and asked > 0 else None
-        bounds = [_ceiling(name, size + FRAMING, output) for name in names]
+        bounds = [_ceiling(name, size + FRAMING, output) for name, output in candidates]
         known = [b for b in bounds if b is not None]
         return max(known) if len(known) == len(bounds) else None
 
@@ -273,7 +286,9 @@ class PydanticAIModel(ModelPort, CallCeiling):
             raise ModelFailure("permanent", f"settings model {name!r} isn't a name")
         if name not in self._picked:
             try:
-                self._picked[name] = self._chain(name)
+                self._picked[name] = self._chain(
+                    _Named(name, self.strict_off, self.cache)
+                )
             except (UserError, ValueError) as error:
                 raise ModelFailure("permanent", f"model {name!r}: {error}") from error
         return self._picked[name]
@@ -293,10 +308,8 @@ class PydanticAIModel(ModelPort, CallCeiling):
             if isinstance(model, _Named) and model.supports_caching
         ] or None
 
-    def _chain(self, model: str | Model) -> Model:
-        chain = FallbackModel(
-            _Named(model, self.strict_off, self.cache), *self._fallback
-        )
+    def _chain(self, model: _Named) -> Model:
+        chain = FallbackModel(model, *self._fallback)
         if self._limiter is None:
             return chain
         return ConcurrencyLimitedModel(chain, limiter=self._limiter)
@@ -336,14 +349,22 @@ class PydanticAIEmbedder(Embedder):
         return [list(vector) for vector in result.embeddings]
 
 
-def _ceiling(name: str, tokens: int, output: int | None) -> Decimal | None:
-    """`tokens` in and `output` out (the window when None) on `name`, at most."""
+def _output_limit(name: str, asked: int | None) -> int:
+    """Keep reasoning room while bounding ordinary responses to a few pages."""
+    model_name = name.rsplit(":", 1)[-1]
+    reasoning = model_name.startswith(
+        ("gpt-5", "gpt-6", "o1", "o3", "o4", "gemini-2.5", "gemini-3", "gemini-4")
+    )
+    output = asked if asked is not None else 8192 if reasoning else 4096
     context = window(name)
-    output = output or context
-    if output is None:
-        return None
+    return min(output, context) if context else output
+
+
+def _ceiling(name: str, tokens: int, output: int) -> Decimal | None:
+    """Price `tokens` in and the enforced `output` limit on `name`."""
+    context = window(name)
     if context:
-        tokens, output = min(tokens, context), min(output, context)
+        tokens = min(tokens, context)
     plain = price(name, Usage(input=tokens, output=output))
     cached = price(name, Usage(input=tokens, cache_write=tokens, output=output))
     if plain is None or cached is None:
@@ -431,6 +452,10 @@ class _Named(WrapperModel):
             return self.wrapped.profile.get("supports_cache", False)
         return False
 
+    def output_limit(self, asked: int | None) -> int:
+        configured = (self.wrapped.settings or {}).get("max_tokens")
+        return _output_limit(self.name, asked if asked is not None else configured)
+
     def cache_setting(self, setting: JsonValue = True) -> JsonValue:
         return setting if self.cache else False
 
@@ -447,6 +472,7 @@ class _Named(WrapperModel):
                 function_tools=[replace(t, strict=False) for t in tools],
             )
         settings = (model_settings or {}).copy()
+        settings["max_tokens"] = self.output_limit(settings.get("max_tokens"))
         if self.cache and self.supports_caching:
             settings.setdefault("cache", True)
         elif not self.cache and "cache" in (self.wrapped.settings or {}):
