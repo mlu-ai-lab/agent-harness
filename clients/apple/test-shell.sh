@@ -62,6 +62,9 @@ curl -fsS --max-time 120 http://127.0.0.1:3000/ -o "$scratch/page.html"
 .venv/bin/python -m tests.f2_ios_launcher warm "$scratch/page.html"
 
 if [[ "$platform" == iOS ]]; then
+    # Compile the notification destination and its assets before WebKit opens it.
+    TEST_RUNNER_F1_NOTIFICATION_RUN=$(.venv/bin/python -m tests.f2_ios_launcher prepare-notification)
+    export TEST_RUNNER_F1_NOTIFICATION_RUN
     # Keep the cold web build and simulator startup from competing for resources.
     xcrun simctl bootstatus "$device" -b
     set -- ONLY_ACTIVE_ARCH=YES "$@"

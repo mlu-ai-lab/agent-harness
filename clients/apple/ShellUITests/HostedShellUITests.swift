@@ -196,13 +196,11 @@ final class HostedShellUITests: XCTestCase {
     func test_ApprovalNotification_F2_UI3_opensItsRun() async throws {
         continueAfterFailure = false
         let address = "http://127.0.0.1:3000"
-        let control = try XCTUnwrap(ProcessInfo.processInfo.environment["F1_LAUNCHER_CONTROL_PORT"])
-        let thread = try await post(address + "/api/harness/threads", [:])
-        let threadID = try XCTUnwrap(thread["thread_id"])
-        let started = try await post(address + "/api/harness/threads/\(threadID)/runs", [
-            "agent": "lead", "task": "Publish the demo report",
-        ])
-        let runID = try XCTUnwrap(started["run_id"])
+        let environment = ProcessInfo.processInfo.environment
+        let control = try XCTUnwrap(environment["F1_LAUNCHER_CONTROL_PORT"].flatMap(UInt16.init))
+        let prepared = try XCTUnwrap(environment["F1_NOTIFICATION_RUN"])
+        let destination = try JSONDecoder().decode([String: String].self, from: Data(prepared.utf8))
+        let runID = try XCTUnwrap(destination["run_id"])
 
         let app = XCUIApplication()
         app.launch()
@@ -234,12 +232,16 @@ final class HostedShellUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 45), .completed)
         if retry.exists { retry.tap() }
         XCTAssertTrue(send.waitForExistence(timeout: 45))
+        XCTAssertFalse(web.staticTexts[runID].exists)
         XCTAssertFalse(web.buttons["Approve"].exists)
 
         XCUIDevice.shared.press(.home)
-        _ = try await post("http://127.0.0.1:\(control)/push", [
-            "thread_id": threadID, "run_id": runID,
-        ])
+        var push = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(control)/push")))
+        push.httpMethod = "POST"
+        push.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        push.httpBody = try JSONEncoder().encode(destination)
+        let (_, response) = try await URLSession.shared.data(for: push)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
         let alert = springboard.staticTexts["A run needs your approval."].firstMatch
         if !alert.waitForExistence(timeout: 4) {
             let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.01))
@@ -248,20 +250,9 @@ final class HostedShellUITests: XCTestCase {
         }
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
         alert.tap()
-        XCTAssertTrue(web.staticTexts[runID].waitForExistence(timeout: 45))
-        XCTAssertTrue(web.buttons["Approve"].waitForExistence(timeout: 45))
-    }
-
-    private func post(_ path: String, _ body: [String: String]) async throws -> [String: String] {
-        var request = URLRequest(url: try XCTUnwrap(URL(string: path)))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(body)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = try XCTUnwrap((response as? HTTPURLResponse)?.statusCode)
-        XCTAssertTrue((200...299).contains(status), String(decoding: data, as: UTF8.self))
-        if status == 204 { return [:] }
-        return try JSONDecoder().decode([String: String].self, from: data)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        XCTAssertTrue(web.staticTexts[runID].waitForExistence(timeout: 45), "The tapped alert did not open its run")
+        XCTAssertTrue(web.buttons["Approve"].waitForExistence(timeout: 45), "The opened run did not show its approval card")
     }
     #endif
 

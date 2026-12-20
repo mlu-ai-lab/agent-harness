@@ -11,7 +11,10 @@ from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.request import urlopen
+from time import monotonic, sleep
+from urllib.request import Request, urlopen
+
+WEB_ORIGIN = "http://127.0.0.1:3000"
 
 
 class NextAssets(HTMLParser):
@@ -27,19 +30,45 @@ class NextAssets(HTMLParser):
                 self.paths.add(value)
 
 
-def warm_page_assets(page: Path) -> None:
+def warm_page_assets(html: str) -> None:
     """Fetch the development bundles before WebKit starts hydrating the page."""
     assets = NextAssets()
-    assets.feed(page.read_text())
+    assets.feed(html)
     if not assets.paths:
         raise RuntimeError("F1 page did not reference any Next.js assets")
 
     def fetch(path: str) -> None:
-        with urlopen(f"http://127.0.0.1:3000{path}", timeout=30) as response:
+        with urlopen(f"{WEB_ORIGIN}{path}", timeout=30) as response:
             response.read()
 
     with ThreadPoolExecutor(max_workers=4) as executor:
         list(executor.map(fetch, assets.paths))
+
+
+def prepare_notification_run() -> dict[str, str]:
+    """Seed a paused run and warm its destination before starting the simulator."""
+    threads = f"{WEB_ORIGIN}/api/harness/threads"
+    headers = {"Content-Type": "application/json"}
+    with urlopen(Request(threads, data=b"{}", headers=headers), timeout=30) as response:
+        thread = json.load(response)["thread_id"]
+    runs = f"{threads}/{thread}/runs"
+    task = json.dumps({"agent": "lead", "task": "Publish the demo report"}).encode()
+    with urlopen(Request(runs, data=task, headers=headers), timeout=30) as response:
+        run = json.load(response)["run_id"]
+
+    deadline = monotonic() + 15
+    while monotonic() < deadline:
+        with urlopen(runs, timeout=5) as response:
+            listed = json.load(response)
+        if any(item["run_id"] == run and item["status"] == "paused" for item in listed):
+            break
+        sleep(0.25)
+    else:
+        raise RuntimeError("The notification fixture run did not pause for approval")
+
+    with urlopen(f"{WEB_ORIGIN}/threads/{thread}?run={run}", timeout=120) as response:
+        warm_page_assets(response.read().decode())
+    return {"thread_id": thread, "run_id": run}
 
 
 class LauncherControl(BaseHTTPRequestHandler):
@@ -99,6 +128,8 @@ def main(port_file: Path, simulator: str) -> None:
 
 if __name__ == "__main__":
     if sys.argv[1] == "warm":
-        warm_page_assets(Path(sys.argv[2]))
+        warm_page_assets(Path(sys.argv[2]).read_text())
+    elif sys.argv[1] == "prepare-notification":
+        print(json.dumps(prepare_notification_run()))
     else:
         main(Path(sys.argv[1]), sys.argv[2])
