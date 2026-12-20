@@ -167,7 +167,7 @@ from kernel.ports import (
     RunStatus,
     ToolPort,
 )
-from ports.postgres import PostgresLeaseStore, one_at_a_time
+from ports.postgres import PostgresLeaseStore, PostgresRunRequests, one_at_a_time
 from ports.postgres import fenced_transaction as postgres_fenced
 from runtimes.wiring import (
     AgentRuntime,
@@ -323,12 +323,40 @@ class LangGraphHost(HostBase, Host):
                 admit(request, start_key)
         return request.run_id
 
+    async def checkpoint_outcome(self, thread_id: str) -> tuple[str, str] | None:
+        """Read the latest terminal checkpoint, if this thread has one."""
+        with _saver(self.backend.database, self.backend.pool) as saver:
+            graph = self._graph(saver)
+            state = await graph.aget_state(_config(thread_id))
+            if state.next and not _raised(state):
+                return None
+            run_id = await _saved_run(graph, state)
+        if run_id is None:
+            return None
+        return run_id, "failed" if _raised(state) else "finished"
+
+    async def _worker_error(
+        self, graph: Pregel, state: StateSnapshot, thread_id: str
+    ) -> str | None:
+        requests = self.backend.requests
+        if isinstance(requests, PostgresRunRequests):
+            run_id = await _saved_run(graph, state)
+            if run_id is not None:
+                return await asyncio.to_thread(requests.worker_error, thread_id, run_id)
+        return None
+
     async def _check_admission(self, thread_id: str) -> None:
         with _saver(self.backend.database, self.backend.pool) as saver:
-            state = await self._graph(saver).aget_state(_config(thread_id))
-        if state.interrupts:
-            raise RuntimeError(f"Thread {thread_id!r} has a paused run: answer it")
-        if state.next and not _raised(state):
+            graph = self._graph(saver)
+            state = await graph.aget_state(_config(thread_id))
+            if (
+                not state.next
+                or _raised(state)
+                or await self._worker_error(graph, state, thread_id)
+            ):
+                return
+            if state.interrupts:
+                raise RuntimeError(f"Thread {thread_id!r} has a paused run: answer it")
             raise RuntimeError(f"Thread {thread_id!r} has an unfinished run")
 
     async def deliver(
@@ -562,10 +590,12 @@ class LangGraphHost(HostBase, Host):
         fresh: bool = False,
     ) -> RunStatus:
         state = await graph.aget_state(_config(thread_id))
-        if state.interrupts:
-            raise RuntimeError(f"Thread {thread_id!r} has a paused run: resume it")
-        raised = _raised(state)
+        raised = _raised(state) or (
+            bool(state.next) and bool(await self._worker_error(graph, state, thread_id))
+        )
         if state.next and not raised:
+            if state.interrupts:
+                raise RuntimeError(f"Thread {thread_id!r} has a paused run: resume it")
             raise RuntimeError(f"Thread {thread_id!r} has an unfinished run: resume it")
         if held() is None:
             self.backend.tag(
@@ -734,6 +764,8 @@ class LangGraphHost(HostBase, Host):
                 request.timeout_s,
                 fresh=request.fresh,
             )
+        if state.next and (error := await self._worker_error(graph, state, thread_id)):
+            raise RuntimeError(error)
         pending = [(_request(i), i.id) for i in state.interrupts]
         if isinstance(answers, PauseAnswers):
             # A CLI can read the pause before a different process resumes

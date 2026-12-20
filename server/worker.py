@@ -51,6 +51,7 @@ _log = logging.getLogger(__name__)
 
 POLL_S = 0.2  # how often an idle worker looks for a run to claim
 _DRAIN_QUIET_S = 1.0
+_MAX_ATTEMPTS = 3
 
 
 class Worker:
@@ -134,23 +135,45 @@ class Worker:
     async def _run(self, lease: Lease, until: float) -> None:
         with leased(lease, until=until, release=self.leases.release) as hold:
             renewing = asyncio.create_task(self._renew(hold))
-            settled = True
             try:
-                await self.host.resume(lease.thread_id, {})
-            except StaleFence:
-                # Taken over, or not renewed in time: the lease isn't ours to
-                # release; it expires, and its next holder resumes the run.
-                settled = False
-            except Exception:
-                _log.exception(
-                    "run %s of thread %s raised", lease.run_id, lease.thread_id
-                )
-            finally:
-                renewing.cancel()
-            if settled:
+                try:
+                    await self.host.resume(lease.thread_id, {})
+                except StaleFence:
+                    raise
+                except Exception:
+                    _log.exception(
+                        "run %s of thread %s raised", lease.run_id, lease.thread_id
+                    )
+                    if await self._retry(lease):
+                        return
                 # A durable pause already settled before the host returned.
                 hold.settle()
-        await asyncio.gather(renewing, return_exceptions=True)
+            except StaleFence:
+                # Another holder took over, or this holder must let its lease expire.
+                pass
+            except Exception:
+                # If even recovery storage is unavailable, preserve expiry takeover.
+                _log.exception("could not settle lease for run %s", lease.run_id)
+            finally:
+                renewing.cancel()
+                await asyncio.gather(renewing, return_exceptions=True)
+
+    async def _retry(self, lease: Lease) -> bool:
+        checkpoint = getattr(self.host, "checkpoint_outcome", None)
+        if checkpoint is not None:
+            outcome = await checkpoint(lease.thread_id)
+            if outcome is not None and outcome[0] == lease.run_id:
+                return False
+        backend: Backend | None = getattr(self.host, "backend", None)
+        store = (
+            self.leases
+            if isinstance(self.leases, PostgresLeaseStore)
+            else (backend.leases if backend is not None else None)
+        )
+        if store is None:
+            return False
+        await asyncio.to_thread(store.retry, lease, max_attempts=_MAX_ATTEMPTS)
+        return True
 
     async def _renew(self, hold: Hold) -> None:
         while True:

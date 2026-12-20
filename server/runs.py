@@ -41,6 +41,7 @@ from kernel.control import InputKind
 from kernel.effects import Choice, Decision
 from kernel.ports import NoActiveRun, RunStatus
 from ports.agui import REASON, decision_from_resume
+from ports.postgres import PostgresRunRequests
 from runtimes.langgraph import LangGraphHost
 from runtimes.wiring import Backend
 from server.auth import Caller
@@ -87,6 +88,7 @@ class Runs:
         # On the harness's pool, like every other store it reads (#110).
         backend = Backend(harness.database, pool=harness.pool)
         self.records = backend.recordings
+        self.requests = backend.requests if isinstance(harness.database, str) else None
         host = harness.host
         self.leases = backend.leases if isinstance(harness.database, str) else None
         self.routing = (
@@ -131,45 +133,68 @@ class Runs:
             self.leases.active, thread_id, tenant_id=tenant_id
         )
 
+    async def _worker_errors(
+        self, thread_id: str, tenant_id: str
+    ) -> dict[str, tuple[str, str]]:
+        if not isinstance(self.requests, PostgresRunRequests):
+            return {}
+        return await asyncio.to_thread(
+            self.requests.worker_errors, thread_id, tenant_id=tenant_id
+        )
+
+    async def _checkpoint_failure(self, thread_id: str) -> str | None:
+        host = self.harness.host
+        if isinstance(host, LangGraphHost):
+            outcome = await host.checkpoint_outcome(thread_id)
+            if outcome and outcome[1] == "failed":
+                return outcome[0]
+        return None
+
     async def runs(
         self, thread_id: str, *, tenant_id: str
     ) -> list[dict[str, JsonValue]]:
-        """The thread's runs, oldest first (by their first event)."""
+        """The thread's runs ordered by their first event, then admissions without events."""
         active = await self._active(thread_id, tenant_id)
+        failures = await self._worker_errors(thread_id, tenant_id)
         last: dict[str, dict[str, JsonValue]] = {}
         for stored in await self.events(thread_id, tenant_id=tenant_id):
             last[stored.run_id] = stored.event
+        for run_id in failures:
+            last.setdefault(run_id, {})
         if active:
             last.setdefault(active[0], {})
+        checkpoint_failure = await self._checkpoint_failure(thread_id) if last else None
         listed: list[dict[str, JsonValue]] = []
         for run_id, event in last.items():
             started = await asyncio.to_thread(self.records.started, run_id)
-            admitting = active if active and active[0] == run_id else None
-            listed.append(
-                {
-                    "run_id": run_id,
-                    "thread_id": thread_id,
-                    "agent": started.agent
-                    if started
-                    else admitting[1]
-                    if admitting
-                    else None,
-                    "status": admitting[2]
-                    if admitting
-                    else self._status(thread_id, run_id, event),
-                }
-            )
+            row: dict[str, JsonValue] = {
+                "run_id": run_id,
+                "thread_id": thread_id,
+                "agent": None if started is None else started.agent,
+                "status": self._status(thread_id, run_id, event),
+            }
+            if active and active[0] == run_id:
+                row.update(agent=active[1], status=active[2])
+            if run_id == checkpoint_failure:
+                row["status"] = "failed"
+            if failure := failures.get(run_id):
+                row.update(agent=failure[0], status="failed", error=failure[1])
+            listed.append(row)
         return listed
 
     async def status(self, thread_id: str, run_id: str, *, tenant_id: str) -> str:
         active = await self._active(thread_id, tenant_id)
+        if run_id in await self._worker_errors(thread_id, tenant_id):
+            return "failed"
         if active and active[0] == run_id:
             return active[2]
         events = await self.events(thread_id, tenant_id=tenant_id)
-        mine = [e for e in events if e.run_id == run_id]
-        if not mine:
+        last = next((e for e in reversed(events) if e.run_id == run_id), None)
+        if last is None:
             raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
-        return self._status(thread_id, run_id, mine[-1].event)
+        if await self._checkpoint_failure(thread_id) == run_id:
+            return "failed"
+        return self._status(thread_id, run_id, last.event)
 
     async def follow(
         self, thread_id: str, run_id: str, after: int = 0, *, tenant_id: str
@@ -220,16 +245,25 @@ class Runs:
         self, thread_id: str, run_id: str, *, tenant_id: str
     ) -> str:
         """Resolve a run-scoped request before calling a thread-scoped host method."""
+        active = await self._active(thread_id, tenant_id)
+        if run_id in await self._worker_errors(thread_id, tenant_id):
+            return "failed"
+        if active and active[0] == run_id and active[2] == "queued":
+            raise Conflict(f"run {run_id!r} is queued")
         events = await self.events(thread_id, tenant_id=tenant_id)
         last = next((e for e in reversed(events) if e.run_id == run_id), None)
         if last is None:
             raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
+        if await self._checkpoint_failure(thread_id) == run_id:
+            return "failed"
         status = self._status(thread_id, run_id, last.event)
         if status in ("running", "paused"):
-            # A start in this process may have advanced the thread while we
-            # awaited the outbox read, even before its RUN_STARTED appears.
             live = self.live.get(thread_id)
-            if events[-1].run_id != run_id or (live and live.run_id != run_id):
+            if (
+                (active and active[0] != run_id)
+                or events[-1].run_id != run_id
+                or (live and live.run_id != run_id)
+            ):
                 raise Conflict(f"run {run_id!r} is no longer active")
         return status
 
@@ -349,9 +383,9 @@ class Runs:
         """Answer the run's pause by approval or question id, or with AG-UI
         `ResumeEntry`s, then continue it through `Harness.resume` (`Host.resume`)."""
         tenant_id = caller.tenant_id
-        active = await self._active(thread_id, tenant_id)
-        if active and active[0] == run_id:
-            raise Conflict(f"run {run_id!r} is {active[2]}, not paused")
+        status = await self.status(thread_id, run_id, tenant_id=tenant_id)
+        if status != "paused":
+            raise Conflict(f"run {run_id!r} is {status}, not paused")
         events = await self.events(thread_id, tenant_id=tenant_id)
         mine = [e for e in events if e.run_id == run_id]
         if not mine:

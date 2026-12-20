@@ -102,7 +102,7 @@
 
 "PostgresLeaseStore._admit" = "ccc1fbb188f9e714aa3d485458797fd7f297e579ec6c4de2f79ece94c4fb30c2"
 
-"PostgresLeaseStore._enqueue" = "6ba0e932119d08b9cef8d7cfe9125ea606fff9b5cf3672f08f281c09be63acca"
+"PostgresLeaseStore._enqueue" = "b3c149e90f11e47a9a0814ee9a12d2d150c54364d7a887ab45b6d947cb7542e2"
 
 "PostgresLeaseStore._lock_routing" = "81373f1da8ebb39397947089711d820f2f63df243f223b74747e6a24d36f2abf"
 
@@ -112,13 +112,15 @@
 
 "PostgresLeaseStore.answer" = "485eb93153c4b3577dfc0a885b0bfd323585fd1c498a1ff66e55ee8e9809d633"
 
-"PostgresLeaseStore.claim" = "65967a8e497760116bba36b9bc1e58d197a18392d9e5ef5036febdbab9be7fd6"
+"PostgresLeaseStore.claim" = "de6f7411868aa5a47075c8aa11842413840a3b39c93ff37ec6e46c81409983a1"
 
 "PostgresLeaseStore.enqueue" = "192b24e873cbf46a860f72557ad2c4dcf85fb7c1820241be105c608bf035846e"
 
-"PostgresLeaseStore.release" = "e2e3d81f647f6264c8a56a5294678c93756eefe6bddef8eedb0bd7d1da7f8068"
+"PostgresLeaseStore.release" = "fcdead8f2d4a9f6e67bbe85ed8ea1165d4ddac5285d5d9422941cdc2b874b95b"
 
 "PostgresLeaseStore.renew" = "ac10995687bc7ffb8dce34a52aff75715b7c940534c2f39227661a31f556ea9c"
+
+"PostgresLeaseStore.retry" = "d45dc8b75f1c7ad2c8db4de6b28acb1fb159c09a01b612b7c34386e9c15814b6"
 
 "PostgresLeaseStore.worker_session" = "a547cb464a1212fcafd7686518310a9b28c361669c410ded6b969431249bc39b"
 
@@ -215,6 +217,10 @@
 "PostgresRunRequests.insert" = "de8927c2da743c13ac5c89ea7f6f00877c1c9edfa309a606d6b7026600f76d28"
 
 "PostgresRunRequests.put" = "43884f5c892a1c3236c83e69c8be21c625da6900bd8f67e186a2a636a7445799"
+
+"PostgresRunRequests.worker_error" = "fca242fc93985ee1686d904f8a2d88d377dfbc61fa99758fee1a6941132485fc"
+
+"PostgresRunRequests.worker_errors" = "d5a3864953c312224c9ad19cd9e7a52e2ec4c87cf0effbf51112771fbb0a0574"
 
 "PostgresSandboxLog" = "11bca442165552ea575b4f8bc484f1a7896edc9fb301b2854266ceaf37d835ee"
 
@@ -318,7 +324,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "db1e12a3e35a6343e5f61e7897696620e4fddf6ee1a891cbf5491c6bec668924"
+"_LATER" = "4383dc0a4b1b2eabbcb7d1e57e178d0184d444af31c4ab08adfb95d56577273d"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -416,7 +422,21 @@
 
 "from contract.feedback" = "b9a8e9dca5eeb8b2ba456c08154325c5e75eebf4ef7cca9339b00a0af4392f03"
 
-"from contract.fence" = "f5ce88902291fcebf9cd8ed7fcbed8436fb180c69f733228803033f6a4db0f14"
+"from contract.fence" = "e93828897e3bec38301b216d42fd08327806c0d1d47166c8673d1733c06866d9"
+
+"from contract.fence import Fence" = "22dc6fbc3ff4dd57e41ef4d6841460d479a9535e03894104af63a61570b1e01d"
+
+"from contract.fence import StaleFence" = "06f8d485260e95c11fc9c1c5620ca7bfb3c611fafac99dfb00848d56e5d2de33"
+
+"from contract.fence import ThreadBusy" = "e28bcbb7e81e85dd048c68c8adcba22fe32f24be3f9caca95053f5f0962950a7"
+
+"from contract.fence import ThreadLock" = "613755f223f8795d58c2a75000be74589001cea6e57072d955c05210128611a3"
+
+"from contract.fence import check" = "5b59145e27c196dc182783b080ca493f0a88e2c1bc7980790bc58010fb84e5d6"
+
+"from contract.fence import fenced" = "59053cd5ad749291448932c262559ffdef56684e89d4ae4b247b17c8a1a90098"
+
+"from contract.fence import in_force" = "8b66a2f42175cddb0dfe4425139c545a64405c23f39fbfc32ecdd727a04349f5"
 
 "from contract.files" = "9b1396cff480da260502d06caa4b0e6a2927565fc8e5bf2c8e318df9e8ef5c20"
 
