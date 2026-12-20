@@ -175,9 +175,27 @@ jobs:
             | jq -e --argjson cases "$CASES" --argjson passes "$PASSES" '
                 .totalTestCount == $cases and .passedTests >= $passes
                 and (.passedTests + .skippedTests) == $cases'
-      - name: Test Mac mini install and uninstall
+      - name: Verify Mac mini install and uninstall
         if: matrix.platform == 'macOS'
-        run: just test -rx tests/spec/test_f2_deploy.py
+        env:
+          VERIFY_ROOT: ${{ runner.temp }}/verify-mac-mini
+        run: |
+          set -euo pipefail
+          npm --prefix clients/web run build
+          brew list postgresql@18 >/dev/null 2>&1 || brew install postgresql@18
+          pg="$(brew --prefix postgresql@18)/bin"
+          data="$RUNNER_TEMP/f2-postgres"
+          "$pg/initdb" -D "$data" --auth=trust --username=harness
+          "$pg/pg_ctl" -D "$data" -l "$RUNNER_TEMP/f2-postgres.log" \
+            -o "-h 127.0.0.1 -p 54339" -w start
+          trap '"$pg/pg_ctl" -D "$data" -w stop' EXIT
+          "$pg/createdb" -h 127.0.0.1 -p 54339 -U harness harness
+          uv run --locked python .claude/skills/verify-agent-harness/scripts/verify.py drive mac-mini
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && matrix.platform == 'macOS' }}
+        with:
+          name: f2-mac-mini-evidence
+          path: ${{ runner.temp }}/verify-mac-mini/
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:

@@ -21,7 +21,16 @@ def test_mac_mini_dependencies_stay_in_the_profile():
         r"__serve/|tailscale\s+(?:serve|funnel)",
         re.IGNORECASE,
     )
-    source_extensions = {".py", ".swift", ".mjs", ".js", ".jsx", ".ts", ".tsx", ".pbxproj"}
+    source_extensions = {
+        ".py",
+        ".swift",
+        ".mjs",
+        ".js",
+        ".jsx",
+        ".ts",
+        ".tsx",
+        ".pbxproj",
+    }
     violations = []
     for surface in ("server", "clients/web", "clients/apple"):
         for source in (ROOT / surface).rglob("*"):

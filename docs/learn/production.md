@@ -48,7 +48,7 @@ after the original execution has stopped. A saved terminal error ends the run.
 
 ## Where do operators configure access and data lifetime?
 
-The server supports OIDC and API-key authentication. The Mac mini profile can select Tailscale for each request. [Web sign-in configuration](../../clients/web/README.md#tailscale-sign-in-in-the-mac-mini-profile)
+The server supports OIDC and API-key authentication. The Mac mini profile can select Tailscale for each request. [Mac mini setup and checks](mac-mini.md)
 
 MCP OAuth callbacks can reach any replica using the same database, server configuration and tenant token key. Pending flows expire after ten minutes and are cleared by OAuth requests or the retention job. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)
 

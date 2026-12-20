@@ -18,6 +18,7 @@ nav:
   - Customise the harness: customise.md
   - Add-ons: add-ons.md
   - Running in production: production.md
+  - Run privately on a Mac mini: mac-mini.md
   - Evals and replay: evals-and-replay.md
   - Extending the harness: extending.md
   - FAQ: faq.md

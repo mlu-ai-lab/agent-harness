@@ -1579,6 +1579,23 @@ JOURNEYS = {
 }
 
 
+def mac_mini_journey(run_id, variant, opts):
+    r = Run(run_id, f"mac-mini-{variant}")
+    if sys.platform != "darwin":
+        r.check("launchd requires macOS", False)
+    else:
+        code, _ = r.step(
+            "service-lifecycle",
+            ["just", "test", "-v", "tests/spec/test_f2_deploy.py"],
+        )
+        r.check("F2-D1 installs, starts and uninstalls both launchd jobs", code == 0)
+    return r.finish()
+
+
+# These journeys need a platform-specific runner and are driven explicitly.
+PLATFORM_JOURNEYS = {"mac-mini": (["macos"], mac_mini_journey)}
+
+
 # ---- commands -------------------------------------------------------------------
 
 
@@ -1635,7 +1652,7 @@ def doctor(_):
 
 
 def list_journeys(_):
-    for name, (variants, _) in JOURNEYS.items():
+    for name, (variants, _) in (JOURNEYS | PLATFORM_JOURNEYS).items():
         print(f"{name}: {', '.join(variants)}")
     return 0
 
@@ -1643,12 +1660,13 @@ def list_journeys(_):
 def drive(opts):
     run_id = opts.run_id or time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}"
     names = list(JOURNEYS) if opts.journey == "all" else [opts.journey]
-    if any(n not in JOURNEYS for n in names):
+    journeys = JOURNEYS | PLATFORM_JOURNEYS
+    if any(n not in journeys for n in names):
         print(f"unknown journey {opts.journey!r}; try: verify.py list", file=sys.stderr)
         return 3
     verdicts = []
     for name in names:
-        variants, run = JOURNEYS[name]
+        variants, run = journeys[name]
         for variant in [opts.variant] if opts.variant else variants:
             if variant not in variants:
                 print(
