@@ -53,11 +53,9 @@ async def test_X21_client_tool_claim_and_result_survive_restart(
         thread = made.json()["thread_id"]
         listing = f"/threads/{thread}/runs"
         started = await first.start(listing, [offer("act", ACT_SCHEMA)])
-        if (
-            started.status_code == 500
-            and f"{ClientToolsPendingImplementation.__module__}.{ClientToolsPendingImplementation.__name__}: client tool admission"
-            in f1_worker.log()
-        ):
+        if started.status_code == 501 and started.json() == {
+            "f1_stub": "client tool admission"
+        }:
             raise ClientToolsPendingImplementation("client tool admission")
         started.raise_for_status()
         run = started.json()["run_id"]

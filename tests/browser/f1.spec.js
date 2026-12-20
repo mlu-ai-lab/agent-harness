@@ -4,8 +4,8 @@ import path from "node:path";
 import { feature, live, openApp, signIn, tenantTwo, test } from "./web-harness.js";
 
 function acceptance(title, owner, exercise) {
-  test(title, async fixtures => {
-    await exercise(fixtures, owner);
+  test(title, async ({ page, browser, webHarness }) => {
+    await exercise({ page, browser, webHarness }, owner);
     // Reaching this point with the marker still present is a strict XPASS.
     test.fail(true, owner);
   });
