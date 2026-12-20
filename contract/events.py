@@ -36,7 +36,7 @@ Where each event is written (the step is durable on LangGraphHost):
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from pydantic import BaseModel, Field, JsonValue
@@ -105,6 +105,19 @@ class StepEvents(GateEvents, Protocol):
     def subagent_ended(self, scope: RunScope, outcome: EffectResult) -> None: ...
 
 
+def is_client_execution(event: dict[str, JsonValue]) -> bool:
+    return (
+        event.get("type") == "CUSTOM" and event.get("name") == "client_tool_execution"
+    )
+
+
+def is_paused(event: Mapping[str, JsonValue]) -> bool:
+    outcome = event.get("outcome")
+    return isinstance(outcome, dict) and (
+        outcome.get("type") == "interrupt" or bool(outcome.get("pendingToolCallIds"))
+    )
+
+
 class Events:
     """Writes UI facts to an optional sink."""
 
@@ -147,7 +160,23 @@ class Events:
         pending: list[JsonValue] = [
             r.fact() for r in requests if isinstance(r, ClientCall)
         ]
-        # AG-UI's interrupt and success outcomes are mutually exclusive.
+        # AG-UI's interrupt and success outcomes are mutually exclusive. On
+        # a mixed pause, a custom event identifies the already-dispatchable
+        # calls without changing the standard human interrupt outcome.
+        if asked and pending:
+            ids: list[JsonValue] = [
+                tool_call_id(scope.run_id, r.scope.path, r.client_call.id)
+                for r in requests
+                if isinstance(r, ClientCall)
+            ]
+            self._emit(
+                scope,
+                event_key((), "CUSTOM", "client_tools_pending", segment),
+                "CUSTOM",
+                (),
+                name="client_tools_pending",
+                value=ids,
+            )
         fact = {"interrupts": asked} if asked else {"pending_client_calls": pending}
         self._emit(scope, key, "RUN_FINISHED", (), segment=segment, **fact)
 

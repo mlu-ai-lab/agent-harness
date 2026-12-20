@@ -20,15 +20,23 @@ export function clientReplies(session, send) {
   if (!session) return () => {};
   const calls = new Map();
   const grants = new Set();
-  const sent = new Set();
+  const results = new Map();
+  const accepted = new Set();
   let pending = [];
+  let mixed = [];
+  let busy = false;
+  let segment = 0;
 
-  function answer() {
+  async function answer() {
+    if (busy) return;
     const messages = [];
     for (const id of pending) {
       const call = calls.get(id);
-      if (!call || sent.has(id) || (call.name === "act" && !grants.has(id))) continue;
-      sent.add(id);
+      if (!call || accepted.has(id) || (call.name === "act" && !grants.has(id))) continue;
+      if (results.has(id)) {
+        messages.push(results.get(id));
+        continue;
+      }
       let result;
       try {
         result = session.controls.current?.execute(call.name, JSON.parse(call.args || "{}"))
@@ -36,15 +44,29 @@ export function clientReplies(session, send) {
       } catch {
         result = { error: "invalid_arguments" };
       }
-      messages.push({
+      const message = {
         id: crypto.randomUUID(), role: "tool", toolCallId: id,
         content: JSON.stringify(result),
         ...(result.error ? { error: result.error } : {}),
-      });
+      };
+      results.set(id, message);
+      messages.push(message);
     }
-    if (messages.length) void send(messages).catch(() => {
-      // The run can expire without this app. Keep listening for its next segment.
-    });
+    if (!messages.length) return;
+    busy = true;
+    const attempted = segment;
+    try {
+      await send(messages);
+      for (const message of messages) accepted.add(message.toolCallId);
+    } catch {
+      // Retry a reply only if the next segment still names its call as pending.
+      // Its outcome is held locally so a mutating action is never repeated.
+    } finally {
+      busy = false;
+      if (attempted !== segment || pending.some(id => grants.has(id) && !results.has(id))) {
+        void answer();
+      }
+    }
   }
 
   return event => {
@@ -57,17 +79,20 @@ export function clientReplies(session, send) {
         if (calls.has(id)) calls.get(id).args += event.delta;
         break;
       case "CUSTOM":
+        if (event.name === "client_tools_pending") mixed = event.value;
         if (event.name === "client_tool_execution" && event.value.sessionId === session.id) {
           grants.add(event.value.toolCallId);
-          answer();
+          void answer();
         }
         break;
       case "RUN_FINISHED":
-        pending = event.outcome?.pendingToolCallIds ?? [];
-        answer();
+        pending = event.outcome?.pendingToolCallIds ?? mixed;
+        segment += 1;
+        void answer();
         break;
       case "RUN_STARTED":
         pending = [];
+        mixed = [];
         break;
     }
   };

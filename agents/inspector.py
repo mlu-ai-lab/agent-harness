@@ -24,6 +24,7 @@ from typing import Any
 
 from pydantic import JsonValue
 
+from contract.events import is_client_execution, is_paused
 from contract.ledger import LedgerIndex, LedgerRecord
 from contract.outbox import Outbox, StoredEvent
 from contract.timeline import Fact
@@ -42,7 +43,8 @@ def inspect_thread(
     facts = stores.timeline.facts(thread_id, tenant_id=tenant_id)
     last: dict[str, StoredEvent] = {}
     for stored in events:
-        last[stored.run_id] = stored
+        if not is_client_execution(stored.event):
+            last[stored.run_id] = stored
     runs = list(dict.fromkeys([*last, *(fact.run_id for fact in facts)]))
     by_run: dict[str, list[Fact]] = {run_id: [] for run_id in runs}
     for fact in facts:
@@ -207,8 +209,7 @@ def _status(last: StoredEvent | None) -> str:
     event = last.event
     if event.get("type") != "RUN_FINISHED":
         return "running"
-    outcome = event.get("outcome")
-    if isinstance(outcome, dict) and outcome.get("type") == "interrupt":
+    if is_paused(event):
         return "paused"
     result = event.get("result")
     status = result.get("status") if isinstance(result, dict) else None

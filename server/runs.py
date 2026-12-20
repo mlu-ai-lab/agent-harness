@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pydantic import JsonValue, ValidationError
 
 from agents.harness import Harness
+from contract.events import is_client_execution, is_paused
 from contract.fence import ThreadBusy
 from contract.forks import ForkAccessDenied
 from contract.outbox import StoredEvent
@@ -153,7 +154,7 @@ class Runs:
         failures = await self._worker_errors(thread_id, tenant_id)
         last: dict[str, dict[str, JsonValue]] = {}
         for stored in await self.events(thread_id, tenant_id=tenant_id):
-            if not _grant(stored):
+            if not is_client_execution(stored.event):
                 last[stored.run_id] = stored.event
         for run_id in failures:
             last.setdefault(run_id, {})
@@ -186,7 +187,12 @@ class Runs:
             return active[2]
         events = await self.events(thread_id, tenant_id=tenant_id)
         last = next(
-            (e for e in reversed(events) if e.run_id == run_id and not _grant(e)), None
+            (
+                e
+                for e in reversed(events)
+                if e.run_id == run_id and not is_client_execution(e.event)
+            ),
+            None,
         )
         if last is None:
             raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
@@ -230,10 +236,7 @@ class Runs:
             return "failed"
         if last.get("type") != "RUN_FINISHED":
             return "running"  # killed mid-segment: resumable, never replaced
-        outcome = last.get("outcome")
-        if isinstance(outcome, dict) and (
-            outcome.get("type") == "interrupt" or outcome.get("pendingToolCallIds")
-        ):
+        if is_paused(last):
             return "paused"
         result = last.get("result")
         status = result.get("status") if isinstance(result, dict) else None
@@ -252,7 +255,12 @@ class Runs:
             raise Conflict(f"run {run_id!r} is queued")
         events = await self.events(thread_id, tenant_id=tenant_id)
         last = next(
-            (e for e in reversed(events) if e.run_id == run_id and not _grant(e)), None
+            (
+                e
+                for e in reversed(events)
+                if e.run_id == run_id and not is_client_execution(e.event)
+            ),
+            None,
         )
         if last is None:
             raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
@@ -416,7 +424,12 @@ class Runs:
             raise Conflict(f"run {run_id!r} is {status}, not paused")
         events = await self.events(thread_id, tenant_id=tenant_id)
         pause = next(
-            (e for e in reversed(events) if e.run_id == run_id and not _grant(e)), None
+            (
+                e
+                for e in reversed(events)
+                if e.run_id == run_id and not is_client_execution(e.event)
+            ),
+            None,
         )
         if (
             pause is None
@@ -520,10 +533,6 @@ class Runs:
             task.cancel()
         if tasks:
             await asyncio.wait(tasks, timeout=timeout_s)
-
-
-def _grant(event: StoredEvent) -> bool:
-    return event.event.get("name") == "client_tool_execution"
 
 
 def _answers(
