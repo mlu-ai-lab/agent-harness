@@ -14,13 +14,20 @@ export const tenantOne = "acme";
 export const tenantTwo = "other";
 const serveMarker = "fixture-serve-marker";
 
-function launch(command, args, cwd, env) {
-  const process = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+function launch(command, args, cwd, env, ipc = false) {
+  const stdio = ["ignore", "pipe", "pipe"];
+  if (ipc) stdio.push("ipc");
+  const process = spawn(command, args, { cwd, env, stdio });
   let logs = "";
   process.stdout.on("data", chunk => { logs += chunk; });
   process.stderr.on("data", chunk => { logs += chunk; });
   process.on("error", error => { logs += error.message; });
   return {
+    configure(settings) {
+      return new Promise((resolve, reject) => {
+        process.send(settings, error => error ? reject(error) : resolve());
+      });
+    },
     async ready(probe) {
       for (let i = 0; i < 300 && process.exitCode === null && !process.signalCode; i++) {
         try {
@@ -47,17 +54,12 @@ function healthy(url) {
   return async () => (await fetch(url, { signal: AbortSignal.timeout(1000) })).ok;
 }
 
-async function serveIngress(tailscale) {
-  let webPort;
+async function serveIngress(webPort) {
   const ingress = createHttpServer((request, response) => {
-    if (!webPort) {
-      response.writeHead(503).end();
-      return;
-    }
     const upstream = httpRequest({
       host: "127.0.0.1",
       port: webPort,
-      path: tailscale ? `/__serve/${serveMarker}${request.url}` : request.url,
+      path: `/__serve/${serveMarker}${request.url}`,
       method: request.method,
       headers: request.headers,
     }, incoming => {
@@ -71,7 +73,6 @@ async function serveIngress(tailscale) {
   await once(ingress, "listening");
   return {
     url: `http://127.0.0.1:${ingress.address().port}`,
-    connect(port) { webPort = port; },
     close() {
       ingress.close();
       ingress.closeAllConnections();
@@ -84,17 +85,26 @@ export const test = base.extend({
   webHarness: async ({ signInProvider }, use, info) => {
     const folder = await mkdtemp(path.join(tmpdir(), "harness-f1-"));
     const tailscale = signInProvider === "tailscale";
-    const ingress = await serveIngress(tailscale);
-    const webUrl = ingress.url;
     const development = info.title.includes("development key");
     const devKey = `hk_${randomBytes(32).toString("base64url")}`;
     // Only the Python harness receives model credentials. The web process receives a
     // small environment and its own server-side local fixture configuration.
     const serverModule = tailscale ? "tests.f2_browser_server" : "tests.f1_server";
-    const harness = launch("uv", ["run", "--no-sync", "python", "-m", serverModule,
-      folder, live ? "live" : "scripted", webUrl], root, { ...process.env, F1_DEV_API_KEY: devKey });
-    let web;
+    const portFile = path.join(folder, "web-port");
+    const web = launch(process.execPath, [fileURLToPath(new URL("./web-server.mjs", import.meta.url)),
+      portFile], path.join(root, "clients/web"), {
+      PATH: process.env.PATH,
+      NODE_ENV: development ? "development" : "production",
+    }, true);
+    let harness;
+    let ingress;
     try {
+      const webPort = await web.ready(async () => Number(await readFile(portFile, "utf8")));
+      const localWebUrl = `http://127.0.0.1:${webPort}`;
+      ingress = tailscale ? await serveIngress(webPort) : undefined;
+      const webUrl = ingress?.url ?? localWebUrl;
+      harness = launch("uv", ["run", "--no-sync", "python", "-m", serverModule,
+        folder, live ? "live" : "scripted", webUrl], root, { ...process.env, F1_DEV_API_KEY: devKey });
       const { issuer, audience, harnessUrl } = await harness.ready(async () =>
         JSON.parse(await readFile(path.join(folder, "oidc.json"), "utf8")));
       await harness.ready(healthy(`${harnessUrl}/openapi.json`));
@@ -102,11 +112,7 @@ export const test = base.extend({
       if (!discovery.ok || (await discovery.json()).issuer !== issuer) {
         throw new Error("Fake OIDC discovery failed");
       }
-      const portFile = path.join(folder, "web-port");
-      web = launch(process.execPath, [fileURLToPath(new URL("./web-server.mjs", import.meta.url)),
-        portFile], path.join(root, "clients/web"), {
-        PATH: process.env.PATH,
-        NODE_ENV: development ? "development" : "production",
+      await web.configure({
         HARNESS_URL: harnessUrl,
         WEB_ORIGIN: webUrl,
         ...(signInProvider ? { WEB_SIGN_IN: signInProvider } : {}),
@@ -116,14 +122,12 @@ export const test = base.extend({
         OIDC_CLIENT_SECRET: "local-oidc-client-secret",
         WEB_DEV_API_KEY: development || info.title.includes("refuses development") ? devKey : "",
       });
-      const webPort = await web.ready(async () => Number(await readFile(portFile, "utf8")));
-      ingress.connect(webPort);
-      await web.ready(healthy(`${ingress.url}/healthz`));
+      await web.ready(healthy(`${localWebUrl}/healthz`));
       await use({ url: webUrl, harnessUrl, issuer, folder, devKey });
     } finally {
-      ingress.close();
-      if (web) await web.close();
-      await harness.close();
+      ingress?.close();
+      await web.close();
+      await harness?.close();
       await rm(folder, { recursive: true, force: true });
     }
   },

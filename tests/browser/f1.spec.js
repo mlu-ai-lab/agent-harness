@@ -289,7 +289,12 @@ async function driveUncertainAct(page, second, harness, owner, thread, run) {
   const laterReply = Promise.withResolvers();
   await page.route("**/resume", async route => {
     const messages = route.request().postDataJSON()?.messages ?? [];
-    if (messages.some(message => message.role === "tool") && await view.inputValue() === "Details") {
+    const details = messages.some(message => {
+      if (message.role !== "tool") return false;
+      const result = JSON.parse(message.content);
+      return result.target === "report-view" && result.value === "Details";
+    });
+    if (details) {
       await route.abort();
       laterReply.resolve();
     } else await route.continue();
