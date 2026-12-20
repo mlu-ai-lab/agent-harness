@@ -39,12 +39,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Warm the chat page and require the harness itself to answer.
+# Wait for both listeners before asking the dev server to compile the chat page.
+# Repeated short requests for the page can disconnect while it is compiling.
 ready=false
 for (( attempt = 0; attempt < 60; attempt++ )); do
     kill -0 "$launcher"
     if curl -fsS --max-time 2 http://127.0.0.1:8123/openapi.json >/dev/null 2>&1 &&
-       curl -fsS --max-time 5 http://127.0.0.1:3000/ -o "$scratch/page.html" 2>/dev/null; then
+       curl -fsS --max-time 2 http://127.0.0.1:3000/healthz >/dev/null 2>&1; then
         ready=true
         break
     fi
@@ -56,6 +57,7 @@ if [[ $ready != true ]]; then
 fi
 
 # Both WebKit hosts need the chat bundles ready before the UI test types.
+curl -fsS --max-time 120 http://127.0.0.1:3000/ -o "$scratch/page.html"
 .venv/bin/python -m tests.f2_ios_launcher warm "$scratch/page.html"
 
 if [[ "$platform" == iOS ]]; then
