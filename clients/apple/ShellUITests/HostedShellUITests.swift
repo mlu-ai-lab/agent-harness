@@ -1,14 +1,75 @@
 import XCTest
+#if os(macOS)
+import Darwin
+#endif
 
 final class HostedShellUITests: XCTestCase {
-    // #439 and #440 run the same journey against the F1 local launcher.
-    // Configure the server address in Settings, send a chat message and
-    // approve the card. Stop the launcher and check the unreachable screen.
     #if os(macOS)
     @MainActor
-    func test_F2_UI1_macHostedChatApprovalAndUnavailableScreen() throws {
-        try launchShell()
-        throw XCTSkip("F2-UI1 · #439: Hosted macOS shell pending")
+    func test_F2_UI1_macHostedChatApprovalAndUnavailableScreen() async throws {
+        continueAfterFailure = false
+        let pid = try XCTUnwrap(
+            ProcessInfo.processInfo.environment["F1_LAUNCHER_PID"].flatMap { Int32($0) },
+            "Use just test-mac-shell to start the F1 local launcher"
+        )
+        let address = "http://127.0.0.1:3000"
+
+        let app = XCUIApplication()
+        app.launch()
+        app.typeKey(",", modifierFlags: .command)
+        let field = app.textFields["server-address"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(address)
+        app.buttons["save-server-address"].click()
+        app.typeKey("w", modifierFlags: .command)
+
+        let web = app.webViews.firstMatch
+        let send = web.buttons["Send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 45))
+        let message = web.textViews["Message"]
+        XCTAssertTrue(message.exists)
+        message.click()
+        message.typeText("Publish the demo report")
+        send.click()
+        let approve = web.buttons["Approve"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 20))
+        approve.click()
+        let published = web.staticTexts.containing(
+            NSPredicate(format: "value CONTAINS %@", "The demo report is published.")
+        ).firstMatch
+        XCTAssertTrue(published.waitForExistence(timeout: 20))
+        web.links["Run history"].click()
+        XCTAssertTrue(web.links["Open run"].firstMatch.waitForExistence(timeout: 20))
+
+        guard pid > 1, kill(pid, SIGTERM) == 0 else {
+            XCTFail("Could not stop the F1 local launcher")
+            return
+        }
+        try await waitForLauncherToStop(address: address)
+        app.typeKey("r", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 20))
+    }
+
+    private func waitForLauncherToStop(address: String) async throws {
+        let url = URL(string: address + "/healthz")!
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(15))
+        while clock.now < deadline {
+            do {
+                _ = try await URLSession.shared.data(for: request)
+            } catch let error as URLError where error.code == .cannotConnectToHost {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        throw FixtureError.launcherStillRunning
+    }
+
+    private enum FixtureError: Error {
+        case launcherStillRunning
     }
     #elseif os(iOS)
     @MainActor

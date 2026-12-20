@@ -15,7 +15,8 @@ just web-dev
 
 Open **http://127.0.0.1:3000**, type a message and select **Send**. The app
 uses a per-launch development API key, and the harness at
-`http://127.0.0.1:8123` responds with a fixed scripted reply. Both services
+`http://127.0.0.1:8123` responds with a fixed scripted reply. Send **Publish the demo report** to try
+an approval card and open the completed run from **Run history**. Both services
 bind to loopback. This setup needs no cloud credentials, Ollama or Postgres.
 Press Ctrl+C to stop both services. Run history lives in a temporary
 SQLite database for the lifetime of the command.
