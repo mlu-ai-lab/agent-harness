@@ -58,6 +58,10 @@ mem0 *args:
 crash *args:
     uv run pytest tests/crash tests/contract tests/unit -m crash {{args}}
 
+# Run the loopback web app and HTTP harness with a scripted model
+web-dev:
+    uv run --locked python -m scripts.web_dev
+
 # Build the pinned web app and install the Playwright runner and Chromium for F1.
 f1-browser-install *args:
     cd clients/web && npm ci
