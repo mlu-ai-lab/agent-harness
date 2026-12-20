@@ -13,7 +13,6 @@ from pydantic import JsonValue
 from contract.client_tools import ClientTool, with_client_tools
 from contract.fence import ThreadBusy
 from contract.run_input import RunTask
-from kernel.agent import reserved_names
 from kernel.effects import Choice
 from ports.agui import Tool, frontend_tool_offers, frontend_tool_results, tool_call_id
 from ports.jsonschema import JsonSchemaValidator
@@ -76,12 +75,12 @@ class ClientTools:
         raw: list[dict[str, JsonValue]],
         session: str | None,
     ) -> RunTask:
-        configured = self.runs.harness.registry.agents.get(agent)
-        if configured is None:
+        harness = self.runs.harness
+        if agent not in harness.registry.agents:
             raise Invalid(f"no agent {agent!r}")
-        allowed, wait, approval = self.runs.harness.client_tool_policy(agent)
+        allowed, wait, approval = harness.client_tool_policy(agent)
         offers = _declarations(raw)
-        if reserved_names(configured.brain) & offers.keys():
+        if harness.server_tool_names(agent) & offers.keys():
             raise Invalid("frontend tool name collides with a server tool")
         pinned = [
             ClientTool(

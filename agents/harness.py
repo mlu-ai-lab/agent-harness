@@ -453,6 +453,14 @@ class Harness:
                 if policy["risk"] != "read" and tool not in safe:
                     policy["approval"] = True
 
+    def server_tool_names(self, agent: str) -> set[str]:
+        """Names the agent already owns, including known MCP tools."""
+        brain = self.registry.agents[agent].brain
+        names = reserved_names(brain)
+        for server in servers(brain):
+            names.update(self._mcp_details.get(server, {}).get("tools", {}))
+        return names
+
     def client_tool_policy(self, agent: str) -> tuple[set[str], float, bool]:
         file = self._built[agent].file
         if file is None:
