@@ -42,7 +42,7 @@ ready=false
 for (( attempt = 0; attempt < 60; attempt++ )); do
     kill -0 "$launcher"
     if curl -fsS --max-time 2 http://127.0.0.1:8123/openapi.json >/dev/null 2>&1 &&
-       curl -fsS --max-time 5 http://127.0.0.1:3000/ >/dev/null 2>&1; then
+       curl -fsS --max-time 5 http://127.0.0.1:3000/ -o "$scratch/page.html" 2>/dev/null; then
         ready=true
         break
     fi
@@ -54,6 +54,8 @@ if [[ $ready != true ]]; then
 fi
 
 if [[ "$platform" == iOS ]]; then
+    .venv/bin/python -m tests.f2_ios_launcher warm "$scratch/page.html"
+    set -- ONLY_ACTIVE_ARCH=YES "$@"
     export TEST_RUNNER_F1_LAUNCHER_CONTROL_PORT
     TEST_RUNNER_F1_LAUNCHER_CONTROL_PORT=$(cat "$scratch/control-port")
 else

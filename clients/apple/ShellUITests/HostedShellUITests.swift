@@ -85,13 +85,32 @@ final class HostedShellUITests: XCTestCase {
         XCTAssertTrue(message.exists)
         message.tap()
         message.typeText("Publish the demo report")
+        let done = app.buttons["Done"]
+        if done.exists {
+            done.tap()
+        }
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: send
+        )
+        guard XCTWaiter.wait(for: [ready], timeout: 45) == .completed else {
+            XCTFail("The web app did not enable Send after entering the message")
+            return
+        }
         send.tap()
         let approve = web.buttons["Approve"]
-        XCTAssertTrue(approve.waitForExistence(timeout: 20))
+        guard approve.waitForExistence(timeout: 45) else {
+            XCTFail("The submitted report did not reach its approval card")
+            return
+        }
         approve.tap()
-        XCTAssertTrue(web.staticTexts.containing(
-            NSPredicate(format: "label CONTAINS %@", "The demo report is published.")
-        ).firstMatch.waitForExistence(timeout: 20))
+        let reply = "The demo report is published."
+        let published = web.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", reply, reply)
+        ).firstMatch
+        guard published.waitForExistence(timeout: 45) else {
+            XCTFail("The web app did not confirm the approved report")
+            return
+        }
 
         var stop = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/stop")))
         stop.httpMethod = "POST"
