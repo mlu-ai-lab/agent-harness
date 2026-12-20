@@ -40,7 +40,8 @@ def test_required_check_needs_every_parallel_check_to_succeed():
         for suite in suites.values()
     ) == [("crash", i, 4) for i in range(1, 5)] + [("test", i, 2) for i in range(1, 3)]
     [step] = check["steps"]
-    assert set(re.findall(r"needs\.([\w-]+)\.result", step["env"]["RESULTS"])) == required
+    results = step["env"]["RESULTS"]
+    assert set(re.findall(r"needs\.([\w-]+)\.result", results)) == required
     assert step["env"]["APPLE_CHANGES"] == "${{ needs.apple-changes.result }}"
     assert step["env"]["APPLE_RESULT"] == "${{ needs.f2-apple.result }}"
     assert step["env"]["EXPECTED_APPLE_CHANGES"] == (
