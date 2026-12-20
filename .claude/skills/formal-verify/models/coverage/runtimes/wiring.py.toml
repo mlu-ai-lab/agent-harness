@@ -110,7 +110,7 @@
 
 "HostBase._pin" = "284717aefb55b0f6d8016dc22cc166aecf8a5a33f77be7f45b3aac3b7e117888"
 
-"HostBase._resumed" = "b8f0b3161d789199d82feaba5f62baef063f8224e949627a9171af6fc3bc6a1b"
+"HostBase._resumed" = "f5d496a4c673d1794d330167f2c389804245bc4c0e1eedc34d6c7bad837698a3"
 
 "HostBase._runtime" = "f21575008a19e2f4e55c1cf7c1ef4bf03ea53353de108caae2c7f9dc2ec84168"
 
@@ -171,6 +171,8 @@
 "from contract.charges import ModelSettlement" = "553cbc5cc211af4f6f8f88b17c5a417b496985544b91416a42de529461b8da0f"
 
 "from contract.charges import SaveOutcome" = "d325fa988ae10c041ca5503c78ce73519ed6d4ba360f278a649a5d5b861233e5"
+
+"from contract.client_tools" = "e3727c08814d56d92506a7641f28dadb9bc00b3050156d9b31239afff57d7c75"
 
 "from contract.events" = "f6bd2f131a58c8480739faad953f9c03e6a35f3cb7d97af40021b323ef15c721"
 

@@ -71,6 +71,7 @@ from agents.records import build_record
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
+from contract.client_tools import client_tool_mutates
 from contract.extras import MissingExtra
 from contract.forks import ForkPrincipal
 from contract.ledger import (
@@ -83,7 +84,7 @@ from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
 from contract.records import RecordSink, RunRecord
-from contract.run_input import RunTask
+from contract.run_input import RunTask, user_task
 from contract.sandbox import SandboxBackend
 from contract.settings import load_settings
 from contract.spend import SpendLimit
@@ -368,7 +369,16 @@ class Harness:
             given = list(extensions.get(name, ()))
             have = _capabilities(given)
             blocks = self._blocks(info.file, configs, given, have)
-            info.added = (*self._required(item, have | _capabilities(blocks)), *blocks)
+            needed = list(self._required(item, have | _capabilities(blocks)))
+            provided = have | _capabilities([*needed, *blocks])
+            if info.file is not None:
+                if "ledger" not in provided and any(
+                    client_tool_mutates(name) for name in info.file.client_tools
+                ):
+                    needed.append(self._ledger)
+                if info.file.client_tool_approval and "approvals" not in provided:
+                    needed.append(self._approvals)
+            info.added = (*needed, *blocks)
             if info.file is not None:
                 options["timeout_s"] = info.file.timeout_s
             built.append(make_agent(item, extensions=(*info.added, *given), **options))
@@ -445,6 +455,26 @@ class Harness:
             for tool, policy in details["tools"].items():
                 if policy["risk"] != "read" and tool not in safe:
                     policy["approval"] = True
+
+    def server_tool_names(self, agent: str) -> set[str]:
+        """Names the agent already owns, including known MCP tools."""
+        configured = self.registry.agents[agent]
+        names = reserved_names(configured.brain)
+        for extension in configured.extensions:
+            names.update(tool.name for tool in getattr(extension, "native_tools", ()))
+        for server in servers(configured.brain):
+            names.update(self._mcp_details.get(server, {}).get("tools", {}))
+        return names
+
+    def client_tool_policy(self, agent: str) -> tuple[set[str], float, bool]:
+        file = self._built[agent].file
+        if file is None:
+            return set(), 600, False
+        return (
+            set(file.client_tools),
+            file.client_tool_timeout_s,
+            file.client_tool_approval,
+        )
 
     def configure_spend(self, limits: Sequence[SpendLimit]) -> None:
         """Apply server policy before serving runs."""
@@ -611,7 +641,7 @@ class Harness:
         if self._spend is not None:
             self._spend.validate_context(context or RunContext())
         await self._sweep()
-        if not isinstance(task, str):
+        if not isinstance(user_task(task), str):
             if not callable(
                 getattr(self.registry.agents[agent].brain, "attach_start_message", None)
             ):
@@ -798,7 +828,7 @@ class Harness:
 
             redactors = (HarnessRedactor(),)
         return build_record(
-            started,
+            started.model_copy(update={"task": user_task(started.task)}),
             started.finished,
             self._recordings.effects(run_id),
             merge([started.finished.side_effects, self._ledger.side_effects(scope)]),

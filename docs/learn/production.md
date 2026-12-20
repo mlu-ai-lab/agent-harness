@@ -15,15 +15,14 @@ The web app renders the active cards in chat and submits actions through its aut
 The [SSE route](../../server/app.py "symbol:create_app.stream") uses the stored event sequence as the event ID.
 
 ```python
-async for stored in runs.follow(
-    thread_id, run_id, last_event_id, tenant_id=who.tenant_id
-):
-    yield ServerSentEvent(
-        id=str(stored.seq), event=str(stored.event["type"]), data=stored.event
-    )
+yield ServerSentEvent(
+    id=str(stored.seq), event=str(stored.event["type"]), data=stored.event
+)
 ```
 
 [View on GitHub](../../server/app.py "symbol:create_app.stream")
+
+An app can offer standard AG-UI `tools` when it starts a run. The harness pins the valid offers named in the agent's `client_tools` and pauses the same run for their results. The app answers with AG-UI tool `messages` on the resume route. The starting principal can use another eligible app to answer a read. Only the session granted an act can report its result. The server resumes timed-out waits after `client_tool_timeout_s` (600 seconds by default), even with no app connected. [F22 interface](../../prd.md#public-interface-f1) · [Web client guide](../../clients/web/README.md#client-tools)
 
 The HTTP API caps request bodies at 8 MiB by default. Set `max_request_body_bytes` in [harness.toml](customise.md) or use `HARNESS_MAX_REQUEST_BODY_BYTES`. Configure the gateway limit alongside it. [Deployment guide](../deploy-drain.md#bound-http-request-bodies)
 

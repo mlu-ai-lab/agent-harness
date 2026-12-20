@@ -445,6 +445,25 @@ class SQLiteLedgerStore(_Store, LedgerStore, LedgerIndex):
                 (key, *scope_key(scope), tool, scope.thread_id),
             )
 
+    def reserve_client(self, key: str, session: str, public: str) -> None:
+        """Fill the execution slot once, while the tool's ledger entry is live."""
+        with self._fenced() as db:
+            db.execute(
+                "UPDATE ledger SET client_execution = ?"
+                " WHERE key = ? AND status = 'started' AND client_execution IS NULL",
+                (json.dumps([session, public]), key),
+            )
+
+    def client_execution(self, key: str) -> tuple[str, str] | None:
+        with self._fenced() if in_force() else self._db() as db:
+            row = db.execute(
+                "SELECT client_execution FROM ledger WHERE key = ?", (key,)
+            ).fetchone()
+        if row is None or row[0] is None:
+            return None
+        session, public = json.loads(row[0])
+        return session, public
+
     def under(self, scope: RunScope) -> list[LedgerRecord]:
         with self._db() as db:
             rows = db.execute(
@@ -1067,7 +1086,8 @@ class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
                 ids,
             ).fetchall()
             db.executemany(
-                "UPDATE ledger SET result = ? WHERE key = ? AND status = 'done'",
+                "UPDATE ledger SET result = CASE WHEN status = 'done' THEN ? ELSE result END,"
+                " client_execution = NULL WHERE key = ?",
                 [(spent(path), key) for key, path in keys],
             )
             for table in (*RUN_TABLES, "ledger_scopes"):
@@ -1290,6 +1310,11 @@ _LATER = (
     " WHERE instr(event, '\"RUN_FINISHED\"') > 0",
     PENDING_AUTHORIZATIONS.format(timestamp="REAL", blob="BLOB"),
     PENDING_EXPIRY,
+    # F22 (ADR 0204–0206): durable deadline and per-effect app reservation.
+    "ALTER TABLE ledger ADD COLUMN client_execution TEXT",
+    "ALTER TABLE inbox_runs ADD COLUMN client_deadline REAL",
+    "CREATE INDEX IF NOT EXISTS inbox_client_deadline ON inbox_runs (client_deadline)"
+    " WHERE phase = 'paused' AND client_deadline IS NOT NULL",
 )
 
 _CHANGES = [

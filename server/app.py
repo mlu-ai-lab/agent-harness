@@ -91,7 +91,7 @@ from ports.webhooks import WebhookRejected, verify_webhook
 from runtimes.langgraph import LangGraphStores
 from runtimes.wiring import Backend
 from server.auth import Auth, Caller, Unauthorized
-from server.client_tools import admit_client_tools, resume_client_tools
+from server.client_tools import ClientTools
 from server.feedback import GiveFeedback, send_scores, shown
 from server.runs import Conflict, Invalid, NotFound, RunError, Runs
 from server.triggers import Started, idempotent_start, request_hash
@@ -342,6 +342,7 @@ def create_app(
     if spend is not None:
         harness.configure_spend(spend)
     runs = Runs(harness)
+    client_tools = ClientTools(runs, client_tool_clock)
     stores = Backend(harness.database, pool=harness.pool)
     retained = LangGraphStores(harness.database, pool=harness.pool)
     retention_operator_ids = frozenset(retention_operators)
@@ -358,9 +359,12 @@ def create_app(
             worker = asyncio.create_task(
                 Worker(harness.host, leases, code_version=version).serve()
             )
+        expiry = asyncio.create_task(client_tools.watch())
         try:
             yield
         finally:
+            expiry.cancel()
+            await asyncio.gather(expiry, return_exceptions=True)
             if worker is not None:
                 worker.cancel()
                 await asyncio.gather(worker, return_exceptions=True)
@@ -453,6 +457,9 @@ def create_app(
         body: StartRun,
         who: Who,
         idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+        x_client_session: Annotated[
+            str | None, Header(min_length=1, max_length=128)
+        ] = None,
     ) -> dict[str, JsonValue]:
         """-> {run_id, status}; versioned Postgres acknowledges with "queued".
 
@@ -463,18 +470,19 @@ def create_app(
         # Agent Server's `if_not_exists="create"` makes it.
         await claim(thread_id, who)
         context = context_of(who)
+        task = (
+            body.task
+            if isinstance(body.task, str)
+            else body.task.model_dump(mode="json")
+        )
         if body.tools is not None:
-            await admit_client_tools(
-                who, thread_id, body.agent, body.tools, clock=client_tool_clock
-            )
+            task = client_tools.admit(body.agent, task, body.tools, x_client_session)
 
         async def start(thread: str, key: StartKey | None = None) -> Started:
             return await runs.start(
                 thread,
                 body.agent,
-                body.task
-                if isinstance(body.task, str)
-                else body.task.model_dump(mode="json"),
+                task,
                 context=context,
                 max_cost_usd=body.max_cost_usd,
                 timeout_s=body.timeout_s,
@@ -486,7 +494,8 @@ def create_app(
             return await start(thread_id)
         # Preserve hashes made before fresh was available for ordinary starts.
         request = {"route": "start", "thread_id": thread_id} | body.model_dump(
-            exclude={"tools"} if body.fresh else {"fresh", "tools"}
+            exclude=({"fresh"} if not body.fresh else set())
+            | ({"tools"} if body.tools is None else set())
         )
         _, started = await once(
             who.tenant_id, f"start:{idempotency_key}", request, thread_id, start
@@ -508,13 +517,39 @@ def create_app(
         run_id: str,
         who: Who,
         last_event_id: Annotated[int, Header(ge=0)] = 0,
+        x_client_session: Annotated[
+            str | None, Header(min_length=1, max_length=128)
+        ] = None,
+        x_client_session_id: Annotated[
+            str | None, Header(min_length=1, max_length=128)
+        ] = None,
+        x_client_tools: Annotated[str | None, Header()] = None,
     ) -> AsyncIterator[ServerSentEvent]:
+        compatible = client_tools.compatible(x_client_tools)
+        cursor = last_event_id
         async for stored in runs.follow(
-            thread_id, run_id, last_event_id, tenant_id=who.tenant_id
+            thread_id, run_id, cursor, tenant_id=who.tenant_id
         ):
+            cursor = stored.seq
             yield ServerSentEvent(
                 id=str(stored.seq), event=str(stored.event["type"]), data=stored.event
             )
+        if x_client_session:
+            await client_tools.reserve(
+                who,
+                thread_id,
+                run_id,
+                x_client_session,
+                x_client_session_id,
+                compatible,
+            )
+            for stored in await runs.events(thread_id, cursor, tenant_id=who.tenant_id):
+                if stored.run_id == run_id:
+                    yield ServerSentEvent(
+                        id=str(stored.seq),
+                        event=str(stored.event["type"]),
+                        data=stored.event,
+                    )
 
     @app.post("/threads/{thread_id}/runs/{run_id}/resume", dependencies=OWNED)
     async def resume(
@@ -534,7 +569,16 @@ def create_app(
             answers, entries = {key: fields}, []
         else:
             if body.messages is not None:
-                return await resume_client_tools(who, thread_id, run_id, body.messages)
+                if body.answers is not None or body.resume is not None:
+                    raise Invalid("Send frontend results separately from human answers")
+                return await client_tools.resume(
+                    who,
+                    thread_id,
+                    run_id,
+                    body.messages,
+                    request.headers.get("X-Client-Session"),
+                    request.headers.get("X-Client-Tools"),
+                )
             answers, entries = body.answers or {}, body.resume or []
         named = [*answers, *(e.get("interruptId") for e in entries)]
         request.state.audit_detail = {"answers": [str(n) for n in named]}

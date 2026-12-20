@@ -92,11 +92,15 @@
 
 "SQLiteLedgerStore.clear" = "4f536ef45419c80cfa6b6209e81fbe0fbc86f58ddbe5a779bb894b1db468b8d3"
 
+"SQLiteLedgerStore.client_execution" = "bb6d85b0214c67f6f039aaf164c8ac0f18cad87a51b97002bcd15e1b04a0eb51"
+
 "SQLiteLedgerStore.finish" = "e229aa0314cdc8f83a67f060e949ac64c4dbf7d7c3bf853227cef1e9e5b686f7"
 
 "SQLiteLedgerStore.get" = "32da20d8c11ed9d16d387c153544270f8030911c288a604b63fa23cb1541d91c"
 
 "SQLiteLedgerStore.record" = "45f5b8cb32eb2b2a4177adb22fee48d7819e7b61d6ea56e3d7326c7445b1b57d"
+
+"SQLiteLedgerStore.reserve_client" = "6fc577ff9d7c8b32219bc333ede81861996c2637060ca7fefd19d4298d298615"
 
 "SQLiteLedgerStore.start" = "a49f389071ddc053fd111c8e1144c0f0f70f5d5bbfbd93463b89c94085b52ddd"
 
@@ -156,7 +160,7 @@
 
 "SQLiteRetentionStore.ended_before" = "1666108f1acaa2b121be102513adfe1d4fba0d7c426ba128bdb3d0bdcea3a00c"
 
-"SQLiteRetentionStore.forget" = "9e36d137a219c2f2ffbc418036b0193b1c0b3c52c856355c3d00504493f07de4"
+"SQLiteRetentionStore.forget" = "6c851ac8cefaf48eba633361864ead58991b75d1d63ff5f1e9974cb61107c8ce"
 
 "SQLiteRetentionStore.get" = "495aaaaddf3b40c89b0d8cf7fedc4e4f06d7c102e69a3f07559e466f21204673"
 
@@ -264,7 +268,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "43d4ae2e393c812349af65df8f5824b692e28c6458303d70bd86dd9b36757674"
+"_LATER" = "b54a42a7be3ef28f031d6c332424d82a663366e6343d49e5d00242bf8160fea8"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 

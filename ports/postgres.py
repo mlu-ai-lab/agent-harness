@@ -393,6 +393,25 @@ class PostgresLedgerStore(_Store, LedgerStore, LedgerIndex):
                 (key, *scope_key(scope), tool, scope.thread_id),
             )
 
+    def reserve_client(self, key: str, session: str, public: str) -> None:
+        """Fill the execution slot once, while the tool's ledger entry is live."""
+        with self._fenced() as db:
+            db.execute(
+                "UPDATE ledger SET client_execution = %s"
+                " WHERE key = %s AND status = 'started' AND client_execution IS NULL",
+                (json.dumps([session, public]), key),
+            )
+
+    def client_execution(self, key: str) -> tuple[str, str] | None:
+        with self._fenced() if in_force() else self._db() as db:
+            row = db.execute(
+                "SELECT client_execution FROM ledger WHERE key = %s", (key,)
+            ).fetchone()
+        if row is None or row[0] is None:
+            return None
+        session, public = json.loads(row[0])
+        return session, public
+
     def under(self, scope: RunScope) -> list[LedgerRecord]:
         with self._db() as db:
             rows = db.execute(
@@ -1231,6 +1250,11 @@ _LATER: tuple[LiteralString, ...] = (
     "ALTER TABLE run_leases ADD COLUMN IF NOT EXISTS failures INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE run_leases ADD COLUMN IF NOT EXISTS retry_at DOUBLE PRECISION",
     "ALTER TABLE run_requests ADD COLUMN IF NOT EXISTS worker_error TEXT",
+    # F22 (ADR 0204–0206): durable deadline and per-effect app reservation.
+    "ALTER TABLE ledger ADD COLUMN IF NOT EXISTS client_execution TEXT",
+    "ALTER TABLE inbox_runs ADD COLUMN IF NOT EXISTS client_deadline DOUBLE PRECISION",
+    "CREATE INDEX IF NOT EXISTS inbox_client_deadline ON inbox_runs (client_deadline)"
+    " WHERE phase = 'paused' AND client_deadline IS NOT NULL",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1494,7 +1518,8 @@ class PostgresRetentionStore(_Store, RetentionStore, RunContents):
             ).fetchall()
             with db.cursor() as cursor:
                 cursor.executemany(
-                    "UPDATE ledger SET result = %s WHERE key = %s AND status = 'done'",
+                    "UPDATE ledger SET result = CASE WHEN status = 'done' THEN %s ELSE result END,"
+                    " client_execution = NULL WHERE key = %s",
                     [(spent(path), key) for key, path in keys],
                 )
             for table in (*RUN_TABLES, "ledger_scopes"):

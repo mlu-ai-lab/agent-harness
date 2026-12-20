@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pydantic import JsonValue, ValidationError
 
 from agents.harness import Harness
+from contract.events import is_client_execution, is_paused
 from contract.fence import ThreadBusy
 from contract.forks import ForkAccessDenied
 from contract.outbox import StoredEvent
@@ -153,7 +154,8 @@ class Runs:
         failures = await self._worker_errors(thread_id, tenant_id)
         last: dict[str, dict[str, JsonValue]] = {}
         for stored in await self.events(thread_id, tenant_id=tenant_id):
-            last[stored.run_id] = stored.event
+            if not is_client_execution(stored.event):
+                last[stored.run_id] = stored.event
         for run_id in failures:
             last.setdefault(run_id, {})
         if active:
@@ -184,7 +186,14 @@ class Runs:
         if active and active[0] == run_id:
             return active[2]
         events = await self.events(thread_id, tenant_id=tenant_id)
-        last = next((e for e in reversed(events) if e.run_id == run_id), None)
+        last = next(
+            (
+                e
+                for e in reversed(events)
+                if e.run_id == run_id and not is_client_execution(e.event)
+            ),
+            None,
+        )
         if last is None:
             raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
         if await self._checkpoint_failure(thread_id) == run_id:
@@ -227,8 +236,7 @@ class Runs:
             return "failed"
         if last.get("type") != "RUN_FINISHED":
             return "running"  # killed mid-segment: resumable, never replaced
-        outcome = last.get("outcome")
-        if isinstance(outcome, dict) and outcome.get("type") == "interrupt":
+        if is_paused(last):
             return "paused"
         result = last.get("result")
         status = result.get("status") if isinstance(result, dict) else None
@@ -246,7 +254,14 @@ class Runs:
         if active and active[0] == run_id and active[2] == "queued":
             raise Conflict(f"run {run_id!r} is queued")
         events = await self.events(thread_id, tenant_id=tenant_id)
-        last = next((e for e in reversed(events) if e.run_id == run_id), None)
+        last = next(
+            (
+                e
+                for e in reversed(events)
+                if e.run_id == run_id and not is_client_execution(e.event)
+            ),
+            None,
+        )
         if last is None:
             raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
         if await self._checkpoint_failure(thread_id) == run_id:
@@ -386,25 +401,58 @@ class Runs:
         """Answer the run's pause by approval or question id, or with AG-UI
         `ResumeEntry`s, then continue it through `Harness.resume` (`Host.resume`)."""
         tenant_id = caller.tenant_id
-        status = await self.status(thread_id, run_id, tenant_id=tenant_id)
+        pause, _ = await self.require_paused(thread_id, run_id, tenant_id=tenant_id)
+        outcome = pause.event["outcome"]
+        assert isinstance(outcome, dict)
+        interrupts = outcome.get("interrupts", [])
+        assert isinstance(interrupts, list)
+        open_ = {str(i["id"]): i for i in interrupts if isinstance(i, dict)}
+        given = _answers(open_, answers, entries, caller.user_id)
+        if (caller.via != "oidc" or caller.role != "tenant_admin") and any(
+            is_tenant_allowance(open_[key], value) for key, value in given.items()
+        ):
+            raise Forbidden("A tenant admin must allow additional tenant spend")
+        return await self.continue_pause(
+            thread_id, run_id, given, tenant_id=tenant_id, expected=pause.seq
+        )
+
+    async def require_paused(
+        self, thread_id: str, run_id: str, *, tenant_id: str
+    ) -> tuple[StoredEvent, int]:
+        status = await self._control_status(thread_id, run_id, tenant_id=tenant_id)
         if status != "paused":
             raise Conflict(f"run {run_id!r} is {status}, not paused")
         events = await self.events(thread_id, tenant_id=tenant_id)
-        mine = [e for e in events if e.run_id == run_id]
-        if not mine:
-            raise NotFound(f"no run {run_id!r} on thread {thread_id!r}")
-        status = self._status(thread_id, run_id, mine[-1].event)
-        if status != "paused":
-            raise Conflict(f"run {run_id!r} is {status}, not paused")
-        outcome = mine[-1].event["outcome"]
-        assert isinstance(outcome, dict) and isinstance(outcome["interrupts"], list)
-        open_ = {str(i["id"]): i for i in outcome["interrupts"] if isinstance(i, dict)}
-        given = PauseAnswers(run_id, mine[-1].seq)
-        given.update(_answers(open_, answers, entries, caller.user_id))
-        if (caller.via != "oidc" or caller.role != "tenant_admin") and any(
-            is_tenant_allowance(open_[key], answer) for key, answer in given.items()
+        pause = next(
+            (
+                e
+                for e in reversed(events)
+                if e.run_id == run_id and not is_client_execution(e.event)
+            ),
+            None,
+        )
+        if (
+            pause is None
+            or events[-1].run_id != run_id
+            or self._status(thread_id, run_id, pause.event) != "paused"
         ):
-            raise Forbidden("A tenant admin must allow additional tenant spend")
+            raise Conflict(f"run {run_id!r} is no longer paused")
+        return pause, events[-1].seq
+
+    async def continue_pause(
+        self,
+        thread_id: str,
+        run_id: str,
+        answers: Mapping[str, Decision | Choice],
+        *,
+        tenant_id: str,
+        expected: int | None = None,
+    ) -> dict[str, JsonValue]:
+        pause, last = await self.require_paused(thread_id, run_id, tenant_id=tenant_id)
+        if expected is not None and pause.seq != expected:
+            raise Conflict(f"the pause on thread {thread_id!r} has changed")
+        given = PauseAnswers(run_id, last)
+        given.update(answers)
         if self.routing is not None:
             try:
                 await answer(self.harness.host, self.routing[0], thread_id, given)
@@ -414,7 +462,7 @@ class Runs:
         await self._launch(
             thread_id,
             lambda: self.harness.resume(thread_id, given),
-            after=events[-1].seq,
+            after=last,
             tenant_id=tenant_id,
         )
         status = await self.status(thread_id, run_id, tenant_id=tenant_id)

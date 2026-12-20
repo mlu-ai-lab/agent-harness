@@ -14,7 +14,7 @@
 
 "PlainHost._previous" = "d24c43661b2e937ec2dab01c96961b4fa4aaf0068624aff2b52ddf8dda3f9074"
 
-"PlainHost._run" = "4a877be966b8e4ecc7bb6260c2fc1fe54fd6599c0ffe00925348673368177cba"
+"PlainHost._run" = "58ac13309574f8a6110f185361de3438aac93f0f0f6b6450c1b95f362c1a7d9b"
 
 "PlainHost._runtime" = "c7879a7b0a9960980268fe5dad3671f0de2a075cdefcc1936cc2d0d812b5005e"
 
@@ -95,6 +95,8 @@
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
 "from contract.charges" = "d527c31f229879e16a4b77d1406a98d60e6d3df0c94b5d4d9be244f79ac52db1"
+
+"from contract.client_tools" = "e3727c08814d56d92506a7641f28dadb9bc00b3050156d9b31239afff57d7c75"
 
 "from contract.fence" = "0ad5e7e7cb90c7ba6265a7a8508b6023bedc036b4698f6fc9fa24149a65db603"
 

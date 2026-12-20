@@ -24,7 +24,7 @@ from pydantic import BaseModel, JsonValue
 
 from contract.messages import Msg
 from contract.pinning import bind_pins
-from contract.run_input import RunTask, task_text
+from contract.run_input import RunTask, task_text, user_task
 from kernel.agent import Agent, load_state
 from kernel.brain import Brain, Pins, servers
 
@@ -77,6 +77,7 @@ def started(
     """
     brain = agent.brain
     go_on = getattr(brain, "continue_thread", None)
+    task = user_task(task)
     text = task_text(task)
     if previous is None or go_on is None or not readable(brain, previous):
         begun = brain.start(text, pins)

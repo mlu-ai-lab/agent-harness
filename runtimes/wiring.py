@@ -30,6 +30,7 @@ from contract.charges import (
     ModelSettlement,
     SaveOutcome,
 )
+from contract.client_tools import bind_client_tools
 from contract.events import Events
 from contract.extras import MissingExtra
 from contract.forks import ForkPrincipal, ForkSource, reusable
@@ -469,7 +470,12 @@ class HostBase:
         return {} if latest is None else latest[1]
 
     def _resumed(
-        self, thread_id: str, waiting: Sequence[tuple[str, ...]], accept: bool
+        self,
+        thread_id: str,
+        waiting: Sequence[tuple[str, ...]],
+        accept: bool,
+        *,
+        task: RunTask = "",
     ) -> None:
         """Before the thread's run continues, compare every agent that runs again
         with the current code, and record the stamp each goes on with (K9).
@@ -497,6 +503,8 @@ class HostBase:
                 continue
             last = stamps[-1]
             agent = self.registry.agents[last.agent]
+            if not path:
+                agent = bind_client_tools(agent, task)
             scope = RunScope(thread_id=thread_id, run_id=run_id, path=path)
             try:
                 store: PinStore | None = getattr(self.pinner, "store", None)

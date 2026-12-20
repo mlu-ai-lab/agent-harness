@@ -126,7 +126,17 @@ def attach_images(text: str, paths: tuple[Path, ...]) -> RunTask:
     return UserMessage(parts=parts).model_dump(mode="json")
 
 
+def user_task(task: RunTask) -> RunTask:
+    """The user message inside a run admission with pinned frontend tools."""
+    if isinstance(task, dict) and "client_tools" in task:
+        value = task["task"]
+        assert isinstance(value, (str, dict))
+        return value
+    return task
+
+
 def task_text(task: RunTask) -> str:
+    task = user_task(task)
     if isinstance(task, str):
         return task
     return "\n".join(

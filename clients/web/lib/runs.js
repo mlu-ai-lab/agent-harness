@@ -1,3 +1,5 @@
+import { clientReplies } from "./client-session.js";
+import { componentToolOffers } from "./component-tools.js";
 import { InvalidEvent, readEvents } from "./agui.js";
 
 const proxy = "/api/harness";
@@ -11,10 +13,10 @@ export async function listRuns(thread, signal) {
   return response.json();
 }
 
-async function post(path, body, signal) {
+async function post(path, body, signal, headers) {
   const response = await fetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });
@@ -22,9 +24,10 @@ async function post(path, body, signal) {
   return response.json();
 }
 
-export async function startRun(agent, task, signal) {
+export async function startRun(agent, task, signal, session) {
   const { thread_id: thread } = await post(`${proxy}/threads`, undefined, signal);
-  const { run_id: run } = await post(runList(thread), { agent, task }, signal);
+  const body = { agent, task, ...(session && { tools: componentToolOffers }) };
+  const { run_id: run } = await post(runList(thread), body, signal, session?.headers);
   return { thread, run };
 }
 
@@ -32,8 +35,11 @@ export async function resumeRun({ thread, run }, action, signal) {
   return post(`${runList(thread)}/${encodeURIComponent(run)}/resume`, action, signal);
 }
 
-export async function followRun({ thread, run }, onEvent, signal, { replayOnly = false } = {}) {
-  const url = `${runList(thread)}/${encodeURIComponent(run)}/stream`;
+export async function followRun({ thread, run }, onEvent, signal, { replayOnly = false, session } = {}) {
+  const endpoint = `${runList(thread)}/${encodeURIComponent(run)}`;
+  const url = endpoint + "/stream";
+  const clientEvent = clientReplies(session, messages =>
+    post(endpoint + "/resume", { messages }, signal, session.headers));
   let cursor;
   while (!signal.aborted) {
     const connection = new AbortController();
@@ -41,7 +47,7 @@ export async function followRun({ thread, run }, onEvent, signal, { replayOnly =
     window.addEventListener("offline", offline, { once: true });
     try {
       const response = await fetch(url, {
-        headers: cursor ? { "Last-Event-ID": cursor } : {},
+        headers: { ...session?.headers, ...(cursor && { "Last-Event-ID": cursor }) },
         signal: AbortSignal.any([signal, connection.signal]),
         cache: "no-store",
       });
@@ -52,6 +58,7 @@ export async function followRun({ thread, run }, onEvent, signal, { replayOnly =
       for await (const { id, event } of readEvents(response.body)) {
         if (cursor && BigInt(id) <= BigInt(cursor)) continue;
         const done = onEvent(event);
+        clientEvent(event);
         cursor = id;
         if (done) return;
       }

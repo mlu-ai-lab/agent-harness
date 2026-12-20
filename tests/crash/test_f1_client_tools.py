@@ -10,12 +10,7 @@ from tests.f1 import ACT_SCHEMA, AppSession, client_tool_actions, offer, wire_ca
 from tests.f1_server import f1_harness
 from tests.server import API, ServerProcess
 
-pytestmark = [
-    pytest.mark.crash,
-    pytest.mark.xfail(
-        strict=True, raises=ClientToolsPendingImplementation, reason="#412"
-    ),
-]
+pytestmark = pytest.mark.crash
 
 
 @pytest.fixture

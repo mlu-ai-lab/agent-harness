@@ -88,7 +88,8 @@ from collections.abc import (
 )
 from contextlib import AbstractContextManager, closing, contextmanager, suppress
 from contextvars import Context
-from dataclasses import dataclass, field
+from copy import copy
+from dataclasses import dataclass, field, replace
 from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -103,6 +104,13 @@ from contract.charges import (
     saved_model_failure,
     saved_model_result,
 )
+from contract.client_tools import (
+    ClientCall,
+    ClientTool,
+    bind_client_tools,
+    client_tools,
+)
+from contract.events import event_key, tool_call_id
 from contract.extras import extra_imports
 from contract.fence import Fence, ThreadBusy, fenced
 from contract.forks import (
@@ -153,8 +161,10 @@ from kernel.effects import (
     ModelFailure,
     Question,
     RunAgent,
+    ToolCall,
+    ToolFailure,
 )
-from kernel.ids import RunScope, child_scope
+from kernel.ids import RunScope, child_scope, idempotency_key
 from kernel.observer import EffectContext
 from kernel.ports import (
     ArgsValidator,
@@ -167,10 +177,12 @@ from kernel.ports import (
     NoActiveRun,
     Paused,
     RunStatus,
+    ToolContext,
     ToolPort,
 )
 from ports.postgres import PostgresLeaseStore, PostgresRunRequests, one_at_a_time
 from ports.postgres import fenced_transaction as postgres_fenced
+from runtimes.client_tools import ClientTools
 from runtimes.wiring import (
     AgentRuntime,
     Backend,
@@ -647,6 +659,111 @@ class LangGraphHost(HostBase, Host):
             _Execution(segment=self.backend.segments.first(thread_id)),
         )
 
+    client_tool_clock: Callable[[], float] = staticmethod(time.time)
+
+    async def client_pause(
+        self, thread_id: str, run_id: str
+    ) -> tuple[RunContext, list[ClientTool], list[ClientCall], str | None]:
+        with _saver(self.backend.database, self.backend.pool) as saver:
+            return await self._client_pause(self._graph(saver), thread_id, run_id)
+
+    async def _client_pause(
+        self, graph: Pregel, thread_id: str, run_id: str
+    ) -> tuple[RunContext, list[ClientTool], list[ClientCall], str | None]:
+        config = _config(thread_id)
+        state = await graph.aget_state(config)
+        calls = [
+            request
+            for pause in state.interrupts
+            if isinstance(request := _request(pause), ClientCall)
+            and request.scope.run_id == run_id
+        ]
+        if not calls:
+            return RunContext(), [], [], None
+        saved = await cast(BaseCheckpointSaver, graph.checkpointer).aget_tuple(config)
+        assert saved is not None
+        start = saved.checkpoint["channel_values"][START]
+        return (
+            RunContext.model_validate(start["context"]),
+            client_tools(start["task"]),
+            calls,
+            start["task"].get("client_starter"),
+        )
+
+    def client_holder(self, call: ClientCall) -> str | None:
+        entry = self.backend.ledger.client_execution(idempotency_key(call.scope))
+        return None if entry is None else entry[0]
+
+    def client_unavailable(self, call: ClientCall, reason: str) -> ToolFailure:
+        if call.mutating and self.client_holder(call) is not None:
+            return ToolFailure(
+                "unknown_outcome",
+                f"{reason}: {call.client_call.name} may have executed",
+            )
+        # A write that was never dispatched can be omitted from side effects.
+        kind = "invalid_args" if call.mutating else "permanent"
+        return ToolFailure(kind, reason, nothing_sent=True)
+
+    async def reserve_client_calls(
+        self,
+        thread_id: str,
+        run_id: str,
+        *,
+        principal: tuple[str, str],
+        session: str,
+        public_session: str,
+        compatible: Callable[[ClientTool], bool],
+    ) -> None:
+        # Serialize reservation against inline resume/cancel. The ledger key also
+        # prevents two HTTP replicas from granting the same effect.
+        # A reservation must not bump an active or queued worker's token.
+        threads = self.backend.retention_threads
+        fence = threads.acquire(thread_id)
+        try:
+            with self._fenced(fence) as graph:
+                context, specs, calls, _ = await self._client_pause(
+                    graph, thread_id, run_id
+                )
+                if (context.tenant_id, context.user_id) != principal:
+                    return
+                names = {tool.name for tool in specs if compatible(tool)}
+                for call in calls:
+                    if (
+                        call.mutating
+                        and call.client_call.name in names
+                        and call.deadline > self.client_tool_clock()
+                    ):
+                        self._reserve_client_call(call, session, public_session)
+        finally:
+            threads.release(fence)
+
+    def _reserve_client_call(self, call: ClientCall, session: str, public: str) -> None:
+        key = idempotency_key(call.scope)
+        self.backend.ledger.reserve_client(key, session, public)
+        reservation = self.backend.ledger.client_execution(key)
+        if reservation is None:
+            return
+        # If a crash separated the ledger write and outbox append, regenerate
+        # the grant for its original holder under the same outbox key.
+        _, holder = reservation
+        sink = self.events.sink
+        assert sink is not None
+        sink.emit(
+            call.scope,
+            event_key(call.scope.path, "CUSTOM", "client_tool_execution"),
+            {
+                "type": "CUSTOM",
+                "path": list(call.scope.path),
+                "name": "client_tool_execution",
+                "value": {
+                    "toolCallId": tool_call_id(
+                        call.scope.run_id, call.scope.path, call.client_call.id
+                    ),
+                    "sessionId": holder,
+                },
+            },
+        )
+
     async def _fork(
         self, thread_id: str, k: int, target: str, principal: ForkPrincipal | None
     ) -> RunStatus:
@@ -804,20 +921,24 @@ class LangGraphHost(HostBase, Host):
             raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
         if lease is None and (run_id := await _saved_run(graph, state)) != checked:
             self._check_resume_code(thread_id, run_id, state)
-        if self.spend is None:
-            saver = graph.checkpointer
-            assert isinstance(saver, BaseCheckpointSaver)
-            saved = await saver.aget_tuple(_config(thread_id))
-            start = (
-                {}
-                if saved is None
-                else saved.checkpoint["channel_values"].get(START, {})
-            )
-            if isinstance(start, dict) and start.get("spend_enabled"):
-                raise RuntimeError("This run requires its spend limits to resume")
+        saved_input = await cast(BaseCheckpointSaver, graph.checkpointer).aget_tuple(
+            _config(thread_id)
+        )
+        start = (
+            {}
+            if saved_input is None
+            else saved_input.checkpoint["channel_values"].get(START, {})
+        )
+        if self.spend is None and start.get("spend_enabled"):
+            raise RuntimeError("This run requires its spend limits to resume")
         # A killed segment leaves its answered questions in the saved state,
         # so only a pause this host saw end its segment names who waits.
-        self._resumed(thread_id, self.backend.stamps.waiting(thread_id), accept)
+        self._resumed(
+            thread_id,
+            self.backend.stamps.waiting(thread_id),
+            accept,
+            task=start.get("task", ""),
+        )
         if latest is not None:
             self.backend.inbox.phase(thread_id, latest[0], "running")
         if timer := self.pause_timers.pop(thread_id, None):
@@ -880,7 +1001,13 @@ class LangGraphHost(HostBase, Host):
                     usage=execution.tally.usage,
                 )
                 self.backend.stamps.paused(thread_id, [r.scope.path for r in requests])
-                stop = self.backend.inbox.pause(thread_id, status.run_id)
+                client_deadline = min(
+                    (r.deadline for r in requests if isinstance(r, ClientCall)),
+                    default=None,
+                )
+                stop = self.backend.inbox.pause(
+                    thread_id, status.run_id, client_deadline=client_deadline
+                )
                 if stop is None:
                     self._schedule_deadline(thread_id, status.run_id)
             else:
@@ -980,7 +1107,9 @@ class LangGraphHost(HostBase, Host):
             scope = RunScope(
                 thread_id=start["thread_id"], run_id=start["run_id"], path=()
             )
-            agent = self.registry.agents[start["agent"]]
+            agent = bind_client_tools(
+                self.registry.agents[start["agent"]], start["task"]
+            )
             execution = self.executions[scope.thread_id]
             layout = start.get("model_outcome_layout")
             if layout not in (None, _MODEL_OUTCOME_LAYOUT):
@@ -1096,6 +1225,10 @@ class _Runtime(AgentRuntime):
         self, host: LangGraphHost, agent: Agent, scope: RunScope, context: RunContext
     ):
         execution = host.executions[scope.thread_id]
+        if any(isinstance(tool, ClientTool) for tool in agent.tools):
+            agent = replace(
+                agent, extensions=(*agent.extensions, ClientTools(self._wait_client))
+            )
         super().__init__(
             host, agent, scope, context, save_outcome=execution.save_model_outcome
         )
@@ -1183,10 +1316,47 @@ class _Runtime(AgentRuntime):
         spec = self.specs[effect.call.name]
 
         async def body(attempt: int) -> JsonValue:
-            result = await self.tools.run(effect, scope, spec, attempt)
+            tools = self.tools
+            if isinstance(spec, ClientTool):
+                tools = copy(tools)
+                tools.events = None  # the app supplies the AG-UI result
+            result = await tools.run(effect, scope, spec, attempt)
             return result.model_dump(mode="json")
 
         return _parsed(EffectResult, self._step(scope, body))
+
+    async def _wait_client(
+        self, call: ToolCall, ctx: ToolContext, spec: ClientTool
+    ) -> JsonValue:
+        scope = ctx.scope
+        execution = self.host.executions[scope.thread_id]
+
+        async def stamp() -> JsonValue:
+            return self.host.client_tool_clock() + spec.wait_s
+
+        deadline = await _task((*scope.path, "client_deadline"), stamp)
+        request = ClientCall(
+            scope=scope,
+            question_id="/".join((*scope.path, "client")),
+            text=f"Waiting for {call.name}",
+            client_call=call,
+            deadline=deadline,
+            mutating=spec.risk != "read",
+        )
+        if reason := self.host._stop_reason(scope):
+            raise self.host.client_unavailable(request, reason)
+        try:
+            answer = interrupt(
+                request.model_dump(mode="json"), response_schema=ChoiceAnswer
+            )
+        except GraphInterrupt as pause:
+            execution.asked.update((i.id, i) for i in pause.args[0])
+            raise
+        if answer.option_id == "expired":
+            raise self.host.client_unavailable(request, "app unavailable")
+        if answer.note is not None:
+            raise ToolFailure("permanent", answer.note)
+        return answer.text
 
     def agent(self, effect: RunAgent) -> Awaitable[EffectResult]:
         """The sub-agent's own task: its steps are nested tasks under its path."""
@@ -1626,7 +1796,7 @@ def _request(pause: Interrupt) -> ApprovalRequest | Question:
 
 
 _REQUEST: TypeAdapter[ApprovalRequest | Question] = TypeAdapter(
-    ApprovalRequest | Question
+    ApprovalRequest | ClientCall | Question
 )
 
 

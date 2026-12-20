@@ -36,11 +36,12 @@ Where each event is written (the step is durable on LangGraphHost):
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from pydantic import BaseModel, Field, JsonValue
 
+from contract.client_tools import ClientCall
 from kernel.approval import request_id
 from kernel.brain import Brain, Pins
 from kernel.effects import (
@@ -77,6 +78,14 @@ class Shown(BaseModel):
     calls: list[ShownCall] = Field(default_factory=list)
 
 
+def tool_call_id(run_id: str, path: Sequence[str], call_id: str | None) -> str:
+    """Stable wire identity for one call, even when a model repeats its ID."""
+    parts = [run_id, *path]
+    if call_id is not None:
+        parts.append(call_id)
+    return "/".join(parts)
+
+
 def event_key(path: Sequence[str], kind: str, *qualifiers: JsonValue) -> str:
     """Compact JSON `[path, kind, qualifiers...]`: one event of one run, unambiguous."""
     return json.dumps(
@@ -94,6 +103,19 @@ class StepEvents(GateEvents, Protocol):
     ) -> None: ...
 
     def subagent_ended(self, scope: RunScope, outcome: EffectResult) -> None: ...
+
+
+def is_client_execution(event: dict[str, JsonValue]) -> bool:
+    return (
+        event.get("type") == "CUSTOM" and event.get("name") == "client_tool_execution"
+    )
+
+
+def is_paused(event: Mapping[str, JsonValue]) -> bool:
+    outcome = event.get("outcome")
+    return isinstance(outcome, dict) and (
+        outcome.get("type") == "interrupt" or bool(outcome.get("pendingToolCallIds"))
+    )
 
 
 class Events:
@@ -132,8 +154,31 @@ class Events:
         requests: Sequence[ApprovalRequest | Question],
     ) -> None:
         key = event_key((), "RUN_FINISHED", segment)
-        asked: list[JsonValue] = [r.model_dump(mode="json") for r in requests]
-        self._emit(scope, key, "RUN_FINISHED", (), segment=segment, interrupts=asked)
+        asked: list[JsonValue] = [
+            r.model_dump(mode="json") for r in requests if not isinstance(r, ClientCall)
+        ]
+        pending: list[JsonValue] = [
+            r.fact() for r in requests if isinstance(r, ClientCall)
+        ]
+        # AG-UI's interrupt and success outcomes are mutually exclusive. On
+        # a mixed pause, a custom event identifies the already-dispatchable
+        # calls without changing the standard human interrupt outcome.
+        if asked and pending:
+            ids: list[JsonValue] = [
+                tool_call_id(scope.run_id, r.scope.path, r.client_call.id)
+                for r in requests
+                if isinstance(r, ClientCall)
+            ]
+            self._emit(
+                scope,
+                event_key((), "CUSTOM", "client_tools_pending", segment),
+                "CUSTOM",
+                (),
+                name="client_tools_pending",
+                value=ids,
+            )
+        fact = {"interrupts": asked} if asked else {"pending_client_calls": pending}
+        self._emit(scope, key, "RUN_FINISHED", (), segment=segment, **fact)
 
     # A host's ask step: `scope` is the step's scope.
 

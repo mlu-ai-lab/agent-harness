@@ -5,7 +5,6 @@ import json
 
 import pytest
 
-from server.client_tools import ClientToolsPendingImplementation
 from tests.f1 import (
     ACT_SCHEMA,
     AppSession,
@@ -17,10 +16,6 @@ from tests.f1 import (
     shown_result,
     tool_results,
     wire_call,
-)
-
-pending = pytest.mark.xfail(
-    strict=True, raises=ClientToolsPendingImplementation, reason="#412"
 )
 
 
@@ -51,7 +46,6 @@ async def admit(app, *tools):
     return thread, run, f"{listing}/{run}"
 
 
-@pending
 @pytest.mark.parametrize(
     "case",
     [
@@ -99,7 +93,6 @@ async def test_U83_only_admitted_tool_offers_reach_the_model(app_sessions, case)
         assert {tool.name for tool in model.requests[-1].tools} == expected
 
 
-@pending
 @pytest.mark.parametrize("outcome", ["answer race", "client failure"])
 async def test_U84_reply_race_resumes_same_run_once(app_sessions, outcome):
     api, model, (first, second) = await app_sessions("snapshot")
@@ -150,7 +143,6 @@ async def test_U84_reply_race_resumes_same_run_once(app_sessions, outcome):
     assert len(model.requests) == 2
 
 
-@pending
 @pytest.mark.parametrize("timeout", [None, 5])
 @pytest.mark.parametrize("race", [False, True])
 async def test_U85_client_tool_deadline_without_a_stream(
@@ -184,7 +176,6 @@ async def test_U85_client_tool_deadline_without_a_stream(
     assert len(model.requests) == 2
 
 
-@pending
 @pytest.mark.parametrize("approval", [None, "approve", "deny"])
 async def test_U86_only_one_app_can_execute_the_exact_approved_act(
     app_sessions, approval
@@ -224,7 +215,7 @@ async def test_U86_only_one_app_can_execute_the_exact_approved_act(
     if approval == "deny":
         await api.wait(first.http, thread, run, "done")
         assert not client_tool_actions(await first.pending(thread, run), call_id)
-        assert "denied" in shown_result(model)
+        assert "Denied by" in shown_result(model)
         return
 
     # Both apps see the pending call; only the reservation holder may act.
