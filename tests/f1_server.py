@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import socket
 import sys
 import time
 from pathlib import Path
@@ -177,7 +178,7 @@ def main(argv, *, app_factory=None):
     from server.app import create_app
     from server.auth import Authenticator, OIDCVerifier, StoredAPIKeys, digest
 
-    folder, port, mode, web_origin = Path(argv[0]), int(argv[1]), argv[2], argv[3]
+    folder, mode, web_origin = Path(argv[0]), argv[1], argv[2]
     issuer = FakeOIDC(browser_origin=web_origin)
     harness = browser_harness(folder, mode)
     try:
@@ -191,20 +192,23 @@ def main(argv, *, app_factory=None):
                 created_at=time.time(),
             )
             rows.add(key, digest(dev_key))
-        (folder / "oidc.json").write_text(
-            json.dumps(
-                {
-                    "issuer": issuer.issuer,
-                    "audience": issuer.audience,
-                }
-            )
-        )
         auth = Authenticator(oidc=OIDCVerifier(issuer.config), keys=keys)
         factory = app_factory or create_app
         app = factory(harness, auth=auth, client_tool_clock=FakeClock(folder / "clock"))
-        uvicorn.run(
-            app, host="127.0.0.1", port=port, log_level="warning", proxy_headers=False
-        )
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            (folder / "oidc.json").write_text(
+                json.dumps(
+                    {
+                        "issuer": issuer.issuer,
+                        "audience": issuer.audience,
+                        "harnessUrl": f"http://127.0.0.1:{port}",
+                    }
+                )
+            )
+            config = uvicorn.Config(app, log_level="warning", proxy_headers=False)
+            uvicorn.Server(config).run(sockets=[listener])
     finally:
         harness.close()
         issuer.close()
