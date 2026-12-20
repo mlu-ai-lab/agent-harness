@@ -15,6 +15,7 @@ from deployments.mac_mini import __main__ as mini
 @contextmanager
 def listening(port):
     with socket.socket() as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("127.0.0.1", port))
         listener.listen()
         yield listener.getsockname()[1]

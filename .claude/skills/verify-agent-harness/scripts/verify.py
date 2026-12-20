@@ -1584,16 +1584,18 @@ def mac_mini_journey(run_id, variant, opts):
     if sys.platform != "darwin":
         r.check("launchd requires macOS", False)
     else:
-        code, _ = r.step(
-            "service-lifecycle",
-            ["just", "test", "-v", "tests/spec/test_f2_deploy.py"],
-        )
-        r.check("F2-D1 installs, starts and uninstalls both launchd jobs", code == 0)
+        # Reserve the default ports before launchd exercises real HTTP listeners.
+        # On macOS those connections may still be in TIME_WAIT after shutdown.
         code, _ = r.step(
             "profile-regressions",
             ["just", "test", "-v", "tests/unit/test_mac_mini_install.py"],
         )
         r.check("Mac mini ports, health, Doppler setup and Node 22", code == 0)
+        code, _ = r.step(
+            "service-lifecycle",
+            ["just", "test", "-v", "tests/spec/test_f2_deploy.py"],
+        )
+        r.check("F2-D1 installs, starts and uninstalls both launchd jobs", code == 0)
     return r.finish()
 
 
