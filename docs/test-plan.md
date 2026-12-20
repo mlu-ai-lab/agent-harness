@@ -398,6 +398,20 @@ The linked issues own the follow-up coverage.
 | #256 | S2: send each A2UI action to the existing resume route and verify the same validation as other resume inputs, including refusals for a wrong caller or a run that is no longer paused. |
 | #262 | S1 and F3: verify authenticated deletion of the caller's live memory, isolation across tenants and users, and retention of pins, run records and replay receipts under S9. |
 
+### Pre-deploy decision follow-ups (20 Dec)
+
+The linked issues own the follow-up coverage.
+
+| Issue | Acceptance coverage |
+|---|---|
+| [#234](https://github.com/mlu-ai-lab/agent-harness/issues/234) | S1, S5 and S7: hold a run in the queue and verify the start reply, a repeated start with the same key, listing and stream attachment before any outbox event. |
+| [#235](https://github.com/mlu-ai-lab/agent-harness/issues/235) | S7, Postgres crash case: drop the worker's database connection mid-step. Verify recovery when the retry is due and a visible failed status at the attempt cap. |
+| [#194](https://github.com/mlu-ai-lab/agent-harness/issues/194) | S1, S7 and K2: restart after a saved error and verify the failed status. Exercise answer-only HTTP resume and the recovery paths for leased and unleased runs. |
+| [#123](https://github.com/mlu-ai-lab/agent-harness/issues/123) | C1 and C6: verify that irreversible calls receive the ledger key and that repeat delivery with the same key is deduplicated by a service that supports it. |
+| [#172](https://github.com/mlu-ai-lab/agent-harness/issues/172) | K11 and P1: verify that the provider request and lost-call ceiling use the same output limit for a model default and an agent override. |
+| [#239](https://github.com/mlu-ai-lab/agent-harness/issues/239) | S4: start a flow on one server process and complete it on another. Verify caller isolation and cleanup of abandoned flows. |
+| [#374](https://github.com/mlu-ai-lab/agent-harness/issues/374) | Run the security review and its targeted tests on the final pre-deploy code. Track findings and the release gate in the issue. |
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
