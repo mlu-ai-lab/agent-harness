@@ -283,7 +283,6 @@ def create_app(
     run_worker: bool = False,
 ) -> FastAPI:
     """Serve the harness, with optional webhook senders and a colocated Postgres worker."""
-    harness.require_mcp_write_approval()
     if spend is not None:
         harness.configure_spend(spend)
     runs = Runs(harness)
@@ -311,6 +310,7 @@ def create_app(
             await runs.close()
             harness.close()
 
+    harness.require_mcp_write_approval()
     app = FastAPI(title="agent-harness", lifespan=lifespan)
     app.state.harness, app.state.auth, app.state.scores = harness, auth, scores
     app.state.webhooks = dict(webhooks or {})
