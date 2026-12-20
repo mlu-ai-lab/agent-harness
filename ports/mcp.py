@@ -215,8 +215,9 @@ class MCPTools(ToolPort):
             raise ToolFailure(
                 "retryable", f"Could not list tools on MCP server {name!r}"
             ) from None
-        require_approval = self._strict(context)
-        described = [_describe(server, tool, require_approval) for tool in tools]
+        described = [
+            _describe(server, tool, self.require_write_approval) for tool in tools
+        ]
         hidden = (*secrets.values(), *_tokens(auth))
         if hidden and any(
             _contains_secret(spec.model_dump(mode="json"), hidden)
@@ -224,9 +225,6 @@ class MCPTools(ToolPort):
         ):
             raise ToolFailure("permanent", "MCP tool listing contained a credential")
         return described
-
-    def _strict(self, context: RunContext) -> bool:
-        return self.require_write_approval or context.tenant_id is not None
 
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         name = ctx.mcp_server
@@ -238,7 +236,7 @@ class MCPTools(ToolPort):
         if call.name != ctx.spec.name:
             raise ToolFailure("invalid_args", f"Unexpected MCP tool {call.name!r}")
         if (
-            self._strict(ctx.run_context)
+            self.require_write_approval
             and ctx.spec.risk != "read"
             and call.name not in server.safe_tools
             and not ctx.spec.requires_approval

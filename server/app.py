@@ -283,6 +283,7 @@ def create_app(
     run_worker: bool = False,
 ) -> FastAPI:
     """Serve the harness, with optional webhook senders and a colocated Postgres worker."""
+    harness.require_mcp_write_approval()
     if spend is not None:
         harness.configure_spend(spend)
     runs = Runs(harness)

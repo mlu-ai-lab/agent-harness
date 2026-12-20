@@ -12,6 +12,8 @@ from kernel.context import CredentialsHandle, RunContext
 from kernel.ports import Finished, Paused
 from ports import mcp
 from ports.mcp import MCPServer, MCPToolConfig
+from server.app import create_app
+from tests.server import HeaderAuth
 from tests.support import ScriptedModel, final, mcp_tool, response
 
 
@@ -208,7 +210,7 @@ async def test_streamable_http_uses_run_headers_and_blocks_a_credential_echo(
         (MCPToolConfig(approval=True), ["lookup"], True),
     ],
 )
-async def test_tenant_mcp_approval_requires_reviewed_exception(
+async def test_http_mcp_approval_requires_reviewed_exception(
     tmp_path, fake_mcp_server, config, safe_tools, pauses
 ):
     fake_mcp_server.set_tools(
@@ -233,6 +235,7 @@ async def test_tenant_mcp_approval_requires_reviewed_exception(
         home=tmp_path / "home",
         runtime="langgraph",
     )
+    create_app(h, auth=HeaderAuth())
     status = await h.run("lead", "find it", context=RunContext(tenant_id="acme"))
     if pauses:
         assert isinstance(status, Paused)
