@@ -6,7 +6,9 @@ log=$(mktemp "${TMPDIR:-/tmp}/harness-mac-ui.XXXXXX")
 launcher=$!
 cleanup() {
     local status=$?
-    kill "$launcher" 2>/dev/null || true
+    if [[ $(jobs -pr) == "$launcher" ]]; then
+        kill "$launcher" 2>/dev/null || true
+    fi
     wait "$launcher" 2>/dev/null || true
     if (( status != 0 )); then
         cat "$log"

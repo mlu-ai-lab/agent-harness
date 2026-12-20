@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import signal
 from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -124,6 +125,9 @@ async def serve(home: Path) -> None:
 
 
 if __name__ == "__main__":
+    # Uvicorn restores and replays captured signals. Use the same cleanup
+    # path as Ctrl+C so a SIGTERM also lets the launcher stop its web child.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     with (
         TemporaryDirectory(prefix="harness-web-dev-") as folder,
         suppress(KeyboardInterrupt),

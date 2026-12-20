@@ -1,4 +1,7 @@
 import XCTest
+#if os(macOS)
+import Darwin
+#endif
 
 final class HostedShellUITests: XCTestCase {
     #if os(macOS)
@@ -37,7 +40,6 @@ final class HostedShellUITests: XCTestCase {
         web.links["Run history"].click()
         XCTAssertTrue(web.links["Open run"].firstMatch.waitForExistence(timeout: 20))
 
-        XCTAssertGreaterThan(pid, 1)
         guard pid > 1, kill(pid, SIGTERM) == 0 else {
             XCTFail("Could not stop the F1 local launcher")
             return
