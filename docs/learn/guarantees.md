@@ -8,6 +8,8 @@ The durable host saves completed step results. On resume, a completed model or t
 
 The ledger claims a key derived from thread, run and effect path before the tool executes. If a crash leaves a claim without a result, the harness cannot tell whether the external service acted. It refuses to repeat a non-idempotent call. For an idempotent tool, re-entry uses the same key and relies on the tool's idempotency contract. An operator can reconcile an unknown outcome with the service. [ADR 0009](../adr/0009-ledger-and-tool-step.md)
 
+Every irreversible tool receives the ledger's scoped key in `ToolContext.idempotency_key`. Forward it through the external service's idempotency mechanism so the service can discard a duplicate. A fence protects database writes after takeover. An irreversible call that already passed the ledger check can still reach the service after losing its lock. A service without idempotency support remains exposed to one duplicate after a lost lock. [ADR 0192](../adr/0192-irreversible-tool-idempotency-key.md)
+
 This branch in [the ledger wrapper](../../contract/ledger.py "symbol:_LedgeredTools.run") handles a claim whose tool cannot safely be re-entered.
 
 ```text

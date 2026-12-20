@@ -5,7 +5,7 @@ from pydantic import BaseModel, JsonValue
 
 from kernel.agent import FailClosed
 from kernel.effects import EffectResult, SideEffect, ToolCall, ToolFailure
-from kernel.ids import RunScope
+from kernel.ids import RunScope, idempotency_key
 from kernel.pipeline import Stage
 from kernel.ports import ToolContext, ToolPort
 
@@ -107,6 +107,12 @@ class _LedgeredTools(ToolPort):
         if ctx.spec.risk == "read":  # no side effect to protect
             return await self.tools.run(call, ctx)
         key = ctx.idempotency_key
+        if ctx.spec.risk == "irreversible" and key != idempotency_key(ctx.scope):
+            raise ToolFailure(
+                "invalid_args",
+                f"{call.name} requires the idempotency key for its effect scope",
+                nothing_sent=True,
+            )
         if self.index is not None:
             # Before the claim: a crash between the two leaves an index row with no
             # entry, which lists nothing; the other order could hide a started call.
