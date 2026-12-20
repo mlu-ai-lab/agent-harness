@@ -1,14 +1,8 @@
 import { expect } from "@playwright/test";
 import { live, signIn, test } from "./web-harness.js";
 
-const owner = "#437";
-
-async function expectPendingSignIn(page, webHarness) {
+async function openHome(page, webHarness) {
   const result = await page.goto(webHarness.url);
-  if (result?.status() === 501 && (await result.json()).error === "F2SignInNotImplemented") {
-    test.fail(true, owner);
-    throw new Error("F2SignInNotImplemented");
-  }
   expect(result?.ok()).toBe(true);
 }
 
@@ -31,20 +25,18 @@ if (!live) {
       },
     });
     test("opens chat without a sign-in screen", async ({ page, webHarness }) => {
-      await expectPendingSignIn(page, webHarness);
+      await openHome(page, webHarness);
       await expect(page.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
       await runChat(page);
-      test.fail(true, owner);
     });
   });
 
   test.describe("F2-S3 Google sign-in", () => {
     test.use({ signInProvider: "google" });
     test("the selected Google flow authenticates through the F1 issuer", async ({ page, webHarness }) => {
-      await expectPendingSignIn(page, webHarness);
+      await openHome(page, webHarness);
       await signIn(page, webHarness);
       await runChat(page);
-      test.fail(true, owner);
     });
   });
 }

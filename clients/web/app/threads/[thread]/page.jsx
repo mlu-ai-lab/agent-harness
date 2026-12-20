@@ -1,4 +1,4 @@
-import { requireWebSession } from "../../../server/session.js";
+import { requireWebSession } from "../../../server/sign-in.js";
 import RunHistory from "./run-history.jsx";
 
 export default async function ThreadPage({ params, searchParams }) {

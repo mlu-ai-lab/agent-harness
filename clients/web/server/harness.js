@@ -1,6 +1,6 @@
 import "server-only";
 import { sameOriginMutation } from "./config.js";
-import { harnessIdentity } from "./session.js";
+import { harnessIdentity } from "./sign-in.js";
 
 const id = "[A-Za-z0-9_-]+";
 const runs = `/threads/${id}/runs`;
@@ -18,7 +18,7 @@ export async function forward(request, path) {
   if (request.method !== "GET" && !sameOriginMutation(request)) {
     return failure("Forbidden", 403);
   }
-  const identity = harnessIdentity(request.cookies);
+  const identity = harnessIdentity(request.headers, request.cookies);
   if (!identity) return failure("Sign in required", 401);
 
   const endpoint = "/" + path.map(encodeURIComponent).join("/");
