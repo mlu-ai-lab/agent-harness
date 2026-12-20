@@ -51,12 +51,10 @@ Use free ports. For example, when web port 3000 and Serve HTTPS port
 8443 are in use, choose alternatives such as 3100 and 10000. The installer
 reports collisions and leaves existing Serve routes in place.
 
-```sh
-profile="$HOME/Library/Application Support/Agent Harness"
-label=com.agent-harness.personal
-MAC_MINI_WEB_PORT=3100 MAC_MINI_HTTPS_PORT=10000 just mac-mini-install "$profile" "$label"
-just mac-mini-check "$profile" "$label"
-```
+    profile="$HOME/Library/Application Support/Agent Harness"
+    label=com.agent-harness.personal
+    MAC_MINI_WEB_PORT=3100 MAC_MINI_HTTPS_PORT=10000 just mac-mini-install "$profile" "$label"
+    just mac-mini-check "$profile" "$label"
 
 Rerun `just mac-mini-check` after signing back in following a reboot.
 It uses the installed ports, checks both services, verifies the private
@@ -68,10 +66,8 @@ On a separate client Mac, substitute the installed HTTPS address from
 that client, disconnect Tailscale while keeping internet access, run
 the second command, then reconnect and repeat the first command.
 
-```sh
-just mac-mini-probe tailnet https://your-mac.your-tailnet.ts.net:10000
-just mac-mini-probe off-tailnet https://your-mac.your-tailnet.ts.net:10000
-```
+    just mac-mini-probe tailnet https://your-mac.your-tailnet.ts.net:10000
+    just mac-mini-probe off-tailnet https://your-mac.your-tailnet.ts.net:10000
 
 On iPhone, open the app on the tailnet, disconnect Tailscale while
 keeping Wi-Fi or mobile data on, and load the same URL in a new browser
@@ -85,9 +81,7 @@ to any space-separated tool modules it needs. For a different login
 mapping, set `TAILSCALE_IDENTITIES` in Doppler. Clear `WEB_ORIGIN`
 before reinstalling if the Mac's Tailscale hostname changes.
 
-```sh
-just mac-mini-uninstall "$profile" "$label"
-```
+    just mac-mini-uninstall "$profile" "$label"
 
 Uninstall removes the recorded Serve route and launch agents and stops
 the Postgres container. It retains the named Docker volume, deployment
