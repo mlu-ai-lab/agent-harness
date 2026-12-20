@@ -73,7 +73,8 @@ if (
 else
     status=$?
     echo "TestFlight export or upload failed. Redacted Xcode diagnostics follow." >&2
-    if ! python3 -I "$(dirname "$0")/testflight_diagnostics.py" "$export_log" "$work/tmp" >&2; then
+    if ! python3 -I "$(dirname "$0")/../../scripts/testflight_diagnostics.py" \
+        "$export_log" "$work/tmp" >&2; then
         echo "Could not filter the Xcode diagnostics." >&2
     fi
     exit "$status"
