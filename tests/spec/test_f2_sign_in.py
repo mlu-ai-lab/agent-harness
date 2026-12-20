@@ -27,7 +27,7 @@ def whoami(ctx: ToolContext) -> str:
 
 @pytest.fixture
 def harness(tmp_path):
-    return service_harness(
+    instance = service_harness(
         tmp_path,
         {"lead": "---\ndescription: Identify the caller\ntools: [whoami]\n---\n"},
         ScriptedModel(
@@ -38,6 +38,10 @@ def harness(tmp_path):
         ),
         tools=[whoami],
     )
+    try:
+        yield instance
+    finally:
+        instance.close()
 
 
 def client(app, headers, peer="127.0.0.1"):
@@ -63,9 +67,7 @@ async def test_F2_S1_trusted_loopback_uses_mapped_identity(harness):
     [started] = [
         line
         for line in api.audit()
-        if line.run_id == run
-        and line.action.endswith("/runs")
-        and line.action.startswith("POST")
+        if line.thread_id == thread and line.action == "POST /threads/{thread_id}/runs"
     ]
     assert (started.who, started.tenant_id) == ("alice", "acme")
 
