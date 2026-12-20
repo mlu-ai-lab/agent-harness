@@ -1,10 +1,26 @@
 # Agent Harness web app
 
 The Next.js app signs callers in and streams chat from the harness HTTP API.
-For local setup with Node 22, run `just f1-browser-install` from the repo root
-to install the lockfile dependencies, build the app and install Chromium.
-The app's `npm run dev` and `npm start` scripts run from `clients/web`. Both
-bind to loopback. The start script serves the production build.
+
+## Run locally
+
+Install Node.js 22, `uv` and `just`. From the repository root, set up the
+locked dependencies once and start both services.
+
+```sh
+just setup
+npm --prefix clients/web ci
+just web-dev
+```
+
+Open **http://127.0.0.1:3000**, type a message and select **Send**. The app
+uses a per-launch development API key, and the harness at
+`http://127.0.0.1:8123` responds with a fixed scripted reply. Both services
+bind to loopback. This setup needs no cloud credentials, Ollama or Postgres.
+Press Ctrl+C to stop both services. Run history lives in a temporary
+SQLite database for the lifetime of the command.
+
+To run the browser acceptance suite, see [Browser verification](#browser-verification).
 
 ## Server environment
 
