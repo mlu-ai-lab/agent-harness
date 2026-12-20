@@ -26,7 +26,9 @@
 
 "PlainHost.cancel" = "64c3b30cfba130886d3b6ca9c2b1e85be76befcc911e1cd492052c200d752a4c"
 
-"PlainHost.fork" = "7b9653b4662e1ea0f265fe3dd8fa8b597a8cce641b8834b742989f7e8cd5bd5f"
+"PlainHost.fork" = "c5d1bdeb72d9dfde99063b87e0739e88b9d9bba5546d6c33f4a780d3e93ba0ad"
+
+"PlainHost.fork_for" = "6cb0a47c2f91a93a1204f892fa0064736030f01e7ac8e0df98a7328787f984c1"
 
 "PlainHost.resume" = "33524a51b1caa1329d48aa245e537adfc4b4558d918f45d432c76ad9a92fe4b3"
 
@@ -100,7 +102,11 @@
 
 "from contract.forks import ForkDiverged" = "8ec9196dc56fcc24e0b8337602d0977608b03012d7ad535dd2e953c6fa6c81d7"
 
+"from contract.forks import ForkPrincipal" = "2787195d8664be3e3df49763a08b40ec799b903f0ac2f8d27e5713ea3ffa5d73"
+
 "from contract.forks import ForkSource" = "198832f2cd7f11a36685df2d5fb73d1a685d49587d79ac8adbeaee505be58d97"
+
+"from contract.forks import check_fork_access" = "9c41ace90accc5eb8cdc4fb34260ef4015b626d590114031e304e7858c5aa0e8"
 
 "from contract.forks import check_step" = "bf4221a6ed3b5e0a7de160c9be32043ddaea8ee34d21ddbf9b3bfc0603450579"
 

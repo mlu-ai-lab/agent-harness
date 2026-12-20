@@ -33,7 +33,9 @@ from contract.charges import model_failure, model_result
 from contract.fence import ThreadBusy
 from contract.forks import (
     ForkDiverged,
+    ForkPrincipal,
     ForkSource,
+    check_fork_access,
     check_step,
     reusable,
     root_model_call,
@@ -345,6 +347,16 @@ class PlainHost(HostBase, Host):
         runs; ThreadBusy for an active target; KeyError for an agent the
         current code doesn't have.
         """
+        return await self.fork_for(thread_id, from_step=from_step, into=into)
+
+    async def fork_for(
+        self,
+        thread_id: str,
+        *,
+        from_step: int,
+        into: str | None,
+        principal: ForkPrincipal | None = None,
+    ) -> RunStatus:
         k = check_step(from_step)
         if self.backend is None:
             raise ValueError("A fork reads its source from the host's database")
@@ -357,6 +369,7 @@ class PlainHost(HostBase, Host):
         started = recordings.started(source_run)
         if started is None:
             raise ValueError(f"Run {source_run!r} has no recording to fork from")
+        check_fork_access(started.context, principal)
         steps: dict[tuple[str, ...], Recording] = {}
         for recording in recordings.run(source_run):
             known = steps.get(recording.path)

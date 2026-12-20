@@ -24,6 +24,7 @@ from pydantic import JsonValue, ValidationError
 
 from agents.harness import Harness
 from contract.fence import ThreadBusy
+from contract.forks import ForkAccessDenied
 from contract.outbox import StoredEvent
 from contract.run_input import RunTask
 from contract.runs import PauseAnswers, PauseChanged
@@ -351,18 +352,26 @@ class Runs:
         return {"run_id": run_id, "status": status}
 
     async def fork(
-        self, thread_id: str, from_step: int, *, into: str, tenant_id: str
+        self, thread_id: str, from_step: int, *, into: str, caller: Caller
     ) -> dict[str, JsonValue]:
         """Fork the thread's latest run from step `from_step` onto thread `into`
         (`Harness.fork`, S8): -> {thread_id, run_id, status}, once the fork's
         run has started."""
-        run_id = await self._launch(
-            into,
-            lambda: self.harness.fork(thread_id, from_step=from_step, into=into),
-            after=0,
-            tenant_id=tenant_id,
-        )
-        status = await self.status(into, run_id, tenant_id=tenant_id)
+        try:
+            run_id = await self._launch(
+                into,
+                lambda: self.harness.fork_for(
+                    thread_id,
+                    from_step=from_step,
+                    into=into,
+                    principal=(caller.tenant_id, caller.user_id),
+                ),
+                after=0,
+                tenant_id=caller.tenant_id,
+            )
+        except ForkAccessDenied:
+            raise NotFound(f"no forkable run on thread {thread_id!r}") from None
+        status = await self.status(into, run_id, tenant_id=caller.tenant_id)
         return {"thread_id": into, "run_id": run_id, "status": status}
 
     async def resume(

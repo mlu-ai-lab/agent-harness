@@ -2,7 +2,7 @@
 
 ## What does replay tell me?
 
-`Harness.replay(run_id)` reruns decisions with recorded model and tool results and recorded human answers. It stops at the first effect whose request diverges and reports its path. Try a change by supplying an agent replacement by name. Replay runs in an isolated host over the recorded inputs and uses no live provider calls. Replay also works from the bare wheel without the UI extra. A fork instead reuses the first k turns and runs later turns live. [Harness.replay](../../agents/harness.py "symbol:Harness.replay") · [ADR 0044](../adr/0044-replay-edges-closed.md) · [ADR 0122](../adr/0122-inspector-and-fork-as-built.md)
+`Harness.replay(run_id)` reruns decisions with recorded model and tool results and recorded human answers. It stops at the first effect whose request diverges and reports its path. Try a change by supplying an agent replacement by name. Replay runs in an isolated host over the recorded inputs and uses no live provider calls. Replay also works from the bare wheel without the UI extra. A fork instead reuses the first k turns and runs later turns live. An HTTP caller can fork a run only if its saved tenant and user match their own. [Harness.replay](../../agents/harness.py "symbol:Harness.replay") · [ADR 0044](../adr/0044-replay-edges-closed.md) · [ADR 0122](../adr/0122-inspector-and-fork-as-built.md)
 
 The [replay report](../../ports/replay.py "symbol:ReplayReport") gives the caller the outcome, divergence location and live call count.
 

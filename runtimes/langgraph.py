@@ -107,7 +107,9 @@ from contract.extras import extra_imports
 from contract.fence import Fence, ThreadBusy, fenced
 from contract.forks import (
     ForkDiverged,
+    ForkPrincipal,
     ForkSource,
+    check_fork_access,
     check_step,
     reusable,
     root_model_call,
@@ -507,8 +509,18 @@ class LangGraphHost(HostBase, Host):
         run, a step its recording never reached, or a thread that already has
         runs; KeyError for an agent the current code doesn't have.
         """
+        return await self.fork_for(thread_id, from_step=from_step, into=into)
+
+    async def fork_for(
+        self,
+        thread_id: str,
+        *,
+        from_step: int,
+        into: str | None,
+        principal: ForkPrincipal | None = None,
+    ) -> RunStatus:
         k = check_step(from_step)
-        return await _drained(self._fork(thread_id, k, into or str(uuid4())))
+        return await _drained(self._fork(thread_id, k, into or str(uuid4()), principal))
 
     async def resume(
         self,
@@ -632,18 +644,21 @@ class LangGraphHost(HostBase, Host):
             _Execution(segment=self.backend.segments.first(thread_id)),
         )
 
-    async def _fork(self, thread_id: str, k: int, target: str) -> RunStatus:
+    async def _fork(
+        self, thread_id: str, k: int, target: str, principal: ForkPrincipal | None
+    ) -> RunStatus:
         with _saver(self.backend.database, self.backend.pool) as saver:
             source = _run_checkpoint(saver, thread_id)
         if source is None:
             raise ValueError(f"Thread {thread_id!r} has no run to fork")
         start = source.checkpoint["channel_values"][_START]
+        context = RunContext.model_validate(start.get("context", {}))
+        check_fork_access(context, principal)
         configured = self.registry.agents[start["agent"]]  # fail before writing
         limit = configured.timeout_s
         recorded = [r.path for r in self.backend.recordings.run(start["run_id"])]
         if recorded and k > (made := turns(recorded)):
             raise ValueError(f"Run {start['run_id']!r} made {made} turn(s), not {k}")
-        context = RunContext.model_validate(start.get("context", {}))
         self._validate_spend(context)  # the fork spends under this host's limits
         origin = ForkSource(thread_id=thread_id, run_id=start["run_id"], from_step=k)
         run = {

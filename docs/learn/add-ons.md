@@ -26,6 +26,8 @@ With the optional mem0 provider, a successful host forget leaves a receipt with 
 
 Guardrails preserve full Git commit SHAs that contain digits resembling an Australian mobile or tax file number. Secret detectors still scan the full text, including citation URLs. [ADR 0179](../adr/0179-preserve-repo-qa-commit-shas.md)
 
+The tool boundary removes exact values obtained through `ToolContext.secret` from its results and errors before persistence. This also applies to tools on agents without a guardrails block. [ADR 0196](../adr/0196-redact-resolved-tool-credentials.md)
+
 ## How do agents edit a workspace file after a redacted read?
 
 With `guardrails: {redact: true}`, `read_file` shows detected secrets as `[redacted:<name>]`. Use `edit_file` on visible text beside the placeholder. Its `old_text` must match the bytes in the workspace copy exactly, so any selection that includes a placeholder for the secret will fail to match.

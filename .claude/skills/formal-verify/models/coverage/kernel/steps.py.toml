@@ -30,7 +30,7 @@
 
 "_Boundary.__init__" = "34ecaaa07fa55287f41c1ef510d35b12657d2cd5d18b36a76d7e2aad93d94c84"
 
-"_Boundary._once" = "1bc693569abb379e880db431cd9e0d1e71fcdb8eb32c6074c5ec1e30e7906220"
+"_Boundary._once" = "b1af4b9828e3fdd31730435b444c288af523673c2bc45796f4a20d5c6a234900"
 
 "_Boundary.run" = "54a3aabe40bac64794292e20406dca9accca0b3e06e352c19b38c19a929a3260"
 
@@ -96,7 +96,9 @@
 
 "from kernel.ports import ToolContext" = "bb731b3637fa551c02e67f832b7b18f84f8da755ab331d0aca612c4ada846334"
 
-"from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
+"from kernel.ports import ToolPort" = "d9db57d2e3e9ba80ee23694979c03de3a48efa9c7c24116d89af9b276715b507"
+
+"from kernel.ports import _redact_credentials" = "c92d8ec5a72c0e9a9df2b2a9b54f9cc723ebfbe9351b5cd86a3314a37662a87c"
 
 "from kernel.subagents" = "5bd63a5f9b213e117f62ca30a769fd6cba66604a0a548ac05e7ce88705e2e42f"
 
