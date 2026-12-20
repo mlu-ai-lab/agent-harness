@@ -1,0 +1,57 @@
+import { InvalidEvent, readEvents } from "./agui.js";
+
+const proxy = "/api/harness";
+const runList = thread => `${proxy}/threads/${encodeURIComponent(thread)}/runs`;
+
+async function post(path, body, signal) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok) throw new Error(`Harness request failed (${response.status}).`);
+  return response.json();
+}
+
+export async function startRun(agent, task, signal) {
+  const { thread_id: thread } = await post(`${proxy}/threads`, undefined, signal);
+  const { run_id: run } = await post(runList(thread), { agent, task }, signal);
+  return { thread, run };
+}
+
+export async function followRun({ thread, run }, onEvent, signal) {
+  const url = `${runList(thread)}/${encodeURIComponent(run)}/stream`;
+  let cursor;
+  while (!signal.aborted) {
+    const connection = new AbortController();
+    const offline = () => connection.abort();
+    window.addEventListener("offline", offline, { once: true });
+    try {
+      const response = await fetch(url, {
+        headers: cursor ? { "Last-Event-ID": cursor } : {},
+        signal: AbortSignal.any([signal, connection.signal]),
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        if ([502, 503, 504].includes(response.status)) throw new TypeError("Harness offline");
+        throw new Error(`Run stream failed (${response.status}).`);
+      }
+      for await (const { id, event } of readEvents(response.body)) {
+        if (cursor && BigInt(id) <= BigInt(cursor)) continue;
+        const done = onEvent(event);
+        cursor = id;
+        if (done) return;
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof InvalidEvent || !(error instanceof TypeError) && !connection.signal.aborted) {
+        throw error;
+      }
+    } finally {
+      window.removeEventListener("offline", offline);
+    }
+    // A pause closes the stream. Poll for the next segment using the same cursor.
+    await new Promise(resolve => setTimeout(resolve, 750));
+  }
+}

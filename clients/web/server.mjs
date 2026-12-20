@@ -1,16 +1,14 @@
-// W1–W6 interface stub. The process binds and answers HTTP before a test probes a feature.
+// Loopback launcher for the local app and scripted browser journey.
 import { createServer } from "node:http";
+import next from "next";
 
-const port = Number(process.env.PORT);
-if (!Number.isInteger(port) || port <= 0) {
+const port = Number(process.env.PORT ?? 3000);
+if (!Number.isInteger(port) || port <= 0 || port > 65535) {
   throw new Error("PORT must name a local port");
 }
 
-createServer((request, response) => {
-  if (request.url === "/healthz") {
-    response.writeHead(200).end("ok");
-    return;
-  }
-  response.writeHead(501, { "Content-Type": "application/json" });
-  response.end(JSON.stringify({ error: "F1WebNotImplemented" }));
-}).listen(port, "127.0.0.1");
+const hostname = "127.0.0.1";
+const app = next({ dev: process.env.NODE_ENV === "development", hostname, port });
+await app.prepare();
+const handle = app.getRequestHandler();
+createServer((request, response) => handle(request, response)).listen(port, hostname);

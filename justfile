@@ -58,8 +58,10 @@ mem0 *args:
 crash *args:
     uv run pytest tests/crash tests/contract tests/unit -m crash {{args}}
 
-# Install the pinned Playwright runner and Chromium for F1.
+# Build the pinned web app and install the Playwright runner and Chromium for F1.
 f1-browser-install *args:
+    cd clients/web && npm ci
+    cd clients/web && npm run build
     cd tests/browser && npm ci
     cd tests/browser && npm run install-browser -- {{args}}
 
