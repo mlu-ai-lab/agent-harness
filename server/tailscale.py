@@ -10,6 +10,7 @@ from contract.extras import extra_imports
 from kernel.ports import RunContext
 from server.app import create_app
 from server.auth import Caller, Unauthorized
+from server.notifications import NotificationSender
 
 with extra_imports("server"):
     from fastapi import FastAPI, Request
@@ -60,10 +61,14 @@ def create_tailscale_app(
     identities: Mapping[str, RunContext],
     serve_marker: str,
     run_worker: bool = False,
+    notification_sender: NotificationSender | None = None,
+    notification_types: Mapping[str, bool] | None = None,
 ) -> FastAPI:
     """Serve the run API on loopback with ASGI proxy-header rewriting disabled."""
     return create_app(
         harness,
         auth=TailscaleAuth(identities, serve_marker),
         run_worker=run_worker,
+        notification_sender=notification_sender,
+        notification_types=notification_types,
     )

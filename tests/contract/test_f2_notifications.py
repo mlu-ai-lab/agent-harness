@@ -16,9 +16,6 @@ from tests.f2_notifications import (
     run_event,
     scripted_model,
 )
-from tests.support import stub_xfail
-
-pytestmark = stub_xfail("#441")
 
 
 async def setup_notifications(api_client, tmp_path, enabled):

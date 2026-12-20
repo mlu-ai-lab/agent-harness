@@ -93,6 +93,11 @@ from runtimes.wiring import Backend
 from server.auth import Auth, Caller, RequestAuth, Unauthorized
 from server.client_tools import ClientTools
 from server.feedback import GiveFeedback, send_scores, shown
+from server.notifications import (
+    NotificationDelivery,
+    NotificationSender,
+    install_notification_routes,
+)
 from server.runs import Conflict, Invalid, NotFound, RunError, Runs
 from server.triggers import Started, idempotent_start, request_hash
 from server.worker import Worker
@@ -335,6 +340,8 @@ def create_app(
     run_worker: bool = False,
     retention_operators: Sequence[tuple[str, str]] = (),
     client_tool_clock: Callable[[], float] = time.time,
+    notification_sender: NotificationSender | None = None,
+    notification_types: Mapping[str, bool] | None = None,
 ) -> FastAPI:
     """Serve the harness, with optional webhook senders and a colocated Postgres worker.
 
@@ -351,6 +358,15 @@ def create_app(
     retention_operator_ids = frozenset(retention_operators)
     owners: ThreadOwners = stores.owners
     start_keys: StartKeys = stores.start_keys
+    delivery = (
+        NotificationDelivery(
+            harness.database,
+            sender=notification_sender,
+            enabled=notification_types or {},
+        )
+        if notification_sender is not None
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -363,14 +379,23 @@ def create_app(
                 Worker(harness.host, leases, code_version=version).serve()
             )
         expiry = asyncio.create_task(client_tools.watch())
+        stop_notifications = asyncio.Event()
+        notifications = (
+            asyncio.create_task(delivery.watch(stop_notifications))
+            if delivery is not None
+            else None
+        )
         try:
             yield
         finally:
+            stop_notifications.set()
             expiry.cancel()
             await asyncio.gather(expiry, return_exceptions=True)
             if worker is not None:
                 worker.cancel()
                 await asyncio.gather(worker, return_exceptions=True)
+            if notifications is not None:
+                await notifications
             await runs.close()
             harness.close()
 
@@ -381,6 +406,8 @@ def create_app(
     app.state.runs, app.state.owners = runs, owners
     app.add_middleware(BoundedBody, max_bytes=body_limit)
     app.add_middleware(Audited, audit=stores.audit)
+    if delivery is not None:
+        install_notification_routes(app, delivery=delivery)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(
