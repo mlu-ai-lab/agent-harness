@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 class BrowserOIDC:
     def __init__(self, issuer, web_origin):
         self.issuer = issuer
-        self.web_origin = web_origin
+        self.redirect_uri = web_origin + "/api/auth/callback/oidc"
         self.codes = {}
 
     def discovery(self):
@@ -30,9 +30,9 @@ class BrowserOIDC:
 
     def authorize(self, handler):
         params = parse_qs(urlsplit(handler.path).query)
-        if params.get("client_id") != [self.issuer.audience] or not params.get(
-            "redirect_uri", [""]
-        )[0].startswith(self.web_origin + "/"):
+        if params.get("client_id") != [self.issuer.audience] or params.get(
+            "redirect_uri"
+        ) != [self.redirect_uri]:
             handler.send_error(400)
             return
         if "tenant" not in params:
@@ -68,9 +68,7 @@ class BrowserOIDC:
         if state := params.get("state"):
             query["state"] = state[0]
         handler.send_response(302)
-        handler.send_header(
-            "Location", params["redirect_uri"][0] + "?" + urlencode(query)
-        )
+        handler.send_header("Location", self.redirect_uri + "?" + urlencode(query))
         handler.end_headers()
 
     def token(self, handler):

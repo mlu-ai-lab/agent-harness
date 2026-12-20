@@ -40,7 +40,7 @@ async def app_sessions(api_client, fake_clock):
     return build
 
 
-async def admit(api, app, *tools):
+async def admit(app, *tools):
     created = await app.http.post("/threads")
     created.raise_for_status()
     thread = created.json()["thread_id"]
@@ -100,12 +100,10 @@ async def test_U83_only_admitted_tool_offers_reach_the_model(app_sessions, case)
 
 
 @pending
-@pytest.mark.parametrize(
-    "first_content", ["FIRST_CLIENT_RESULT", '{"error":"component unavailable"}']
-)
-async def test_U84_reply_race_resumes_same_run_once(app_sessions, first_content):
+@pytest.mark.parametrize("outcome", ["answer race", "client failure"])
+async def test_U84_reply_race_resumes_same_run_once(app_sessions, outcome):
     api, model, (first, second) = await app_sessions("snapshot")
-    thread, run, url = await admit(api, first, offer("snapshot"))
+    thread, run, url = await admit(first, offer("snapshot"))
     await api.wait(first.http, thread, run, "paused")
     events = await first.pending(thread, run)
     call_id = wire_call(events, "snapshot")
@@ -131,20 +129,23 @@ async def test_U84_reply_race_resumes_same_run_once(app_sessions, first_content)
     assert len(model.requests) == 1
     assert wire_call(await second.pending(thread, run), "snapshot") == call_id
 
-    answers = [first_content, "SECOND_CLIENT_RESULT"]
-    replies = await asyncio.gather(
-        first.reply(url, call_id, answers[0]), second.reply(url, call_id, answers[1])
-    )
+    answers = ["FIRST_CLIENT_RESULT", "SECOND_CLIENT_RESULT"]
+    if outcome == "answer race":
+        replies = await asyncio.gather(
+            first.reply(url, call_id, answers[0]),
+            second.reply(url, call_id, answers[1]),
+        )
+    else:
+        replies = [await first.reply(url, call_id, "", error="COMPONENT_UNAVAILABLE")]
+        answers = ["COMPONENT_UNAVAILABLE"]
     await api.wait(first.http, thread, run, "done")
     assert len(model.requests) == 2
     [result] = tool_results(api.harness, run, "snapshot")
     [winner] = [value for value in answers if value in shown_result(model)]
-    assert winner in json.dumps(result) or json.loads(winner)["error"] in json.dumps(
-        result
-    )
+    assert winner in json.dumps(result)
     assert any(reply.is_success and reply.json()["run_id"] == run for reply in replies)
-    for app, value in zip((first, second), answers, strict=True):
-        await app.reply(url, call_id, value)
+    for app in (first, second):
+        await app.reply(url, call_id, "LATE_CLIENT_RESULT")
     assert tool_results(api.harness, run, "snapshot") == [result]
     assert len(model.requests) == 2
 
@@ -156,7 +157,7 @@ async def test_U85_client_tool_deadline_without_a_stream(
     app_sessions, fake_clock, timeout, race
 ):
     api, model, (app, _) = await app_sessions("snapshot", timeout=timeout)
-    thread, run, url = await admit(api, app, offer("snapshot"))
+    thread, run, url = await admit(app, offer("snapshot"))
     await api.wait(app.http, thread, run, "paused")
     call_id = wire_call(await app.pending(thread, run), "snapshot") if race else None
     fake_clock.advance((600 if timeout is None else timeout) - 1)
@@ -190,7 +191,7 @@ async def test_U86_only_one_app_can_execute_the_exact_approved_act(
 ):
     api, model, apps = await app_sessions("act", approval=True if approval else None)
     first, second = apps
-    thread, run, url = await admit(api, first, offer("act", ACT_SCHEMA))
+    thread, run, url = await admit(first, offer("act", ACT_SCHEMA))
     await api.wait(first.http, thread, run, "paused")
     events = await first.pending(thread, run)
     call_id = wire_call(events, "act")

@@ -1,8 +1,9 @@
 import { test as base, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,15 +58,19 @@ export const test = base.extend({
     const harnessUrl = `http://127.0.0.1:${harnessPort}`;
     const webUrl = `http://127.0.0.1:${webPort}`;
     const development = info.title.includes("development key");
+    const devKey = `hk_${randomBytes(32).toString("base64url")}`;
     // Only the Python harness receives model credentials. The web process receives a
     // small environment and its own server-side local fixture configuration.
     const harness = launch("uv", ["run", "--no-sync", "python", "-m", "tests.f1_server",
-      folder, String(harnessPort), live ? "live" : "scripted", webUrl], root, process.env);
+      folder, String(harnessPort), live ? "live" : "scripted", webUrl], root, { ...process.env, F1_DEV_API_KEY: devKey });
     let web;
     try {
       await harness.ready(`${harnessUrl}/openapi.json`);
-      const { readFile } = await import("node:fs/promises");
-      const { issuer, audience, devKey } = JSON.parse(await readFile(path.join(folder, "oidc.json"), "utf8"));
+      const { issuer, audience } = JSON.parse(await readFile(path.join(folder, "oidc.json"), "utf8"));
+      const discovery = await fetch(`${issuer}/.well-known/openid-configuration`);
+      if (!discovery.ok || (await discovery.json()).issuer !== issuer) {
+        throw new Error("Fake OIDC discovery failed");
+      }
       web = launch(process.execPath, ["server.mjs"], path.join(root, "clients/web"), {
         PATH: process.env.PATH,
         PORT: String(webPort),

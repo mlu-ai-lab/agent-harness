@@ -131,7 +131,7 @@ if (!live) {
       .filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6)));
     const [interrupt] = data.at(-1).outcome.interrupts;
     const resumed = await page.request.post(webHarness.url + runPath(thread, run) + "/resume", {
-      data: { answers: { [interrupt.id]: { approved: true, args_hash: interrupt.metadata.args_hash } } },
+      data: { answers: { [interrupt.id]: { approved: true, args_hash: interrupt.metadata.args_hash, approver: "alice" } } },
     });
     expect(resumed.ok()).toBeTruthy();
     await expect(chat(page)).toContainText("Stream complete");
@@ -255,7 +255,7 @@ if (!live) {
     } finally {
       await guest.close();
     }
-    const rejected = await page.request.post(webHarness.url + runPath(thread, run) + "/cancel", {
+    const rejected = await page.request.post(webHarness.url + proxy + "/threads", {
       headers: { Origin: "https://example.invalid" },
     });
     expect(rejected.status()).toBe(403);

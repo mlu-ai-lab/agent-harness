@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from agents.tools import tool
@@ -171,21 +172,30 @@ with "Report journey complete" and do not retry the last action.
 def main(argv):
     import uvicorn
 
+    from contract.tenancy import APIKey
+    from runtimes.wiring import Backend
     from server.app import create_app
-    from server.auth import Authenticator, OIDCVerifier, api_keys
+    from server.auth import Authenticator, OIDCVerifier, StoredAPIKeys, digest
 
     folder, port, mode, web_origin = Path(argv[0]), int(argv[1]), argv[2], argv[3]
     issuer = FakeOIDC(browser_origin=web_origin)
     harness = browser_harness(folder, mode)
     try:
-        keys = api_keys(harness.database)
-        _, dev_key = keys.create("alice", "acme")
+        rows = Backend(harness.database).api_keys
+        keys = StoredAPIKeys(rows)
+        if dev_key := os.environ.get("F1_DEV_API_KEY"):
+            key = APIKey(
+                key_id="fixture",
+                user_id="alice",
+                tenant_id="acme",
+                created_at=time.time(),
+            )
+            rows.add(key, digest(dev_key))
         (folder / "oidc.json").write_text(
             json.dumps(
                 {
                     "issuer": issuer.issuer,
                     "audience": issuer.audience,
-                    "devKey": dev_key,
                 }
             )
         )

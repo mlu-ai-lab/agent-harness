@@ -70,18 +70,19 @@ class AppSession:
             },
         )
 
-    async def reply(self, run_url, call_id, content, *, message_id=None):
+    async def reply(self, run_url, call_id, content, *, error=None):
         return await self.http.post(
             run_url + "/resume",
             headers=self.headers,
             json={
                 "messages": [
                     {
-                        "id": message_id or f"{self.session_id}-reply",
+                        "id": f"{self.session_id}-reply",
                         "role": "tool",
                         "toolCallId": call_id,
                         "content": content,
                     }
+                    | ({"error": error} if error is not None else {})
                 ],
             },
         )
