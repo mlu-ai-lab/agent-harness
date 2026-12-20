@@ -4,6 +4,8 @@
 
 Put its description, tool names and other settings in the Markdown frontmatter, then put the prompt in the body. The file stem is the agent name. The counter example uses two agent files: the lead delegates to the counter, and the counter declares a word-count tool. [Lead agent](../../examples/counter/agents/lead.md) · [Counter agent](../../examples/counter/agents/counter.md) · [ADR 0018](../adr/0018-simple-agent-api.md)
 
+See the [customisation guide](customise.md) for shared defaults and their agent overrides.
+
 Set a positive integer `max_tokens` in the agent file to choose the per-call output limit. The Pydantic AI adapter supplies a default for each model and uses the same limit to price a model call lost to a crash. Reasoning tokens count toward the limit on supported reasoning models. [ADR 0193](../adr/0193-model-output-token-defaults.md)
 
 ## How does a Python function become a tool?
