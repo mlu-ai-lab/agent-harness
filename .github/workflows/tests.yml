@@ -96,6 +96,8 @@ jobs:
     with: {suite: crash, shard: 4, shards: 4}
   f1-browser:
     name: F1 scripted browser
+    # Include the Apple shells in the required frontend check chain.
+    needs: f2-apple
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -117,6 +119,57 @@ jobs:
         with:
           name: f1-scripted-browser-evidence
           path: tests/browser/test-results/
+  f2-apple:
+    name: F2 Apple (${{ matrix.platform }})
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            cases: 1
+          - platform: iOS
+            cases: 2
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the shell UI tests
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          CASES: ${{ matrix.cases }}
+        run: |
+          destination="platform=macOS"
+          if [[ "$PLATFORM" = iOS ]]; then
+            device=$(xcrun simctl list devices available -j | jq -er '
+              .devices["com.apple.CoreSimulator.SimRuntime.iOS-18-6"]
+              | map(select(.name == "iPhone 16")) | first | .udid // empty')
+            destination="platform=iOS Simulator,id=$device"
+          fi
+          result="$RUNNER_TEMP/f2-$PLATFORM.xcresult"
+          xcodebuild test -project clients/apple/HarnessShell.xcodeproj \
+            -scheme "HarnessShell-$PLATFORM" -destination "$destination" \
+            -parallel-testing-enabled NO -resultBundlePath "$result" \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+          xcrun xcresulttool get test-results summary --path "$result" \
+            | jq -e --argjson cases "$CASES" '
+                .totalTestCount == $cases and (.passedTests + .skippedTests) == $cases'
+      - uses: astral-sh/setup-uv@v6
+        if: matrix.platform == 'macOS'
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v3
+        if: matrix.platform == 'macOS'
+      - name: Test Mac mini install and uninstall
+        if: matrix.platform == 'macOS'
+        run: just test -rx tests/spec/test_f2_deploy.py
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: f2-ui-${{ matrix.platform }}
+          path: ${{ runner.temp }}/f2-${{ matrix.platform }}.xcresult/
   # Use each shard's own result. GitHub can report a matrix as successful
   # if a shard was cancelled before any runner picked it up.
   check:

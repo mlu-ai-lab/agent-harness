@@ -51,7 +51,8 @@ function launch(command, args, cwd, env) {
 }
 
 export const test = base.extend({
-  webHarness: async ({}, use, info) => {
+  signInProvider: ["", { option: true }],
+  webHarness: async ({ signInProvider }, use, info) => {
     const folder = await mkdtemp(path.join(tmpdir(), "harness-f1-"));
     const harnessPort = await freePort();
     const webPort = await freePort();
@@ -61,7 +62,8 @@ export const test = base.extend({
     const devKey = `hk_${randomBytes(32).toString("base64url")}`;
     // Only the Python harness receives model credentials. The web process receives a
     // small environment and its own server-side local fixture configuration.
-    const harness = launch("uv", ["run", "--no-sync", "python", "-m", "tests.f1_server",
+    const serverModule = signInProvider === "tailscale" ? "tests.f2_browser_server" : "tests.f1_server";
+    const harness = launch("uv", ["run", "--no-sync", "python", "-m", serverModule,
       folder, String(harnessPort), live ? "live" : "scripted", webUrl], root, { ...process.env, F1_DEV_API_KEY: devKey });
     let web;
     try {
@@ -77,6 +79,7 @@ export const test = base.extend({
         NODE_ENV: development ? "development" : "production",
         HARNESS_URL: harnessUrl,
         WEB_ORIGIN: webUrl,
+        ...(signInProvider ? { WEB_SIGN_IN: signInProvider } : {}),
         OIDC_ISSUER: issuer,
         OIDC_CLIENT_ID: audience,
         OIDC_CLIENT_SECRET: "local-oidc-client-secret",

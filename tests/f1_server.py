@@ -169,7 +169,7 @@ with "Report journey complete" and do not retry the last action.
     )
 
 
-def main(argv):
+def main(argv, *, app_factory=None):
     import uvicorn
 
     from contract.tenancy import APIKey
@@ -200,9 +200,8 @@ def main(argv):
             )
         )
         auth = Authenticator(oidc=OIDCVerifier(issuer.config), keys=keys)
-        app = create_app(
-            harness, auth=auth, client_tool_clock=FakeClock(folder / "clock")
-        )
+        factory = app_factory or create_app
+        app = factory(harness, auth=auth, client_tool_clock=FakeClock(folder / "clock"))
         uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
     finally:
         harness.close()
