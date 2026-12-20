@@ -1,8 +1,10 @@
-"""Give the simulator a loopback-only way to stop its own F1 fixture."""
+"""Loopback simulator controls for push injection and the scripted F1 outage."""
 
+import json
 import os
 import runpy
 import signal
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
@@ -41,7 +43,39 @@ def warm_page_assets(page: Path) -> None:
 
 
 class LauncherControl(BaseHTTPRequestHandler):
+    simulator: str
+
     def do_POST(self) -> None:
+        if self.path == "/push":
+            payload = self.rfile.read(int(self.headers["Content-Length"]))
+            data = json.loads(payload)
+            push = {
+                "aps": {
+                    "alert": {
+                        "title": "Agent Harness",
+                        "body": "A run needs your approval.",
+                    }
+                },
+                "thread_id": data["thread_id"],
+                "run_id": data["run_id"],
+            }
+            result = subprocess.run(
+                [
+                    "xcrun",
+                    "simctl",
+                    "push",
+                    self.simulator,
+                    "com.agentharness.harnessshell-ios",
+                    "-",
+                ],
+                input=json.dumps(push),
+                text=True,
+                check=False,
+                timeout=20,
+            )
+            self.send_response(204 if result.returncode == 0 else 502)
+            self.end_headers()
+            return
         if self.path != "/stop":
             self.send_error(404)
             return
@@ -50,7 +84,8 @@ class LauncherControl(BaseHTTPRequestHandler):
         os.kill(os.getpid(), signal.SIGTERM)
 
 
-def main(port_file: Path) -> None:
+def main(port_file: Path, simulator: str) -> None:
+    LauncherControl.simulator = simulator
     with ThreadingHTTPServer(("127.0.0.1", 0), LauncherControl) as control:
         thread = Thread(target=control.serve_forever, daemon=True)
         thread.start()
@@ -66,4 +101,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "warm":
         warm_page_assets(Path(sys.argv[2]))
     else:
-        main(Path(sys.argv[1]))
+        main(Path(sys.argv[1]), sys.argv[2])

@@ -193,11 +193,75 @@ final class HostedShellUITests: XCTestCase {
     }
 
     @MainActor
-    func test_F2_UI3_notificationTapOpensItsRun() throws {
-        try launchShell()
-        // Simulate a notification for a run other than the one currently shown.
-        // Tap it and verify the hosted view displays the destination run.
-        throw XCTSkip("F2-UI3 · #441: Notification routing pending")
+    func test_ApprovalNotification_F2_UI3_opensItsRun() async throws {
+        continueAfterFailure = false
+        let address = "http://127.0.0.1:3000"
+        let control = try XCTUnwrap(ProcessInfo.processInfo.environment["F1_LAUNCHER_CONTROL_PORT"])
+        let thread = try await post(address + "/api/harness/threads", [:])
+        let threadID = try XCTUnwrap(thread["thread_id"])
+        let started = try await post(address + "/api/harness/threads/\(threadID)/runs", [
+            "agent": "lead", "task": "Publish the demo report",
+        ])
+        let runID = try XCTUnwrap(started["run_id"])
+
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["server-settings"].tap()
+        let field = app.textFields["server-address"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        if field.value as? String != address {
+            field.tap()
+            let value = field.value as? String ?? ""
+            if value != field.placeholderValue {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+            }
+            field.typeText(address)
+            app.buttons["save-server-address"].tap()
+        }
+        app.buttons["enable-notifications"].tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 6) {
+            allow.tap()
+        }
+        app.buttons["Done"].tap()
+        let web = app.webViews.firstMatch
+        let send = web.buttons["Send"]
+        let retry = app.buttons["Retry"]
+        let loaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in send.exists || retry.exists }, object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 45), .completed)
+        if retry.exists { retry.tap() }
+        XCTAssertTrue(send.waitForExistence(timeout: 45))
+        XCTAssertFalse(web.buttons["Approve"].exists)
+
+        XCUIDevice.shared.press(.home)
+        _ = try await post("http://127.0.0.1:\(control)/push", [
+            "thread_id": threadID, "run_id": runID,
+        ])
+        let alert = springboard.staticTexts["A run needs your approval."].firstMatch
+        if !alert.waitForExistence(timeout: 4) {
+            let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.01))
+            let middle = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.55))
+            top.press(forDuration: 0.05, thenDragTo: middle)
+        }
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.tap()
+        XCTAssertTrue(web.staticTexts[runID].waitForExistence(timeout: 45))
+        XCTAssertTrue(web.buttons["Approve"].waitForExistence(timeout: 45))
+    }
+
+    private func post(_ path: String, _ body: [String: String]) async throws -> [String: String] {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: path)))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = try XCTUnwrap((response as? HTTPURLResponse)?.statusCode)
+        XCTAssertTrue((200...299).contains(status), String(decoding: data, as: UTF8.self))
+        if status == 204 { return [:] }
+        return try JSONDecoder().decode([String: String].self, from: data)
     }
     #endif
 
@@ -221,10 +285,4 @@ final class HostedShellUITests: XCTestCase {
         case launcherStillRunning
     }
 
-    @MainActor
-    private func launchShell() throws {
-        let app = XCUIApplication()
-        app.launch()
-        XCTAssertEqual(app.state, .runningForeground)
-    }
 }

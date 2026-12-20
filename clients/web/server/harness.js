@@ -6,7 +6,7 @@ const id = "[A-Za-z0-9_-]+";
 const runs = `/threads/${id}/runs`;
 const routes = {
   GET: new RegExp(`^(?:${runs}|${runs}/${id}/stream)$`),
-  POST: new RegExp(`^(?:/threads|${runs}|${runs}/${id}/(?:resume|cancel))$`),
+  POST: new RegExp(`^(?:/threads|${runs}|${runs}/${id}/(?:resume|cancel)|/notifications/devices)$`),
 };
 const requestHeaders = ["Accept", "Content-Type", "Idempotency-Key", "Last-Event-ID", "X-Client-Session", "X-Client-Session-Id", "X-Client-Tools"];
 

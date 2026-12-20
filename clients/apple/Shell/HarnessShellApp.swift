@@ -3,7 +3,10 @@ import SwiftUI
 @main
 struct HarnessShellApp: App {
     @AppStorage("harnessServerAddress") private var address = ""
-    #if os(iOS)
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(ShellAppDelegate.self) private var appDelegate
+    #else
+    @UIApplicationDelegateAdaptor(ShellAppDelegate.self) private var appDelegate
     @State private var showingSettings = false
     #endif
 
@@ -116,6 +119,10 @@ struct ServerSettings: View {
             .accessibilityIdentifier("save-server-address")
             Text("Use HTTPS for a hosted server. Local development supports HTTP on localhost and 127.0.0.1.")
                 .foregroundStyle(.secondary)
+            Button("Enable Notifications") {
+                Task { await ShellNotifications.shared.enable() }
+            }
+            .accessibilityIdentifier("enable-notifications")
         }
         #if os(macOS)
         .padding()

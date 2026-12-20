@@ -20,7 +20,7 @@ esac
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/harness-apple-ui.XXXXXX")
 log="$scratch/launcher.log"
 if [[ "$platform" == iOS ]]; then
-    command+=("$scratch/control-port")
+    command+=("$scratch/control-port" "$device")
 fi
 # The dev Turbopack server can stall in prepare() on the Apple runners.
 WEB_DEV_BUNDLER=webpack "${command[@]}" >"$log" 2>&1 &

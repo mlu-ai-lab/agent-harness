@@ -3,6 +3,8 @@ import WebKit
 
 @MainActor
 struct HostedSite: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var notifications = ShellNotifications.shared
     @StateObject private var page: HostedPage
 
     init(url: URL) {
@@ -37,6 +39,20 @@ struct HostedSite: View {
                 }
                 #endif
             }
+            .onChange(of: notifications.destination, initial: true) { _, destination in
+                if let url = destination?.url(on: page.address) {
+                    page.open(url)
+                    notifications.destination = nil
+                }
+            }
+            .onChange(of: notifications.deviceToken, initial: true) { _, token in
+                page.registerDevice(token: token)
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    page.registerDevice(token: notifications.deviceToken)
+                }
+            }
     }
 }
 
@@ -64,7 +80,7 @@ private struct WebView: PlatformViewRepresentable {
     #endif
 
     private func makeWebView() -> WKWebView {
-        page.reload()
+        page.loadIfNeeded()
         return page.webView
     }
 }
@@ -75,21 +91,62 @@ private final class HostedPage: NSObject, ObservableObject, WKNavigationDelegate
     let webView = WKWebView()
     @Published private(set) var unavailable = false
     private var currentNavigation: WKNavigation?
+    private var target: URL
+    private var token: String?
 
     init(url: URL) {
         address = url
+        target = url
         super.init()
         webView.navigationDelegate = self
     }
 
     func reload() {
-        if webView.url != nil, let navigation = webView.reloadFromOrigin() {
+        if let current = webView.url, (!unavailable || current == target),
+           let navigation = webView.reloadFromOrigin() {
             currentNavigation = navigation
         } else {
-            currentNavigation = webView.load(URLRequest(
-                url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15
-            ))
+            open(target)
         }
+    }
+
+    func loadIfNeeded() {
+        if currentNavigation == nil {
+            reload()
+        }
+    }
+
+    func open(_ url: URL) {
+        target = url
+        currentNavigation = webView.load(URLRequest(
+            url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15
+        ))
+    }
+
+    func registerDevice(token: String?) {
+        self.token = token
+        guard let token, webView.url != nil else { return }
+        #if os(macOS)
+        let platform = "macos"
+        #else
+        let platform = "ios"
+        #endif
+        // Reuse the web view's verified session. Compare origins inside the same
+        // frame that sends the request, including after cross-origin navigation.
+        webView.callAsyncJavaScript(
+            """
+            const origin = new URL(server).origin;
+            if (location.origin === origin) {
+                await fetch(new URL("/api/harness/notifications/devices", origin), {
+                    method: "POST", headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({device_token: token, platform}),
+                    redirect: "error",
+                });
+            }
+            """,
+            arguments: ["server": address.absoluteString, "token": token, "platform": platform],
+            in: nil, in: .defaultClient, completionHandler: nil
+        )
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -99,6 +156,8 @@ private final class HostedPage: NSObject, ObservableObject, WKNavigationDelegate
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if navigation === currentNavigation {
             unavailable = false
+            target = webView.url ?? target
+            registerDevice(token: token)
         }
     }
 

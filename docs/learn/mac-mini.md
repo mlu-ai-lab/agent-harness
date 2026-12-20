@@ -73,6 +73,28 @@ On iPhone, open the app on the tailnet, disconnect Tailscale while
 keeping Wi-Fi or mobile data on, and load the same URL in a new browser
 tab. It should fail to connect. Reconnect and confirm the app loads.
 
+## Enable run notifications
+
+Enable the Push Notifications capability for the bundle ID in the Apple Developer
+account. Set these values in the Doppler config for the Mac mini. The APNs key
+is the key for push delivery, distinct from the App Store Connect upload key.
+
+| Setting | Value |
+| --- | --- |
+| `APNS_KEY_ID` | Apple push key ID. |
+| `APNS_TEAM_ID` | Apple Developer Team ID. |
+| `APNS_KEY` | Raw multiline contents of the Apple push `.p8` key. |
+| `APNS_TOPIC` | iOS bundle ID, `com.agentharness.harnessshell-ios` for this project. |
+| `APNS_MAC_TOPIC` | Optional override of the Mac topic, `com.agentharness.harnessshell-macos`. |
+| `APNS_SANDBOX` | Set to `1` for development-signed builds. Leave unset for production builds and TestFlight. |
+| `HARNESS_NOTIFICATION_TYPES` | Optional JSON, such as `{"finished":false}`. Each of `approval`, `answer`, `finished` and `failed` defaults to enabled when APNs is configured. |
+
+Restart the Mac mini services to pick up the settings. In the Apple shell, open
+the hosted app, then choose **Settings → Enable Notifications** and allow alerts.
+Start a run that needs approval from the shell, wait for the alert, then tap it
+and confirm it opens that run. Record the real iPhone result on issue #441.
+Apple handles delivery to the device on a best-effort basis.
+
 ## Change the agent or uninstall
 
 For your own agents, set `HARNESS_AGENTS_DIR` to the absolute path,
