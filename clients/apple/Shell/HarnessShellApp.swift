@@ -2,8 +2,9 @@ import SwiftUI
 
 @main
 struct HarnessShellApp: App {
-    #if os(macOS)
     @AppStorage("harnessServerAddress") private var address = ""
+    #if os(iOS)
+    @State private var showingSettings = false
     #endif
 
     private var mainWindow: some Scene {
@@ -24,8 +25,41 @@ struct HarnessShellApp: App {
                 .frame(minWidth: 420, minHeight: 260)
             }
             #else
-            Color.clear
-                .frame(minWidth: 300, minHeight: 200)
+            NavigationStack {
+                Group {
+                    if let url = ServerAddress.url(from: address) {
+                        HostedSite(url: url)
+                            .id(url)
+                    } else {
+                        ContentUnavailableView(
+                            "Set Server Address", systemImage: "network",
+                            description: Text("Enter the address of your Agent Harness web app in Settings.")
+                        )
+                    }
+                }
+                .navigationTitle("Agent Harness")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Settings", systemImage: "gearshape") {
+                            showingSettings = true
+                        }
+                        .accessibilityIdentifier("server-settings")
+                    }
+                }
+            }
+            .sheet(isPresented: $showingSettings) {
+                NavigationStack {
+                    ServerSettings(address: $address)
+                        .navigationTitle("Server Settings")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showingSettings = false }
+                            }
+                        }
+                }
+            }
             #endif
         }
     }
@@ -42,7 +76,6 @@ struct HarnessShellApp: App {
     }
 }
 
-#if os(macOS)
 enum ServerAddress {
     static func url(from value: String) -> URL? {
         guard let parts = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -67,6 +100,11 @@ struct ServerSettings: View {
     var body: some View {
         Form {
             TextField("Server address", text: $draft, prompt: Text("https://harness.example.com"))
+                #if os(iOS)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                #endif
                 .accessibilityIdentifier("server-address")
             Button("Save") {
                 if let url = ServerAddress.url(from: draft) {
@@ -79,9 +117,10 @@ struct ServerSettings: View {
             Text("Use HTTPS for a hosted server. Local development supports HTTP on localhost and 127.0.0.1.")
                 .foregroundStyle(.secondary)
         }
+        #if os(macOS)
         .padding()
         .frame(width: 460)
+        #endif
         .onAppear { draft = address }
     }
 }
-#endif
