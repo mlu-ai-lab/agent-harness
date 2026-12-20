@@ -494,6 +494,48 @@ Use public dataset files downloaded at test time. The contract covers both the a
 
 [#428](https://github.com/mlu-ai-lab/agent-harness/issues/428) also verifies the actual nightly real-model MovieLens run and its recorded gain over the published baseline, cost and steps outside the PR merge gate. It documents the three settings and their defaults on the experiment-agent page, which the existing strict docs build checks.
 
+### F2 Mac and iPhone shells
+
+[T0 (#436)](https://github.com/mlu-ai-lab/agent-harness/issues/436) writes the acceptance cases first against stub interfaces, with strict expected failures or the expected Swift UI test skips specified in that ticket. Each case has one implementation owner. Assert what callers and the owner can observe at the three seams described in the [F2 spec](https://github.com/mlu-ai-lab/agent-harness/issues/435).
+
+#### Seam 1 · Server with the Tailscale sign-in add-on
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| F2-S1 | Open the web app through trusted Tailscale Serve on loopback. It opens without a sign-in screen and the server signs in the mapped harness user and tenant. | F2.1 | [#437](https://github.com/mlu-ai-lab/agent-harness/issues/437) |
+| F2-S2 | Present the same identity headers outside the trusted Serve path, including a loopback request without the Serve marker. The server refuses those headers. | F2.1 | [#437](https://github.com/mlu-ai-lab/agent-harness/issues/437) |
+| F2-S3 | Select Google with the existing sign-in setting and verify that its sign-in flow still authenticates the caller. Use the F1 fake issuer in CI. | F2.1 | [#437](https://github.com/mlu-ai-lab/agent-harness/issues/437) |
+| F2-S4 | As a mapped Tailscale user, call the run API. The response is scoped to the mapped user and tenant. | F2.1 | [#437](https://github.com/mlu-ai-lab/agent-harness/issues/437) |
+
+#### Seam 2 · Notification add-on contract
+
+Use a fake sender and observe its sends across process restarts. Drive the add-on through run events and authenticated registration through the server.
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| F2-N1 | With notifications enabled, a pause for approval, a pause for an answer, a finish and a failure each send exactly one notification for the corresponding run. | F2.5 | [#441](https://github.com/mlu-ai-lab/agent-harness/issues/441) |
+| F2-N2 | For each event in F2-N1, interrupt delivery with a crash and restart and verify recovery sends each pending notification once and leaves already sent notifications at one send. | F2.5 | [#441](https://github.com/mlu-ai-lab/agent-harness/issues/441) |
+| F2-N3 | Switch each notification type off in settings and verify the corresponding event produces no send while enabled types still send. | F2.5 | [#441](https://github.com/mlu-ai-lab/agent-harness/issues/441) |
+| F2-N4 | Register a device token through the server. An authenticated request registers it and an unauthenticated request is refused. | F2.5 | [#441](https://github.com/mlu-ai-lab/agent-harness/issues/441) |
+
+#### Seam 3 · Swift app UI on a macOS runner
+
+Build both targets and use Apple's UI tests against the F1 local launcher. Run the iPhone cases in the iOS simulator.
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| F2-UI1 | On macOS, set the server address, open the hosted app, chat and approve a card. With the server down, the shell shows its unreachable-server screen. | F2.3 | [#439](https://github.com/mlu-ai-lab/agent-harness/issues/439) |
+| F2-UI2 | In the iOS simulator, set the server address, open the hosted app, chat and approve a card. With the server down, the shell shows its unreachable-server screen. | F2.4 | [#440](https://github.com/mlu-ai-lab/agent-harness/issues/440) |
+| F2-UI3 | Tap a simulated notification and verify that the shell opens the run named by the notification. | F2.5 | [#441](https://github.com/mlu-ai-lab/agent-harness/issues/441) |
+
+#### Deployment and device checks
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| F2-D1 | On a clean macOS runner with stand-ins for Tailscale and Doppler, run the install and uninstall commands and verify that services start and are removed. | F2.2 | [#438](https://github.com/mlu-ai-lab/agent-harness/issues/438) |
+
+The owner or a bot runs the [#438 Mac mini check](https://github.com/mlu-ai-lab/agent-harness/issues/438) to verify the services are up after reboot and the web app is reachable on the tailnet and unreachable off it. After Apple enrolment, the owner checks real push on the iPhone and records the result on [#441](https://github.com/mlu-ai-lab/agent-harness/issues/441).
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
