@@ -20,6 +20,10 @@ export async function startRun(agent, task, signal) {
   return { thread, run };
 }
 
+export async function resumeRun({ thread, run }, action, signal) {
+  return post(`${runList(thread)}/${encodeURIComponent(run)}/resume`, action, signal);
+}
+
 export async function followRun({ thread, run }, onEvent, signal) {
   const url = `${runList(thread)}/${encodeURIComponent(run)}/stream`;
   let cursor;

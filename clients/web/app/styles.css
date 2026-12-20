@@ -54,3 +54,11 @@ button {
 button:disabled {
   cursor: default;
 }
+
+.run-card {
+  margin-block: 1rem;
+}
+
+.run-card[inert] {
+  opacity: .65;
+}

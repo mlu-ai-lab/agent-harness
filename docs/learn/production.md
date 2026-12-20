@@ -10,6 +10,8 @@ The run API is scoped to the authenticated tenant. Start a run on a thread, then
 
 Post an A2UI v0.9 renderer message with its `action` envelope to `POST /threads/{thread_id}/runs/{run_id}/resume` to answer a question or approve or deny a tool call. The renderer supplies the card's `surfaceId` and resolved context. On question cards, entered free text takes precedence over a selected option. The authenticated caller is recorded as the answerer. [ADR 0183](../adr/0183-a2ui-resume-actions.md)
 
+The web app renders the active cards in chat and submits actions through its authenticated proxy. The same tab can reload the run and rebuild its cards from the outbox. [Web app](../../clients/web/README.md) · [ADR 0211](../adr/0211-render-a2ui-in-web.md)
+
 The [SSE route](../../server/app.py "symbol:create_app.stream") uses the stored event sequence as the event ID.
 
 ```python

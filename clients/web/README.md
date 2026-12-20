@@ -30,3 +30,8 @@ for this setup. Each browser receives only an opaque HTTP-only session handle.
 Chat keeps its outbox cursor for the active run in the open tab. It reconnects
 to the same run after a network interruption and keeps listening when the
 harness ends a segment at a pause.
+
+At a pause, use the cards in chat to answer a question, approve a tool call,
+or deny it. The card sends its action through the authenticated resume route and
+chat follows the next segment of the same run. Reloading the tab reopens the
+current run and rebuilds the active cards from its event stream.
