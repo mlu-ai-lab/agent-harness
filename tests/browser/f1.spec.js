@@ -196,7 +196,7 @@ if (!live) {
     await expect(state(page)).toHaveText("done");
   });
 
-  acceptance("U92 an uncertain act is never executed in a second session", "#412", async ({ page, browser, webHarness }, owner) => {
+  acceptance("U92 an uncertain act is never executed in a second session", null, async ({ page, browser, webHarness }, owner) => {
     const another = await browser.newContext();
     try {
       const second = await another.newPage();
@@ -314,7 +314,7 @@ async function openHistory(page, harness, owner, thread, run) {
   await expect(state(page)).toHaveText("done");
 }
 
-acceptance(live ? "L7 real-model browser journey" : "J7 / CI3 scripted browser journey", "#414", async ({ page, browser, webHarness }, owner) => {
+acceptance(live ? "L7 real-model browser journey" : "J7 / CI3 scripted browser journey", live ? "#414" : null, async ({ page, browser, webHarness }, owner) => {
   await signedIn(page, webHarness, owner);
   const { thread, run } = await send(page, "Run the report journey");
   await feature(owner, () => expect(chat(page)).toContainText(/preparing|report/i));
