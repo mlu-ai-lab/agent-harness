@@ -28,6 +28,23 @@
 - Check the browser journey in Playwright with a scripted model in PRs and a real model nightly. (ADR 0214)
 - Apply Vercel CSP and auth checks to the web app. (ADR 0215)
 
+**M4 decisions (20 Dec 2026).**
+
+- Pause a run while its training job runs. ([ADR 0217](docs/adr/0217-pause-for-training-jobs.md))
+- Put training behind a job-runner add-on. ([ADR 0218](docs/adr/0218-job-runner-add-on.md))
+- Give training jobs their own campaign budget. ([ADR 0219](docs/adr/0219-separate-job-budget.md))
+- Record experiments in a queryable journal. ([ADR 0220](docs/adr/0220-experiment-journal.md))
+- Seal the test split inside the dataset add-on. ([ADR 0221](docs/adr/0221-dataset-add-on-and-sealed-test-split.md))
+- Approve the planner’s plan before starting the executor. ([ADR 0222](docs/adr/0222-approve-a-plan-before-execution.md))
+- Limit experiments to config changes. ([ADR 0223](docs/adr/0223-config-only-experiments.md))
+- Handle routine failures from a runbook. ([ADR 0224](docs/adr/0224-executor-runbook.md))
+- Give the planner prior results and dataset research notes. ([ADR 0225](docs/adr/0225-planner-inputs.md))
+- Run validation, combination and exploitation in order. ([ADR 0226](docs/adr/0226-campaign-phases.md))
+- Prove the dataset swap with public data. ([ADR 0227](docs/adr/0227-public-datasets-and-swap.md))
+- Put the three experiment settings in Customise. ([ADR 0228](docs/adr/0228-experiment-agent-settings.md))
+- Gate PRs with scripted campaigns and add-on contracts. ([ADR 0229](docs/adr/0229-experiment-agent-test-seams.md))
+- Give each use case its own milestone and apply the rule of two. ([ADR 0230](docs/adr/0230-one-milestone-per-use-case.md))
+
 ## 0. How to use this document
 
 - Sections 1–5 explain what we're building and the rules. **Section 4 (invariants) is binding.** If a task seems to need breaking an invariant, stop and ask.
@@ -1287,7 +1304,27 @@ We build what needs knowledge of the run; Pydantic Evals runs and scores every c
 | **M2b** operations | T0 (#180), then: S7 leases with fencing takeover (#53, arena), version-tagged workers (#56, arena), S5 (#181), S8 with fork and E2's replay from step k (#51, arena), S9 (#128) | A killed worker's run is finished by another (X7); a run is started on a schedule; an operator can inspect, fork and fix a run; retention jobs run |
 | **M3** data agent v1 | T0 (#216), then: synthetic news-site data (#217) and the GA4 sample slice (#218); A4's `sql` (#219) and `search_metrics` (#221); P7 (#220); P8 (#222); F8 per user and tenant, per day and month (#223, arena); F10 strict citations (#224, arena); E1 (#225), E5 (#226), E3 on Pydantic Evals (#227); the data agent B4 (#228); its eval suite, journey and demo (#229). Not split (ADR 0111) | Investigates a metric drop end to end on the synthetic news site's planted cases, and on the GA4 sample slice as the real-data demo, with every number cited and checked and results redacted (A3, J6, L6); ships with at least 20 eval cases in `evals/data_agent/` (frozen environments, a quarter held out) run by Pydantic Evals in CI, the nightly run sent to Braintrust (CI2, G7) |
 | **F1** front-end plumbing (before M4) | T0 ([#400](https://github.com/mlu-ai-lab/agent-harness/issues/400)), then W1 and W2 ([#410](https://github.com/mlu-ai-lab/agent-harness/issues/410)), W3 ([#411](https://github.com/mlu-ai-lab/agent-harness/issues/411)), F22 and W4 ([#412](https://github.com/mlu-ai-lab/agent-harness/issues/412)), W5 ([#413](https://github.com/mlu-ai-lab/agent-harness/issues/413)), W6 and W7 ([#414](https://github.com/mlu-ai-lab/agent-harness/issues/414)) | A user signs in, sees streaming chat, approves a card, watches the agent drive a UI SDK component, closes the tab during an action and finds the continued run in history. J7 and one nightly L7 run pass. |
+| **M4** experiment agent | See [M4 scope and tickets](#m4-experiment-agent). | An approved campaign can wait through a server restart, stay within its job budget and report one sealed test score. The same agent runs on MovieLens and MIND-small. |
 | Later | P9, R3, A5–A6, F11–F21, S6, E6–E10, async sub-agents, external memory adapters other than mem0, memory consolidation, video agent, software factory | — |
+
+### M4 experiment agent
+
+Exercise the harness on a long-running learning-to-rank campaign using public data. Prove that an approved plan can run through durable job waits and server recovery, enforce a compute budget and produce an honest final score. Run the same agent on MovieLens and MIND-small to prove the dataset boundary. See the owner’s decisions and scope in [#421](https://github.com/mlu-ai-lab/agent-harness/issues/421).
+
+The baseline is a LightGBM LambdaRank ranker on MovieLens. Reuse the durable pause and the browser approval and run-history interfaces. The experiment agent changes hyperparameters and feature selections. Its reusable capabilities ship as add-ons. The kernel stays unchanged.
+
+T0 ([#422](https://github.com/mlu-ai-lab/agent-harness/issues/422)) starts after the spec PR merges and writes the strict expected-failure acceptance cases in the [M4 test plan](docs/test-plan.md#m4-experiment-agent). The linked issues define the work and its dependency order.
+
+| Spec ID | Slice | Owning issue | Decisions (ADR) |
+|---|---|---|---|
+| M4.1 | Durable job launch and local add-ons | [#423](https://github.com/mlu-ai-lab/agent-harness/issues/423) | 0217, 0218, 0221, 0227 |
+| M4.2 | Experiment records and final score | [#424](https://github.com/mlu-ai-lab/agent-harness/issues/424) | 0220, 0221, 0226 |
+| M4.3 | Planning, approval and job budget | [#425](https://github.com/mlu-ai-lab/agent-harness/issues/425) | 0219, 0222, 0225 |
+| M4.4 | Campaign execution and failure handling | [#426](https://github.com/mlu-ai-lab/agent-harness/issues/426) | 0217, 0223, 0224, 0226 |
+| M4.5 | Dataset swap | [#427](https://github.com/mlu-ai-lab/agent-harness/issues/427) | 0221, 0223, 0227 |
+| M4.6 | Nightly measurement, settings and documentation | [#428](https://github.com/mlu-ai-lab/agent-harness/issues/428) | 0228, 0229 |
+
+Scripted acceptance cases gate PRs. The nightly real-model MovieLens campaign measures gain over the published baseline, cost and steps. M4 uses public data downloaded at test time. Code editing by the agent, live research and cloud runners are deferred. The retro records the gaps this use case found and which became add-ons under the rule of two (ADR 0230).
 
 ## 10. Stack (pin; verify on install)
 
