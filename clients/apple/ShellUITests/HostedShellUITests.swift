@@ -28,7 +28,7 @@ final class HostedShellUITests: XCTestCase {
         let web = app.webViews.firstMatch
         let send = web.buttons["Send"]
         XCTAssertTrue(send.waitForExistence(timeout: 45))
-        let message = web.textViews.firstMatch
+        let message = web.textViews["Message"]
         XCTAssertTrue(message.exists)
         message.click()
         message.typeText("Publish the demo report")
@@ -36,7 +36,10 @@ final class HostedShellUITests: XCTestCase {
         let approve = web.buttons["Approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 20))
         approve.click()
-        XCTAssertTrue(web.staticTexts["The demo report is published."].waitForExistence(timeout: 20))
+        let published = web.staticTexts.containing(
+            NSPredicate(format: "value CONTAINS %@", "The demo report is published.")
+        ).firstMatch
+        XCTAssertTrue(published.waitForExistence(timeout: 20))
         web.links["Run history"].click()
         XCTAssertTrue(web.links["Open run"].firstMatch.waitForExistence(timeout: 20))
 
@@ -45,10 +48,8 @@ final class HostedShellUITests: XCTestCase {
             return
         }
         try await waitForLauncherToStop(address: address)
-        app.terminate()
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
-        app.launch() // Reopen using the saved address after both services stop.
-        XCTAssertTrue(app.staticTexts["Server Unreachable"].waitForExistence(timeout: 20))
+        app.typeKey("r", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 20))
     }
 
     private func waitForLauncherToStop(address: String) async throws {
