@@ -121,7 +121,7 @@ jobs:
           path: tests/browser/test-results/
   f2-apple:
     name: F2 Apple (${{ matrix.platform }})${{ matrix.trial }}
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner || 'macos-15' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -137,10 +137,12 @@ jobs:
             cases: 2
             passes: 1
             trial: ' trial 2'
+            runner: macos-15-intel
           - platform: iOS
             cases: 2
             passes: 1
             trial: ' trial 3'
+            runner: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
