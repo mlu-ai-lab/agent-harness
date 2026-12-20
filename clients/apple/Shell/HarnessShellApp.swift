@@ -7,7 +7,7 @@ struct HarnessShellApp: App {
     @State private var showingSettings = false
     #endif
 
-    var body: some Scene {
+    private var mainWindow: some Scene {
         WindowGroup("Agent Harness") {
             #if os(macOS)
             if let url = ServerAddress.url(from: address) {
@@ -62,11 +62,16 @@ struct HarnessShellApp: App {
             }
             #endif
         }
+    }
+
+    var body: some Scene {
         #if os(macOS)
-        .defaultSize(width: 850, height: 740)
+        mainWindow.defaultSize(width: 850, height: 740)
         Settings {
             ServerSettings(address: $address)
         }
+        #else
+        mainWindow
         #endif
     }
 }
