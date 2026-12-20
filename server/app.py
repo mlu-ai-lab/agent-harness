@@ -3,9 +3,9 @@
 `create_app(harness, auth=...)` serves one `Harness` (its LangGraph host, its
 database) over HTTP. Every route needs a caller `auth` verifies (S3, #176): the
 caller's user and tenant fill the run context, another tenant's thread or run is
-a 404, and each request writes one audit line. In M2a each run runs in a task of
-the server's own process (M2b's workers take over, #53). At shutdown the app
-stops waiting for those tasks, then closes the harness and its pool (#197).
+a 404, and each request writes one audit line. Versioned Postgres queues starts
+and pause answers for workers. SQLite and unversioned Postgres run inline.
+At shutdown the app stops its tasks and closes the harness and its pool (#197).
 
 Tenancy (ADR 0105): a thread belongs to the tenant of the caller who created it
 (`POST /threads`) or first started a run on it (`Backend.owners`). Every route
@@ -282,7 +282,7 @@ def create_app(
     spend: Sequence[SpendLimit] | None = None,
     run_worker: bool = False,
 ) -> FastAPI:
-    """`webhooks`: the senders `POST /webhooks/{source}` accepts, by source (S5)."""
+    """Serve the harness, with optional webhook senders and a colocated Postgres worker."""
     if spend is not None:
         harness.configure_spend(spend)
     runs = Runs(harness)
@@ -395,7 +395,7 @@ def create_app(
         who: Who,
         idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     ) -> dict[str, JsonValue]:
-        """-> {run_id, status}; status "running", "paused", "done", "stopped" or "failed".
+        """-> {run_id, status}; versioned Postgres acknowledges with "queued".
 
         An `Idempotency-Key` makes a trigger fired twice start one run (S5, #181):
         a repeat, sequential or concurrent, returns the first run's id; the same

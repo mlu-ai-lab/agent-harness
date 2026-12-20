@@ -12,7 +12,8 @@ code version, and a draining worker finishes the runs of its version, then stops
 
 How a run reaches a worker (ADR 0106): `submit` saves the start's request with
 the host (`LangGraphHost.queue`), which gives it its run id, and queues that run
-id in the lease table. `answer` saves answers and queues the paused run in one
+id in the lease table. On Postgres these writes share a transaction with any
+HTTP start key. `answer` saves answers and queues the paused run in one
 transaction after checking for a worker of its version. The worker that
 claims a run continues it with `Host.resume` inside `leased(lease)`, so the host
 runs it under the lease's token and the queued run id: a run with no saved input
@@ -21,8 +22,9 @@ answers saved for it.
 
 Renewing, releasing and abandoning: the worker renews every `renew_s` while the
 run runs. The host releases the lease before returning a durable pause. The
-worker releases other leases when the host returns or raises. A `StaleFence`
-leaves the lease for a takeover. A worker that can't renew
+worker releases other leases when the host returns or has a saved terminal
+checkpoint. A raised invocation without one schedules a retry or saves a
+terminal retry error. A `StaleFence` leaves the lease for takeover. A worker that can't renew
 before its lease ends stops starting new steps: each step's first action is a
 fenced write (it counts its attempt), and a takeover bumps the thread's token.
 """

@@ -1,15 +1,9 @@
-"""The run API's runs (S1, S2, ADR 0100): started in this process, read from the outbox.
+"""Run API admission and reads (S1, S2, ADRs 0100 and 0190).
 
-In M2a the server runs each run in an asyncio task of its own process (ADR 0082);
-`Runs._launch` is the one place a run starts or resumes, so M2b's workers (#53)
-take over there. Everything a client reads comes from the database, never from
-the task: a thread's runs, each run's status and its events are the outbox's
-(C5), read through `Outbox.thread`, and an agent's name is its run's recording.
-The task only tells which run is still running here, and which one raised.
-
-A run's status: `running` while its task runs here (or no segment has finished),
-`paused` when its last segment ended in interrupts, else its result's status
-(`done`, `stopped` or `failed`); `failed` too once its task raised.
+Versioned Postgres submissions and pause answers use the worker queue.
+Other submissions, and forks, launch in this process. Reads combine queued
+admissions with the outbox (C5) and saved terminal state. Streams use the outbox
+sequence to resume delivering AG-UI events after a disconnect.
 
 Every read is scoped to the caller's tenant (S3): the outbox is read through
 `Outbox.thread(..., tenant_id=)`, so another tenant's events are never read,

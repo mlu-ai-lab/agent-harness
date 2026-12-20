@@ -1774,6 +1774,12 @@ class PostgresLeaseStore(_Store, LeaseStore):
             if _fetched(db.execute("SELECT pg_try_advisory_xact_lock(%s)", (key,))):
                 return False  # the exclusive lock fit: no worker holds a shared one
             self._enqueue(db, thread_id, request.run_id, code_version, resuming=True)
+            if db.execute(
+                "SELECT 1 FROM run_requests WHERE thread_id = %s AND run_id = %s"
+                " AND worker_error IS NOT NULL",
+                (thread_id, request.run_id),
+            ).fetchone():
+                raise RuntimeError(f"Run {request.run_id!r} exhausted worker recovery")
             if (
                 after is not None
                 and db.execute(
