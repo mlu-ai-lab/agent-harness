@@ -76,6 +76,10 @@ f1-browser *args:
 f1-live-verdict:
     cd tests/browser && node live-verdict.mjs
 
+# Run F2-UI1 against the real loopback launcher outside the XCTest sandbox.
+test-mac-shell *args:
+    bash clients/apple/test-macos.sh "$@"
+
 # Drive every verify-agent-harness journey and keep evidence
 verify *args:
     uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive all {{args}}

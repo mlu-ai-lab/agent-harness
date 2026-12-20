@@ -5,18 +5,11 @@ final class HostedShellUITests: XCTestCase {
     @MainActor
     func test_F2_UI1_macHostedChatApprovalAndUnavailableScreen() async throws {
         continueAfterFailure = false
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let launcher = Process()
-        launcher.currentDirectoryURL = root
-        launcher.executableURL = root.appendingPathComponent(".venv/bin/python")
-        launcher.arguments = ["-m", "scripts.web_dev"]
-        try launcher.run()
-        defer { if launcher.isRunning { launcher.terminate() } }
-
+        let pid = try XCTUnwrap(
+            ProcessInfo.processInfo.environment["F1_LAUNCHER_PID"].flatMap { Int32($0) },
+            "Use just test-mac-shell to start the F1 local launcher"
+        )
         let address = "http://127.0.0.1:3000"
-        try await waitForLauncher(launcher, address: address)
 
         let app = XCUIApplication()
         app.launch()
@@ -44,26 +37,35 @@ final class HostedShellUITests: XCTestCase {
         web.links["Run history"].click()
         XCTAssertTrue(web.links["Open run"].firstMatch.waitForExistence(timeout: 20))
 
-        launcher.terminate()
-        launcher.waitUntilExit()
+        XCTAssertGreaterThan(pid, 1)
+        guard pid > 1, kill(pid, SIGTERM) == 0 else {
+            XCTFail("Could not stop the F1 local launcher")
+            return
+        }
+        try await waitForLauncherToStop(address: address)
         app.terminate()
         app.launch() // Reopen using the saved address after both services stop.
         XCTAssertTrue(app.staticTexts["Server Unreachable"].waitForExistence(timeout: 20))
     }
 
-    private func waitForLauncher(_ launcher: Process, address: String) async throws {
+    private func waitForLauncherToStop(address: String) async throws {
         let url = URL(string: address + "/healthz")!
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(60))
-        while launcher.isRunning && clock.now < deadline {
-            if let (_, response) = try? await URLSession.shared.data(for: request),
-               (response as? HTTPURLResponse)?.statusCode == 200 {
+        let deadline = clock.now.advanced(by: .seconds(15))
+        while clock.now < deadline {
+            do {
+                _ = try await URLSession.shared.data(for: request)
+            } catch let error as URLError where error.code == .cannotConnectToHost {
                 return
             }
             try await Task.sleep(for: .milliseconds(250))
         }
-        XCTFail("F1 local launcher did not become ready")
+        throw FixtureError.launcherStillRunning
+    }
+
+    private enum FixtureError: Error {
+        case launcherStillRunning
     }
     #elseif os(iOS)
     @MainActor

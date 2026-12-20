@@ -12,13 +12,11 @@ the server, select **Retry** or update the address in **Settings**.
 ## Run the Mac UI test
 
 Install Xcode 16.4, Node.js 22, `uv` and `just`. Run from the repository root
-with local ports 3000 and 8123 free. XCTest starts and stops its own launcher.
+with local ports 3000 and 8123 free. The recipe starts the F1 launcher and
+passes its process ID to XCTest so the test can reproduce a real outage.
 
 ```sh
 just setup
 npm --prefix clients/web ci
-TEST_RUNNER_PATH="$PATH" xcodebuild test \
-  -project clients/apple/HarnessShell.xcodeproj \
-  -scheme HarnessShell-macOS -destination 'platform=macOS' \
-  -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+just test-mac-shell
 ```
