@@ -21,7 +21,7 @@ import secrets
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -30,6 +30,8 @@ from contract.tenancy import APIKey, APIKeyRows
 from runtimes.wiring import Backend
 
 if TYPE_CHECKING:
+    from starlette.requests import Request
+
     from ports.postgres import Pool
 
 with extra_imports("server"):
@@ -43,6 +45,7 @@ __all__ = [
     "Caller",
     "OIDCConfig",
     "OIDCVerifier",
+    "RequestAuth",
     "Unauthorized",
     "api_keys",
 ]
@@ -59,7 +62,7 @@ class Unauthorized(Exception):
 class Caller(BaseModel):
     user_id: str
     tenant_id: str
-    via: Literal["oidc", "api_key", "webhook"]  # webhook: a signed delivery (S5)
+    via: Literal["oidc", "api_key", "webhook", "tailscale"]
     role: Literal["tenant_admin"] | None = None
 
 
@@ -170,6 +173,13 @@ def api_keys(database: Path | str, *, pool: Pool | None = None) -> APIKeyStore:
 class Auth(Protocol):
     def authenticate(self, headers: Mapping[str, str]) -> Caller:
         """The caller a request's headers prove; raises Unauthorized."""
+        raise NotImplementedError
+
+
+@runtime_checkable
+class RequestAuth(Protocol):
+    def authenticate_request(self, request: Request) -> Caller:
+        """Authenticate using request metadata as well as headers."""
         raise NotImplementedError
 
 

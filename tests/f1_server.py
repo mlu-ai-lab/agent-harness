@@ -202,7 +202,9 @@ def main(argv, *, app_factory=None):
         auth = Authenticator(oidc=OIDCVerifier(issuer.config), keys=keys)
         factory = app_factory or create_app
         app = factory(harness, auth=auth, client_tool_clock=FakeClock(folder / "clock"))
-        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+        uvicorn.run(
+            app, host="127.0.0.1", port=port, log_level="warning", proxy_headers=False
+        )
     finally:
         harness.close()
         issuer.close()

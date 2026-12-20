@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { signInProvider } from "../../../../../server/sign-in-provider.mjs";
 import { webOrigin } from "../../../../../server/config.js";
 import { exchange } from "../../../../../server/oidc.js";
 import { clearFlow, startSession, takeFlow } from "../../../../../server/session.js";
 
 export async function GET(request) {
+  if (signInProvider() !== "google") return new Response(null, { status: 404 });
   const landing = new URL("/", webOrigin());
   const flow = takeFlow(request.cookies);
   if (flow) {

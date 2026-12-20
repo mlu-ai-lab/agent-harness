@@ -12,7 +12,7 @@ Post an A2UI v0.9 renderer message with its `action` envelope to `POST /threads/
 
 The web app renders the active cards in chat and submits actions through its authenticated proxy. The same tab can reload the run and rebuild its cards from the outbox. [Web app](../../clients/web/README.md) · [ADR 0211](../adr/0211-render-a2ui-in-web.md)
 
-The production web app uses a per-response script nonce and checks the session on protected pages. Browser connections stay on the web origin, and the server forwards authenticated requests to the harness. [F1 web security checks](../../clients/web/README.md#f1-security-checks)
+The production web app uses a per-response script nonce and checks the selected sign-in provider on protected pages. Browser connections stay on the web origin, and the server forwards authenticated requests to the harness. [F1 web security checks](../../clients/web/README.md#f1-security-checks)
 
 The [SSE route](../../server/app.py "symbol:create_app.stream") uses the stored event sequence as the event ID.
 
@@ -48,7 +48,9 @@ after the original execution has stopped. A saved terminal error ends the run.
 
 ## Where do operators configure access and data lifetime?
 
-The server supports OIDC and API-key authentication. MCP OAuth callbacks can reach any replica using the same database, server configuration and tenant token key. Pending flows expire after ten minutes and are cleared by OAuth requests or the retention job. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)
+The server supports OIDC and API-key authentication. The Mac mini profile can select Tailscale for each request. [Web sign-in configuration](../../clients/web/README.md#tailscale-sign-in-in-the-mac-mini-profile)
+
+MCP OAuth callbacks can reach any replica using the same database, server configuration and tenant token key. Pending flows expire after ten minutes and are cleared by OAuth requests or the retention job. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)
 
 The harness discards stdio MCP subprocess stderr because it can contain credentials. When a stdio connection, session or shutdown fails, the harness logs the configured MCP server name and the phase. [ADR 0198](../adr/0198-discard-mcp-stdio-stderr.md)
 

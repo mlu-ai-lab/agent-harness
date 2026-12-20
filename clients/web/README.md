@@ -29,6 +29,7 @@ To run the browser acceptance suite, see [Browser verification](#browser-verific
 | `WEB_ORIGIN` | Public web origin, for example `http://127.0.0.1:3000` locally. Use HTTPS off loopback. |
 | `HARNESS_URL` | Base URL of the harness HTTP service. |
 | `HARNESS_AGENT` | Agent used for new chat runs. Defaults to `lead`. |
+| `WEB_SIGN_IN` | Sign-in provider. Defaults to `google`. The Mac mini profile selects `tailscale`. |
 | `OIDC_ISSUER` | OpenID Connect issuer. Defaults to `https://accounts.google.com`. |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Credentials for the web OAuth client. Register `<WEB_ORIGIN>/api/auth/callback/oidc` as its redirect URI. |
 | `WEB_DEV_API_KEY` | Optional S3 API key for a development-mode app on loopback. |
@@ -41,7 +42,26 @@ caller's bearer credential.
 
 App sessions live in the Node process and expire with the provider ID token.
 Restarting the web process requires signing in again. Use a single Node process
-for this setup. Each browser receives only an opaque HTTP-only session handle.
+for Google sign-in. Each browser receives an opaque HTTP-only session handle.
+
+### Tailscale sign-in in the Mac mini profile
+
+Use the web loopback launcher (`npm start`) with `WEB_SIGN_IN=tailscale` and the
+tailnet HTTPS address as `WEB_ORIGIN`. Set `WEB_TAILSCALE_SERVE_MARKER` to a
+private, randomly generated URL-safe token and set the Serve backend target to
+`http://127.0.0.1:<web-port>/__serve/<marker>`. Serve adds the path prefix and
+vouches for the requester through its identity headers. The launcher checks
+the peer and prefix and strips the prefix before routing. The external app
+URL stays at the root of the tailnet address.
+
+Bind the harness to loopback with proxy-header rewriting disabled. Point
+`HARNESS_URL` at that loopback listener and compose its app with
+`create_tailscale_app`, the same `serve_marker` and an explicit mapping of
+Tailscale login names to harness user and tenant IDs. Keep the marker in the
+deployment's secret configuration. Each request is checked against the
+mapping and authenticated without issuing a web session cookie.
+[Tailscale Serve identity headers](https://tailscale.com/docs/features/tailscale-serve#identity-headers)
+· [ADR 0238](../../docs/adr/0238-prove-the-tailscale-serve-hop.md)
 
 Chat keeps its outbox cursor for the active run in the open tab. It reconnects
 to the same run after a network interruption and keeps listening when the
@@ -92,8 +112,8 @@ for that redirect, including providers that publish the authorization endpoint
 on a different origin than the issuer. API responses forbid active content.
 Development mode leaves the page policy off for Next.js development tooling.
 
-Each protected page checks the app session during rendering. The proxy
-checks the session and restricts forwarded methods, paths and headers. The
+Each protected page checks the selected sign-in provider during rendering. The proxy
+checks request credentials and restricts forwarded methods, paths and headers. The
 harness checks the caller and tenant for each protected resource. Mutation
 handlers check the request origin and browser fetch metadata. The OIDC
 callback consumes a single-use server-side flow with state, nonce and PKCE.

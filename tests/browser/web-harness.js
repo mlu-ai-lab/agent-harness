@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +13,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 export const live = process.env.F1_BROWSER_MODE === "live";
 export const tenantOne = "acme";
 export const tenantTwo = "other";
+const serveMarker = "fixture-serve-marker";
 
 async function freePort() {
   const socket = createServer().listen(0, "127.0.0.1");
@@ -50,6 +52,26 @@ function launch(command, args, cwd, env) {
   };
 }
 
+async function serveIngress(webPort) {
+  const ingress = createHttpServer((request, response) => {
+    const upstream = httpRequest({
+      host: "127.0.0.1",
+      port: webPort,
+      path: `/__serve/${serveMarker}${request.url}`,
+      method: request.method,
+      headers: request.headers,
+    }, incoming => {
+      response.writeHead(incoming.statusCode, incoming.headers);
+      incoming.pipe(response);
+    });
+    upstream.on("error", () => response.destroy());
+    response.on("close", () => upstream.destroy());
+    request.pipe(upstream);
+  }).listen(0, "127.0.0.1");
+  await once(ingress, "listening");
+  return ingress;
+}
+
 export const test = base.extend({
   signInProvider: ["", { option: true }],
   webHarness: async ({ signInProvider }, use, info) => {
@@ -57,12 +79,15 @@ export const test = base.extend({
     const harnessPort = await freePort();
     const webPort = await freePort();
     const harnessUrl = `http://127.0.0.1:${harnessPort}`;
-    const webUrl = `http://127.0.0.1:${webPort}`;
+    const tailscale = signInProvider === "tailscale";
+    const ingress = tailscale ? await serveIngress(webPort) : undefined;
+    const localWebUrl = `http://127.0.0.1:${webPort}`;
+    const webUrl = ingress ? `http://127.0.0.1:${ingress.address().port}` : localWebUrl;
     const development = info.title.includes("development key");
     const devKey = `hk_${randomBytes(32).toString("base64url")}`;
     // Only the Python harness receives model credentials. The web process receives a
     // small environment and its own server-side local fixture configuration.
-    const serverModule = signInProvider === "tailscale" ? "tests.f2_browser_server" : "tests.f1_server";
+    const serverModule = tailscale ? "tests.f2_browser_server" : "tests.f1_server";
     const harness = launch("uv", ["run", "--no-sync", "python", "-m", serverModule,
       folder, String(harnessPort), live ? "live" : "scripted", webUrl], root, { ...process.env, F1_DEV_API_KEY: devKey });
     let web;
@@ -80,14 +105,19 @@ export const test = base.extend({
         HARNESS_URL: harnessUrl,
         WEB_ORIGIN: webUrl,
         ...(signInProvider ? { WEB_SIGN_IN: signInProvider } : {}),
+        ...(tailscale ? { WEB_TAILSCALE_SERVE_MARKER: serveMarker } : {}),
         OIDC_ISSUER: issuer,
         OIDC_CLIENT_ID: audience,
         OIDC_CLIENT_SECRET: "local-oidc-client-secret",
         WEB_DEV_API_KEY: development || info.title.includes("refuses development") ? devKey : "",
       });
-      await web.ready(`${webUrl}/healthz`);
+      await web.ready(`${localWebUrl}/healthz`);
       await use({ url: webUrl, harnessUrl, issuer, folder, devKey });
     } finally {
+      if (ingress) {
+        ingress.close();
+        ingress.closeAllConnections();
+      }
       if (web) await web.close();
       await harness.close();
       await rm(folder, { recursive: true, force: true });
