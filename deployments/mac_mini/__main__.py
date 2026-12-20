@@ -164,11 +164,18 @@ def node22() -> str:
     for path in candidates:
         if path and Path(path).is_absolute():
             try:
-                version = run(path, "--version", capture=True).strip()
-            except DeploymentError, OSError:
+                version, binary = json.loads(
+                    run(
+                        path,
+                        "--print",
+                        "JSON.stringify([process.versions.node, process.execPath])",
+                        capture=True,
+                    )
+                )
+            except DeploymentError, OSError, ValueError:
                 continue
-            if re.fullmatch(r"v22\.\d+\.\d+", version):
-                return str(Path(path).resolve())
+            if re.fullmatch(r"22\.\d+\.\d+", version) and Path(binary).is_absolute():
+                return binary
     raise DeploymentError(
         "Install Node.js 22 or set MAC_MINI_NODE to its absolute path."
     )

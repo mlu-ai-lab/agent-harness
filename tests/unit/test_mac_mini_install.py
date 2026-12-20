@@ -53,7 +53,9 @@ def commands(monkeypatch):
         tool, *parts = args
         code, stdout = 0, ""
         if tool.endswith("node"):
-            stdout = "v26.0.0" if tool.startswith("/default") else "v22.22.0"
+            assert parts[0] == "--print"
+            version = "26.0.0" if tool.startswith("/default") else "22.22.0"
+            stdout = json.dumps([version, f"/runtime/{version}/bin/node"])
         elif tool.endswith("tailscale"):
             if parts[:2] == ["serve", "status"]:
                 stdout = json.dumps(config)
@@ -131,7 +133,7 @@ def test_occupied_ports_refuse_then_use_overrides(profile, commands, monkeypatch
         "Proxy"
     ].endswith(":9999")
     web_job = plistlib.loads(profile.plist("web").read_bytes())
-    assert "/other/bin/node" in web_job["ProgramArguments"]
+    assert "/runtime/22.22.0/bin/node" in web_job["ProgramArguments"]
     assert web_job["EnvironmentVariables"]["MAC_MINI_WEB_PORT"] == str(alternative)
     assert settings["WEB_ORIGIN"] == "https://fixture.example.ts.net:10000"
     assert all("fixture-only" not in arg for call in calls for arg in call)
