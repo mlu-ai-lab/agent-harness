@@ -4,6 +4,20 @@
 	classes = {};
 	objectVersion = 56;
 	objects = {
+		000000000000000000000034 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Shell/ShellNotifications.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000035 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000034;
+		};
+		000000000000000000000036 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000034;
+		};
 		000000000000000000000002 = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.application;
@@ -17,7 +31,7 @@
 		000000000000000000000005 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (000000000000000000000004, 000000000000000000000025,);
+			files = (000000000000000000000004, 000000000000000000000025, 000000000000000000000035,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		000000000000000000000006 = {
@@ -26,6 +40,8 @@
 				SDKROOT = macosx;
 				SUPPORTED_PLATFORMS = macosx;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				CODE_SIGN_ENTITLEMENTS = Shell/macOS.entitlements;
+				APS_ENVIRONMENT = development;
 				INFOPLIST_FILE = Shell/macOS-Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = com.agentharness.harnessshell-macos;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -121,7 +137,7 @@
 		000000000000000000000014 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (000000000000000000000013, 000000000000000000000027,);
+			files = (000000000000000000000013, 000000000000000000000027, 000000000000000000000036,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		000000000000000000000015 = {
@@ -137,6 +153,8 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				CODE_SIGN_ENTITLEMENTS = Shell/iOS.entitlements;
+				APS_ENVIRONMENT = development;
 				INFOPLIST_FILE = Shell/iOS-Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = com.agentharness.harnessshell-ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -268,7 +286,7 @@
 		};
 		000000000000000000000021 = {
 			isa = PBXGroup;
-			children = (000000000000000000000003, 000000000000000000000024, 000000000000000000000026, 000000000000000000000028, 00000000000000000000002C, 00000000000000000000000A, 000000000000000000000020,);
+			children = (000000000000000000000034, 000000000000000000000003, 000000000000000000000024, 000000000000000000000026, 000000000000000000000028, 00000000000000000000002C, 00000000000000000000000A, 000000000000000000000020,);
 			sourceTree = "<group>";
 		};
 		000000000000000000000022 = {
@@ -295,6 +313,8 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				CODE_SIGN_ENTITLEMENTS = Shell/iOS.entitlements;
+				APS_ENVIRONMENT = production;
 				INFOPLIST_FILE = Shell/iOS-Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = com.agentharness.harnessshell-ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -308,6 +328,8 @@
 				SDKROOT = macosx;
 				SUPPORTED_PLATFORMS = macosx;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				CODE_SIGN_ENTITLEMENTS = Shell/macOS.entitlements;
+				APS_ENVIRONMENT = production;
 				INFOPLIST_FILE = Shell/macOS-Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = com.agentharness.harnessshell-macos;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -370,7 +392,9 @@
 			attributes = {
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					000000000000000000000008 = { SystemCapabilities = { com.apple.Push = { enabled = 1; }; }; };
 					00000000000000000000000F = { TestTargetID = 000000000000000000000008; };
+					000000000000000000000017 = { SystemCapabilities = { com.apple.Push = { enabled = 1; }; }; };
 					00000000000000000000001D = { TestTargetID = 000000000000000000000017; };
 				};
 			};

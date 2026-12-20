@@ -55,6 +55,7 @@ from contract.inbox import (
 from contract.leases import Clock, Lease, LeaseStore, check_held
 from contract.ledger import LedgerEntry, LedgerIndex, LedgerRecord, LedgerStore
 from contract.migrations import Migration, advisory_key, migrate, version
+from contract.notification_schema import NOTIFICATION_SCHEMA
 from contract.outbox import (
     OutboxStore,
     StoredEvent,
@@ -1255,6 +1256,7 @@ _LATER: tuple[LiteralString, ...] = (
     "ALTER TABLE inbox_runs ADD COLUMN IF NOT EXISTS client_deadline DOUBLE PRECISION",
     "CREATE INDEX IF NOT EXISTS inbox_client_deadline ON inbox_runs (client_deadline)"
     " WHERE phase = 'paused' AND client_deadline IS NOT NULL",
+    *NOTIFICATION_SCHEMA,
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.

@@ -268,7 +268,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "b54a42a7be3ef28f031d6c332424d82a663366e6343d49e5d00242bf8160fea8"
+"_LATER" = "a5f33150e83f61b674e4559f4cd9c150dcd76053350ddc07df5d65aa7ae1409f"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -331,6 +331,8 @@
 "from contract.ledger" = "76e9e804e1e23f9264cf4437d47798d1fae0ba47db1e86c2217ae0ca07b8f218"
 
 "from contract.migrations" = "c596cf72f3b3da8a3afa2a31e5636be240b836a0aa2b330c21f29db3b09d25ce"
+
+"from contract.notification_schema" = "0bf8e3e50db889a2842dcd3ec7c5fde53ff776b648c9cd52cbc9882585de8a9f"
 
 "from contract.outbox" = "18895b4719609856429cfd2dcc8b642174000b11307ef465f253d6e140e32b63"
 

@@ -9,7 +9,9 @@ Use HTTPS for a hosted server.
 
 Chat, approval cards, agent controls and run history load from the web app.
 Use **Reload** to refresh the page. If the app can't reach the server, select
-**Retry** or update the address in **Settings**.
+**Retry** or update the address in **Settings**. For a host configured to send
+Apple push, choose **Enable Notifications** in the shell's settings and allow
+alerts. Tapping an alert opens its run. See the [Mac mini guide](../../docs/learn/mac-mini.md#enable-run-notifications) for host configuration.
 
 ## Run the UI tests
 
@@ -28,7 +30,8 @@ just test-iphone-shell
 ## Upload to TestFlight
 
 1. In the paid Apple Developer account, register the explicit iOS bundle ID
-   `com.agentharness.harnessshell-ios`. Create an iOS app record for it in
+   `com.agentharness.harnessshell-ios` with the Push Notifications capability
+   enabled. Create an iOS app record for it in
    App Store Connect. Create a **team** App Store Connect API key with access
    to the app and cloud-managed distribution signing.
 2. In Doppler project `agent-harness`, config `ci`, set all four values.

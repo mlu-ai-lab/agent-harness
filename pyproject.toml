@@ -36,6 +36,7 @@ mcp = ["mcp==2.3.0", "cryptography==51.0.1"]
 server = [
     "agent-harness[langgraph,mcp]",
     "fastapi==0.168.1",
+    "httpx[http2]==0.28.1",
     "pyjwt[crypto]==2.15.1",
     "standardwebhooks==1.4.2",
 ]

@@ -19,9 +19,7 @@ from tests.f2_notifications import (
     run_event,
     scripted_model,
 )
-from tests.support import ROOT, backends, stub_xfail
-
-pytestmark = stub_xfail("#441")
+from tests.support import ROOT, backends
 
 
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)

@@ -7,6 +7,8 @@ case "$platform" in
     macOS)
         destination=platform=macOS
         command=(.venv/bin/python -m scripts.web_dev)
+        # The UI runner uses ad-hoc signing without an APNs provisioning profile.
+        set -- CODE_SIGN_ENTITLEMENTS= "$@"
         ;;
     iOS)
         device=$(xcrun simctl list devices available -j | jq -er '
@@ -20,7 +22,7 @@ esac
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/harness-apple-ui.XXXXXX")
 log="$scratch/launcher.log"
 if [[ "$platform" == iOS ]]; then
-    command+=("$scratch/control-port")
+    command+=("$scratch/control-port" "$device")
 fi
 # The dev Turbopack server can stall in prepare() on the Apple runners.
 WEB_DEV_BUNDLER=webpack "${command[@]}" >"$log" 2>&1 &
@@ -60,6 +62,9 @@ curl -fsS --max-time 120 http://127.0.0.1:3000/ -o "$scratch/page.html"
 .venv/bin/python -m tests.f2_ios_launcher warm "$scratch/page.html"
 
 if [[ "$platform" == iOS ]]; then
+    # Compile the notification destination and its assets before WebKit opens it.
+    TEST_RUNNER_F1_NOTIFICATION_RUN=$(.venv/bin/python -m tests.f2_ios_launcher prepare-notification)
+    export TEST_RUNNER_F1_NOTIFICATION_RUN
     # Keep the cold web build and simulator startup from competing for resources.
     xcrun simctl bootstatus "$device" -b
     set -- ONLY_ACTIVE_ARCH=YES "$@"

@@ -328,7 +328,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "67a3f63457ff8923f665073dd0e4be63aca15c091f3ecbb5d7f434ed30a5cb2f"
+"_LATER" = "c9e64021a940eb94bf322ed7ac809208ea190b6b426005fd201868e38c516412"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -469,6 +469,8 @@
 "from contract.ledger" = "76e9e804e1e23f9264cf4437d47798d1fae0ba47db1e86c2217ae0ca07b8f218"
 
 "from contract.migrations" = "58c8db72e20ee525da54193103bbe61e066a72b98545e5f1c4d7ccaeaafd1ff3"
+
+"from contract.notification_schema" = "0bf8e3e50db889a2842dcd3ec7c5fde53ff776b648c9cd52cbc9882585de8a9f"
 
 "from contract.outbox" = "18895b4719609856429cfd2dcc8b642174000b11307ef465f253d6e140e32b63"
 

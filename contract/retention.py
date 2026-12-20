@@ -60,6 +60,7 @@ RUN_TABLES = (
     "forks",
     "run_requests",
     "feedback",
+    "notification_sends",
 )
 # A thread's own state, deleted by thread_id with the thread's latest run.
 THREAD_TABLES = ("langgraph_runs", "langgraph_segments", "langgraph_answers")
@@ -97,6 +98,8 @@ KEPT_TABLES = (
     "agent_memory",  # Postgres
     "agent_memory_operations",
     "agent_memory_metadata",
+    "notification_cursor",  # tenant-level outbox position
+    "notification_devices",  # device registrations outlive any one run
 )
 
 SPENT = (
