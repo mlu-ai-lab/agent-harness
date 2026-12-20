@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 
 LOOPBACK = "127.0.0.1"
 MARKER = "WEB_TAILSCALE_SERVE_MARKER"
 WEB_HEALTH = b"agent-harness:web"
-SERVER_HEALTH = b"agent-harness:api"
+SERVER_ID = "agent-harness:api"
+SERVER_HEALTH = json.dumps(SERVER_ID).encode()
 
 
 class DeploymentError(RuntimeError):

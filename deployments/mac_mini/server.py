@@ -6,12 +6,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 import uvicorn
-from fastapi.responses import Response
 
 from agents.cli import tools_in
 from agents.harness import Harness
 from contract.settings import load_settings
-from deployments.mac_mini.settings import LOOPBACK, MARKER, SERVER_HEALTH, Ports
+from deployments.mac_mini.settings import LOOPBACK, MARKER, SERVER_ID, Ports
 from kernel.ports import RunContext
 from ports.model import PydanticAIModel
 from server.tailscale import create_tailscale_app
@@ -45,8 +44,8 @@ def serve(root: Path) -> None:
         )
 
         @app.get("/healthz", include_in_schema=False)
-        async def health() -> Response:
-            return Response(SERVER_HEALTH, media_type="text/plain")
+        async def health() -> str:
+            return SERVER_ID
 
         uvicorn.run(app, host=LOOPBACK, port=ports.server, proxy_headers=False)
     finally:
