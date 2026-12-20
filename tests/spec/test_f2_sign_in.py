@@ -7,9 +7,8 @@ from agents.tools import tool
 from kernel.ports import RunContext, ToolContext
 from server.tailscale import create_tailscale_app
 from tests.server import API, service_harness
-from tests.support import ScriptedModel, final, response, stub_xfail
+from tests.support import ScriptedModel, final, response
 
-pytestmark = stub_xfail("#437")
 MARKER = "fixture-serve-marker"
 LOGIN = "owner@tailnet.example"
 IDENTITIES = {

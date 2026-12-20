@@ -90,7 +90,7 @@ from ports.secrets import TENANT_USER_KIND
 from ports.webhooks import WebhookRejected, verify_webhook
 from runtimes.langgraph import LangGraphStores
 from runtimes.wiring import Backend
-from server.auth import Auth, Caller, Unauthorized
+from server.auth import Auth, Caller, RequestAuth, Unauthorized
 from server.client_tools import ClientTools
 from server.feedback import GiveFeedback, send_scores, shown
 from server.runs import Conflict, Invalid, NotFound, RunError, Runs
@@ -238,8 +238,11 @@ class BadSignature(RunError):
 
 def caller(request: Request) -> Caller:
     """The verified caller of this request (S3), kept for its audit line."""
-    auth: Auth = request.app.state.auth
-    who = auth.authenticate(request.headers)
+    auth: Auth | RequestAuth = request.app.state.auth
+    if isinstance(auth, RequestAuth):
+        who = auth.authenticate_request(request)
+    else:
+        who = auth.authenticate(request.headers)
     request.state.caller = who
     return who
 
@@ -325,7 +328,7 @@ def audit_line(scope: Any, status: int) -> AuditLine:
 def create_app(
     harness: Harness,
     *,
-    auth: Auth,
+    auth: Auth | RequestAuth,
     scores: Callable[..., None] | None = None,
     webhooks: Mapping[str, WebhookSource] | None = None,
     spend: Sequence[SpendLimit] | None = None,
@@ -444,6 +447,11 @@ def create_app(
             started=started,
             after=after,
         )
+
+    @app.get("/auth/session", status_code=204)
+    async def auth_session(who: Who) -> Response:
+        """Confirm the proxy's per-request credentials without returning identity data."""
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     @app.post("/threads")
     async def create_thread(who: Who) -> dict[str, str]:
