@@ -19,7 +19,9 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import Decimal
+from functools import cache
 from hashlib import sha256
+from typing import cast
 
 from pydantic import BaseModel, JsonValue
 
@@ -52,7 +54,7 @@ from contract.records import EffectRecord
 from contract.run_input import RunTask
 from contract.runs import StampLog
 from contract.version import VersionStamp
-from kernel.approval import request_hash, request_id
+from kernel.approval import args_hash, request_hash, request_id
 from kernel.brain import Pins
 from kernel.context import RunContext
 from kernel.control import Boundary
@@ -85,6 +87,7 @@ from kernel.ports import (
     ToolContext,
     ToolPort,
 )
+from ports.harness import HarnessRedactor
 
 # The paths at which the replay running in this context diverged, if any.
 _DIVERGED: ContextVar[list[tuple[str, ...]] | None] = ContextVar(
@@ -135,6 +138,50 @@ def _position(path: tuple[str, ...]) -> tuple[tuple[int, ...], ...]:
     return tuple(tuple(int(n) for n in re.findall(r"\d+", part)) for part in path)
 
 
+@cache
+def _secret_redactor() -> HarnessRedactor:
+    return HarnessRedactor(secrets_only=True)
+
+
+def redacted_recording(value: JsonValue) -> JsonValue:
+    """Copy recording content with known secret patterns removed."""
+    if isinstance(value, str):
+        return _secret_redactor().redact(value)
+    if isinstance(value, list):
+        return [redacted_recording(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            _secret_redactor().redact(key): redacted_recording(item)
+            for key, item in value.items()
+        }
+    return value
+
+
+def _recorded_model_hash(
+    messages: list[JsonValue], tools: list[ToolSpec], settings: dict[str, JsonValue]
+) -> str:
+    return model_request_hash(
+        cast(list[JsonValue], redacted_recording(messages)),
+        tools,
+        cast(dict[str, JsonValue], redacted_recording(settings)),
+    )
+
+
+def _recorded_tool_hash(name: str, args: dict[str, JsonValue]) -> str:
+    return tool_request_hash(name, cast(dict[str, JsonValue], redacted_recording(args)))
+
+
+def _recorded_ask_hash(request: ApprovalRequest | Question) -> str:
+    if isinstance(request, ApprovalRequest):
+        args = cast(dict[str, JsonValue], redacted_recording(request.args))
+        return (
+            request.args_hash if args == request.args else args_hash(request.tool, args)
+        )
+    return request_hash(
+        Question.model_validate(redacted_recording(request.model_dump(mode="json")))
+    )
+
+
 class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
     """Writes every model and tool result to `store`; the other callbacks are unused.
 
@@ -177,10 +224,12 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
                     thread_id=run.thread_id,
                     run_id=run.run_id,
                     agent=run.agent,
-                    task=task,
+                    task=cast(RunTask, redacted_recording(task)),
                     max_cost_usd=max_cost_usd,
                     context=run.context,
-                    previous=previous,
+                    previous=cast(
+                        dict[str, JsonValue] | None, redacted_recording(previous)
+                    ),
                     redact=self.redact,
                 )
             )
@@ -190,34 +239,58 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
     def run_boundary(self, scope: RunScope, boundary: Boundary) -> None:
         keep = getattr(self.store, "keep_boundary", None)
         if keep is not None:
-            keep(scope, boundary)
+            keep(
+                scope,
+                Boundary.model_validate(
+                    redacted_recording(boundary.model_dump(mode="json"))
+                ),
+            )
+
+    def ask_finished(
+        self,
+        ctx: EffectContext,
+        effect: AskHuman,
+        result: EffectResult,
+        original: AskHuman,
+    ) -> None:
+        self.effect_finished(ctx, effect, result, Usage(), original=original)
 
     def effect_started(self, ctx: EffectContext, effect: Effect) -> None:
         pass
 
     def effect_finished(
-        self, ctx: EffectContext, effect: Effect, result: EffectResult, usage: Usage
+        self,
+        ctx: EffectContext,
+        effect: Effect,
+        result: EffectResult,
+        usage: Usage,
+        *,
+        original: AskHuman | None = None,
     ) -> None:
         cache = None
-        wire = result.model_dump(mode="json", exclude={"status"})
+        wire = cast(
+            dict[str, JsonValue],
+            redacted_recording(result.model_dump(mode="json", exclude={"status"})),
+        )
         if isinstance(effect, CallLLM):
             kind = "model"
             label = "llm"
             arguments = effect.model_dump(mode="json", exclude={"kind", "effect_id"})
-            request_hash = model_request_hash(
+            request_hash = _recorded_model_hash(
                 effect.messages, effect.tools, effect.settings
             )
             if self.model_cache is not None:
                 cache = self.model_cache(effect.settings)
                 if cache is not None:
+                    cache = redacted_recording(cache)
                     request_hash = _with_cache(request_hash, cache)
         elif isinstance(effect, CallTool):
             kind = "tool"
             label = f"tool:{effect.call.name}"
             arguments = effect.call.args
-            request_hash = tool_request_hash(effect.call.name, effect.call.args)
+            request_hash = _recorded_tool_hash(effect.call.name, effect.call.args)
         elif isinstance(effect, AskHuman):
-            self._settled(effect.request, result, ctx.approval_call_hash)
+            self._settled(effect.request, result, ctx.approval_call_hash, original)
             kind, label, request_hash = "human", "human", ""
             arguments = effect.request.model_dump(mode="json")
         elif isinstance(effect, RunAgent):
@@ -234,16 +307,20 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
                 attempt=ctx.attempt,
                 kind=kind,
                 request_hash=request_hash,
-                result=wire if cache is None else {**wire, "request_cache": cache},
+                result={
+                    **wire,
+                    "redacted_request": True,
+                    **({} if cache is None else {"request_cache": cache}),
+                },
             )
         if isinstance(self.store, RecordDetails):
             self.store.put_effect(
                 ctx,
                 EffectRecord(
                     path="/".join(ctx.path),
-                    kind=label,
-                    arguments=arguments,
-                    result=wire if result.error_kind is not None else result.value,
+                    kind=_secret_redactor().redact(label),
+                    arguments=redacted_recording(arguments),
+                    result=wire if result.error_kind is not None else wire.get("value"),
                     attempts=ctx.attempt,
                     cost_usd=usage.cost_usd,
                 ),
@@ -260,7 +337,10 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
 
     def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
         if isinstance(outcome, Finished) and isinstance(self.store, RecordDetails):
-            first = self.store.finish(run.run_id, outcome.result)
+            result = AgentResult.model_validate(
+                redacted_recording(outcome.result.model_dump(mode="json"))
+            )
+            first = self.store.finish(run.run_id, result)
             if first and self.completed is not None:
                 self.completed(run.run_id)
 
@@ -282,29 +362,37 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
         request: ApprovalRequest | Question,
         result: EffectResult,
         approval_call_hash: str | None,
+        original: AskHuman | None,
     ) -> None:
         """How one ask settled: its decision or a question's choice (F9), or
         stale when the result is an error."""
         if not isinstance(self.store, RunRecords):
             return
         scope = request.scope
+        source = request if original is None else original.request
+        stripped_hash = _recorded_ask_hash(source)
+        bound_hash = approval_call_hash or request_hash(request)
+        changed = stripped_hash != request_hash(source)
+        decision = None
+        if result.error_kind is None:
+            answer = redacted_recording(result.value)
+            if isinstance(request, Question):
+                decision = Choice.model_validate(answer)
+            else:
+                decision = Decision.model_validate(answer)
+                if changed:
+                    decision = decision.model_copy(update={"args_hash": stripped_hash})
         self.store.decide(
             RecordedDecision(
                 thread_id=scope.thread_id,
                 run_id=scope.run_id,
                 path=scope.path,
                 approval_id=request_id(request),
-                args_hash=(
-                    request_hash(request)
-                    if approval_call_hash is None
-                    else approval_call_hash
-                ),
-                decision=None
-                if result.error_kind is not None
-                else Choice.model_validate(result.value)
-                if isinstance(request, Question)
-                else Decision.model_validate(result.value),
-                stale=result.error if result.error_kind is not None else None,
+                args_hash=stripped_hash if changed else bound_hash,
+                decision=decision,
+                stale=None
+                if result.error is None
+                else _secret_redactor().redact(result.error),
             )
         )
 
@@ -326,16 +414,24 @@ class _Served:
                 self.last[recording.path] = recording
 
     def result(
-        self, path: tuple[str, ...], kind: str, request_hash: str
+        self,
+        path: tuple[str, ...],
+        kind: str,
+        request_hash: str,
+        redacted_hash: Callable[[], str],
     ) -> EffectResult:
         recording = self.last.get(path)
         if recording is None or recording.kind != kind:
             raise _diverged(path, f"no recorded {kind} call")
         # New model recordings keep the provider settings chosen during the
         # original run. Legacy recordings still use the unchanged E2 hash.
-        if kind == "model" and isinstance(recording.result, dict):
-            cache = recording.result.get("request_cache")
-            if cache is not None:
+        if isinstance(recording.result, dict):
+            if recording.result.get("redacted_request") is True:
+                request_hash = redacted_hash()
+            if (
+                kind == "model"
+                and (cache := recording.result.get("request_cache")) is not None
+            ):
                 request_hash = _with_cache(request_hash, cache)
         if recording.request_hash != request_hash:
             raise _diverged(path, f"the {kind} request differs from the recording")
@@ -354,6 +450,9 @@ class ReplayModel(ModelPort):
             request.path,
             "model",
             model_request_hash(request.messages, request.tools, request.settings),
+            lambda: _recorded_model_hash(
+                request.messages, request.tools, request.settings
+            ),
         )
         if result.error_kind is not None:  # a recorded ModelFailure
             kind = "retryable" if result.error_kind == "retryable" else "permanent"
@@ -370,7 +469,10 @@ class ReplayTools(ToolPort):
 
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         result = self.served.result(
-            ctx.scope.path, "tool", tool_request_hash(call.name, call.args)
+            ctx.scope.path,
+            "tool",
+            tool_request_hash(call.name, call.args),
+            lambda: _recorded_tool_hash(call.name, call.args),
         )
         if result.error_kind is not None:
             # The recording is the step's result after the whole pipeline. A
@@ -421,10 +523,13 @@ class RecordedDesk(ApprovalDesk):
                 expected = recorded.decision.args_hash
             elif recorded.decision is None:
                 expected = self.approval_hashes.get(path, expected)
-        if expected != request_hash(request):
+        current = request_hash(request)
+        if expected != current and expected != _recorded_ask_hash(request):
             raise _diverged(path, "the question was recorded for other arguments")
         if recorded.decision is not None:
             value = recorded.decision.model_dump(mode="json")
+            if isinstance(recorded.decision, Decision):
+                value["args_hash"] = current
             return EffectResult(effect_id=effect.effect_id, value=value)
         return EffectResult(
             effect_id=effect.effect_id,

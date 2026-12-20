@@ -30,3 +30,5 @@ question, including the held-out split. A trial passes when all citations match
 recorded source reads and the answer cites every required file and ADR.
 The two scores measure provenance and source coverage. The cited lines are
 available for a reader to assess the answer's meaning. [Repo Q&A cases](../../evals/repo_qa/cases/) · [ADR 0169](../adr/0169-repo-qa-grounding-evals.md)
+
+New recordings replace recognized secret patterns in the saved input, effect arguments and outcomes. Replay uses the saved copy and may diverge if a replacement changes a decision or invalidates a call. Live execution still uses its original input. Keep trace content disabled until your deployment approves a sensitive-input policy. [ADR 0200](../adr/0200-strip-secrets-before-recording.md)

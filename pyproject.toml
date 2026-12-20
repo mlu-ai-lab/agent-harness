@@ -12,6 +12,7 @@ dependencies = [
     "cyclopts==5.7.6",
     # P2's @tool builds and validates schemas with the provider-free base.
     "pydantic-ai-slim==2.82.0",
+    "pydantic-ai-harness==0.82.0",
     "genai-prices==0.3.0",
 ]
 
