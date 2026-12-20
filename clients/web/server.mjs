@@ -11,4 +11,12 @@ const hostname = "127.0.0.1";
 const app = next({ dev: process.env.NODE_ENV === "development", hostname, port });
 await app.prepare();
 const handle = app.getRequestHandler();
-createServer((request, response) => handle(request, response)).listen(port, hostname);
+createServer((request, response) => {
+  // Explicit provider selection belongs to #437. Keep health checks independent.
+  if (process.env.WEB_SIGN_IN && request.url === "/") {
+    response.writeHead(501, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ error: "F2SignInNotImplemented" }));
+    return;
+  }
+  return handle(request, response);
+}).listen(port, hostname);

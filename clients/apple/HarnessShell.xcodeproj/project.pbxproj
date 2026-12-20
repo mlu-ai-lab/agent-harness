@@ -1,0 +1,273 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		000000000000000000000002 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			path = HarnessShell-macOS.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000004 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000003;
+		};
+		000000000000000000000005 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (000000000000000000000004,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000006 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.agentharness.harnessshell-macos;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+			};
+			name = Debug;
+		};
+		000000000000000000000007 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (000000000000000000000006,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		000000000000000000000008 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000007;
+			buildPhases = (000000000000000000000005,);
+			buildRules = ();
+			dependencies = ();
+			name = HarnessShell-macOS;
+			productName = HarnessShell-macOS;
+			productReference = 000000000000000000000002;
+			productType = "com.apple.product-type.application";
+		};
+		000000000000000000000009 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			path = HarnessShellUITests-macOS.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		00000000000000000000000B = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000000A;
+		};
+		00000000000000000000000C = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (00000000000000000000000B,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000000D = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000008;
+			remoteInfo = HarnessShell-macOS;
+		};
+		00000000000000000000000E = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000008;
+			targetProxy = 00000000000000000000000D;
+		};
+		000000000000000000000010 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.agentharness.harnessshelluitests-macos;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				TEST_TARGET_NAME = HarnessShell-macOS;
+			};
+			name = Debug;
+		};
+		000000000000000000000011 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (000000000000000000000010,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		00000000000000000000000F = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000011;
+			buildPhases = (00000000000000000000000C,);
+			buildRules = ();
+			dependencies = (00000000000000000000000E,);
+			name = HarnessShellUITests-macOS;
+			productName = HarnessShellUITests-macOS;
+			productReference = 000000000000000000000009;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		000000000000000000000012 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			path = HarnessShell-iOS.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000013 = {
+			isa = PBXBuildFile;
+			fileRef = 000000000000000000000003;
+		};
+		000000000000000000000014 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (000000000000000000000013,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000015 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.agentharness.harnessshell-ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+			};
+			name = Debug;
+		};
+		000000000000000000000016 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (000000000000000000000015,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		000000000000000000000017 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000016;
+			buildPhases = (000000000000000000000014,);
+			buildRules = ();
+			dependencies = ();
+			name = HarnessShell-iOS;
+			productName = HarnessShell-iOS;
+			productReference = 000000000000000000000012;
+			productType = "com.apple.product-type.application";
+		};
+		000000000000000000000018 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			path = HarnessShellUITests-iOS.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000019 = {
+			isa = PBXBuildFile;
+			fileRef = 00000000000000000000000A;
+		};
+		00000000000000000000001A = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (000000000000000000000019,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000001B = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000017;
+			remoteInfo = HarnessShell-iOS;
+		};
+		00000000000000000000001C = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000017;
+			targetProxy = 00000000000000000000001B;
+		};
+		00000000000000000000001E = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.agentharness.harnessshelluitests-ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				TEST_TARGET_NAME = HarnessShell-iOS;
+			};
+			name = Debug;
+		};
+		00000000000000000000001F = {
+			isa = XCConfigurationList;
+			buildConfigurations = (00000000000000000000001E,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		00000000000000000000001D = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000001F;
+			buildPhases = (00000000000000000000001A,);
+			buildRules = ();
+			dependencies = (00000000000000000000001C,);
+			name = HarnessShellUITests-iOS;
+			productName = HarnessShellUITests-iOS;
+			productReference = 000000000000000000000018;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		000000000000000000000003 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Shell/ShellStub.swift;
+			sourceTree = "<group>";
+		};
+		00000000000000000000000A = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ShellUITests/HostedShellUITests.swift;
+			sourceTree = "<group>";
+		};
+		000000000000000000000020 = {
+			isa = PBXGroup;
+			children = (000000000000000000000002, 000000000000000000000009, 000000000000000000000012, 000000000000000000000018,);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		000000000000000000000021 = {
+			isa = PBXGroup;
+			children = (000000000000000000000003, 00000000000000000000000A, 000000000000000000000020,);
+			sourceTree = "<group>";
+		};
+		000000000000000000000022 = {
+			isa = XCBuildConfiguration;
+			buildSettings = { SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; };
+			name = Debug;
+		};
+		000000000000000000000023 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (000000000000000000000022,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		000000000000000000000001 = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					00000000000000000000000F = { TestTargetID = 000000000000000000000008; };
+					00000000000000000000001D = { TestTargetID = 000000000000000000000017; };
+				};
+			};
+			buildConfigurationList = 000000000000000000000023;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base,);
+			mainGroup = 000000000000000000000021;
+			productRefGroup = 000000000000000000000020;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (000000000000000000000008, 00000000000000000000000F, 000000000000000000000017, 00000000000000000000001D,);
+		};
+	};
+	rootObject = 000000000000000000000001;
+}

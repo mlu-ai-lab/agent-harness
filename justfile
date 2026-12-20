@@ -192,3 +192,10 @@ check: lint fmt-check typecheck layers (glossary "check") docs-build formal-stal
 # Model-check the ledger's side-effect promises with TLC (formal-verify skill; first run downloads a pinned JRE and TLC)
 formal *args:
     uv run python .claude/skills/formal-verify/scripts/formal.py {{args}}
+
+# F2.2 Mac mini deployment profile (#438).
+mac-mini-install root label_prefix:
+    uv run --locked python -m scripts.mac_mini install "{{root}}" "{{label_prefix}}"
+
+mac-mini-uninstall root label_prefix:
+    uv run --locked python -m scripts.mac_mini uninstall "{{root}}" "{{label_prefix}}"
