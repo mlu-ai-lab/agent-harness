@@ -48,6 +48,9 @@ just test-iphone-shell
    With all four values set, Xcode signs the export using Apple's
    cloud-managed distribution certificate and uploads an internal testing
    build. A missing Doppler token skips the workflow steps that need it.
+   On failure, the step prints redacted Xcode export and upload errors.
+   If App Store Connect reports a missing app record, check that it uses
+   `com.agentharness.harnessshell-ios` under the same Apple team as the API key.
 4. Once Apple finishes processing the build, complete any export compliance
    questions in App Store Connect. Add the build to an internal testing group
    and install it from TestFlight. Open the gear in the iPhone app and set
