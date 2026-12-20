@@ -363,6 +363,7 @@ def create_app(
             harness.database,
             sender=notification_sender,
             enabled=notification_types or {},
+            pool=harness.pool,
         )
         if notification_sender is not None
         else None

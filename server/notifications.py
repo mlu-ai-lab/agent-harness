@@ -9,7 +9,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from fcntl import LOCK_EX, LOCK_UN, flock
 from pathlib import Path
-from typing import Annotated, Literal, LiteralString, Protocol, cast
+from typing import TYPE_CHECKING, Annotated, Literal, LiteralString, Protocol, cast
 from uuid import uuid4
 
 from pydantic import BaseModel, StringConstraints
@@ -20,6 +20,9 @@ from contract.sqlite import connect
 from kernel.ports import RunContext
 from server.auth import Caller
 
+if TYPE_CHECKING:
+    from ports.postgres import Pool
+
 with extra_imports("server"):
     from fastapi import Depends, FastAPI, Response
 
@@ -27,25 +30,6 @@ logger = logging.getLogger(__name__)
 Platform = Literal["ios", "macos"]
 KINDS = ("approval", "answer", "finished", "failed")
 _BATCH = 512
-
-_SCHEMA = (
-    "CREATE TABLE IF NOT EXISTS notification_cursor (id INTEGER PRIMARY KEY, seq BIGINT NOT NULL)",
-    "INSERT INTO notification_cursor"
-    " SELECT 1, COALESCE(MAX(seq), 0) FROM outbox WHERE TRUE"
-    " ON CONFLICT (id) DO NOTHING",
-    "CREATE TABLE IF NOT EXISTS notification_devices ("
-    " token TEXT PRIMARY KEY, platform TEXT NOT NULL, tenant_id TEXT NOT NULL,"
-    " user_id TEXT NOT NULL, after_seq BIGINT NOT NULL)",
-    "CREATE INDEX IF NOT EXISTS notification_recipient"
-    " ON notification_devices (tenant_id, user_id)",
-    "CREATE TABLE IF NOT EXISTS notification_sends ("
-    " id TEXT PRIMARY KEY, seq BIGINT NOT NULL, thread_id TEXT NOT NULL,"
-    " run_id TEXT NOT NULL, kind TEXT NOT NULL, token TEXT NOT NULL,"
-    " sent INTEGER NOT NULL DEFAULT 0, retry_at DOUBLE PRECISION NOT NULL DEFAULT 0,"
-    " UNIQUE (seq, kind, token))",
-    "CREATE INDEX IF NOT EXISTS notification_pending"
-    " ON notification_sends (seq) WHERE sent = 0",
-)
 
 
 @dataclass(frozen=True)
@@ -103,24 +87,33 @@ class NotificationDelivery:
         *,
         sender: NotificationSender,
         enabled: Mapping[str, bool],
+        pool: Pool | None = None,
     ) -> None:
         self.database = database
+        self.pool = pool
+        self.postgres = isinstance(database, str) and database.startswith(
+            "postgresql://"
+        )
         self.sender = sender
         self.enabled = tuple(kind for kind in KINDS if enabled.get(kind, False))
-        with self._locked() as query, self._transaction(query):
-            for statement in _SCHEMA:
-                query(statement, ())
+        with self._locked() as query:
+            query(
+                "INSERT INTO notification_cursor"
+                " SELECT 1, COALESCE(MAX(seq), 0) FROM outbox WHERE TRUE"
+                " ON CONFLICT (id) DO NOTHING",
+                (),
+            )
 
     @contextmanager
     def _locked(self) -> Generator[Query]:
         """Serialize queue updates and sends across processes without holding a DB write transaction
         during a provider request. The OS or database releases the lock on a crash.
         """
-        if isinstance(self.database, str) and self.database.startswith("postgresql://"):
+        if self.postgres:
             from contract.migrations import advisory_key
             from ports.postgres import _connection, _unlock
 
-            with _connection(self.database, None) as db:
+            with _connection(str(self.database), self.pool) as db:
                 schema = db.execute("SELECT current_schema()").fetchone()
                 lock = advisory_key(schema, "notifications", "delivery")
                 db.execute("SELECT pg_advisory_lock(%s)", (lock,))
@@ -143,10 +136,7 @@ class NotificationDelivery:
     @contextmanager
     def _transaction(self, query: Query) -> Generator[None]:
         # SQLite must reserve the write lock before reading its outbox snapshot.
-        postgres = isinstance(self.database, str) and self.database.startswith(
-            "postgresql://"
-        )
-        query("BEGIN" if postgres else "BEGIN IMMEDIATE", ())
+        query("BEGIN" if self.postgres else "BEGIN IMMEDIATE", ())
         try:
             yield
         except BaseException:

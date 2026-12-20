@@ -2,6 +2,8 @@
 
 import asyncio
 
+import pytest
+
 from tests.f2_notifications import (
     AGENT_FILES,
     ALL_ENABLED,
@@ -12,8 +14,10 @@ from tests.f2_notifications import (
     run_event,
     scripted_model,
 )
+from tests.support import backends
 
 
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 async def test_serving_app_delivers_new_events_to_the_run_requester(
     api_client, tmp_path
 ):
