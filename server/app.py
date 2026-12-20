@@ -81,7 +81,7 @@ from contract.extras import extra_imports
 from contract.retention import RETENTION_DAYS, parse_windows, retain
 from contract.run_input import UserMessage
 from contract.spend import SpendLimit
-from contract.start_keys import StartKeys
+from contract.start_keys import StartKey, StartKeys
 from contract.tenancy import ThreadOwners
 from kernel.context import CredentialMissing, CredentialsHandle, RunContext
 from ports.a2ui import A2uiClientActionMessage, resume_fields
@@ -94,6 +94,7 @@ from server.auth import Auth, Caller, Unauthorized
 from server.feedback import GiveFeedback, send_scores, shown
 from server.runs import Conflict, Invalid, NotFound, RunError, Runs
 from server.triggers import Started, idempotent_start, request_hash
+from server.worker import Worker
 
 with extra_imports("server"):
     from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
@@ -279,6 +280,7 @@ def create_app(
     scores: Callable[..., None] | None = None,
     webhooks: Mapping[str, WebhookSource] | None = None,
     spend: Sequence[SpendLimit] | None = None,
+    run_worker: bool = False,
 ) -> FastAPI:
     """`webhooks`: the senders `POST /webhooks/{source}` accepts, by source (S5)."""
     if spend is not None:
@@ -291,9 +293,22 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        yield
-        await runs.close()
-        harness.close()
+        worker = None
+        if run_worker:
+            if runs.routing is None:
+                raise ValueError("An HTTP worker requires versioned Postgres")
+            leases, version = runs.routing
+            worker = asyncio.create_task(
+                Worker(harness.host, leases, code_version=version).serve()
+            )
+        try:
+            yield
+        finally:
+            if worker is not None:
+                worker.cancel()
+                await asyncio.gather(worker, return_exceptions=True)
+            await runs.close()
+            harness.close()
 
     app = FastAPI(title="agent-harness", lifespan=lifespan)
     app.state.harness, app.state.auth, app.state.scores = harness, auth, scores
@@ -341,7 +356,7 @@ def create_app(
         key: str,
         request: Mapping[str, JsonValue],
         thread_id: str,
-        start: Callable[[str], Awaitable[Started]],
+        start: Callable[[str, StartKey | None], Awaitable[Started]],
     ) -> tuple[str, Started]:
         """One run per start key (S5): the first request's, whoever repeats it."""
 
@@ -360,7 +375,8 @@ def create_app(
             key=key,
             request=request_hash(request),
             thread_id=thread_id,
-            start=start,
+            start=lambda thread: start(thread, None),
+            start_claimed=start if runs.routing else None,
             status=status,
             started=started,
             after=after,
@@ -389,7 +405,7 @@ def create_app(
         await claim(thread_id, who)
         context = context_of(who)
 
-        async def start(thread: str) -> Started:
+        async def start(thread: str, key: StartKey | None = None) -> Started:
             return await runs.start(
                 thread,
                 body.agent,
@@ -400,6 +416,7 @@ def create_app(
                 max_cost_usd=body.max_cost_usd,
                 timeout_s=body.timeout_s,
                 fresh=body.fresh,
+                start_key=key,
             )
 
         if idempotency_key is None:
@@ -624,9 +641,11 @@ def create_app(
         task = json.dumps(payload, ensure_ascii=False)
         context = context_of(who)
 
-        async def start(thread: str) -> Started:
+        async def start(thread: str, key: StartKey | None = None) -> Started:
             await claim(thread, who)
-            return await runs.start(thread, sender.agent, task, context=context)
+            return await runs.start(
+                thread, sender.agent, task, context=context, start_key=key
+            )
 
         thread_id, started = await once(
             who.tenant_id,

@@ -25,7 +25,7 @@ async for stored in runs.follow(
 
 ## What recovers work after a worker dies?
 
-A worker renews a lease while running. A worker of the matching code version can take over an expired lease with a higher fencing token. Paused runs release their leases and wait for answers. The HTTP launcher currently executes inline. Use the worker-backed entry points for lease-managed execution. [Worker](../../server/worker.py "symbol:Worker") · [ADR 0106](../adr/0106-leases-fencing-takeover.md) · [Deploy and drain guide](../deploy-drain.md)
+A worker renews a lease while running. A worker of the matching code version can take over an expired lease with a higher fencing token. Paused runs release their leases and wait for answers. On versioned Postgres, HTTP and webhook starts return the durable run ID with status `queued` as soon as admission commits. Listing shows the queued run and its SSE stream waits for the first event. HTTP resume queues an answered pause for its original release. SQLite starts inline. [Worker](../../server/worker.py "symbol:Worker") · [ADR 0106](../adr/0106-leases-fencing-takeover.md) · [Deploy and drain guide](../deploy-drain.md)
 
 New durable runs save the model outcome and its charge before emitting UI events, including when the host has no event sink. A resume in that interval reuses the saved outcome. Use the original UI configuration when resuming runs started before this change. [ADR 0161](../adr/0161-model-outcome-layout.md)
 

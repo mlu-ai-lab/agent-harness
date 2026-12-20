@@ -9,7 +9,7 @@ runs' requests are Postgres only, as the lease table is (S7).
 from collections.abc import Mapping
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from contract.run_input import RunTask
 from contract.version import VersionStamp
@@ -208,6 +208,7 @@ class RunRequest(BaseModel):
     max_cost_usd: float | None = None
     context: RunContext = RunContext()
     timeout_s: float | None = None
+    fresh: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class RunRequests(Protocol):

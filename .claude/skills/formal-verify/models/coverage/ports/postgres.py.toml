@@ -100,11 +100,17 @@
 
 "PostgresLeaseStore.__init__" = "59877460f169c4c07b7110251fcdd9a54f01297b119c8478603725cb54c7f156"
 
+"PostgresLeaseStore._admit" = "ccc1fbb188f9e714aa3d485458797fd7f297e579ec6c4de2f79ece94c4fb30c2"
+
 "PostgresLeaseStore._enqueue" = "6ba0e932119d08b9cef8d7cfe9125ea606fff9b5cf3672f08f281c09be63acca"
 
 "PostgresLeaseStore._lock_routing" = "81373f1da8ebb39397947089711d820f2f63df243f223b74747e6a24d36f2abf"
 
-"PostgresLeaseStore.answer" = "39b38f235b660c91bcacfd52db1ede334daa9ad766a5410b3cef0ddaf6f2c7b7"
+"PostgresLeaseStore.active" = "07b8cc73bdbade738844915fdbfb93ec28cafc80e0202d9875c8abd9fc00d3ae"
+
+"PostgresLeaseStore.admission" = "41d633aba82e04a827be4016c19757235443ffd82810d1399e96cdec7bce8580"
+
+"PostgresLeaseStore.answer" = "485eb93153c4b3577dfc0a885b0bfd323585fd1c498a1ff66e55ee8e9809d633"
 
 "PostgresLeaseStore.claim" = "65967a8e497760116bba36b9bc1e58d197a18392d9e5ef5036febdbab9be7fd6"
 
@@ -206,7 +212,9 @@
 
 "PostgresRunRequests.get" = "f61c5b06f48e2702cb3d2278575f5fa0dd83a3b7871e2eb92ff258354b343576"
 
-"PostgresRunRequests.put" = "2f72b416a392e4581d2720c94d964f67b8f825bf633c2d5812f6884306c9f1ba"
+"PostgresRunRequests.insert" = "de8927c2da743c13ac5c89ea7f6f00877c1c9edfa309a606d6b7026600f76d28"
+
+"PostgresRunRequests.put" = "43884f5c892a1c3236c83e69c8be21c625da6900bd8f67e186a2a636a7445799"
 
 "PostgresSandboxLog" = "11bca442165552ea575b4f8bc484f1a7896edc9fb301b2854266ceaf37d835ee"
 
@@ -386,7 +394,7 @@
 
 "fenced_transaction" = "71d1efd8e5ec1afbfa387743b9873ee6071a1d03e2c0c7e9d978d75ffeea3dfe"
 
-"from collections.abc" = "4dc8adff7b87ada75f52813bc0d0aaf217a65bbc6183467c4e34851a39c66b93"
+"from collections.abc" = "e6634805422916b63e50fc956061846ea6a4ff0e811fc477494b31b56167f8b7"
 
 "from contextlib" = "d92cf5006ccb96590dcf0ae2ec96d58e47bb550d46dc6ebe82f73d641dccb9e6"
 
@@ -524,6 +532,8 @@
 
 "from contract.runs import CallMarks" = "1061e0a0151e223d13ad91201c64ed06b53eff26b74d146d6dde5df8fdd10d24"
 
+"from contract.runs import PauseChanged" = "c7bf89993f846e6686183bf501847f02d1c82adb794712140e3ae10a690a6ea8"
+
 "from contract.runs import RunRequest" = "d49acd21b110e04debd906fc4e34ff341946a069cd094bb6277f0981c709967b"
 
 "from contract.runs import RunRequests" = "e00d316b6b560cd0445a48098d88429a2f9cae21f393d51a49b7f1ccf22029ad"
@@ -536,7 +546,7 @@
 
 "from contract.spend" = "35c2ba868f37308903c5d3925ca07742998989730d20e39703ce758893ef3f11"
 
-"from contract.start_keys" = "54bf555378efdcb3d258c6dc799f0361d66ae310891d73967b229f9fc99d31d4"
+"from contract.start_keys" = "7b7c40759241a03c38b331048360607805780ad2ec13e9e91b65c300e825f9d4"
 
 "from contract.tenancy" = "af1d9133674c799fab3ba62885b4f2e35757b0c0a94f13b7c4c105028bbe6de6"
 

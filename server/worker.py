@@ -40,6 +40,7 @@ from contract.leases import Hold, Lease, LeaseStore, leased
 from contract.leases import NoWorker as NoWorker
 from contract.run_input import RunTask
 from contract.runs import RunRequest
+from contract.start_keys import StartKey
 from kernel.context import RunContext
 from kernel.effects import Choice, Decision
 from kernel.ports import Host
@@ -182,6 +183,9 @@ class _Queue(Protocol):
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
         timeout_s: float | None = None,
+        fresh: bool = False,
+        leases: PostgresLeaseStore | None = None,
+        start_key: StartKey | None = None,
     ) -> str:
         raise NotImplementedError
 
@@ -206,11 +210,14 @@ async def submit(
     max_cost_usd: float | None = None,
     timeout_s: float | None = None,
     context: RunContext | None = None,
+    fresh: bool = False,
+    start_key: StartKey | None = None,
 ) -> str:
     """Queue a start of `agent` on `task` in `thread_id`, stamped `code_version`,
     for a worker of that version to run; returns the run id."""
     if not code_version.strip():
         raise ValueError("Pass the producer's HARNESS_CODE_VERSION as code_version")
+    atomic = leases if isinstance(leases, PostgresLeaseStore) else None
     run_id = await cast(_Queue, host).queue(
         thread_id,
         agent,
@@ -219,10 +226,14 @@ async def submit(
         max_cost_usd=max_cost_usd,
         context=context,
         timeout_s=timeout_s,
+        leases=atomic,
+        start_key=start_key,
+        fresh=fresh,
     )
-    await asyncio.to_thread(
-        leases.enqueue, thread_id, run_id, code_version=code_version
-    )
+    if not atomic:
+        await asyncio.to_thread(
+            leases.enqueue, thread_id, run_id, code_version=code_version
+        )
     return run_id
 
 

@@ -30,7 +30,7 @@ from collections.abc import Awaitable, Callable, Mapping
 
 from pydantic import JsonValue
 
-from contract.start_keys import StartKeys
+from contract.start_keys import StartKey, StartKeys
 from server.runs import Conflict, Invalid
 
 WAIT_S = 30  # how long a repeat waits for the first start before its 409
@@ -58,6 +58,7 @@ async def idempotent_start(
     status: Callable[[str, str], Awaitable[str]],
     started: Callable[[str, int], Awaitable[str | None]],
     after: Callable[[str], Awaitable[int]],
+    start_claimed: Callable[[str, StartKey], Awaitable[Started]] | None = None,
     wait_s: float = WAIT_S,
     poll_s: float = POLL_S,
     stale_s: float = STALE_S,
@@ -72,11 +73,24 @@ async def idempotent_start(
 
     async def run(thread: str, claimed_at: float) -> tuple[str, Started]:
         try:
-            result = await start(thread)
+            if start_claimed is None:
+                result = await start(thread)
+            else:
+                claim = StartKey(
+                    tenant_id=tenant_id,
+                    key=key,
+                    request=request,
+                    thread_id=thread,
+                    after=-1,
+                    claimed_at=claimed_at,
+                    run_id=None,
+                )
+                result = await start_claimed(thread, claim)
         except BaseException:
             await asyncio.to_thread(keys.release, tenant_id, key, claimed_at=claimed_at)
             raise
-        await asyncio.to_thread(keys.settle, tenant_id, key, str(result["run_id"]))
+        if start_claimed is None:
+            await asyncio.to_thread(keys.settle, tenant_id, key, str(result["run_id"]))
         return thread, result
 
     async def found(thread: str, run_id: str) -> tuple[str, Started]:
@@ -87,7 +101,7 @@ async def idempotent_start(
         held = await asyncio.to_thread(keys.get, tenant_id, key)
         if held is None:
             now = clock()
-            mark = await after(thread_id)
+            mark = -1 if start_claimed else await after(thread_id)
             held = await asyncio.to_thread(
                 keys.claim,
                 tenant_id,
@@ -105,11 +119,13 @@ async def idempotent_start(
             return await found(held.thread_id, held.run_id)
         now = clock()
         if held.claimed_at < now - stale_s:
-            run_id = await started(held.thread_id, held.after)
+            run_id = (
+                None if held.after == -1 else await started(held.thread_id, held.after)
+            )
             if run_id is not None:
                 await asyncio.to_thread(keys.settle, tenant_id, key, run_id)
                 return await found(held.thread_id, run_id)
-            mark = await after(held.thread_id)
+            mark = -1 if start_claimed else await after(held.thread_id)
             if await asyncio.to_thread(
                 keys.take_over,
                 tenant_id,

@@ -14,7 +14,10 @@ Idempotency-Key: daily-report-2026-12-17
 {"agent": "report", "task": "Daily report"}
 ```
 
-- The first request with a key starts the run and returns `{run_id, status}`.
+- The first request with a key returns `{run_id, status}`. On versioned
+  Postgres, admission returns `queued` and saves the run ID with the key before
+  any worker needs to run it. Listing and streaming accept that run immediately.
+  Webhook deliveries use the same transaction.
 - A repeat with the same key and the same request (thread, agent, task, caps)
   starts nothing and returns the first run's id, even when both arrive at once.
   A repeat that arrives while the first is still starting waits for it; after
