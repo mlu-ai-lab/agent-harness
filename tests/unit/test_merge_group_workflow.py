@@ -1,6 +1,7 @@
 """Required checks must report on the merge queue's combined commit."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -31,14 +32,24 @@ def test_required_check_needs_every_parallel_check_to_succeed():
         for job, settings in jobs.items()
         if settings.get("uses") == "./.github/workflows/pytest-shard.yml"
     }
-    assert set(check["needs"]) == {"static", "core", "f1-browser", *suites}
-    assert all("if" not in jobs[job] for job in check["needs"])
+    required = {"static", "core", "f1-browser", *suites}
+    assert set(check["needs"]) == required | {"apple-changes", "f2-apple"}
+    assert all("if" not in jobs[job] for job in required)
     assert sorted(
         (suite["suite"], int(suite["shard"]), int(suite["shards"]))
         for suite in suites.values()
     ) == [("crash", i, 4) for i in range(1, 5)] + [("test", i, 2) for i in range(1, 3)]
     [step] = check["steps"]
-    assert step["env"] == {"RESULTS": "${{ join(needs.*.result, ' ') }}"}
+    results = step["env"]["RESULTS"]
+    assert set(re.findall(r"needs\.([\w-]+)\.result", results)) == required
+    assert step["env"]["APPLE_CHANGES"] == "${{ needs.apple-changes.result }}"
+    assert step["env"]["APPLE_RESULT"] == "${{ needs.f2-apple.result }}"
+    assert step["env"]["EXPECTED_APPLE_CHANGES"] == (
+        "${{ github.event_name == 'push' && 'skipped' || 'success' }}"
+    )
+    assert step["env"]["EXPECTED_APPLE_RESULT"] == (
+        "${{ needs.apple-changes.outputs.run == 'true' && 'success' || 'skipped' }}"
+    )
     for results, passed in [
         ("success success", True),
         ("failure success", False),
@@ -48,7 +59,41 @@ def test_required_check_needs_every_parallel_check_to_succeed():
     ]:
         result = subprocess.run(
             ["bash", "-ec", step["run"]],
-            env={**os.environ, "RESULTS": results},
+            env={
+                **os.environ,
+                "RESULTS": results,
+                "APPLE_CHANGES": "success",
+                "EXPECTED_APPLE_CHANGES": "success",
+                "APPLE_RESULT": "skipped",
+                "EXPECTED_APPLE_RESULT": "skipped",
+            },
+            check=False,
+        )
+        assert (result.returncode == 0) == passed
+
+
+def test_required_check_only_accepts_expected_apple_skips():
+    [step] = load_workflow("tests.yml")["jobs"]["check"]["steps"]
+    for detector, expected_detector, apple, expected_apple, passed in [
+        ("success", "success", "skipped", "skipped", True),
+        ("skipped", "skipped", "skipped", "skipped", True),
+        ("success", "success", "success", "success", True),
+        ("failure", "success", "skipped", "skipped", False),
+        ("skipped", "success", "skipped", "skipped", False),
+        ("success", "success", "failure", "success", False),
+        ("success", "success", "cancelled", "success", False),
+        ("success", "success", "skipped", "success", False),
+    ]:
+        result = subprocess.run(
+            ["bash", "-ec", step["run"]],
+            env={
+                **os.environ,
+                "RESULTS": "success success",
+                "APPLE_CHANGES": detector,
+                "EXPECTED_APPLE_CHANGES": expected_detector,
+                "APPLE_RESULT": apple,
+                "EXPECTED_APPLE_RESULT": expected_apple,
+            },
             check=False,
         )
         assert (result.returncode == 0) == passed

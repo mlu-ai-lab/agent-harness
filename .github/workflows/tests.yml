@@ -96,8 +96,6 @@ jobs:
     with: {suite: crash, shard: 4, shards: 4}
   f1-browser:
     name: F1 scripted browser
-    # Include the Apple shells in the required frontend check chain.
-    needs: f2-apple
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -119,87 +117,42 @@ jobs:
         with:
           name: f1-scripted-browser-evidence
           path: tests/browser/test-results/
-  f2-apple:
-    name: F2 Apple (${{ matrix.platform }})
-    runs-on: macos-15
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: macOS
-            cases: 1
-            passes: 1
-          - platform: iOS
-            cases: 2
-            passes: 1
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+  apple-changes:
+    name: Detect Apple UI changes
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.paths.outputs.run }}
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.14"
-      - uses: extractions/setup-just@v3
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.23.5"
-      - name: Prepare the F1 local launcher
-        run: |
-          just setup
-          npm --prefix clients/web ci
-      - name: Build and run the shell UI tests
-        shell: bash
+          fetch-depth: 0
+          persist-credentials: false
+      - id: paths
         env:
-          PLATFORM: ${{ matrix.platform }}
-          CASES: ${{ matrix.cases }}
-          PASSES: ${{ matrix.passes }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
-          result="$RUNNER_TEMP/f2-$PLATFORM.xcresult"
-          if [[ "$PLATFORM" = macOS ]]; then
-            just test-mac-shell -resultBundlePath "$result"
+          # HEAD is the tested merge commit. Compare the whole group to its base.
+          changed=$(git diff --no-renames --name-only "$BASE" HEAD -- \
+            clients/apple/ clients/web/ deployments/mac_mini/ \
+            server/app.py server/auth.py server/tailscale.py server/runs.py \
+            server/client_tools.py server/notifications.py server/worker.py \
+            scripts/web_dev.py tests/f2_ios_launcher.py justfile \
+            .claude/skills/verify-agent-harness/scripts/ \
+            .github/workflows/apple.yml .github/workflows/tests.yml)
+          if [[ -n "$changed" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            just test-iphone-shell -resultBundlePath "$result"
+            echo "run=false" >> "$GITHUB_OUTPUT"
           fi
-          xcrun xcresulttool get test-results summary --path "$result" \
-            | jq -e --argjson cases "$CASES" --argjson passes "$PASSES" '
-                .totalTestCount == $cases and .passedTests >= $passes
-                and (.passedTests + .skippedTests) == $cases'
-      - name: Build the unsigned TestFlight archive
-        if: matrix.platform == 'iOS'
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-        run: just archive-iphone-shell "$RUNNER_TEMP/HarnessShell.xcarchive"
-      - name: Verify Mac mini install and uninstall
-        if: matrix.platform == 'macOS'
-        env:
-          VERIFY_ROOT: ${{ runner.temp }}/verify-mac-mini
-        run: |
-          set -euo pipefail
-          npm --prefix clients/web run build
-          brew list postgresql@18 >/dev/null 2>&1 || brew install postgresql@18
-          pg="$(brew --prefix postgresql@18)/bin"
-          data="$RUNNER_TEMP/f2-postgres"
-          "$pg/initdb" -D "$data" --auth=trust --username=harness
-          "$pg/pg_ctl" -D "$data" -l "$RUNNER_TEMP/f2-postgres.log" \
-            -o "-h 127.0.0.1 -p 54339" -w start
-          trap '"$pg/pg_ctl" -D "$data" -w stop' EXIT
-          "$pg/createdb" -h 127.0.0.1 -p 54339 -U harness harness
-          uv run --locked python .claude/skills/verify-agent-harness/scripts/verify.py drive mac-mini
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() && matrix.platform == 'macOS' }}
-        with:
-          name: f2-mac-mini-evidence
-          path: ${{ runner.temp }}/verify-mac-mini/
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
-        with:
-          name: f2-ui-${{ matrix.platform }}
-          path: ${{ runner.temp }}/f2-${{ matrix.platform }}.xcresult/
+  f2-apple:
+    needs: apple-changes
+    if: needs.apple-changes.outputs.run == 'true'
+    uses: ./.github/workflows/apple.yml
   # Use each shard's own result. GitHub can report a matrix as successful
   # if a shard was cancelled before any runner picked it up.
   check:
-    needs: [static, core, fast-1, fast-2, crash-1, crash-2, crash-3, crash-4, f1-browser]
+    needs: [static, core, fast-1, fast-2, crash-1, crash-2, crash-3, crash-4, f1-browser, apple-changes, f2-apple]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -210,8 +163,19 @@ jobs:
           for result in "${results[@]}"; do
             test "$result" = success
           done
+          test "$APPLE_CHANGES" = "$EXPECTED_APPLE_CHANGES"
+          test "$APPLE_RESULT" = "$EXPECTED_APPLE_RESULT"
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: >-
+            ${{ needs.static.result }} ${{ needs.core.result }}
+            ${{ needs.fast-1.result }} ${{ needs.fast-2.result }}
+            ${{ needs.crash-1.result }} ${{ needs.crash-2.result }}
+            ${{ needs.crash-3.result }} ${{ needs.crash-4.result }}
+            ${{ needs.f1-browser.result }}
+          APPLE_CHANGES: ${{ needs.apple-changes.result }}
+          EXPECTED_APPLE_CHANGES: ${{ github.event_name == 'push' && 'skipped' || 'success' }}
+          APPLE_RESULT: ${{ needs.f2-apple.result }}
+          EXPECTED_APPLE_RESULT: ${{ needs.apple-changes.outputs.run == 'true' && 'success' || 'skipped' }}
   formal:
     if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
