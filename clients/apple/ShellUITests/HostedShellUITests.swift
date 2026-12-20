@@ -88,7 +88,14 @@ final class HostedShellUITests: XCTestCase {
         let web = app.webViews.firstMatch
         let send = web.buttons["Send"]
         let retry = app.buttons["Retry"]
-        if !send.waitForExistence(timeout: 5), retry.exists {
+        let opened = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in send.exists || retry.exists }, object: nil
+        )
+        guard XCTWaiter.wait(for: [opened], timeout: 45) == .completed else {
+            XCTFail("The shell did not load the hosted page")
+            return
+        }
+        if retry.exists {
             // WebKit can report a transient failure on a cold simulator.
             retry.tap()
         }
