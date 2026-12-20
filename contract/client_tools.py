@@ -12,6 +12,11 @@ from kernel.agent import Agent
 from kernel.effects import Question, ToolCall, ToolSpec
 
 
+def client_tool_mutates(name: str) -> bool:
+    """Only the supported read operations may run without a reservation."""
+    return name not in {"snapshot", "query"}
+
+
 class ClientTool(ToolSpec):
     wait_s: float
 
@@ -21,6 +26,7 @@ class ClientCall(Question):
 
     client_call: ToolCall
     deadline: float
+    mutating: bool
 
     def fact(self) -> dict[str, JsonValue]:
         return {"path": list(self.scope.path), "call_id": self.client_call.id}

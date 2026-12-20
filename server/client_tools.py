@@ -10,7 +10,7 @@ from urllib.parse import unquote
 
 from pydantic import JsonValue
 
-from contract.client_tools import ClientTool, with_client_tools
+from contract.client_tools import ClientTool, client_tool_mutates, with_client_tools
 from contract.fence import ThreadBusy
 from contract.run_input import RunTask
 from kernel.effects import Choice
@@ -87,11 +87,11 @@ class ClientTools:
                 name=name,
                 description=offer.description,
                 input_schema=offer.parameters or {},
-                risk="write" if name == "act" else "read",
-                requires_approval=name == "act" and approval,
+                risk="write" if client_tool_mutates(name) else "read",
+                requires_approval=client_tool_mutates(name) and approval,
                 # Re-entering the wait is safe. Its separate grant can only be
                 # reserved once, even if the normal tool step replays.
-                idempotent=name == "act",
+                idempotent=client_tool_mutates(name),
                 wait_s=wait,
             )
             for name, offer in offers.items()
@@ -142,7 +142,7 @@ class ClientTools:
         context, _, calls, starter = await self.host.client_pause(thread, run)
         if (context.tenant_id, context.user_id) != (caller.tenant_id, caller.user_id):
             return
-        acts = [call for call in calls if call.client_call.name == "act"]
+        acts = [call for call in calls if call.mutating]
         if not acts:
             return
         if (
@@ -205,7 +205,7 @@ class ClientTools:
                 raise Invalid("Unknown or duplicate frontend tool call")
             name = call.client_call.name
             if name not in names or (
-                name == "act" and self.host.client_holder(call) != _session_key(session)
+                call.mutating and self.host.client_holder(call) != _session_key(session)
             ):
                 raise Forbidden("This app cannot answer this tool call")
             if call.deadline <= self.clock():

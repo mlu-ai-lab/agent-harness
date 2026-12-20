@@ -695,10 +695,13 @@ class LangGraphHost(HostBase, Host):
         return None if entry is None else entry[0]
 
     def client_unavailable(self, call: ClientCall, reason: str) -> ToolFailure:
-        if call.client_call.name == "act" and self.client_holder(call) is not None:
-            return ToolFailure("unknown_outcome", f"{reason}: act may have executed")
+        if call.mutating and self.client_holder(call) is not None:
+            return ToolFailure(
+                "unknown_outcome",
+                f"{reason}: {call.client_call.name} may have executed",
+            )
         # A write that was never dispatched can be omitted from side effects.
-        kind = "invalid_args" if call.client_call.name == "act" else "permanent"
+        kind = "invalid_args" if call.mutating else "permanent"
         return ToolFailure(kind, reason, nothing_sent=True)
 
     async def reserve_client_calls(
@@ -726,8 +729,8 @@ class LangGraphHost(HostBase, Host):
                 names = {tool.name for tool in specs if compatible(tool)}
                 for call in calls:
                     if (
-                        call.client_call.name == "act"
-                        and "act" in names
+                        call.mutating
+                        and call.client_call.name in names
                         and call.deadline > self.client_tool_clock()
                     ):
                         self._reserve_client_call(call, session, public_session)
@@ -1338,6 +1341,7 @@ class _Runtime(AgentRuntime):
             text=f"Waiting for {call.name}",
             client_call=call,
             deadline=deadline,
+            mutating=spec.risk != "read",
         )
         if reason := self.host._stop_reason(scope):
             raise self.host.client_unavailable(request, reason)

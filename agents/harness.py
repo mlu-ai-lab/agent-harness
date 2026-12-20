@@ -71,6 +71,7 @@ from agents.records import build_record
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
+from contract.client_tools import client_tool_mutates
 from contract.extras import MissingExtra
 from contract.forks import ForkPrincipal
 from contract.ledger import (
@@ -371,7 +372,9 @@ class Harness:
             needed = list(self._required(item, have | _capabilities(blocks)))
             provided = have | _capabilities([*needed, *blocks])
             if info.file is not None:
-                if "act" in info.file.client_tools and "ledger" not in provided:
+                if "ledger" not in provided and any(
+                    client_tool_mutates(name) for name in info.file.client_tools
+                ):
                     needed.append(self._ledger)
                 if info.file.client_tool_approval and "approvals" not in provided:
                     needed.append(self._approvals)

@@ -46,7 +46,8 @@ request.
 To enable the report controls for an agent, add `client_tools: [snapshot, act,
 query]` to its frontmatter. Chat supplies the AG-UI tool schemas when it starts
 the run. Snapshot lists registered targets, query reads one target, and act
-invokes a registered click, type or choose operation.
+invokes a registered click, type or choose operation. The server treats other
+offered tool names as mutating by default.
 
 The server waits up to `client_tool_timeout_s` seconds (600 by default). Set
 `client_tool_approval: true` to require an exact-call approval before an act
