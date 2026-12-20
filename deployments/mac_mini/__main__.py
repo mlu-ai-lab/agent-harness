@@ -77,7 +77,7 @@ class Doppler:
 
     def __init__(self) -> None:
         self.path = executable("doppler")
-        self.project = os.environ.get("MAC_MINI_DOPPLER_PROJECT", "incubator")
+        self.project = os.environ.get("MAC_MINI_DOPPLER_PROJECT", "agent-harness")
         self.scope = (f"--project={self.project}", f"--config={self.config}")
 
     def ensure_config(self) -> None:

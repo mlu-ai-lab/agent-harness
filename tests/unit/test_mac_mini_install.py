@@ -146,10 +146,14 @@ def test_occupied_ports_refuse_then_use_overrides(profile, commands, monkeypatch
     assert "/" in routes["Web"]["fixture.example.ts.net:10000"]["Handlers"]
 
 
+@pytest.mark.parametrize("override", [None, "personal-project"])
 def test_creates_and_reuses_config_and_only_requests_owner_key(
-    profile, commands, monkeypatch
+    profile, commands, monkeypatch, override
 ):
     calls, _, configs, settings = commands
+    monkeypatch.delenv("MAC_MINI_DOPPLER_PROJECT", raising=False)
+    if override is not None:
+        monkeypatch.setenv("MAC_MINI_DOPPLER_PROJECT", override)
     monkeypatch.setenv("MAC_MINI_HTTPS_PORT", "10000")
     for _ in range(2):
         with pytest.raises(
@@ -157,6 +161,14 @@ def test_creates_and_reuses_config_and_only_requests_owner_key(
             match=r"Missing owner-supplied Doppler settings: OPENAI_API_KEY\.$",
         ):
             profile.install()
+    doppler_calls = [call for call in calls if call[0].endswith("/doppler")]
+    project = override or "agent-harness"
+    assert all(f"--project={project}" in call for call in doppler_calls)
+    assert all(
+        "--config=prd_mac_mini" in call
+        for call in doppler_calls
+        if call[1:3] != ("configs", "create")
+    )
     assert configs == {"prd_mac_mini"}
     assert sum(call[1:3] == ("configs", "create") for call in calls) == 1
     assert {

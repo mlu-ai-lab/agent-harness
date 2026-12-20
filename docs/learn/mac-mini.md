@@ -27,7 +27,7 @@ browser or in the Apple shells.
 
 Run `doppler login` on the Mac with access to the Doppler project and its
 `prd` environment. The installer uses a dedicated `prd_mac_mini` config in
-`incubator`. Set `MAC_MINI_DOPPLER_PROJECT` at install time to select a
+`agent-harness`. Set `MAC_MINI_DOPPLER_PROJECT` at install time to select a
 different project. The project needs an existing `prd` environment.
 The services use the selected project and config explicitly at every
 start. [Doppler CLI setup](https://docs.doppler.com/docs/cli)
