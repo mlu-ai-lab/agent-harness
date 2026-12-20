@@ -58,16 +58,27 @@ class FakeOIDC:
     the JWKS requests served.
     """
 
-    def __init__(self, *, audience: str = AUDIENCE):
+    def __init__(self, *, audience: str = AUDIENCE, browser_origin: str | None = None):
         self.audience = audience
         self.keys = [_Key("k1", _rsa())]
         self.jwks_fetches = 0
         issuer = self
+        if browser_origin is not None:
+            from tests.f1_oidc import BrowserOIDC
+
+            browser = BrowserOIDC(self, browser_origin)
+        else:
+            browser = None
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 if self.path == "/.well-known/openid-configuration":
                     body = {"issuer": issuer.issuer, "jwks_uri": issuer.jwks_url}
+                    if browser is not None:
+                        body.update(browser.discovery())
+                elif browser is not None and self.path.startswith("/authorize?"):
+                    browser.authorize(self)
+                    return
                 elif self.path == "/jwks":
                     issuer.jwks_fetches += 1
                     body = {"keys": [issuer.keys[-1].jwk()]}
@@ -80,6 +91,12 @@ class FakeOIDC:
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+
+            def do_POST(self):
+                if browser is not None and self.path == "/token":
+                    browser.token(self)
+                else:
+                    self.send_error(404)
 
             def log_message(self, format, *args):
                 pass

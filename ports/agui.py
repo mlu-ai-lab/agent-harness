@@ -60,14 +60,30 @@ with extra_imports("ui"):
         TextMessageContentEvent,
         TextMessageEndEvent,
         TextMessageStartEvent,
+        Tool,
         ToolCallArgsEvent,
         ToolCallEndEvent,
         ToolCallResultEvent,
         ToolCallStartEvent,
+        ToolMessage,
     )
 
 REASON = "tool_approval"
 QUESTION = "question"  # a question's interrupt reason (F9)
+
+
+class FrontendToolsPendingImplementation(NotImplementedError):
+    """The AG-UI frontend-tool adapter is still a T0 stub."""
+
+
+def frontend_tool_offers(tools: Sequence[dict[str, JsonValue]]) -> list[Tool]:
+    raise FrontendToolsPendingImplementation("frontend tool offers")
+
+
+def frontend_tool_results(
+    messages: Sequence[dict[str, JsonValue]],
+) -> list[ToolMessage]:
+    raise FrontendToolsPendingImplementation("frontend tool results")
 
 
 def _join(run_id: str, path: Sequence[str]) -> str:
@@ -195,6 +211,8 @@ def _run(run_id: str, fact: dict[str, Any]) -> str:
 
 
 def _run_finished(run_id: str, thread_id: str, fact: dict[str, Any]) -> BaseModel:
+    if "pending_client_calls" in fact:
+        raise FrontendToolsPendingImplementation("frontend tool segment completion")
     if "interrupts" in fact:
         requests = [_REQUEST.validate_python(r) for r in fact["interrupts"]]
         outcome = RunFinishedInterruptOutcome(

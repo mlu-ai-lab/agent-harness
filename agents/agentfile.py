@@ -39,7 +39,7 @@ import importlib
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from agents.prompts import Prompts, prompts_of
 from contract.settings import HarnessSettings
@@ -153,6 +153,10 @@ class Frontmatter(BaseModel):
     # M3 (ADRs 0114, 0115)
     data: Data | None = None
     citations: Literal["strict"] | None = None  # needs data
+    # F22 config declarations; #412 wires them into run admission.
+    client_tools: list[str] = Field(default_factory=list)
+    client_tool_timeout_s: float = Field(600, gt=0, allow_inf_nan=False)
+    client_tool_approval: StrictBool = False
 
 
 class AgentFile(Frontmatter):
