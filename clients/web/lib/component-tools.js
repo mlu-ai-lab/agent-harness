@@ -1,6 +1,7 @@
 import { frontendOffers } from "./agui.js";
 
 const target = { type: "string" };
+const targetId = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const schema = (properties, required = []) => ({
   type: "object", properties, required, additionalProperties: false,
 });
@@ -29,22 +30,18 @@ export const componentToolOffers = frontendOffers([
 
 export function componentTools(controls) {
   const byId = new Map(controls.map(control => [control.id, control]));
-  const stale = new Set();
   const describe = ({ id, label, operation, choices, read }) => ({
     target: id, label, operation, choices, value: read(),
   });
 
   return {
-    unregister(id) {
-      if (byId.delete(id)) stale.add(id);
-    },
     execute(name, args) {
       if (name === "snapshot") return { components: [...byId.values()].map(describe) };
-      const control = byId.get(args.target);
-      if (!control) {
-        const code = stale.has(args.target) ? "stale_target" : "invalid_target";
-        return { error: code, target: args.target };
+      if (typeof args.target !== "string" || !targetId.test(args.target)) {
+        return { error: "invalid_target", target: args.target };
       }
+      const control = byId.get(args.target);
+      if (!control) return { error: "stale_target", target: args.target };
       if (name === "query") return describe(control);
       if (name !== "act" || control.operation !== args.operation) {
         return { error: "invalid_operation", target: args.target };

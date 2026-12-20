@@ -27,9 +27,7 @@ export default function ReportControls({ register }) {
       control("report-view", "Report view", "choose", "view", views),
       control("report-title", "Report title", "type", "title"),
       control("show-totals", "Show totals", "click", "totals"),
-      control("expired-component", "Temporary report view", "choose", "view", views),
     ]);
-    tools.unregister("expired-component");
     register.current = tools;
     return () => { register.current = null; };
   }, [register]);
