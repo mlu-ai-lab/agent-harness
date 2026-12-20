@@ -152,6 +152,34 @@ async def test_a_recall_shows_the_model_what_the_run_started_with(tmp_path):
     assert "Alice likes green tea" in shown and "untrusted" in shown
 
 
+@pytest.mark.parametrize(
+    ("frontmatter", "expected"), [("", 1), (", recall_limit: 2", 2)]
+)
+async def test_shared_memory_recall_limit_fills_only_an_omitted_default(
+    tmp_path, monkeypatch, frontmatter, expected
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "harness.toml").write_text("memory_recall_limit = 1\n")
+    file = KEEPER.replace(
+        "memory: {scope: user}", f"memory: {{scope: user{frontmatter}}}"
+    )
+    model = ScriptedModel(
+        {
+            ("llm:0",): response(calls=[("c0", "recall", {"query": "tea"})]),
+            ("llm:1",): final("green tea", "c1"),
+        }
+    )
+    h = build(tmp_path, model, files={"keeper": file})
+    for i in range(3):
+        await h.memory.remember(
+            "tenant:acme/user:alice", f"Tea preference {i}", idempotency_key=f"tea-{i}"
+        )
+    done = await h.run("keeper", "What kind of tea do I like?", context=ALICE)
+
+    assert isinstance(done, Finished) and done.result.status == "done"
+    assert text(model.requests[1].messages[-1]).count("Tea preference") == expected
+
+
 async def test_an_agent_with_redacting_guardrails_remembers_redacted_text(tmp_path):
     file = KEEPER.replace(
         "memory: {scope: user}", "memory: {scope: user}\nguardrails: {redact: true}"
