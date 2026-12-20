@@ -443,6 +443,57 @@ T0 ([#400](https://github.com/mlu-ai-lab/agent-harness/issues/400)) authors the 
 | L7 | Live browser | Run the browser journey nightly with one real model, on an appropriately configured CI runner using server-side credentials. Record an actual passing live execution for F1 completion. | W7 | [#414](https://github.com/mlu-ai-lab/agent-harness/issues/414) |
 | CI3 | CI | The scripted Playwright journey runs and gates pull requests. A nightly schedule runs the live browser journey, reports its outcome and surfaces missing credentials without counting that as a live pass. | W7 | [#414](https://github.com/mlu-ai-lab/agent-harness/issues/414) |
 
+### M4 experiment agent
+
+T0 ([#422](https://github.com/mlu-ai-lab/agent-harness/issues/422)) writes the cases in these three tables against stubs first. Each starts strict-xfail with its owning ticket as the reason. Assert through the server or the public add-on contract. The same dataset contract runs for both dataset add-ons, with the cases split by the ticket that can turn them green.
+
+#### Seam 1 · Campaign through the server
+
+Use the public start, stream, resume and history interfaces with a scripted model and a fake job runner that can finish on command, fail or stay silent. Follow F1’s pause and crash cases. Observe launches at the fake runner and assess the campaign through the model inputs, server output and owner-visible actions. Mark M4-S2 as crash and keep the fake runner outside the server process that is killed. Drive the deadline with a controlled clock.
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| M4-S1 | Submit a baseline training config. While the runner withholds completion, the run is paused and makes no further model call. Complete the job and see that same run resume with its validation score. | M4.1 | [#423](https://github.com/mlu-ai-lab/agent-harness/issues/423) |
+| M4-S2 | On SQLite and Postgres, kill the server with a job outstanding after the run has paused. Restart it and deliver the job’s result. The same run finishes with the result and the runner sees a single launch. | M4.1 | [#423](https://github.com/mlu-ai-lab/agent-harness/issues/423) |
+| M4-S3 | Record experiments and query the journal through its tools. Verify each record’s campaign, dataset, hypothesis, config, validation metrics, verdict, applicable reason and cost, and verify exact answers for the best validation NDCG so far and whether a config has been tried. | M4.2 | [#424](https://github.com/mlu-ai-lab/agent-harness/issues/424) |
+| M4-S4 | End a campaign with a chosen config. Observe one final scoring call through the dataset boundary and one final score in the owner’s report, alongside the best config, validation score, gain over baseline, cost and steps. Reconnect to the run stream using its cursor and confirm scoring did not run again. | M4.2 | [#424](https://github.com/mlu-ai-lab/agent-harness/issues/424) |
+| M4-S5 | Present the proposed plan and job budget through the existing approval-card interface. The runner sees zero launches until the owner approves. Approval starts the executor on the approved config and budget. | M4.3 | [#425](https://github.com/mlu-ai-lab/agent-harness/issues/425) |
+| M4-S6 | Reject the plan with a note through the server. The planner presents a revised plan in response to the note and the runner still sees zero launches. | M4.3 | [#425](https://github.com/mlu-ai-lab/agent-harness/issues/425) |
+| M4-S7 | Use known job-minute costs and propose a launch that exceeds the approved balance. Verify job spend is counted, the proposed launch never reaches the runner before a budget increase, and the owner receives a durable question. Model usage still counts against the kernel cost cap, independently of job cost. | M4.3 | [#425](https://github.com/mlu-ai-lab/agent-harness/issues/425) |
+| M4-S8 | Observe the critic challenge the planner’s hypotheses before the approval request. Give the planner known journal results, runbook guidance, memory lessons and dataset research notes through its public inputs, and verify they are available to the scripted planning turn. | M4.3 | [#425](https://github.com/mlu-ai-lab/agent-harness/issues/425) |
+| M4-S9 | Run an approved campaign through validation, combination and exploitation. Observe multiple validation launches before releasing any completion, then release results and verify the run continues with the corresponding results. The later phases use the best validated candidates and stop within budget. Find the campaign runs through the existing history interface. | M4.4 | [#426](https://github.com/mlu-ai-lab/agent-harness/issues/426) |
+| M4-S10 | Inject an infrastructure error, an out-of-memory failure and an exploding loss. The executor retries the infrastructure failure once and drops the other jobs. Each retry or drop appears in the journal with its reason. | M4.4 | [#426](https://github.com/mlu-ai-lab/agent-harness/issues/426) |
+| M4-S11 | Leave a job unreported and advance the controlled clock past the configured deadline. The run resumes with `job did not report`. | M4.4 | [#426](https://github.com/mlu-ai-lab/agent-harness/issues/426) |
+| M4-S12 | Enable ask-on-every-failure and inject a routine failure. The executor asks the owner before retrying or dropping the job. | M4.4 | [#426](https://github.com/mlu-ai-lab/agent-harness/issues/426) |
+| M4-S13 | Script a request to change the approved plan. The executor asks the owner before acting on the change. Attempts to edit training code or select a feature off the menu produce no launch for those inputs. | M4.4 | [#426](https://github.com/mlu-ai-lab/agent-harness/issues/426) |
+| M4-S14 | Run the same scripted campaign with the MIND-small dataset add-on selected and the agent code unchanged. Observe completion and a final report for the new dataset. | M4.5 | [#427](https://github.com/mlu-ai-lab/agent-harness/issues/427) |
+| M4-S15 | Start through the server using the existing customisation settings. Verify that overriding the job deadline, ask-on-every-failure and default job budget there controls the observed wait, routine-failure pause and proposed budget. | M4.6 | [#428](https://github.com/mlu-ai-lab/agent-harness/issues/428) |
+| M4-S16 | Exercise the MovieLens campaign used by the nightly path with the scripted model and fake runner, and verify that the reporting path records gain over the published baseline, cost and steps. | M4.6 | [#428](https://github.com/mlu-ai-lab/agent-harness/issues/428) |
+
+#### Seam 2 · Job-runner contract
+
+Run the cases against the local sandbox runner. Later runners must pass the same contract. Use controlled training outcomes so that a hang or cancellation does not require waiting for a real long-running job.
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| M4-J1 | Launch a config and receive a job ID whose status can be queried. | M4.1 | [#423](https://github.com/mlu-ai-lab/agent-harness/issues/423) |
+| M4-J2 | Complete a job. Its ID reports completion and retrieves validation metrics, logs and cost. | M4.1 | [#423](https://github.com/mlu-ai-lab/agent-harness/issues/423) |
+| M4-J3 | Fail a job. Its ID reports failure with failure information available to the caller. | M4.1 | [#423](https://github.com/mlu-ai-lab/agent-harness/issues/423) |
+| M4-J4 | Withhold job completion. Status is still queryable and the runner reports no completion or validation result. | M4.1 | [#423](https://github.com/mlu-ai-lab/agent-harness/issues/423) |
+| M4-J5 | Cancel an outstanding job by ID. Its status reflects cancellation and it yields no successful result. | M4.1 | [#423](https://github.com/mlu-ai-lab/agent-harness/issues/423) |
+
+#### Seam 3 · Dataset contract
+
+Use public dataset files downloaded at test time. The contract covers both the agent-facing training boundary and the harness-only final scoring boundary. Full coverage for MovieLens is delivered across #423 and #424. The swap ticket runs that same coverage against MIND-small.
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| M4-D1 | On MovieLens, discover the feature menu and baseline config through the dataset contract. Train the baseline through the public entry point and receive validation NDCG@k as the only agent-facing score. | M4.1 | [#423](https://github.com/mlu-ai-lab/agent-harness/issues/423) |
+| M4-D2 | On MovieLens, exercise the agent’s available tool paths and attempts to request held-out data or scoring. Verify no tool exposes test-split rows, artifacts or metrics. The harness-only scorer scores the chosen config once at campaign end. | M4.2 | [#424](https://github.com/mlu-ai-lab/agent-harness/issues/424) |
+| M4-D3 | Repeat the M4-D1 and M4-D2 contract cases against MIND-small with the same assertions. | M4.5 | [#427](https://github.com/mlu-ai-lab/agent-harness/issues/427) |
+
+[#428](https://github.com/mlu-ai-lab/agent-harness/issues/428) also verifies the actual nightly real-model MovieLens run and its recorded gain over the published baseline, cost and steps outside the PR merge gate. It documents the three settings and their defaults on the experiment-agent page, which the existing strict docs build checks.
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:

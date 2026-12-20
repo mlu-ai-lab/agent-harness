@@ -31,4 +31,5 @@ A new section is a new folder and a new line below, in reading order.
 - [Building blocks](docs/glossary/building-blocks/)
 - [Server and operations (M2)](docs/glossary/server-and-operations-m2/)
 - [Data agent and evals (M3)](docs/glossary/data-agent-and-evals-m3/)
+- [Experiment agent (M4)](docs/glossary/experiment-agent-m4/)
 - [Process](docs/glossary/process/)
