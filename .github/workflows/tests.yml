@@ -96,6 +96,8 @@ jobs:
     with: {suite: crash, shard: 4, shards: 4}
   f1-browser:
     name: F1 scripted browser
+    # Include the Apple shells in the required frontend check chain.
+    needs: f2-apple
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -171,7 +173,7 @@ jobs:
   # Use each shard's own result. GitHub can report a matrix as successful
   # if a shard was cancelled before any runner picked it up.
   check:
-    needs: [static, core, fast-1, fast-2, crash-1, crash-2, crash-3, crash-4, f1-browser, f2-apple]
+    needs: [static, core, fast-1, fast-2, crash-1, crash-2, crash-3, crash-4, f1-browser]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
