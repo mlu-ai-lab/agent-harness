@@ -156,7 +156,7 @@ if (!live) {
   });
 
   for (const decision of ["Approve", "Deny"]) {
-    acceptance(`U90 answer a question, then ${decision.toLowerCase()} exactly one card`, "#411", async ({ page, webHarness }, owner) => {
+    acceptance(`U90 answer a question, then ${decision.toLowerCase()} exactly one card`, null, async ({ page, webHarness }, owner) => {
       await signedIn(page, webHarness, owner);
       const { thread, run } = await send(page, "Review the report");
       const question = page.getByRole("group", { name: "What is the report name?" });
