@@ -12,7 +12,8 @@ code version, and a draining worker finishes the runs of its version, then stops
 
 How a run reaches a worker (ADR 0106): `submit` saves the start's request with
 the host (`LangGraphHost.queue`), which gives it its run id, and queues that run
-id in the lease table. `answer` saves answers and queues the paused run in one
+id in the lease table. On Postgres these writes share a transaction with any
+HTTP start key. `answer` saves answers and queues the paused run in one
 transaction after checking for a worker of its version. The worker that
 claims a run continues it with `Host.resume` inside `leased(lease)`, so the host
 runs it under the lease's token and the queued run id: a run with no saved input
@@ -21,8 +22,9 @@ answers saved for it.
 
 Renewing, releasing and abandoning: the worker renews every `renew_s` while the
 run runs. The host releases the lease before returning a durable pause. The
-worker releases other leases when the host returns or raises. A `StaleFence`
-leaves the lease for a takeover. A worker that can't renew
+worker releases other leases when the host returns or has a saved terminal
+checkpoint. A raised invocation without one schedules a retry or saves a
+terminal retry error. A `StaleFence` leaves the lease for takeover. A worker that can't renew
 before its lease ends stops starting new steps: each step's first action is a
 fenced write (it counts its attempt), and a takeover bumps the thread's token.
 """
@@ -51,6 +53,7 @@ _log = logging.getLogger(__name__)
 
 POLL_S = 0.2  # how often an idle worker looks for a run to claim
 _DRAIN_QUIET_S = 1.0
+_MAX_ATTEMPTS = 3
 
 
 class Worker:
@@ -134,23 +137,45 @@ class Worker:
     async def _run(self, lease: Lease, until: float) -> None:
         with leased(lease, until=until, release=self.leases.release) as hold:
             renewing = asyncio.create_task(self._renew(hold))
-            settled = True
             try:
-                await self.host.resume(lease.thread_id, {})
-            except StaleFence:
-                # Taken over, or not renewed in time: the lease isn't ours to
-                # release; it expires, and its next holder resumes the run.
-                settled = False
-            except Exception:
-                _log.exception(
-                    "run %s of thread %s raised", lease.run_id, lease.thread_id
-                )
-            finally:
-                renewing.cancel()
-            if settled:
+                try:
+                    await self.host.resume(lease.thread_id, {})
+                except StaleFence:
+                    raise
+                except Exception:
+                    _log.exception(
+                        "run %s of thread %s raised", lease.run_id, lease.thread_id
+                    )
+                    if await self._retry(lease):
+                        return
                 # A durable pause already settled before the host returned.
                 hold.settle()
-        await asyncio.gather(renewing, return_exceptions=True)
+            except StaleFence:
+                # Another holder took over, or this holder must let its lease expire.
+                pass
+            except Exception:
+                # If even recovery storage is unavailable, preserve expiry takeover.
+                _log.exception("could not settle lease for run %s", lease.run_id)
+            finally:
+                renewing.cancel()
+                await asyncio.gather(renewing, return_exceptions=True)
+
+    async def _retry(self, lease: Lease) -> bool:
+        checkpoint = getattr(self.host, "checkpoint_outcome", None)
+        if checkpoint is not None:
+            outcome = await checkpoint(lease.thread_id)
+            if outcome is not None and outcome[0] == lease.run_id:
+                return False
+        backend: Backend | None = getattr(self.host, "backend", None)
+        store = (
+            self.leases
+            if isinstance(self.leases, PostgresLeaseStore)
+            else (backend.leases if backend is not None else None)
+        )
+        if store is None:
+            return False
+        await asyncio.to_thread(store.retry, lease, max_attempts=_MAX_ATTEMPTS)
+        return True
 
     async def _renew(self, hold: Hold) -> None:
         while True:

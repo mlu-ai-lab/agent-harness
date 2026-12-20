@@ -16,11 +16,11 @@
 
 "LangGraphHost._active_run" = "3e967e7d8bbd16ad776fe0826abb15287a91e3b76885d40ff84220a2e65c4c4f"
 
-"LangGraphHost._begin" = "b378406aa1421d387bdffff57e98eeb5c33dbe4fc83394887809ba750cb9cdb2"
+"LangGraphHost._begin" = "511ef124ef6ab68224d70e0d8dda270c4b6cb6b59f1a22df5aef7327d23e5448"
 
 "LangGraphHost._boundary" = "d8a18496cea4e8cc1c942c64196992735e942945f8e6228eded8b7d235b289fb"
 
-"LangGraphHost._check_admission" = "43283282cf4f2f2ce96f66115b2e2b306b0af7f4901f49885021588b730d22a7"
+"LangGraphHost._check_admission" = "541c36fc3cdc2db3fb3cbbcc7a272b13a9291e1804878c92f92b46ee510f8dc0"
 
 "LangGraphHost._check_resume_code" = "b6d7ba741a6ad6ff4220549e392f2cae1ba3935ba467b83578adb75d2be44c1a"
 
@@ -38,7 +38,7 @@
 
 "LangGraphHost._resume" = "c3dcd334da72ae1fd2d7c9ac094678ca8f7f87897ef80064d4a425380fe1f430"
 
-"LangGraphHost._resume_locked" = "d70726e18fe8da3ca419d479d4af047eb97df0ba1c8ffee87985c9edbb8be04f"
+"LangGraphHost._resume_locked" = "9ec9c1d5d2785f32e626c123006c4c8f1bc804a578a03e601619c69d6713a4f6"
 
 "LangGraphHost._runtime" = "47a14c243f70f09dcae2de62f0853bbb0f98ba4738a996169482bdec956c7373"
 
@@ -54,7 +54,11 @@
 
 "LangGraphHost._stop_run" = "73bdb978ac1b1925f9b75854254cf9ad5f6616edca2866e10748499be4a2940b"
 
+"LangGraphHost._worker_error" = "6390dcc4b98d3dfe4adb4f69ad698befa288eec036606d96e21fe962b74f18b9"
+
 "LangGraphHost.cancel" = "a0ebaf1677ae6e3faca6f1ffa53efd4405ef9dc6e7219e8975276ebbdb944cdf"
+
+"LangGraphHost.checkpoint_outcome" = "672af0ffd88d1dcaa9f734bba7cc1049ee791b2200c4d1891755e168808ce1a0"
 
 "LangGraphHost.close" = "1eb1517527c01d32195d08e1bdc1cbc1f8fe308090267c9404b7538846f08800"
 
@@ -388,7 +392,7 @@
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
 
-"from ports.postgres" = "807e68af5e754374d3c6f0050097d7fc341b1ffa0b35faeb31cd07e7ad3b85d6"
+"from ports.postgres" = "1a873e0bb2303bfa0a3c542da9e0219f318338a1e65d2dbffeafc0ad8ce5e639"
 
 "from ports.postgres#2" = "22f5196bff7e1af6a941a37abfdd44be0a59f29a1efc9e53118b4e7d1ff3eeb3"
 

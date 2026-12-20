@@ -29,6 +29,11 @@ A worker renews a lease while running. A worker of the matching code version can
 
 New durable runs save the model outcome and its charge before emitting UI events, including when the host has no event sink. A resume in that interval reuses the saved outcome. Use the original UI configuration when resuming runs started before this change. [ADR 0161](../adr/0161-model-outcome-layout.md)
 
+If a worker invocation raises before saving a terminal checkpoint, another
+worker of the same release can retry it after a short delay. After three
+unsuccessful attempts, the run list shows `failed` and an error. If Postgres is
+unreachable when scheduling a retry, the lease can still expire for takeover.
+
 ## Where do operators configure access and data lifetime?
 
 The server supports OIDC and API-key authentication. MCP OAuth callbacks can reach any replica using the same database, server configuration and tenant token key. Pending flows expire after ten minutes and are cleared by OAuth requests or the retention job. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)

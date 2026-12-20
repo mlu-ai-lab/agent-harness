@@ -31,7 +31,15 @@ from contract.attempts import AttemptStore
 from contract.audit import AuditLog
 from contract.extras import MissingExtra
 from contract.feedback import FeedbackStore
-from contract.fence import Fence, StaleFence, ThreadBusy, ThreadLock, check, in_force
+from contract.fence import (
+    Fence,
+    StaleFence,
+    ThreadBusy,
+    ThreadLock,
+    check,
+    fenced,
+    in_force,
+)
 from contract.files import RunFiles
 from contract.forks import ForkLog, ForkSource
 from contract.inbox import (
@@ -1219,6 +1227,10 @@ _LATER: tuple[LiteralString, ...] = (
     " WHERE strpos(event, '\"RUN_FINISHED\"') > 0",
     PENDING_AUTHORIZATIONS.format(timestamp="DOUBLE PRECISION", blob="BYTEA"),
     PENDING_EXPIRY,
+    # ADR 0191 (#235): durable retry scheduling and the terminal retry error.
+    "ALTER TABLE run_leases ADD COLUMN IF NOT EXISTS failures INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE run_leases ADD COLUMN IF NOT EXISTS retry_at DOUBLE PRECISION",
+    "ALTER TABLE run_requests ADD COLUMN IF NOT EXISTS worker_error TEXT",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1553,6 +1565,29 @@ class PostgresRunRequests(_Store, RunRequests):
             (thread_id, request.run_id, request.model_dump_json(), thread_id),
         )
 
+    def worker_error(self, thread_id: str, run_id: str) -> str | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT worker_error FROM run_requests WHERE thread_id = %s AND run_id = %s",
+                (thread_id, run_id),
+            ).fetchone()
+        return None if row is None else row[0]
+
+    def worker_errors(
+        self, thread_id: str, *, tenant_id: str
+    ) -> dict[str, tuple[str, str]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT request, worker_error FROM run_requests WHERE thread_id = %s"
+                " AND tenant_id = %s AND worker_error IS NOT NULL",
+                (thread_id, tenant_id),
+            ).fetchall()
+        failed = {}
+        for raw, error in rows:
+            request = RunRequest.model_validate_json(raw)
+            failed[request.run_id] = request.agent, error
+        return failed
+
     def get(self, thread_id: str, run_id: str) -> RunRequest | None:
         with self._db() as db:
             row = db.execute(
@@ -1739,6 +1774,12 @@ class PostgresLeaseStore(_Store, LeaseStore):
             if _fetched(db.execute("SELECT pg_try_advisory_xact_lock(%s)", (key,))):
                 return False  # the exclusive lock fit: no worker holds a shared one
             self._enqueue(db, thread_id, request.run_id, code_version, resuming=True)
+            if db.execute(
+                "SELECT 1 FROM run_requests WHERE thread_id = %s AND run_id = %s"
+                " AND worker_error IS NOT NULL",
+                (thread_id, request.run_id),
+            ).fetchone():
+                raise RuntimeError(f"Run {request.run_id!r} exhausted worker recovery")
             if (
                 after is not None
                 and db.execute(
@@ -1771,7 +1812,12 @@ class PostgresLeaseStore(_Store, LeaseStore):
             " tenant_id) VALUES (%s, %s, %s, TRUE, " + _TENANT + ")"
             " ON CONFLICT (thread_id) DO UPDATE SET"
             " run_id = excluded.run_id, code_version = excluded.code_version,"
-            " queued = TRUE WHERE (run_leases.run_id = excluded.run_id"
+            " queued = TRUE,"
+            " failures = CASE WHEN run_leases.run_id = excluded.run_id"
+            " THEN run_leases.failures ELSE 0 END,"
+            " retry_at = CASE WHEN run_leases.run_id = excluded.run_id"
+            " THEN run_leases.retry_at ELSE NULL END"
+            " WHERE (run_leases.run_id = excluded.run_id"
             " AND run_leases.code_version = excluded.code_version)"
             " OR (NOT %s AND run_leases.run_id <> excluded.run_id"
             " AND NOT run_leases.queued AND run_leases.token IS NULL)",
@@ -1792,9 +1838,9 @@ class PostgresLeaseStore(_Store, LeaseStore):
         with self._db() as db, db.transaction():
             row = db.execute(
                 "SELECT thread_id, run_id FROM run_leases WHERE code_version = %s"
-                " AND ((token IS NULL AND queued) OR expires_at <= %s)"
-                " LIMIT 1 FOR UPDATE SKIP LOCKED",
-                (code_version, now),
+                " AND ((token IS NULL AND queued AND (retry_at IS NULL OR retry_at <= %s))"
+                " OR expires_at <= %s) LIMIT 1 FOR UPDATE SKIP LOCKED",
+                (code_version, now, now),
             ).fetchone()
             if row is None:
                 return None
@@ -1840,10 +1886,50 @@ class PostgresLeaseStore(_Store, LeaseStore):
             )
         return lease.model_copy(update={"expires_at": expires_at})
 
+    def retry(self, lease: Lease, *, max_attempts: int) -> None:
+        """Release and schedule a failed invocation, or persist a terminal error."""
+        with self._db() as db, db.transaction():
+            row = db.execute(
+                "SELECT failures FROM run_leases WHERE thread_id = %s AND token = %s"
+                " FOR UPDATE",
+                (lease.thread_id, lease.token),
+            ).fetchone()
+            if row is None:
+                return
+            # Take locks in claim order: lease first, then current fence.
+            with fenced(Fence(thread_id=lease.thread_id, token=lease.token)):
+                _check_fence(db)
+            failures = row[0] + 1
+            retry = failures < max_attempts
+            if not retry:
+                db.execute(
+                    "UPDATE run_requests SET worker_error = %s WHERE thread_id = %s"
+                    " AND run_id = %s",
+                    (
+                        f"Worker recovery failed after {max_attempts} attempts",
+                        lease.thread_id,
+                        lease.run_id,
+                    ),
+                )
+                db.execute(
+                    "UPDATE inbox_runs SET phase = 'closed' WHERE thread_id = %s AND run_id = %s",
+                    (lease.thread_id, lease.run_id),
+                )
+            db.execute(
+                "UPDATE run_leases SET failures = %s, retry_at = %s, queued = %s,"
+                " worker = NULL, token = NULL, expires_at = NULL WHERE thread_id = %s",
+                (
+                    failures,
+                    self.clock() + 2 ** (failures - 1) if retry else None,
+                    retry,
+                    lease.thread_id,
+                ),
+            )
+
     def release(self, lease: Lease) -> None:
         with self._db() as db:
             db.execute(
-                "UPDATE run_leases SET worker = NULL, token = NULL, expires_at = NULL"
-                " WHERE thread_id = %s AND token = %s",
+                "UPDATE run_leases SET worker = NULL, token = NULL, expires_at = NULL,"
+                " failures = 0, retry_at = NULL WHERE thread_id = %s AND token = %s",
                 (lease.thread_id, lease.token),
             )
