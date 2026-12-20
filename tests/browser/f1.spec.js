@@ -210,7 +210,7 @@ if (!live) {
     }
   });
 
-  acceptance("U93 selected-thread history survives reload and isolates tenants", "#413", async ({ page, browser, webHarness }, owner) => {
+  acceptance("U93 selected-thread history survives reload and isolates tenants", null, async ({ page, browser, webHarness }, owner) => {
     await signedIn(page, webHarness, owner);
     const { thread, run } = await send(page, "History check");
     await expect(state(page)).toHaveText("done");

@@ -35,3 +35,8 @@ At a pause, use the cards in chat to answer a question, approve a tool call,
 or deny it. The card sends its action through the authenticated resume route and
 chat follows the next segment of the same run. Reloading the tab reopens the
 current run and rebuilds the active cards from its event stream.
+
+After starting a run, open **Run history** to see its thread's runs and statuses.
+Select **Open run** to replay a run's chat. The thread and run stay selected
+after reload. The harness authenticates the run list and the stream for each
+request.

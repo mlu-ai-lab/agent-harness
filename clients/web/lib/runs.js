@@ -3,6 +3,14 @@ import { InvalidEvent, readEvents } from "./agui.js";
 const proxy = "/api/harness";
 const runList = thread => `${proxy}/threads/${encodeURIComponent(thread)}/runs`;
 
+export async function listRuns(thread, signal) {
+  const response = await fetch(runList(thread), { cache: "no-store", signal });
+  if (response.status === 404) throw new Error("Thread not found.");
+  if (response.status === 401) throw new Error("Sign in to view run history.");
+  if (!response.ok) throw new Error("Could not load run history.");
+  return response.json();
+}
+
 async function post(path, body, signal) {
   const response = await fetch(path, {
     method: "POST",
@@ -24,7 +32,7 @@ export async function resumeRun({ thread, run }, action, signal) {
   return post(`${runList(thread)}/${encodeURIComponent(run)}/resume`, action, signal);
 }
 
-export async function followRun({ thread, run }, onEvent, signal) {
+export async function followRun({ thread, run }, onEvent, signal, { replayOnly = false } = {}) {
   const url = `${runList(thread)}/${encodeURIComponent(run)}/stream`;
   let cursor;
   while (!signal.aborted) {
@@ -47,6 +55,7 @@ export async function followRun({ thread, run }, onEvent, signal) {
         cursor = id;
         if (done) return;
       }
+      if (replayOnly) return;
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof InvalidEvent || !(error instanceof TypeError) && !connection.signal.aborted) {
