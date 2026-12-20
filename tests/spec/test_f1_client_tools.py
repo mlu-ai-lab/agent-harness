@@ -201,7 +201,7 @@ async def test_U86_only_one_app_can_execute_the_exact_approved_act(
         metadata = interrupt["metadata"]
         assert metadata["args"] == {"target": "report"}
         assert not client_tool_actions(events, call_id)
-        stale = {"approved": True, "args_hash": "wrong-arguments"}
+        stale = {"approved": True, "args_hash": "wrong-arguments", "approver": "alice"}
         await first.http.post(
             url + "/resume", json={"answers": {interrupt["id"]: stale}}
         )
@@ -212,6 +212,7 @@ async def test_U86_only_one_app_can_execute_the_exact_approved_act(
         decision = {
             "approved": approval == "approve",
             "args_hash": interrupt["metadata"]["args_hash"],
+            "approver": "alice",
         }
         (
             await first.http.post(

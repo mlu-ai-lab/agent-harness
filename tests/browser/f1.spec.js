@@ -7,7 +7,7 @@ function acceptance(title, owner, exercise) {
   test(title, async ({ page, browser, webHarness }) => {
     await exercise({ page, browser, webHarness }, owner);
     // Reaching this point with the marker still present is a strict XPASS.
-    test.fail(true, owner);
+    if (owner) test.fail(true, owner);
   });
 }
 
@@ -54,23 +54,37 @@ async function clickResume(page, card, action, thread, run) {
   return await resume;
 }
 
-async function expectPrivate(response, harness, providerToken) {
-  const wire = (await response.allHeaders?.() ?? await response.headers());
-  const serialized = JSON.stringify(wire) + await response.text();
+function providerTokens(value, issuer) {
+  const tokens = JSON.stringify(value).match(/eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g) ?? [];
+  return tokens.filter(token => {
+    try {
+      return JSON.parse(Buffer.from(token.split(".")[1], "base64url")).iss === issuer;
+    } catch {
+      return false;
+    }
+  });
+}
+
+async function expectPrivate(response, harness) {
+  const headers = await (response.allHeaders?.() ?? response.headers());
+  const wire = { headers, body: await response.text() };
+  const serialized = JSON.stringify(wire);
   expect(serialized).not.toContain(harness.devKey);
-  if (providerToken) expect(serialized).not.toContain(providerToken);
   expect(serialized).not.toContain("local-oidc-client-secret");
+  expect(providerTokens(wire, harness.issuer)).toEqual([]);
 }
 
 if (!live) {
-  acceptance("U87 configured OIDC forwards the signed-in caller", "#410", async ({ page, webHarness }) => {
-    await signedIn(page, webHarness, "#410");
+  acceptance("U87 configured OIDC forwards the signed-in caller", "#410", async ({ page, webHarness }, owner) => {
+    await signedIn(page, webHarness, owner);
     const { thread, run } = await send(page, "History check");
     await expect(state(page)).toHaveText("done");
     const upstream = await page.request.get(webHarness.harnessUrl + listing(thread).slice(proxy.length));
     expect(upstream.status()).toBe(401);
     const listed = await page.request.get(webHarness.url + listing(thread));
     expect(listed.ok()).toBeTruthy();
+    await expectPrivate(listed, webHarness);
+    expect(providerTokens(await page.context().storageState(), webHarness.issuer)).toEqual([]);
     expect(await listed.json()).toEqual(expect.arrayContaining([expect.objectContaining({ run_id: run, status: "done" })]));
   });
 
@@ -148,8 +162,13 @@ if (!live) {
       const question = page.getByRole("group", { name: "What is the report name?" });
       await feature(owner, () => expect(question).toHaveCount(1));
       await question.getByRole("textbox").fill("Traffic report");
-      expect((await clickResume(page, question, "Answer", thread, run)).ok()).toBeTruthy();
+      const answered = await clickResume(page, question, "Answer", thread, run);
+      expect(answered.ok()).toBeTruthy();
       await expect(approval(page)).toHaveCount(1);
+      await page.request.post(webHarness.url + runPath(thread, run) + "/resume", {
+        data: answered.request().postDataJSON(),
+      });
+      await expect(state(page)).toHaveText("paused");
       // Reopening the stream can replay both cards. The active approval stays unique.
       await page.reload();
       await expect(approval(page)).toHaveCount(1);
@@ -271,7 +290,7 @@ async function driveUncertainAct(page, second, harness, owner, thread, run) {
   const laterReply = new Promise(resolve => {
     page.route("**/resume", async route => {
       const messages = route.request().postDataJSON()?.messages ?? [];
-      if (messages.some(message => message.role === "tool")) {
+      if (messages.some(message => message.role === "tool") && await view.inputValue() === "Details") {
         await route.abort();
         resolve();
       } else await route.continue();
