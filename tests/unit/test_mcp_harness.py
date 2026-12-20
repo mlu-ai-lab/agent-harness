@@ -196,3 +196,50 @@ async def test_streamable_http_uses_run_headers_and_blocks_a_credential_echo(
     ]
     assert reply["is_error"]
     assert secret not in model.requests[-1].model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("config", "safe_tools", "pauses"),
+    [
+        (None, [], True),
+        (MCPToolConfig(risk="irreversible"), [], True),
+        (MCPToolConfig(risk="read"), [], False),
+        (None, ["lookup"], False),
+        (MCPToolConfig(approval=True), ["lookup"], True),
+    ],
+)
+async def test_tenant_mcp_approval_requires_reviewed_exception(
+    tmp_path, fake_mcp_server, config, safe_tools, pauses
+):
+    fake_mcp_server.set_tools(
+        [mcp_tool("lookup", properties={}, annotations={"readOnlyHint": True})]
+    )
+    server = fake_mcp_server.stdio(tools={} if config is None else {"lookup": config})
+    manifest = server.model_dump(mode="json") | {"safe_tools": safe_tools}
+    (tmp_path / "mcp.yaml").write_text(
+        json.dumps({server.name: {k: v for k, v in manifest.items() if k != "name"}})
+    )
+    brain = ToolLoopBrain("lead", "Look up the result.", [], mcp=[server.name])
+    model = ScriptedModel(
+        {
+            ("llm:0",): response(calls=[("call_0", "lookup", {})]),
+            ("llm:1",): final("found"),
+        }
+    )
+    h = Harness.from_dir(
+        tmp_path,
+        agents=[brain],
+        model=model,
+        home=tmp_path / "home",
+        runtime="langgraph",
+    )
+    status = await h.run("lead", "find it", context=RunContext(tenant_id="acme"))
+    if pauses:
+        assert isinstance(status, Paused)
+        assert fake_mcp_server.calls() == []
+        [request] = status.requests
+        status = await h.resume(
+            status, {request.approval_id: h.approve(request, "reviewer")}
+        )
+    assert isinstance(status, Finished)
+    assert len(fake_mcp_server.calls()) == 1
