@@ -14,11 +14,13 @@ The learning pages describe the implementation in this checkout. Use the PRD for
 - [Core loop](docs/learn/core-loop.md): Brains, effects, batches and durable execution.
 - [Guarantees and failure](docs/learn/guarantees.md): Crash recovery, ledger outcomes, approval and version checks.
 - [Building an agent](docs/learn/building-an-agent.md): Agent files, Python tools and the counter example.
-- [Add-ons](docs/learn/add-ons.md): Skills, MCP, sandbox, memory and other optional capabilities.
 - [Customise the harness](docs/learn/customise.md): Shared defaults, agent overrides and deployment settings.
+- [Add-ons](docs/learn/add-ons.md): Skills, MCP, sandbox, memory and other optional capabilities.
 - [Running in production](docs/learn/production.md): Persistence, run API, workers and operations.
+- [Run privately on a Mac mini](docs/learn/mac-mini.md): Tailscale Serve, Apple shells and run notifications.
 - [Evals and replay](docs/learn/evals-and-replay.md): Recorded outcomes, public run records and isolated trials.
 - [Extending the harness](docs/learn/extending.md): Ports, pure hooks, wrappers and observation.
+- [Continuous integration](docs/learn/ci.md): Required `check` and `formal` jobs, Apple UI tests and CodeQL.
 - [FAQ](docs/learn/faq.md): Threads, delegates, cost caps and reference material.
 
 ## Generated maps
