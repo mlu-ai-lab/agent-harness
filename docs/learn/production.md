@@ -15,11 +15,9 @@ The web app renders the active cards in chat and submits actions through its aut
 The [SSE route](../../server/app.py "symbol:create_app.stream") uses the stored event sequence as the event ID.
 
 ```python
-async for stored in runs.follow(thread_id, run_id, cursor, tenant_id=who.tenant_id):
-    cursor = stored.seq
-    yield ServerSentEvent(
-        id=str(stored.seq), event=str(stored.event["type"]), data=stored.event
-    )
+yield ServerSentEvent(
+    id=str(stored.seq), event=str(stored.event["type"]), data=stored.event
+)
 ```
 
 [View on GitHub](../../server/app.py "symbol:create_app.stream")
