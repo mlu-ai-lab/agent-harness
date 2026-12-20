@@ -10,6 +10,7 @@ Reviewed main at `15cda6f5` for [#374](https://github.com/mlu-ai-lab/agent-harne
 | Raw transcripts remain in replay storage when exported run records are redacted | Medium | Open. Decide what the [recorder](../ports/replay.py) can retain and how to handle replay when sensitive input is removed. [#386](https://github.com/mlu-ai-lab/agent-harness/issues/386) |
 | Discovered MCP writes rely on per-tool approval configuration | Medium | Open. For production, review each enabled [MCP catalog](../ports/mcp.py) and require explicit approval for external writes. [#387](https://github.com/mlu-ai-lab/agent-harness/issues/387) |
 | Credential-bearing stdio MCP diagnostics can reach the server log | Medium | Open. Keep such integrations out of the deployment until their diagnostic output is isolated. [#388](https://github.com/mlu-ai-lab/agent-harness/issues/388) |
+| Operator-created runs and HTTP runs share thread ownership in a mixed deployment | Medium | Open. Use the authenticated API for production starts and a separate database for local-only starts. [#391](https://github.com/mlu-ai-lab/agent-harness/issues/391) |
 | Tenant callers can read a service-wide deletion count from the retention route | Low | Open. Limit the aggregate to operators or return a generic status. [#390](https://github.com/mlu-ai-lab/agent-harness/issues/390) |
 
 ## Boundaries checked
