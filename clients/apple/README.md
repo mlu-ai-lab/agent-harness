@@ -43,8 +43,9 @@ just test-iphone-shell
    The workflow uses the existing read-only GitHub `DOPPLER_TOKEN` to access
    that config. Provide the Apple values in Doppler.
 3. In GitHub **Actions**, run **TestFlight** on `main`. It builds a device
-   archive with Xcode 26.3. The signing and upload step skips if any of the
-   four Apple values is empty. Xcode signs the export using Apple's
+   archive with Xcode 26.3. The signing and upload step lists any Apple
+   secrets that are empty or set to `REPLACE_ME` and skips the upload.
+   With all four values set, Xcode signs the export using Apple's
    cloud-managed distribution certificate and uploads an internal testing
    build. A missing Doppler token skips the workflow steps that need it.
 4. Once Apple finishes processing the build, complete any export compliance

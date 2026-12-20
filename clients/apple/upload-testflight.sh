@@ -4,12 +4,17 @@ set -euo pipefail
 umask 077
 
 archive=$1
+missing=()
 for credential in APPLE_TEAM_ID APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY; do
-    if [[ -z ${!credential:-} ]]; then
-        echo "TestFlight upload skipped. Set $credential in Doppler agent-harness/ci."
-        exit 0
-    fi
+    case "${!credential:-}" in
+        ''|REPLACE_ME) missing+=("$credential") ;;
+    esac
 done
+if [[ -n ${missing[*]:-} ]]; then
+    echo "TestFlight upload skipped. Set these secrets in Doppler agent-harness/ci."
+    printf '  %s\n' "${missing[@]}"
+    exit 0
+fi
 
 scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/harness-testflight.XXXXXX")
 key_volume="$scratch/key"
