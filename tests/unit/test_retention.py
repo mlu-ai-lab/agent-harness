@@ -29,7 +29,9 @@ from kernel.ids import RunScope, idempotency_key
 from kernel.ports import ToolContext
 from runtimes.langgraph import LangGraphStores
 from runtimes.wiring import Backend
-from tests.server import database_text, tables
+from server.app import create_app
+from server.auth import Authenticator, api_keys
+from tests.server import API, database_text, service_harness, tables
 from tests.spec.test_retention import (
     FILES,
     SENTINEL,
@@ -314,11 +316,35 @@ async def test_the_route_runs_the_job(api_client, monkeypatch):
     await asyncio.sleep(max(0.0, run.ended_at + window * 86400 - time.time()) + 0.05)
     answered = await alice.post("/retention")
     assert answered.status_code == 200, answered.text
-    assert answered.json() == {"deleted": 1}
+    assert answered.json() == {"status": "ok"}
     assert Backend(api.database).retention.get(*old) is not None
     assert holding(api.database, "SENT-route") == []
     assert (await api.anonymous().post("/retention")).status_code == 401
     assert [line.action for line in api.audit("acme")][-1] == "POST /retention"
+
+
+async def test_retention_count_needs_the_configured_operator_principal(tmp_path):
+    harness = service_harness(tmp_path, FILES, model(), tools=[note_tool()])
+    keys = api_keys(harness.database)
+    _, operator_key = keys.create("scheduler", "operations")
+    _, tenant_key = keys.create("scheduler", "acme")
+    app = create_app(
+        harness,
+        auth=Authenticator(keys=keys),
+        retention_operators=[("operations", "scheduler")],
+    )
+    api = API(harness, app, None)
+    try:
+        operator = api.anonymous({"X-API-Key": operator_key})
+        tenant = api.anonymous({"X-API-Key": tenant_key})
+        full = await operator.post("/retention")
+        generic = await tenant.post("/retention")
+        assert full.status_code == generic.status_code == 200
+        assert full.json() == {"status": "ok", "deleted": 0}
+        assert generic.json() == {"status": "ok"}
+    finally:
+        await api.close()
+        harness.close()
 
 
 @BOTH

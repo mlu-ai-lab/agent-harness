@@ -327,14 +327,20 @@ def create_app(
     webhooks: Mapping[str, WebhookSource] | None = None,
     spend: Sequence[SpendLimit] | None = None,
     run_worker: bool = False,
+    retention_operators: Sequence[tuple[str, str]] = (),
 ) -> FastAPI:
-    """Serve the harness, with optional webhook senders and a colocated Postgres worker."""
+    """Serve the harness, with optional webhook senders and a colocated Postgres worker.
+
+    `retention_operators` lists the verified (tenant ID, user ID) identities
+    that may see the retention job's service-wide deletion count.
+    """
     body_limit = request_body_limit()
     if spend is not None:
         harness.configure_spend(spend)
     runs = Runs(harness)
     stores = Backend(harness.database, pool=harness.pool)
     retained = LangGraphStores(harness.database, pool=harness.pool)
+    retention_operator_ids = frozenset(retention_operators)
     owners: ThreadOwners = stores.owners
     start_keys: StartKeys = stores.start_keys
 
@@ -713,7 +719,7 @@ def create_app(
 
     @app.post("/retention")
     async def retention(who: Who) -> dict[str, JsonValue]:
-        """The retention job once, as `just retention` runs it: -> {deleted} (S9).
+        """Run the retention job once and show the count to configured operators.
 
         Any verified caller may run it, for every tenant: it deletes only what
         each tenant's window already says (HARNESS_RETENTION_DAYS), as the
@@ -722,6 +728,8 @@ def create_app(
         deleted = await asyncio.to_thread(
             retain, retained, now=time.time(), windows=windows
         )
-        return {"deleted": deleted}
+        if (who.tenant_id, who.user_id) in retention_operator_ids:
+            return {"status": "ok", "deleted": deleted}
+        return {"status": "ok"}
 
     return app

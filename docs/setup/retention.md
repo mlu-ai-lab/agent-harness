@@ -15,13 +15,15 @@ The server's `POST /retention` route and `just retention` read the same variable
 ## Two ways to run it
 
 - `just retention [--dry-run]` on a machine that can reach the database. It reads `HARNESS_DATABASE` (a `postgresql://` URL or a SQLite file). `--dry-run` lists the runs past their window and deletes nothing.
-- `POST /retention` on the server, with any valid caller's credentials (an API key or an OIDC token). It returns `{"deleted": n}` and writes one audit line. It deletes only what each tenant's window already allows, so whoever calls it can't delete anything early.
+- `POST /retention` on the server, with any valid caller's credentials (an API key or an OIDC token). It returns `{"status": "ok"}` and writes one audit line. Configured retention operators also receive the service-wide `deleted` count. It deletes only what each tenant's window already allows, so whoever calls it can't delete anything early.
 
 A run whose thread is busy at that moment is left for the next night.
 
 ## Cloud Scheduler
 
-Calling the route with an API key kept in Secret Manager:
+The scheduler can use its existing API key or OIDC identity. To receive the count, register its verified identity with `create_app(retention_operators=[("operations", "retention-scheduler")], ...)`. The tuple contains the tenant ID followed by the user ID. The default is empty.
+
+Call the route with an API key kept in Secret Manager:
 
 ```sh
 gcloud scheduler jobs create http harness-retention \
