@@ -57,6 +57,7 @@ async def test_recorded_input_outcomes_and_arguments_replay_redacted(tmp_path, r
         assert SECRET not in row.model_dump_json()
     for row in recordings:
         if row.path in (("llm:0",), ("tool:0.0",)):
+            assert isinstance(row.result, dict)
             assert row.result["redacted_request"] is True
     assert SECRET not in h.record(status.run_id).model_dump_json()
 
