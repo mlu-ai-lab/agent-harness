@@ -184,7 +184,7 @@ if (!live) {
     });
   }
 
-  acceptance("U91 snapshot act and query are confined to registered components", "#412", async ({ page, webHarness }, owner) => {
+  acceptance("U91 snapshot act and query are confined to registered components", null, async ({ page, webHarness }, owner) => {
     await signedIn(page, webHarness, owner);
     await send(page, "Drive the report component");
     const view = page.getByRole("combobox", { name: "Report view" });

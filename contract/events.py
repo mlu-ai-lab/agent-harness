@@ -41,6 +41,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, Field, JsonValue
 
+from contract.client_tools import ClientCall
 from kernel.approval import request_id
 from kernel.brain import Brain, Pins
 from kernel.effects import (
@@ -75,6 +76,14 @@ class Shown(BaseModel):
 
     text: str = ""
     calls: list[ShownCall] = Field(default_factory=list)
+
+
+def tool_call_id(run_id: str, path: Sequence[str], call_id: str | None) -> str:
+    """Stable wire identity for one call, even when a model repeats its ID."""
+    parts = [run_id, *path]
+    if call_id is not None:
+        parts.append(call_id)
+    return "/".join(parts)
 
 
 def event_key(path: Sequence[str], kind: str, *qualifiers: JsonValue) -> str:
@@ -132,8 +141,15 @@ class Events:
         requests: Sequence[ApprovalRequest | Question],
     ) -> None:
         key = event_key((), "RUN_FINISHED", segment)
-        asked: list[JsonValue] = [r.model_dump(mode="json") for r in requests]
-        self._emit(scope, key, "RUN_FINISHED", (), segment=segment, interrupts=asked)
+        asked: list[JsonValue] = [
+            r.model_dump(mode="json") for r in requests if not isinstance(r, ClientCall)
+        ]
+        pending: list[JsonValue] = [
+            r.fact() for r in requests if isinstance(r, ClientCall)
+        ]
+        # AG-UI's interrupt and success outcomes are mutually exclusive.
+        fact = {"interrupts": asked} if asked else {"pending_client_calls": pending}
+        self._emit(scope, key, "RUN_FINISHED", (), segment=segment, **fact)
 
     # A host's ask step: `scope` is the step's scope.
 

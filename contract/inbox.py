@@ -276,12 +276,26 @@ class InboxTransactions(InboxStore):
                 (thread_id, run_id),
             ).fetchone()
 
-    def pause(self, thread_id: str, run_id: str) -> StopReason | None:
+    def due_clients(self, now: float) -> list[tuple[str, str, str]]:
+        with self._inbox_db(write=False) as db:
+            return db(
+                "SELECT thread_id, run_id, tenant_id FROM inbox_runs"
+                " WHERE phase = 'paused' AND client_deadline <= ? AND tenant_id IS NOT NULL",
+                (now,),
+            ).fetchall()
+
+    def pause(
+        self, thread_id: str, run_id: str, *, client_deadline: float | None = None
+    ) -> StopReason | None:
         key = (thread_id, run_id)
         with self._inbox_db(write=True) as db:
             _, reason, _, _ = self._lock(db, key)
             if reason is None:
-                db("UPDATE inbox_runs SET phase = 'paused'" + _RUN, key)
+                db(
+                    "UPDATE inbox_runs SET phase = 'paused', client_deadline = ?"
+                    + _RUN,
+                    (client_deadline, *key),
+                )
             return reason
 
     def phase(self, thread_id: str, run_id: str, phase: str) -> None:

@@ -8,7 +8,7 @@ const routes = {
   GET: new RegExp(`^(?:${runs}|${runs}/${id}/stream)$`),
   POST: new RegExp(`^(?:/threads|${runs}|${runs}/${id}/(?:resume|cancel))$`),
 };
-const requestHeaders = ["Accept", "Content-Type", "Idempotency-Key", "Last-Event-ID"];
+const requestHeaders = ["Accept", "Content-Type", "Idempotency-Key", "Last-Event-ID", "X-Client-Session", "X-Client-Session-Id", "X-Client-Tools"];
 
 function failure(error, status) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });

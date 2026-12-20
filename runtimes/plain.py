@@ -30,6 +30,7 @@ from pydantic import JsonValue
 from contract.agent import run_cap
 from contract.attempts import AttemptStore
 from contract.charges import model_failure, model_result
+from contract.client_tools import bind_client_tools
 from contract.fence import ThreadBusy
 from contract.forks import (
     ForkDiverged,
@@ -249,7 +250,7 @@ class PlainHost(HostBase, Host):
         try:
             self.events.run_started(scope, 0)
             result = await self.agents.start(
-                configured,
+                bind_client_tools(configured, task),
                 task,
                 scope,
                 self.registry.run_step_budget,

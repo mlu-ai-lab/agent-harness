@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, readCard } from "../lib/a2ui.jsx";
+import { clientSession } from "../lib/client-session.js";
+import ReportControls from "./report-controls.jsx";
 import { followRun, resumeRun, startRun } from "../lib/runs.js";
 
 export default function Chat({ agent, initialRun }) {
@@ -15,6 +17,8 @@ export default function Chat({ agent, initialRun }) {
   const [thread, setThread] = useState();
   const [error, setError] = useState("");
   const active = useRef(null);
+  const controls = useRef(null);
+  const session = useRef(null);
 
   useEffect(() => {
     if (initialRun) void watch(() => initialRun);
@@ -37,14 +41,16 @@ export default function Chat({ agent, initialRun }) {
     setError("");
     setStatus(initialRun?.status ?? "starting");
     try {
-      execution.run = await load(controller.signal);
+      const client = replayOnly ? undefined : await (session.current ??= clientSession(controls));
+      if (controller.signal.aborted) return;
+      execution.run = await load(controller.signal, client);
       if (controller.signal.aborted) return;
       if (!initialRun) {
         const { thread, run } = execution.run;
         setThread(thread);
         window.history.replaceState(null, "", `/threads/${encodeURIComponent(thread)}?run=${encodeURIComponent(run)}`);
       }
-      await followRun(execution.run, receive, controller.signal, { replayOnly });
+      await followRun(execution.run, receive, controller.signal, { replayOnly, session: client });
     } catch (error) {
       if (!controller.signal.aborted) {
         setError(error.message);
@@ -89,6 +95,10 @@ export default function Chat({ agent, initialRun }) {
             break;
           }
           setCards([]);
+          if (event.outcome?.pendingToolCallIds?.length) {
+            setStatus("paused");
+            break;
+          }
           setStatus(event.result?.status ?? "done");
           return true;
         case "RUN_ERROR":
@@ -125,7 +135,7 @@ export default function Chat({ agent, initialRun }) {
     if (!message || active.current) return;
     setSent(message);
     setTask("");
-    void watch(signal => startRun(agent, message, signal));
+    void watch((signal, client) => startRun(agent, message, signal, client));
   }
 
   const busy = ["starting", "running", "paused"].includes(status);
@@ -146,6 +156,7 @@ export default function Chat({ agent, initialRun }) {
           <button type="submit" disabled={busy || !task.trim()}>Send</button>
         </form>
       )}
+      <ReportControls register={controls} />
       <p role="status" aria-label="Run status">{status}</p>
       {error && <p role="alert">{error}</p>}
       {thread && !initialRun && <Link href={`/threads/${encodeURIComponent(thread)}/history`}>Run history</Link>}

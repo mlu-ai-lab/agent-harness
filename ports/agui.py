@@ -29,6 +29,7 @@ from typing import Any
 
 from pydantic import BaseModel, JsonValue, TypeAdapter
 
+from contract.events import tool_call_id as tool_call_id
 from contract.extras import extra_imports
 from contract.outbox import Outbox
 from kernel.effects import (
@@ -77,22 +78,17 @@ class FrontendToolsPendingImplementation(NotImplementedError):
 
 
 def frontend_tool_offers(tools: Sequence[dict[str, JsonValue]]) -> list[Tool]:
-    raise FrontendToolsPendingImplementation("frontend tool offers")
+    return [Tool.model_validate(tool, strict=True) for tool in tools]
 
 
 def frontend_tool_results(
     messages: Sequence[dict[str, JsonValue]],
 ) -> list[ToolMessage]:
-    raise FrontendToolsPendingImplementation("frontend tool results")
+    return [ToolMessage.model_validate(message, strict=True) for message in messages]
 
 
 def _join(run_id: str, path: Sequence[str]) -> str:
     return "/".join([run_id, *path])
-
-
-def tool_call_id(run_id: str, path: Sequence[str], call_id: str | None) -> str:
-    """A call's id: unique per run because the effect path is, and per thread with it."""
-    return _join(run_id, path) if call_id is None else _join(run_id, [*path, call_id])
 
 
 def subagent_run_id(run_id: str, agent_path: Sequence[str]) -> str | None:
@@ -211,8 +207,6 @@ def _run(run_id: str, fact: dict[str, Any]) -> str:
 
 
 def _run_finished(run_id: str, thread_id: str, fact: dict[str, Any]) -> BaseModel:
-    if "pending_client_calls" in fact:
-        raise FrontendToolsPendingImplementation("frontend tool segment completion")
     if "interrupts" in fact:
         requests = [_REQUEST.validate_python(r) for r in fact["interrupts"]]
         outcome = RunFinishedInterruptOutcome(
@@ -224,8 +218,13 @@ def _run_finished(run_id: str, thread_id: str, fact: dict[str, Any]) -> BaseMode
     return RunFinishedEvent(
         thread_id=thread_id,
         run_id=_run(run_id, fact),
-        result=fact["result"],
-        outcome=RunFinishedSuccessOutcome(),
+        result=fact.get("result"),
+        outcome=RunFinishedSuccessOutcome(
+            pending_tool_call_ids=[
+                _call(run_id, call) for call in fact.get("pending_client_calls", [])
+            ]
+            or None
+        ),
     )
 
 

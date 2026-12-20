@@ -24,21 +24,25 @@
 
 "LangGraphHost._check_resume_code" = "b6d7ba741a6ad6ff4220549e392f2cae1ba3935ba467b83578adb75d2be44c1a"
 
+"LangGraphHost._client_pause" = "01e17357521789f961824a16227fb87d616b2a6608d5b7ce92f138085056f6ff"
+
 "LangGraphHost._execution" = "3ab7d45f83d90455602086edd248ea804241634c663e82a40bd64f66445ade81"
 
 "LangGraphHost._fenced" = "7a79a1cdac47ffc21855866e2096b96befd0faa392b1c6a19810ea0ddf4b804a"
 
 "LangGraphHost._fork" = "5a5d8126de694f1cdf8e8fbc619afc560f21133e3b69cf28b7ab200d0e71b088"
 
-"LangGraphHost._graph" = "20bee4bf360b569425cf442d297c43c2725eb429c7f9bf01b0b83b60e25fb27d"
+"LangGraphHost._graph" = "73a6998c0223e3a059f4c0e8df9a14a30b26eed6215438c0baa7dfa4a7db4b7b"
 
-"LangGraphHost._invoke" = "cc1e4a82d19261095afc3f2e4beb96ef15f63d7c1f3356377b1e26243c6e5d95"
+"LangGraphHost._invoke" = "9a491332fd6968d9475b008d7f0d9e5355e522ac21ef9594b3905a5eff89ee54"
 
 "LangGraphHost._report_raised" = "f1e48b66671fabffa85b300e2891b6f2b4af8b622b73dd3a030bf565cb06fed6"
 
+"LangGraphHost._reserve_client_call" = "1903c87762c5c710494f8dee877d3f14db29d236a798bb3ff67b3230471e7d47"
+
 "LangGraphHost._resume" = "c3dcd334da72ae1fd2d7c9ac094678ca8f7f87897ef80064d4a425380fe1f430"
 
-"LangGraphHost._resume_locked" = "9ec9c1d5d2785f32e626c123006c4c8f1bc804a578a03e601619c69d6713a4f6"
+"LangGraphHost._resume_locked" = "dcc5d134095e9c724237b50282a58c5e56adc31cf5f89808e5c5ac8a2c33910a"
 
 "LangGraphHost._runtime" = "47a14c243f70f09dcae2de62f0853bbb0f98ba4738a996169482bdec956c7373"
 
@@ -60,6 +64,14 @@
 
 "LangGraphHost.checkpoint_outcome" = "672af0ffd88d1dcaa9f734bba7cc1049ee791b2200c4d1891755e168808ce1a0"
 
+"LangGraphHost.client_holder" = "4cfe651bc641c0d2901ef35c8d94d84fd366fbcc040ba084ef1e59bda0a8214b"
+
+"LangGraphHost.client_pause" = "ee703a46f828377b0cd7a20cbf557090f643273318ac0d9169d98dcbeb0edc61"
+
+"LangGraphHost.client_tool_clock" = "de627a832bcc0437eb47420942c6c4211e0456b34d76099cb433d52ff41be396"
+
+"LangGraphHost.client_unavailable" = "4863b5ce76fc4df66da39528b6febe5f89ba34b546fe1ab5f3b2379338e155f8"
+
 "LangGraphHost.close" = "1eb1517527c01d32195d08e1bdc1cbc1f8fe308090267c9404b7538846f08800"
 
 "LangGraphHost.deliver" = "399e2891d9278d44e46259fda7b545e1581d6b90c9e982fbeea12732f8bb52e7"
@@ -69,6 +81,8 @@
 "LangGraphHost.fork_for" = "ddaa4bb54720ea011d60cf58a09e9e897b8e3e53c07746f799abe66de89e4c58"
 
 "LangGraphHost.queue" = "b43465565f5f2a0d815b3564a0ea759db980c9050b9de5c9e30856390cf63e2f"
+
+"LangGraphHost.reserve_client_calls" = "55f8ea1921902723a35b23545b71e51c4e77028c834ef22cd1a46f260f85459f"
 
 "LangGraphHost.resume" = "516d6c6c1f4a1f71c31d6d542627ad1447c176503248b6da79801f92f1b19cbd"
 
@@ -122,7 +136,7 @@
 
 "_MODEL_OUTCOME_LAYOUT" = "b25c7c0ee0ea75a58962a806ac2e7f661a5b10607692585dc9da8f4b04c3121b"
 
-"_REQUEST" = "807cb7963a873368892ab07a638bcb2dc811d9a126d8ead84c7fdfa24202151e"
+"_REQUEST" = "4e8151fe2d2568090082f8309f263ecb5df44cea7431e9d354181fa555b4f9bb"
 
 "_RETURN" = "583b38099590b31deb28fd56c4df19f1ad589bff1fbf335605a7e788bb44012f"
 
@@ -154,13 +168,15 @@
 
 "_Runtime.<doc>" = "c335839c7707d29ee8e90959ca1132817d07242641959463f288077b86eeb4da"
 
-"_Runtime.__init__" = "91481b9385d11546189ba9fec61b8b5b28fad61705327498b8cf9a608a1b9ef1"
+"_Runtime.__init__" = "3d87b72744757f94b053095069436232076f63006d8f1bec9c36d505ceb46cfa"
 
 "_Runtime._ask" = "5563574a99bdff4024a2f65c352541c793b79d6085cf7f117860468896badae6"
 
 "_Runtime._model_result" = "e3f6a106019224318e27b76cbc8a4c810260029e1fe001082ab315517e22a092"
 
 "_Runtime._step" = "298c01e2720689763c51f3fc9ddbe10568995fdf50207cf8b2fd0bc8278137d0"
+
+"_Runtime._wait_client" = "ecab89feca871f7a09fcf73faa334aafdb2417b90e7b55ab5cc3683e27211356"
 
 "_Runtime.agent" = "5746fe6054ae8f213c27d62315262f177b2a280c6fbaec2a46c4fcb07a8ed665"
 
@@ -172,7 +188,7 @@
 
 "_Runtime.llm" = "45f961c1b010264adc063314017d5e75f58814eaa40d2aa3a4b8c08e81eb0d2c"
 
-"_Runtime.tool" = "79a712420cc99d918d0949c517224b1224c70f06a9f72b9afb6e0b48a941631f"
+"_Runtime.tool" = "e888bf96777a9dec5bda41c20c388f1958dc3cd63d535beb7c75260a59bfe538"
 
 "_SQLiteSaver" = "6bc515e4fb37e811f0fc99b19fc6ea62ad862a138b0ca5e2af9e53ec52def439"
 
@@ -268,6 +284,18 @@
 
 "from contract.charges import saved_model_result" = "3d3e5903a835f7842d37dd43e355e7a2406cfab16a25383404bec58d5c5f9166"
 
+"from contract.client_tools" = "8887353930daafa8d21800e631b19970d97dfb35759b454f7214174f938658a8"
+
+"from contract.client_tools import ClientCall" = "049cc25ed7c0a827fa2d5cc22e337ff096633ac67def3461b9cb6df28f1bc0ac"
+
+"from contract.client_tools import ClientTool" = "eb2589cb9afc6a4df68991665bd1ad9d76e3562150de7998074dcf507ea25e7f"
+
+"from contract.client_tools import bind_client_tools" = "4c598dc89b459956d387b2fa1ff00e00dcfde591d42f510d56e1992275d1a7a3"
+
+"from contract.client_tools import client_tools" = "da3dfc309b7255e6bb80b6be77cf493b085015e8b4d6cca11860cc90d2352613"
+
+"from contract.events" = "65bc946765baca9187879ac3866593c5958abd238f443bf5ae779e0d6af7b787"
+
 "from contract.extras" = "f8ddbcc54227b8b8bb29ab896662e7cce972564c020c1b12d2aa6a4d319a396e"
 
 "from contract.fence" = "3b7f661afaac61bee7bcf61501276b6353e13bffcae429d84f127380cd165737"
@@ -332,7 +360,9 @@
 
 "from contract.start_keys" = "7820f00e93fc63ce8bf7c5e9d174a27afe2b516ce14d12fd2df9b561d83f888f"
 
-"from dataclasses" = "10c0ced64ad2be8b72de55102169bfe7aace78d2e7f655f7c645f0c10f8865ad"
+"from copy" = "7c48b5e27737ec742a1f16533de41a4e7145c1b4a7798d680c2cafd946d67ca9"
+
+"from dataclasses" = "825656c0d82e9919eee209caa06d1bddf0e1c72e090985f5aaca9b5d56f4c176"
 
 "from functools" = "bafbd4965ce4a66ad13d96aa68c0c2859ab0a8728161cecab75e67cf111bedfe"
 
@@ -366,9 +396,13 @@
 
 "from kernel.effects import Question" = "318bbe3df5c54cad83cc54d9a32727b5cf766b720f0727d679eecd9b2baf92d0"
 
-"from kernel.effects import RunAgent" = "ab4508e74736188bfc22a528d4a29ad905b4561d5eaf009405c17818e5b81576"
+"from kernel.effects import RunAgent" = "c9fb2fc741c54b1780656ffca522b8cac00dd6da5f1259f13b074c293fde6c96"
 
-"from kernel.ids" = "b98f66ba49c9630a7cc9b61789378a6fcaadf1df92e5b95bc6c034cc37016210"
+"from kernel.effects import ToolCall" = "2f891b4a5543c958865fc7649bfee5cbcc724d32e3d562bdf75df7065a775479"
+
+"from kernel.effects import ToolFailure" = "c0a3c41f61c11633832def8ae5f4f138f1df3fd8edcaf5b5d2dcd6412fe6c34e"
+
+"from kernel.ids" = "ca9eb623d3ee214281aa8781004d624ad30a7c9ddd7fb01844d9473b37814e11"
 
 "from kernel.observer" = "460d49df21cf2710d3cfc086a83a92c96bd8f4ca6d51444d291fdb4bbef6726e"
 
@@ -394,6 +428,8 @@
 
 "from kernel.ports import RunStatus" = "43707bf8a7c61af0bad6c4ff59f157115f7a4dd6c540bd1bbcc70b46184cd5a4"
 
+"from kernel.ports import ToolContext" = "bb731b3637fa551c02e67f832b7b18f84f8da755ab331d0aca612c4ada846334"
+
 "from kernel.ports import ToolPort" = "319bd450a13931b45b7c6c3ca8942b6977ba1076015e7f7436fb7870d6c53564"
 
 "from pathlib" = "3cb9ffccba5146b2dd177a30c3057a4395ebd5c745d0789d2ed95d0cf4afe271"
@@ -403,6 +439,8 @@
 "from ports.postgres#2" = "22f5196bff7e1af6a941a37abfdd44be0a59f29a1efc9e53118b4e7d1ff3eeb3"
 
 "from pydantic" = "52eea40cd2ceb9513b17fea04889b0950d7862a7908ca747171e311d26c0951c"
+
+"from runtimes.client_tools" = "d33dbd5742bf383e1731abb05b6408c640f8fc81c2cddf5d00ba547b46fcba4c"
 
 "from runtimes.wiring" = "bc381f28afecf376867b0406d49700890a521ca37397f09f7625407180bacb6e"
 

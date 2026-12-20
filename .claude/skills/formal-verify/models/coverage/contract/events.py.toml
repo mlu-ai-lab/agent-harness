@@ -28,7 +28,7 @@
 
 "Events.run_finished" = "309218181bbda795c72569429b29b8a18c023562cc92c57f003a39f8dffc1268"
 
-"Events.run_paused" = "d15354756e2c8810fa2456dad9626890a19bd4dcc9c3b15652bdce56d4b67869"
+"Events.run_paused" = "e32da2176d96ddc6ced6d7399e8f06409332982adf12379654af27294806429d"
 
 "Events.run_started" = "0f1c5e500f78e9ec9c1e0c45f8f473394985cea65b058acc141a2e8e44060e7b"
 
@@ -68,7 +68,9 @@
 
 "from collections.abc" = "1a210f27616c5a4e5bc95741b65ed20fd3b431b99f1528f15d591dd0f8d2903b"
 
-"from kernel.approval" = "9c83d4cf77c9ea3a0a488ada2ea4c7f73e0f8eea8528bcedcd0f749501035180"
+"from contract.client_tools" = "8c57cd443d4c3c80a54918259c72e64c2a90d04e92266dde4c3866eaf15f4f0e"
+
+"from kernel.approval" = "2343de383c843b5ec0f2f10976d345d6bc81bb36cf7c6095065e12cf892a0034"
 
 "from kernel.brain" = "71505d0fdab0a421185052cf2ce0f4fbc6569a50a68e1731ae23b45484e449af"
 
@@ -97,3 +99,5 @@
 "from typing" = "ca7adff352e4eca11ce19838b4be09c2f6351d469266d6048a370dd5a9f3c161"
 
 "import json" = "37011632dce2c0705df6e46eaab2529ac5644d584ed1ee7ae3223af0f8218b99"
+
+"tool_call_id" = "7ed6b87a15b65214281b1f0a975b8c3dd12d83ff131ee4aee1cef24b13f794a0"

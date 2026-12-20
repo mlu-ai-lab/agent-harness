@@ -2,23 +2,17 @@
 
 import json
 
-import pytest
 from ag_ui.core import RunAgentInput, RunFinishedEvent
 
 from contract.outbox import Outbox
 from ports.agui import (
     AgUiSink,
-    FrontendToolsPendingImplementation,
     frontend_tool_offers,
     frontend_tool_results,
 )
 from runtimes.wiring import Backend
 from tests.f1 import ACT_SCHEMA, offer
 from tests.support import EVENT, run_scope
-
-pytestmark = pytest.mark.xfail(
-    strict=True, raises=FrontendToolsPendingImplementation, reason="#412"
-)
 
 
 def test_UI2_frontend_offers_and_results_are_standard_agui():
@@ -74,7 +68,7 @@ def test_UI2_pending_completion_has_valid_and_stable_wire_call_ids(tmp_stores):
         sink = AgUiSink(outbox)
         for index, fact in enumerate(facts):
             sink.emit(scope, f"frontend-{index}", fact)
-    events = [row["event"] for row in outbox.read(0)]
+    events = outbox.read(0)
     assert [e["type"] for e in events] == [fact["type"] for fact in facts]
     for event in events:
         EVENT.validate_python(event)
