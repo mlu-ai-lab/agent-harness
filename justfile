@@ -78,7 +78,11 @@ f1-live-verdict:
 
 # Run F2-UI1 against the real loopback launcher outside the XCTest sandbox.
 test-mac-shell *args:
-    bash clients/apple/test-macos.sh "$@"
+    bash clients/apple/test-shell.sh macOS "$@"
+
+# Run F2-UI2 in the iPhone simulator against the same launcher.
+test-iphone-shell *args:
+    bash clients/apple/test-shell.sh iOS "$@"
 
 # Drive every verify-agent-harness journey and keep evidence
 verify *args:

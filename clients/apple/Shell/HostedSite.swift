@@ -21,28 +21,52 @@ struct HostedSite: View {
                         Text("Could not load \(page.address.absoluteString). Check your connection or update the server address.")
                     } actions: {
                         Button("Retry", action: page.reload)
+                        #if os(macOS)
                         SettingsLink { Text("Open Settings") }
+                        #endif
                     }
                 }
             }
             .toolbar {
-                Button(action: page.reload) {
-                    Label("Reload", systemImage: "arrow.clockwise")
-                }
+                #if os(macOS)
+                Button("Reload", systemImage: "arrow.clockwise", action: page.reload)
                 .keyboardShortcut("r", modifiers: .command)
+                #else
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Reload", systemImage: "arrow.clockwise", action: page.reload)
+                }
+                #endif
             }
     }
 }
 
-private struct WebView: NSViewRepresentable {
+#if os(macOS)
+private typealias PlatformViewRepresentable = NSViewRepresentable
+#else
+private typealias PlatformViewRepresentable = UIViewRepresentable
+#endif
+
+private struct WebView: PlatformViewRepresentable {
     let page: HostedPage
 
+    #if os(macOS)
     func makeNSView(context: Context) -> WKWebView {
-        page.reload()
-        return page.webView
+        makeWebView()
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {}
+    #else
+    func makeUIView(context: Context) -> WKWebView {
+        makeWebView()
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {}
+    #endif
+
+    private func makeWebView() -> WKWebView {
+        page.reload()
+        return page.webView
+    }
 }
 
 @MainActor

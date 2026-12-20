@@ -51,6 +51,66 @@ final class HostedShellUITests: XCTestCase {
         app.typeKey("r", modifierFlags: .command)
         XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 20))
     }
+    #elseif os(iOS)
+    @MainActor
+    func test_F2_UI2_iphoneHostedChatApprovalAndUnavailableScreen() async throws {
+        continueAfterFailure = false
+        let port = try XCTUnwrap(
+            ProcessInfo.processInfo.environment["F1_LAUNCHER_CONTROL_PORT"].flatMap(UInt16.init),
+            "Use just test-iphone-shell to start the F1 local launcher"
+        )
+        let address = "http://127.0.0.1:3000"
+        let app = XCUIApplication()
+        app.launch()
+        let settings = app.buttons["server-settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let field = app.textFields["server-address"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        if field.value as? String != address {
+            field.tap()
+            let current = field.value as? String ?? ""
+            if current != field.placeholderValue {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+            }
+            field.typeText(address)
+        }
+        app.buttons["save-server-address"].tap()
+        app.buttons["Done"].tap()
+
+        let web = app.webViews.firstMatch
+        let send = web.buttons["Send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 45))
+        let message = web.textViews["Message"]
+        XCTAssertTrue(message.exists)
+        message.tap()
+        message.typeText("Publish the demo report")
+        send.tap()
+        let approve = web.buttons["Approve"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 20))
+        approve.tap()
+        XCTAssertTrue(web.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", "The demo report is published.")
+        ).firstMatch.waitForExistence(timeout: 20))
+
+        var stop = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/stop")))
+        stop.httpMethod = "POST"
+        let (_, response) = try await URLSession.shared.data(for: stop)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+        try await waitForLauncherToStop(address: address)
+        app.buttons["Reload"].tap()
+        XCTAssertTrue(app.staticTexts["Server Unreachable"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Retry"].exists)
+    }
+
+    @MainActor
+    func test_F2_UI3_notificationTapOpensItsRun() throws {
+        try launchShell()
+        // Simulate a notification for a run other than the one currently shown.
+        // Tap it and verify the hosted view displays the destination run.
+        throw XCTSkip("F2-UI3 · #441: Notification routing pending")
+    }
+    #endif
 
     private func waitForLauncherToStop(address: String) async throws {
         let url = URL(string: address + "/healthz")!
@@ -71,21 +131,6 @@ final class HostedShellUITests: XCTestCase {
     private enum FixtureError: Error {
         case launcherStillRunning
     }
-    #elseif os(iOS)
-    @MainActor
-    func test_F2_UI2_iphoneHostedChatApprovalAndUnavailableScreen() throws {
-        try launchShell()
-        throw XCTSkip("F2-UI2 · #440: Hosted iPhone shell pending")
-    }
-
-    @MainActor
-    func test_F2_UI3_notificationTapOpensItsRun() throws {
-        try launchShell()
-        // Simulate a notification for a run other than the one currently shown.
-        // Tap it and verify the hosted view displays the destination run.
-        throw XCTSkip("F2-UI3 · #441: Notification routing pending")
-    }
-    #endif
 
     @MainActor
     private func launchShell() throws {
