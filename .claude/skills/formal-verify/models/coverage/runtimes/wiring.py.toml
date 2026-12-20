@@ -60,6 +60,8 @@
 
 "Backend.requests" = "9a6a090b5601aab0024d1fa80d26e0502013177b1de976f44cb49db832e78b77"
 
+"Backend.require_start_tenant" = "23f310b5136acdcb179888e1b2bc6241ab798f6dc38bc2c0385a898fd85ae74c"
+
 "Backend.retention" = "c221c2f6176366e5697fc887d430848eb2e6915fd3b213a7a8d549ef26ede16e"
 
 "Backend.retention_threads" = "f455cbef68dc3401aac5b6be2c2db8af0032d7816c341adec2c3d4d798b23057"
@@ -256,7 +258,7 @@
 
 "from hashlib" = "20aae86d13fb9a00e80294a6c5c7e1d512e7e5fcbab2d1754a019decc944ffd8"
 
-"from kernel.agent" = "765bb9e77a8e014849cb31b72b87a1fd69e2473139569474abdb68280b9453bd"
+"from kernel.agent" = "b96810610da16f255bf23208051dda640bd4e20d1b561528fe1a1a2dfa56d3d6"
 
 "from kernel.brain" = "194a79d4546d7a9648f22387598e95ce559d0817aed83431da94b293eddf213a"
 
