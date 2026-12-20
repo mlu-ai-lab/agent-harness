@@ -124,7 +124,10 @@ async def test_pause_answer_queues_the_same_run_for_its_release(
     [question] = parse_sse(stream.text)[-1].data["outcome"]["interrupts"]
     body = {
         "answers": {
-            question["id"]: {"approved": True, "args_hash": question["metadata"]["args_hash"]}
+            question["id"]: {
+                "approved": True,
+                "args_hash": question["metadata"]["args_hash"],
+            }
         }
     }
     with store.worker_session("other-release"):
