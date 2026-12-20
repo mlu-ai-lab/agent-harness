@@ -151,7 +151,7 @@ class PlainHost(HostBase, Host):
         pinner: Pinner | None = None,
         attempts: AttemptStore | None = None,
         observers: Sequence[Observer] = (),
-        database: Path | str | None = None,  # read and written only by a fork
+        database: Path | str | None = None,
         credentials: CredentialResolver | None = None,
         spend: SpendGuard | None = None,
     ):
@@ -159,7 +159,7 @@ class PlainHost(HostBase, Host):
         self.running: dict[str, _LiveControl] = {}
         # Each thread's carried state, in this process only (ADR 0095).
         self.carried: dict[str, Carried] = {}
-        # The stores a fork reads its source from, and writes its record to.
+        # The stores for HTTP thread ownership and forks.
         self.backend = None if database is None else Backend(database)
         self.code_version = deployment_version()
         # What each running fork serves, by run id (S8).
@@ -191,6 +191,8 @@ class PlainHost(HostBase, Host):
         if thread_id in self.running:
             raise ThreadBusy(f"Thread {thread_id!r} is already running")
         context = context or RunContext()
+        if self.backend is not None:
+            self.backend.require_start_tenant(thread_id, context)
         self._validate_spend(context)
         run_cap(max_cost_usd, context)
         self.registry.agents[agent]

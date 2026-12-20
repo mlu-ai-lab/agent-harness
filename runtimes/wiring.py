@@ -73,7 +73,7 @@ from contract.sqlite import migrations as sqlite_migrations
 from contract.sqlite import schema_version as sqlite_version
 from contract.version import Started, VersionChanged, VersionStamp, resumed, started
 from features.memory import MemoryExtension
-from kernel.agent import Agent, Registry
+from kernel.agent import Agent, FailClosed, Registry
 from kernel.brain import Pins, servers
 from kernel.context import CredentialResolver, RunContext
 from kernel.control import Boundary, StopReason
@@ -221,6 +221,12 @@ class Backend:
     def owners(self):
         """Which tenant owns each thread (S3)."""
         return self._open(SQLiteThreadOwners, PostgresThreadOwners)
+
+    def require_start_tenant(self, thread_id: str, context: RunContext) -> None:
+        """Only its owning tenant's context can start a run on an HTTP thread."""
+        owner = self.owners.owner(thread_id)
+        if owner is not None and context.tenant_id != owner:
+            raise FailClosed("Run context must match the HTTP thread's owning tenant")
 
     @cached_property
     def api_keys(self):

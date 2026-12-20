@@ -278,6 +278,7 @@ class LangGraphHost(HostBase, Host):
         """
         limit = run_timeout(timeout_s, self.registry.agents[agent].timeout_s)
         context = context or RunContext()
+        self.backend.require_start_tenant(thread_id, context)
         self._validate_spend(context)
         run_cap(max_cost_usd, context)  # a bad cap fails before anything is saved
         return await _drained(
@@ -304,6 +305,7 @@ class LangGraphHost(HostBase, Host):
         checks, then the request; returns the run id the run will have."""
         limit = run_timeout(timeout_s, self.registry.agents[agent].timeout_s)
         context = context or RunContext()
+        self.backend.require_start_tenant(thread_id, context)
         self._validate_spend(context)
         run_cap(max_cost_usd, context)
         request = RunRequest(
@@ -601,6 +603,7 @@ class LangGraphHost(HostBase, Host):
         *,
         fresh: bool = False,
     ) -> RunStatus:
+        self.backend.require_start_tenant(thread_id, context)
         state = await graph.aget_state(_config(thread_id))
         raised = _raised(state) or (
             bool(state.next) and bool(await self._worker_error(graph, state, thread_id))
