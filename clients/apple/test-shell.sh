@@ -12,8 +12,6 @@ case "$platform" in
         device=$(xcrun simctl list devices available -j | jq -er '
           .devices["com.apple.CoreSimulator.SimRuntime.iOS-18-6"]
           | map(select(.name == "iPhone 16")) | first | .udid // empty')
-        # Let simulator startup finish before the F1 server compiles its web app.
-        xcrun simctl bootstatus "$device" -b
         destination="platform=iOS Simulator,id=$device"
         command=(.venv/bin/python -m tests.f2_ios_launcher)
         ;;
@@ -24,7 +22,8 @@ log="$scratch/launcher.log"
 if [[ "$platform" == iOS ]]; then
     command+=("$scratch/control-port")
 fi
-"${command[@]}" >"$log" 2>&1 &
+# The dev Turbopack server can stall in prepare() on the Apple runners.
+WEB_DEV_BUNDLER=webpack "${command[@]}" >"$log" 2>&1 &
 launcher=$!
 cleanup() {
     local status=$?
@@ -61,6 +60,8 @@ curl -fsS --max-time 120 http://127.0.0.1:3000/ -o "$scratch/page.html"
 .venv/bin/python -m tests.f2_ios_launcher warm "$scratch/page.html"
 
 if [[ "$platform" == iOS ]]; then
+    # Keep the cold web build and simulator startup from competing for resources.
+    xcrun simctl bootstatus "$device" -b
     set -- ONLY_ACTIVE_ARCH=YES "$@"
     export TEST_RUNNER_F1_LAUNCHER_CONTROL_PORT
     TEST_RUNNER_F1_LAUNCHER_CONTROL_PORT=$(cat "$scratch/control-port")
