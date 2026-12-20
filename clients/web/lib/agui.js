@@ -1,3 +1,4 @@
+import "./agui-validation.js";
 import { EventSchemas, ToolSchema } from "@ag-ui/core/schemas";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 

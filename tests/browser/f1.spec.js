@@ -229,7 +229,7 @@ if (!live) {
     }
   });
 
-  acceptance("U94 production CSP permits sign-in and chat", "#414", async ({ page, webHarness }, owner) => {
+  acceptance("U94 production CSP permits sign-in and chat", null, async ({ page, webHarness }, owner) => {
     const document = await openApp(page, webHarness.url, owner);
     const csp = (await document.allHeaders())["content-security-policy"];
     await feature(owner, async () => expect(csp).toBeTruthy());
