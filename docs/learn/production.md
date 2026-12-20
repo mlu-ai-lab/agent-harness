@@ -45,7 +45,7 @@ after the original execution has stopped. A saved terminal error ends the run.
 
 The server supports OIDC and API-key authentication. MCP OAuth callbacks can reach any replica using the same database, server configuration and tenant token key. Pending flows expire after ten minutes and are cleared by OAuth requests or the retention job. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)
 
-The harness discards stdio MCP subprocess stderr because it can contain credentials. When a stdio connection, session or shutdown fails, the harness logs the configured MCP server name and the phase. [ADR 0196](../adr/0196-discard-mcp-stdio-stderr.md)
+The harness discards stdio MCP subprocess stderr because it can contain credentials. When a stdio connection, session or shutdown fails, the harness logs the configured MCP server name and the phase. [ADR 0198](../adr/0198-discard-mcp-stdio-stderr.md)
 
 To grant additional spend after a run reaches a tenant limit, use the run API's resume route with a verified OIDC bearer token for that tenant and the string claim `"role": "tenant_admin"`. The API returns 403 for an allowance from a same-tenant caller without the role. Any caller in the tenant can still stop at the limit or answer a user spend question. [ADR 0185](../adr/0185-tenant-spend-allowances.md)
 

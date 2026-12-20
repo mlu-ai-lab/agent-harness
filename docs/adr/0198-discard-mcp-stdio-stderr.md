@@ -1,4 +1,4 @@
-# 0196 · Discard MCP stdio subprocess stderr
+# 0198 · Discard MCP stdio subprocess stderr
 
 Implements #388.
 
