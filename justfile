@@ -195,7 +195,7 @@ formal *args:
 
 # F2.2 Mac mini deployment profile (#438).
 mac-mini-install root label_prefix:
-    uv run --locked python -m scripts.mac_mini install "{{root}}" "{{label_prefix}}"
+    uv run --locked python -m scripts.mac_mini install "$@"
 
 mac-mini-uninstall root label_prefix:
-    uv run --locked python -m scripts.mac_mini uninstall "{{root}}" "{{label_prefix}}"
+    uv run --locked python -m scripts.mac_mini uninstall "$@"
