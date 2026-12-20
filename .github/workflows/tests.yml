@@ -165,6 +165,11 @@ jobs:
             | jq -e --argjson cases "$CASES" --argjson passes "$PASSES" '
                 .totalTestCount == $cases and .passedTests >= $passes
                 and (.passedTests + .skippedTests) == $cases'
+      - name: Build the unsigned TestFlight archive
+        if: matrix.platform == 'iOS'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: just archive-iphone-shell "$RUNNER_TEMP/HarnessShell.xcarchive"
       - name: Verify Mac mini install and uninstall
         if: matrix.platform == 'macOS'
         env:

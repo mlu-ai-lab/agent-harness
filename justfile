@@ -84,6 +84,12 @@ test-mac-shell *args:
 test-iphone-shell *args:
     bash clients/apple/test-shell.sh iOS "$@"
 
+# Package a device build. TestFlight cloud signing happens at export.
+archive-iphone-shell archive:
+    xcodebuild archive -project clients/apple/HarnessShell.xcodeproj -scheme HarnessShell-iOS \
+        -destination 'generic/platform=iOS' -archivePath {{quote(archive)}} \
+        CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}"
+
 # Drive every verify-agent-harness journey and keep evidence
 verify *args:
     uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive all {{args}}

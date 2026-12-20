@@ -1,0 +1,54 @@
+name: TestFlight
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - id: doppler
+        name: Check for the Doppler service token
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          if [[ -n "$DOPPLER_TOKEN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "TestFlight upload skipped. Set the DOPPLER_TOKEN repository secret." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.doppler.outputs.configured == 'true'
+      - uses: extractions/setup-just@v3
+        if: steps.doppler.outputs.configured == 'true'
+      - name: Install the pinned Doppler CLI
+        if: steps.doppler.outputs.configured == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          package=doppler_3.77.1_macOS_arm64.tar.gz
+          curl -fsSLo "$package" "https://github.com/DopplerHQ/cli/releases/download/3.77.1/$package"
+          printf '%s  %s\n' e0033d287811de122e7a353a4d548f72ff3103b3010147ce80299f28b5313df2 "$package" | shasum -a 256 -c
+          mkdir doppler-bin
+          tar -xzf "$package" -C doppler-bin doppler
+          echo "$RUNNER_TEMP/doppler-bin" >> "$GITHUB_PATH"
+      - name: Build the unsigned release archive
+        if: steps.doppler.outputs.configured == 'true'
+        run: just archive-iphone-shell "$RUNNER_TEMP/HarnessShell.xcarchive"
+      - name: Sign and upload when all four Apple credentials are configured
+        if: steps.doppler.outputs.configured == 'true'
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          doppler run --project agent-harness --config ci --no-fallback \
+            --only-secrets APPLE_TEAM_ID,APP_STORE_CONNECT_KEY_ID,APP_STORE_CONNECT_ISSUER_ID,APP_STORE_CONNECT_API_KEY \
+            --no-exit-on-missing-only-secrets -- \
+            bash clients/apple/upload-testflight.sh "$RUNNER_TEMP/HarnessShell.xcarchive"
