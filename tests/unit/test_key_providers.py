@@ -11,7 +11,6 @@ failure, a span or a run's stored record.
 import base64
 import json
 from dataclasses import dataclass
-from typing import Any
 
 import pytest
 from pydantic_ai.models.function import FunctionModel
@@ -24,7 +23,7 @@ from kernel.ports import Finished, ModelRequest
 from ports.model import PydanticAIModel
 from ports.otel import OpenTelemetryObserver
 from tests.support import LiveCall, RaisingModel, span_capture
-from tests.unit.fake_api import SSE, FakeAPI
+from tests.unit.fake_api import FakeAPI
 
 KEY = "test-key-7f3a9c-never-shown"
 LOOKUP = ToolSpec(
@@ -60,49 +59,28 @@ class Anthropic(Provider):
         return headers.get("x-api-key") or bearer or None
 
     def _reply(self, blocks, stop):
-        """Streamed: the SDK streams a request whose default max_tokens is large."""
-        message = {
+        return {
             "id": "msg_1",
             "type": "message",
             "role": "assistant",
             "model": self.model.partition(":")[2],
-            "content": [],
-            "stop_reason": None,
+            "content": blocks,
+            "stop_reason": stop,
             "stop_sequence": None,
-            "usage": {"input_tokens": USAGE[0], "output_tokens": 0},
+            "usage": {"input_tokens": USAGE[0], "output_tokens": USAGE[1]},
         }
-        events: list[tuple[str, Any]] = [("message_start", {"message": message})]
-        for index, (block, delta) in enumerate(blocks):
-            events += [
-                ("content_block_start", {"index": index, "content_block": block}),
-                ("content_block_delta", {"index": index, "delta": delta}),
-                ("content_block_stop", {"index": index}),
-            ]
-        events += [
-            (
-                "message_delta",
-                {
-                    "delta": {"stop_reason": stop, "stop_sequence": None},
-                    "usage": {"output_tokens": USAGE[1]},
-                },
-            ),
-            ("message_stop", {}),
-        ]
-        return SSE([(name, {"type": name, **data}) for name, data in events])
 
     def text(self, text):
-        block = {"type": "text", "text": ""}
-        return self._reply([(block, {"type": "text_delta", "text": text})], "end_turn")
+        return self._reply([{"type": "text", "text": text}], "end_turn")
 
     def calls(self, *calls):
-        blocks = [
-            (
-                {"type": "tool_use", "id": id, "name": name, "input": {}},
-                {"type": "input_json_delta", "partial_json": json.dumps(args)},
-            )
-            for name, args, id in calls
-        ]
-        return self._reply(blocks, "tool_use")
+        return self._reply(
+            [
+                {"type": "tool_use", "id": id, "name": name, "input": args}
+                for name, args, id in calls
+            ],
+            "tool_use",
+        )
 
     def strict_sent(self, body):
         return all(t.get("strict") is True for t in body["tools"])
@@ -284,6 +262,12 @@ async def test_a_name_reaches_its_provider_with_the_key_from_the_environment(
     result = await PydanticAIModel(provider.model).complete(ask("Say ready"))
     [seen] = fake.requests
     assert seen.path.startswith(provider.path())
+    if provider is ANTHROPIC:
+        assert seen.body["max_tokens"] == 4096
+    elif provider is OPENAI:
+        assert seen.body["max_output_tokens"] == 8192
+    else:
+        assert seen.body["generationConfig"]["maxOutputTokens"] == 8192
     only_in_auth_header(fake, provider)
     assert Msg.model_validate(result.message).parts == [TextPart(text="ready")]
     assert (result.usage.input, result.usage.output) == USAGE
