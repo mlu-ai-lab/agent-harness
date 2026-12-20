@@ -1,10 +1,6 @@
-import { cookies } from "next/headers";
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { harnessIdentity } from "../../../server/session.js";
 
-export default async function ThreadLayout({ children }) {
-  if (!harnessIdentity(await cookies())) redirect("/");
+export default function ThreadLayout({ children }) {
   return (
     <main>
       <header>

@@ -63,3 +63,42 @@ Omitting that header asks to use the definitions pinned by the run.
 so the token itself stays out of the grant event. A client executes `act` only
 when `client_tool_execution` grants it the matching call and public session.
 Results are standard AG-UI tool messages in the existing resume request.
+
+## F1 security checks
+
+Production pages send an enforced Content Security Policy. Next.js renders
+each page with a fresh script nonce. Styles, images, fonts and browser
+connections are limited to the app origin, with nonce-bearing framework styles
+also allowed. The policy blocks framing, plugins and base URL overrides.
+Sign-in starts with a same-origin POST that redirects the browser to the
+configured OIDC provider. The document policy leaves form navigation available
+for that redirect, including providers that publish the authorization endpoint
+on a different origin than the issuer. API responses forbid active content.
+Development mode leaves the page policy off for Next.js development tooling.
+
+Each protected page checks the app session during rendering. The proxy
+checks the session and restricts forwarded methods, paths and headers. The
+harness checks the caller and tenant for each protected resource. Mutation
+handlers check the request origin and browser fetch metadata. The OIDC
+callback consumes a single-use server-side flow with state, nonce and PKCE.
+Session cookies are HTTP-only, SameSite=Lax, and Secure on HTTPS. The web
+server holds the provider credential and replaces caller-supplied identity
+headers with the authenticated session's identity. The model key is available
+only to the local Python harness in the browser fixture.
+
+The review follows [Vercel's CSP guidance](https://vercel.com/docs/cdn-security/security-headers)
+and [Next.js authorization and caching guidance](https://nextjs.org/docs/app/guides/backend-for-frontend).
+U94 checks the emitted production policy and signs in and streams chat with
+zero CSP violations. U87, U88 and U95 check expired and invalid sessions,
+cross-tenant reads and mutations, cross-origin rejection, production refusal of
+development keys and browser-visible credentials.
+
+## Browser verification
+
+Run `just f1-browser` after `just f1-browser-install`. The PR gate runs the
+full scripted browser suite, including card approval, client action recovery
+after closing the tab, and run history. The **F1 browser nightly** workflow
+runs the same journey against a real model using the repository's server-side
+`OPENAI_API_KEY` secret. A missing key fails the job with a summary, and only
+an actual Playwright pass satisfies the live verdict. Both workflows retain
+the Playwright report as evidence.

@@ -1,5 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { developmentKey, webOrigin } from "./config.js";
 
 // App Router compiles page and route entries separately. A single Node process
@@ -67,4 +69,8 @@ export function harnessIdentity(cookies) {
   if (token) return { Authorization: `Bearer ${token}` };
   const key = developmentKey();
   if (key) return { "X-API-Key": key };
+}
+
+export async function requireWebSession() {
+  if (!harnessIdentity(await cookies())) redirect("/");
 }
