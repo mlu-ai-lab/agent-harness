@@ -55,3 +55,17 @@ SQLite pause with the same release, or fork it from the new release. Set `HARNES
 and pause answers. Run a matching worker separately, or launch it beside the
 routes with `create_app(harness, auth=auth, run_worker=True)`. An unversioned
 Postgres API continues to launch runs inline.
+
+## Bound HTTP request bodies
+
+The HTTP app limits request bodies to 8 MiB (8,388,608 bytes) by default.
+Set `HARNESS_MAX_REQUEST_BODY_BYTES` to a positive integer on every API
+replica to override the default. The app reads the setting when it starts and
+returns HTTP 413 when a declared length or the bytes read exceed the limit.
+
+Configure the public gateway or reverse proxy to enforce a body-size limit
+for both fixed-length and streamed requests. Match the app's limit so the
+gateway can reject oversized bodies before forwarding them. A lower gateway
+limit also lowers what clients can send. To support the full 5 MiB inline image
+allowance, leave room for about 6.67 MiB of base64 data plus the JSON envelope
+and prompt text. The default allows that overhead.

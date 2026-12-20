@@ -23,6 +23,8 @@ async for stored in runs.follow(
 
 [View on GitHub](../../server/app.py "symbol:create_app.stream")
 
+The HTTP API caps request bodies at 8 MiB by default. Set `HARNESS_MAX_REQUEST_BODY_BYTES` and the gateway limit together when deploying. [Deployment guide](../deploy-drain.md#bound-http-request-bodies)
+
 ## What recovers work after a worker dies?
 
 A worker renews a lease while running. A worker of the matching code version can take over an expired lease with a higher fencing token. Paused runs release their leases and wait for answers. On versioned Postgres, HTTP and webhook starts return the durable run ID with status `queued` as soon as admission commits. Listing shows the queued run and its SSE stream waits for the first event. HTTP resume queues an answered pause for its original release. SQLite starts inline. [Worker](../../server/worker.py "symbol:Worker") · [ADR 0106](../adr/0106-leases-fencing-takeover.md) · [Deploy and drain guide](../deploy-drain.md)

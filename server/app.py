@@ -97,13 +97,74 @@ from server.triggers import Started, idempotent_start, request_hash
 from server.worker import Worker
 
 with extra_imports("server"):
-    from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
+    from fastapi import (
+        BackgroundTasks,
+        Depends,
+        FastAPI,
+        Header,
+        HTTPException,
+        Request,
+    )
     from fastapi.encoders import jsonable_encoder
     from fastapi.exceptions import RequestValidationError
     from fastapi.responses import JSONResponse, Response
     from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 logger = logging.getLogger(__name__)
+
+_REQUEST_BODY_LIMIT_SETTING = "HARNESS_MAX_REQUEST_BODY_BYTES"
+_DEFAULT_REQUEST_BODY_LIMIT = 8 * 1024 * 1024
+_BODY_TOO_LARGE = "Request body exceeds the server limit"
+
+
+def _request_body_limit() -> int:
+    configured = os.environ.get(_REQUEST_BODY_LIMIT_SETTING)
+    if configured is None:
+        return _DEFAULT_REQUEST_BODY_LIMIT
+    try:
+        limit = int(configured)
+        if limit > 0:
+            return limit
+    except ValueError:
+        pass
+    raise ValueError(f"{_REQUEST_BODY_LIMIT_SETTING} must be a positive integer")
+
+
+class BoundedBody:
+    """Limit the bytes delivered to any HTTP request body reader."""
+
+    def __init__(self, app: Any, max_bytes: int):
+        self.app, self.max_bytes = app, max_bytes
+        self.max_length = str(max_bytes).encode("ascii")
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        for name, value in scope["headers"]:
+            if name.lower() == b"content-length" and value.strip().isdigit():
+                # Compare decimal digits without converting untrusted input to int.
+                length = value.strip().lstrip(b"0")
+                if (len(length), length) > (len(self.max_length), self.max_length):
+                    response = JSONResponse(
+                        {"detail": _BODY_TOO_LARGE}, status_code=413
+                    )
+                    await response(scope, receive, send)
+                    return
+
+        total = 0
+
+        async def read() -> Any:
+            nonlocal total
+            message = await receive()
+            if message["type"] == "http.request":
+                total += len(message.get("body", b""))
+                if total > self.max_bytes:
+                    raise HTTPException(status_code=413, detail=_BODY_TOO_LARGE)
+            return message
+
+        await self.app(scope, read, send)
 
 
 def _json_float(value: float) -> float | str:
@@ -283,6 +344,7 @@ def create_app(
     run_worker: bool = False,
 ) -> FastAPI:
     """Serve the harness, with optional webhook senders and a colocated Postgres worker."""
+    request_body_limit = _request_body_limit()
     if spend is not None:
         harness.configure_spend(spend)
     runs = Runs(harness)
@@ -314,6 +376,7 @@ def create_app(
     app.state.harness, app.state.auth, app.state.scores = harness, auth, scores
     app.state.webhooks = dict(webhooks or {})
     app.state.runs, app.state.owners = runs, owners
+    app.add_middleware(BoundedBody, max_bytes=request_body_limit)
     app.add_middleware(Audited, audit=stores.audit)
 
     @app.exception_handler(RequestValidationError)
