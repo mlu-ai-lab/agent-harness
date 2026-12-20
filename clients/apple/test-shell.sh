@@ -7,6 +7,8 @@ case "$platform" in
     macOS)
         destination=platform=macOS
         command=(.venv/bin/python -m scripts.web_dev)
+        # The UI runner uses ad-hoc signing without an APNs provisioning profile.
+        set -- CODE_SIGN_ENTITLEMENTS= "$@"
         ;;
     iOS)
         device=$(xcrun simctl list devices available -j | jq -er '
