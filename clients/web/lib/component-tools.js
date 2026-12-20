@@ -1,11 +1,11 @@
-import { ToolSchema } from "@ag-ui/core/schemas";
+import { frontendOffers } from "./agui.js";
 
 const target = { type: "string" };
 const schema = (properties, required = []) => ({
   type: "object", properties, required, additionalProperties: false,
 });
 
-export const componentToolOffers = [
+export const componentToolOffers = frontendOffers([
   {
     name: "snapshot",
     description: "Describe registered report controls and their current values.",
@@ -25,7 +25,7 @@ export const componentToolOffers = [
     description: "Read a registered report control by its target ID.",
     parameters: schema({ target }, ["target"]),
   },
-].map(tool => ToolSchema.parse(tool));
+]);
 
 export function componentTools(controls) {
   const byId = new Map(controls.map(control => [control.id, control]));

@@ -50,14 +50,15 @@ invokes a registered click, type or choose operation.
 
 The server waits up to `client_tool_timeout_s` seconds (600 by default). Set
 `client_tool_approval: true` to require an exact-call approval before an act
-can be granted. Each browser page uses a separate session. After an act has a
-holder, a missing reply leaves the result uncertain and the run continues at
+can be granted. Each browser page uses a separate session. The starting page
+gets a brief chance to reserve each act before another page can claim it. Once
+an act has a holder, a missing reply leaves the result uncertain and the run continues at
 the deadline without granting that call to another page.
 
 Direct AG-UI clients send `X-Client-Session` on stream and result requests and
 can supply their tool definitions as URL-encoded JSON in `X-Client-Tools`.
 Omitting that header asks to use the definitions pinned by the run.
-`X-Client-Session-Id` can carry the public SHA-256 digest of the session token
+`X-Client-Session-Id` can carry the public hex digest of the session token prefixed with `sha256:`
 so the token itself stays out of the grant event. A client executes `act` only
 when `client_tool_execution` grants it the matching call and public session.
 Results are standard AG-UI tool messages in the existing resume request.

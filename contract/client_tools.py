@@ -29,10 +29,16 @@ class ClientCall(Question):
 _SPECS = TypeAdapter(list[ClientTool])
 
 
-def with_client_tools(task: RunTask, tools: list[ClientTool]) -> RunTask:
+def with_client_tools(
+    task: RunTask, tools: list[ClientTool], starter: str | None
+) -> RunTask:
     if not tools:
         return task
-    return {"client_tools": _SPECS.dump_python(tools, mode="json"), "task": task}
+    return {
+        "client_tools": _SPECS.dump_python(tools, mode="json"),
+        "task": task,
+        "client_starter": starter,
+    }
 
 
 def client_tools(task: RunTask) -> list[ClientTool]:

@@ -70,7 +70,11 @@ class ClientTools:
         self.clock = clock
 
     def admit(
-        self, agent: str, task: RunTask, raw: list[dict[str, JsonValue]]
+        self,
+        agent: str,
+        task: RunTask,
+        raw: list[dict[str, JsonValue]],
+        session: str | None,
     ) -> RunTask:
         configured = self.runs.harness.registry.agents.get(agent)
         if configured is None:
@@ -96,7 +100,9 @@ class ClientTools:
         ]
         if pinned and self.host is None:
             raise Invalid("Frontend tools require a durable host")
-        return with_client_tools(task, pinned)
+        return with_client_tools(
+            task, pinned, _session_key(session) if session else None
+        )
 
     @staticmethod
     def compatible(header: str | None) -> Callable[[ClientTool], bool]:
@@ -121,26 +127,42 @@ class ClientTools:
         thread: str,
         run: str,
         session: str,
-        public: str,
+        public: str | None,
         compatible: Callable[[ClientTool], bool],
     ) -> None:
         if self.host is None:
             return
         session_key = _session_key(session)
-        if public != session and public != session_key:
+        # Anonymous transport labels cannot impersonate a browser's public
+        # digest identifier, even within the same authenticated principal.
+        public_id = "sha256:" + session_key
+        if public is None and not session.startswith("sha256:"):
+            public_id = session
+        elif public is not None and public != public_id:
             return
-        context, _, calls = await self.host.client_pause(thread, run)
+        context, _, calls, starter = await self.host.client_pause(thread, run)
         if (context.tenant_id, context.user_id) != (caller.tenant_id, caller.user_id):
             return
-        if not any(call.client_call.name == "act" for call in calls):
+        acts = [call for call in calls if call.client_call.name == "act"]
+        if not acts:
             return
+        if (
+            starter is not None
+            and starter != session_key
+            and any(self.host.client_holder(call) is None for call in acts)
+        ):
+            # The starting page may have supplied local component state.
+            # Give its stream one poll interval before a second page claims
+            # a new act. The other page can still take over an ungranted call.
+            remaining = min(call.deadline for call in acts) - self.clock()
+            await asyncio.sleep(max(0, min(1, remaining / 2)))
         try:
             await self.host.reserve_client_calls(
                 thread,
                 run,
                 principal=(caller.tenant_id, caller.user_id),
                 session=session_key,
-                public_session=public,
+                public_session=public_id,
                 compatible=compatible,
             )
         except ThreadBusy:
@@ -168,7 +190,7 @@ class ClientTools:
         pause, _ = await self.runs.require_paused(
             thread, run, tenant_id=caller.tenant_id
         )
-        context, specs, calls = await self.host.client_pause(thread, run)
+        context, specs, calls, _ = await self.host.client_pause(thread, run)
         if (context.tenant_id, context.user_id) != (caller.tenant_id, caller.user_id):
             raise Forbidden("This app cannot answer this run")
         eligible = self.compatible(offers)
@@ -209,7 +231,7 @@ class ClientTools:
                     self.host.backend.inbox.due_clients, self.clock()
                 ):
                     try:
-                        _, _, calls = await self.host.client_pause(thread, run)
+                        _, _, calls, _ = await self.host.client_pause(thread, run)
                         answers = {
                             call.question_id: Choice(
                                 option_id="expired", answerer="harness"

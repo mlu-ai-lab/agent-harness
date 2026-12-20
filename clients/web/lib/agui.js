@@ -1,5 +1,7 @@
-import { EventSchemas } from "@ag-ui/core/schemas";
+import { EventSchemas, ToolSchema } from "@ag-ui/core/schemas";
 import { EventSourceParserStream } from "eventsource-parser/stream";
+
+export const frontendOffers = tools => tools.map(tool => ToolSchema.parse(tool));
 
 export class InvalidEvent extends Error {}
 

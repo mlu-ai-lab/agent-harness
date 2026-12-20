@@ -457,6 +457,9 @@ def create_app(
         body: StartRun,
         who: Who,
         idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+        x_client_session: Annotated[
+            str | None, Header(min_length=1, max_length=128)
+        ] = None,
     ) -> dict[str, JsonValue]:
         """-> {run_id, status}; versioned Postgres acknowledges with "queued".
 
@@ -473,7 +476,7 @@ def create_app(
             else body.task.model_dump(mode="json")
         )
         if body.tools is not None:
-            task = client_tools.admit(body.agent, task, body.tools)
+            task = client_tools.admit(body.agent, task, body.tools, x_client_session)
 
         async def start(thread: str, key: StartKey | None = None) -> Started:
             return await runs.start(
@@ -537,7 +540,7 @@ def create_app(
                 thread_id,
                 run_id,
                 x_client_session,
-                x_client_session_id or x_client_session,
+                x_client_session_id,
                 compatible,
             )
             for stored in await runs.events(thread_id, cursor, tenant_id=who.tenant_id):

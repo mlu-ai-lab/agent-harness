@@ -73,10 +73,6 @@ REASON = "tool_approval"
 QUESTION = "question"  # a question's interrupt reason (F9)
 
 
-class FrontendToolsPendingImplementation(NotImplementedError):
-    """The AG-UI frontend-tool adapter is still a T0 stub."""
-
-
 def frontend_tool_offers(tools: Sequence[dict[str, JsonValue]]) -> list[Tool]:
     return [Tool.model_validate(tool, strict=True) for tool in tools]
 

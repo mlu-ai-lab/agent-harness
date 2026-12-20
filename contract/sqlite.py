@@ -1086,7 +1086,8 @@ class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
                 ids,
             ).fetchall()
             db.executemany(
-                "UPDATE ledger SET result = ?, client_execution = NULL WHERE key = ? AND status = 'done'",
+                "UPDATE ledger SET result = CASE WHEN status = 'done' THEN ? ELSE result END,"
+                " client_execution = NULL WHERE key = ?",
                 [(spent(path), key) for key, path in keys],
             )
             for table in (*RUN_TABLES, "ledger_scopes"):

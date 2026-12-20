@@ -200,7 +200,7 @@
 
 "PostgresRetentionStore.ended_before" = "6661a0cee28468ec087c29192d2ae72e217bd826d17aa794df1ff9720481dcd9"
 
-"PostgresRetentionStore.forget" = "7f94894bba853cd6ba0fa11720eb0aaaf6c6d34ac7514763e23d74b62bc3c56e"
+"PostgresRetentionStore.forget" = "ffc7063fe846d94091e707a610f9c32dfb77578d581ce5833e3e876ca15c1e4e"
 
 "PostgresRetentionStore.get" = "72dc3c2605cbb78afe581710d02094db416b2d23f8d44db18c8cbb4d87362a3d"
 

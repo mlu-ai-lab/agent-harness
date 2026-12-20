@@ -1518,7 +1518,8 @@ class PostgresRetentionStore(_Store, RetentionStore, RunContents):
             ).fetchall()
             with db.cursor() as cursor:
                 cursor.executemany(
-                    "UPDATE ledger SET result = %s, client_execution = NULL WHERE key = %s AND status = 'done'",
+                    "UPDATE ledger SET result = CASE WHEN status = 'done' THEN %s ELSE result END,"
+                    " client_execution = NULL WHERE key = %s",
                     [(spent(path), key) for key, path in keys],
                 )
             for table in (*RUN_TABLES, "ledger_scopes"):

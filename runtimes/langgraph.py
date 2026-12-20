@@ -663,13 +663,13 @@ class LangGraphHost(HostBase, Host):
 
     async def client_pause(
         self, thread_id: str, run_id: str
-    ) -> tuple[RunContext, list[ClientTool], list[ClientCall]]:
+    ) -> tuple[RunContext, list[ClientTool], list[ClientCall], str | None]:
         with _saver(self.backend.database, self.backend.pool) as saver:
             return await self._client_pause(self._graph(saver), thread_id, run_id)
 
     async def _client_pause(
         self, graph: Pregel, thread_id: str, run_id: str
-    ) -> tuple[RunContext, list[ClientTool], list[ClientCall]]:
+    ) -> tuple[RunContext, list[ClientTool], list[ClientCall], str | None]:
         config = _config(thread_id)
         state = await graph.aget_state(config)
         calls = [
@@ -679,7 +679,7 @@ class LangGraphHost(HostBase, Host):
             and request.scope.run_id == run_id
         ]
         if not calls:
-            return RunContext(), [], []
+            return RunContext(), [], [], None
         saved = await cast(BaseCheckpointSaver, graph.checkpointer).aget_tuple(config)
         assert saved is not None
         start = saved.checkpoint["channel_values"][START]
@@ -687,6 +687,7 @@ class LangGraphHost(HostBase, Host):
             RunContext.model_validate(start["context"]),
             client_tools(start["task"]),
             calls,
+            start["task"].get("client_starter"),
         )
 
     def client_holder(self, call: ClientCall) -> str | None:
@@ -717,7 +718,7 @@ class LangGraphHost(HostBase, Host):
         fence = threads.acquire(thread_id)
         try:
             with self._fenced(fence) as graph:
-                context, specs, calls = await self._client_pause(
+                context, specs, calls, _ = await self._client_pause(
                     graph, thread_id, run_id
                 )
                 if (context.tenant_id, context.user_id) != principal:
@@ -917,29 +918,23 @@ class LangGraphHost(HostBase, Host):
             raise RuntimeError(f"Thread {thread_id!r} has no run to resume")
         if lease is None and (run_id := await _saved_run(graph, state)) != checked:
             self._check_resume_code(thread_id, run_id, state)
-        if self.spend is None:
-            saver = graph.checkpointer
-            assert isinstance(saver, BaseCheckpointSaver)
-            saved = await saver.aget_tuple(_config(thread_id))
-            start = (
-                {}
-                if saved is None
-                else saved.checkpoint["channel_values"].get(START, {})
-            )
-            if isinstance(start, dict) and start.get("spend_enabled"):
-                raise RuntimeError("This run requires its spend limits to resume")
-        # A killed segment leaves its answered questions in the saved state,
-        # so only a pause this host saw end its segment names who waits.
         saved_input = await cast(BaseCheckpointSaver, graph.checkpointer).aget_tuple(
             _config(thread_id)
         )
-        task = (
-            ""
+        start = (
+            {}
             if saved_input is None
-            else saved_input.checkpoint["channel_values"].get(START, {}).get("task", "")
+            else saved_input.checkpoint["channel_values"].get(START, {})
         )
+        if self.spend is None and start.get("spend_enabled"):
+            raise RuntimeError("This run requires its spend limits to resume")
+        # A killed segment leaves its answered questions in the saved state,
+        # so only a pause this host saw end its segment names who waits.
         self._resumed(
-            thread_id, self.backend.stamps.waiting(thread_id), accept, task=task
+            thread_id,
+            self.backend.stamps.waiting(thread_id),
+            accept,
+            task=start.get("task", ""),
         )
         if latest is not None:
             self.backend.inbox.phase(thread_id, latest[0], "running")

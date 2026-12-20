@@ -7,7 +7,7 @@ export async function clientSession(controls) {
   // Identity lasts for this page instance. Reloading cannot reuse a grant.
   const secret = crypto.randomUUID();
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
-  const id = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  const id = "sha256:" + [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
   const headers = {
     "X-Client-Session": secret,
     "X-Client-Session-Id": id,

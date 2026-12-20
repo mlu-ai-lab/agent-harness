@@ -5,7 +5,6 @@ import json
 
 import pytest
 
-from server.client_tools import ClientToolsPendingImplementation
 from tests.f1 import (
     ACT_SCHEMA,
     AppSession,
@@ -17,10 +16,6 @@ from tests.f1 import (
     shown_result,
     tool_results,
     wire_call,
-)
-
-pending = pytest.mark.xfail(
-    strict=True, raises=ClientToolsPendingImplementation, reason="#412"
 )
 
 
@@ -181,9 +176,7 @@ async def test_U85_client_tool_deadline_without_a_stream(
     assert len(model.requests) == 2
 
 
-@pytest.mark.parametrize(
-    "approval", [None, "approve", pytest.param("deny", marks=pending)]
-)
+@pytest.mark.parametrize("approval", [None, "approve", "deny"])
 async def test_U86_only_one_app_can_execute_the_exact_approved_act(
     app_sessions, approval
 ):
@@ -222,7 +215,7 @@ async def test_U86_only_one_app_can_execute_the_exact_approved_act(
     if approval == "deny":
         await api.wait(first.http, thread, run, "done")
         assert not client_tool_actions(await first.pending(thread, run), call_id)
-        assert "denied" in shown_result(model)
+        assert "Denied by" in shown_result(model)
         return
 
     # Both apps see the pending call; only the reservation holder may act.
