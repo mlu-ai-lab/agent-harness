@@ -84,6 +84,7 @@ KEPT_TABLES = (
     "sandboxes",
     "harness_migrations",
     "mcp_tokens",
+    "mcp_pending_authorizations",  # independently expired by OAuth and retain()
     "spend_counters",
     "spend_tokens",  # SQLite
     "spend_dedup",  # Postgres
