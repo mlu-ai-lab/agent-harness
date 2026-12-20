@@ -12,6 +12,8 @@ Post an A2UI v0.9 renderer message with its `action` envelope to `POST /threads/
 
 The web app renders the active cards in chat and submits actions through its authenticated proxy. The same tab can reload the run and rebuild its cards from the outbox. [Web app](../../clients/web/README.md) · [ADR 0211](../adr/0211-render-a2ui-in-web.md)
 
+The production web app uses a per-response script nonce and checks the session on protected pages. Browser connections stay on the web origin, and the server forwards authenticated requests to the harness. [F1 web security checks](../../clients/web/README.md#f1-security-checks)
+
 The [SSE route](../../server/app.py "symbol:create_app.stream") uses the stored event sequence as the event ID.
 
 ```python
