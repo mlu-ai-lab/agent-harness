@@ -134,6 +134,7 @@ from contract.runs import (
 from contract.spend import SpendGuard, SpendStep
 from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
+from contract.start_keys import StartKey
 from kernel.agent import Agent, Registry
 from kernel.approval import request_id
 from kernel.context import CredentialResolver, RunContext
@@ -293,6 +294,9 @@ class LangGraphHost(HostBase, Host):
         max_cost_usd: float | None = None,
         context: RunContext | None = None,
         timeout_s: float | None = None,
+        fresh: bool = False,
+        leases: PostgresLeaseStore | None = None,
+        start_key: StartKey | None = None,
     ) -> str:
         """Save a start for a worker of `code_version` to run (S7): `start`'s
         checks, then the request; returns the run id the run will have."""
@@ -300,12 +304,6 @@ class LangGraphHost(HostBase, Host):
         context = context or RunContext()
         self._validate_spend(context)
         run_cap(max_cost_usd, context)
-        with _saver(self.backend.database, self.backend.pool) as saver:
-            state = await self._graph(saver).aget_state(_config(thread_id))
-        if state.interrupts:
-            raise RuntimeError(f"Thread {thread_id!r} has a paused run: answer it")
-        if state.next and not _raised(state):
-            raise RuntimeError(f"Thread {thread_id!r} has an unfinished run")
         request = RunRequest(
             run_id=str(uuid4()),
             agent=agent,
@@ -314,9 +312,24 @@ class LangGraphHost(HostBase, Host):
             max_cost_usd=max_cost_usd,
             context=context,
             timeout_s=limit,
+            fresh=fresh,
         )
-        self.backend.requests.put(thread_id, request)
+        if leases is None:
+            await self._check_admission(thread_id)
+            self.backend.requests.put(thread_id, request)
+        else:
+            with leases.admission(thread_id) as admit:
+                await self._check_admission(thread_id)
+                admit(request, start_key)
         return request.run_id
+
+    async def _check_admission(self, thread_id: str) -> None:
+        with _saver(self.backend.database, self.backend.pool) as saver:
+            state = await self._graph(saver).aget_state(_config(thread_id))
+        if state.interrupts:
+            raise RuntimeError(f"Thread {thread_id!r} has a paused run: answer it")
+        if state.next and not _raised(state):
+            raise RuntimeError(f"Thread {thread_id!r} has an unfinished run")
 
     async def deliver(
         self,
@@ -341,6 +354,13 @@ class LangGraphHost(HostBase, Host):
             if request_id(request) in answers
         }
         run_id = pending[0][0].scope.run_id
+        if isinstance(answers, PauseAnswers) and (
+            answers.run_id != run_id
+            or not set(answers).issubset(
+                request_id(question) for question, _ in pending
+            )
+        ):
+            raise PauseChanged(f"the pause on thread {thread_id!r} has changed")
         request = await asyncio.to_thread(self.backend.requests.get, thread_id, run_id)
         if leases is None:
             if request is None:
@@ -357,7 +377,12 @@ class LangGraphHost(HostBase, Host):
             leases if isinstance(leases, PostgresLeaseStore) else self.backend.leases
         )
         if not await asyncio.to_thread(
-            routing.answer, thread_id, request, given, time.time()
+            routing.answer,
+            thread_id,
+            request,
+            given,
+            time.time(),
+            **({"after": answers.seq} if isinstance(answers, PauseAnswers) else {}),
         ):
             raise NoWorker(thread_id, request.code_version, last_step)
         return request
@@ -707,6 +732,7 @@ class LangGraphHost(HostBase, Host):
                 request.max_cost_usd,
                 request.context,
                 request.timeout_s,
+                fresh=request.fresh,
             )
         pending = [(_request(i), i.id) for i in state.interrupts]
         if isinstance(answers, PauseAnswers):

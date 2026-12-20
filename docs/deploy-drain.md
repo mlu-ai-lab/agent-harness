@@ -51,6 +51,7 @@ reuses the saved turns and records the new deployment version. An untagged
 legacy pause can also move into a versioned deployment through a fork.
 
 SQLite runs inline and records tagged starts and forks locally. Resume a tagged
-SQLite pause with the same release, or fork it from the new release. The
-existing HTTP run launcher is inline. Connecting HTTP and webhook admission
-to the worker-backed entry points is tracked separately in #234.
+SQLite pause with the same release, or fork it from the new release. Set `HARNESS_CODE_VERSION` on the Postgres run API to queue HTTP starts, webhooks
+and pause answers. Run a matching worker separately, or launch it beside the
+routes with `create_app(harness, auth=auth, run_worker=True)`. An unversioned
+Postgres API continues to launch runs inline.

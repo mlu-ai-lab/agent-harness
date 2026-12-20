@@ -166,6 +166,7 @@ from runtimes.wiring import Backend, Forks, HostBase
 
 if TYPE_CHECKING:
     from ports.postgres import Pool
+    from runtimes.langgraph import LangGraphHost
 
 type AgentSource = Path | str | AgentFile | Brain | Agent
 
@@ -521,24 +522,10 @@ class Harness:
         A memory scope the context lacks the ids for raises FailClosed before
         anything runs (F3).
         """
-        self._check_memory(agent, context or RunContext())
+        await self.prepare_start(agent, task, context)
         thread = thread or str(uuid4())
-        if self._spend is not None:
-            self._spend.validate_context(context or RunContext())
-        await self._sweep()
         if not isinstance(task, str):
-            if not callable(
-                getattr(self.registry.agents[agent].brain, "attach_start_message", None)
-            ):
-                raise ValueError("This brain does not accept a structured user message")
-            if not isinstance(self.host, PlainHost):
-                from runtimes.langgraph import LangGraphHost
-
-                if not isinstance(self.host, LangGraphHost):
-                    raise ValueError(
-                        "This runtime does not accept a structured user message"
-                    )
-            status = await self.host.start(
+            status = await cast("PlainHost | LangGraphHost", self.host).start(
                 thread,
                 agent,
                 task,
@@ -560,6 +547,27 @@ class Harness:
         )
         await self._release(thread, status)
         return status
+
+    async def prepare_start(
+        self, agent: str, task: RunTask, context: RunContext | None
+    ) -> None:
+        """Check start input and run housekeeping before inline or queued admission."""
+        self._check_memory(agent, context or RunContext())
+        if self._spend is not None:
+            self._spend.validate_context(context or RunContext())
+        await self._sweep()
+        if not isinstance(task, str):
+            if not callable(
+                getattr(self.registry.agents[agent].brain, "attach_start_message", None)
+            ):
+                raise ValueError("This brain does not accept a structured user message")
+            if not isinstance(self.host, PlainHost):
+                from runtimes.langgraph import LangGraphHost
+
+                if not isinstance(self.host, LangGraphHost):
+                    raise ValueError(
+                        "This runtime does not accept a structured user message"
+                    )
 
     async def resume(
         self,

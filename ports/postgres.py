@@ -14,7 +14,7 @@ fence in force (C6, `fenced_transaction`).
 
 import json
 import time
-from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping, Sequence
 from contextlib import (
     AbstractAsyncContextManager,
     AbstractContextManager,
@@ -93,6 +93,7 @@ from contract.rows import (
 from contract.runs import (
     AnswerStore,
     CallMarks,
+    PauseChanged,
     RunRequest,
     RunRequests,
     SegmentStore,
@@ -100,7 +101,7 @@ from contract.runs import (
 )
 from contract.sandbox import SandboxIndex, SandboxLog
 from contract.spend import SpendCall, spend_tenant
-from contract.start_keys import StartKeys
+from contract.start_keys import StartKey, StartKeys
 from contract.tenancy import APIKey, APIKeyRows, ThreadOwners
 from contract.timeline import Fact, Kind, Timeline
 from contract.tokens import MCPTokenRows, TokenKind
@@ -1534,11 +1535,15 @@ class PostgresRunRequests(_Store, RunRequests):
 
     def put(self, thread_id: str, request: RunRequest) -> None:
         with self._fenced() as db:
-            db.execute(
-                "INSERT INTO run_requests (thread_id, run_id, request, tenant_id)"
-                " VALUES (%s, %s, %s, " + _TENANT + ")",
-                (thread_id, request.run_id, request.model_dump_json(), thread_id),
-            )
+            self.insert(db, thread_id, request)
+
+    @staticmethod
+    def insert(db: psycopg.Connection, thread_id: str, request: RunRequest) -> None:
+        db.execute(
+            "INSERT INTO run_requests (thread_id, run_id, request, tenant_id)"
+            " VALUES (%s, %s, %s, " + _TENANT + ")",
+            (thread_id, request.run_id, request.model_dump_json(), thread_id),
+        )
 
     def get(self, thread_id: str, run_id: str) -> RunRequest | None:
         with self._db() as db:
@@ -1621,6 +1626,61 @@ class PostgresLeaseStore(_Store, LeaseStore):
         super().__init__(url, pool=pool)
         self.clock = clock
 
+    @contextmanager
+    def admission(
+        self, thread_id: str
+    ) -> Generator[Callable[[RunRequest, StartKey | None], None]]:
+        """Exclude other admissions, direct starts and claims across the checkpoint read."""
+        with _connection(self.url, None) as db:
+            lock = _lock_key(db, "thread", thread_id)
+            if not _locked(db, lock):
+                raise ThreadBusy(f"Thread {thread_id!r} is running elsewhere")
+            try:
+                if db.execute(
+                    "SELECT 1 FROM run_leases WHERE thread_id = %s"
+                    " AND (queued OR token IS NOT NULL)",
+                    (thread_id,),
+                ).fetchone():
+                    raise ThreadBusy(f"Thread {thread_id!r} is queued or leased")
+                yield lambda request, key: self._admit(db, thread_id, request, key)
+            finally:
+                _unlock(db, lock)
+
+    def _admit(
+        self,
+        db: psycopg.Connection,
+        thread_id: str,
+        request: RunRequest,
+        key: StartKey | None,
+    ) -> None:
+        with db.transaction():
+            self._lock_routing(db, request.code_version)
+            if key is not None:
+                settled = db.execute(
+                    "UPDATE start_keys SET run_id = %s WHERE tenant_id = %s"
+                    " AND key = %s AND thread_id = %s AND claimed_at = %s AND run_id IS NULL",
+                    (request.run_id, key.tenant_id, key.key, thread_id, key.claimed_at),
+                ).rowcount
+                if not settled:
+                    raise RuntimeError("The start key claim changed before admission")
+            PostgresRunRequests.insert(db, thread_id, request)
+            self._enqueue(db, thread_id, request.run_id, request.code_version)
+
+    def active(self, thread_id: str, *, tenant_id: str) -> tuple[str, str, str] | None:
+        """The admitted run (id, agent, status), even before an outbox event."""
+        with self._db() as db:
+            row = db.execute(
+                "SELECT r.request, l.queued FROM run_leases l JOIN run_requests r"
+                " ON r.thread_id = l.thread_id AND r.run_id = l.run_id"
+                " WHERE l.thread_id = %s AND l.tenant_id = %s"
+                " AND (l.queued OR l.token IS NOT NULL)",
+                (thread_id, tenant_id),
+            ).fetchone()
+        if row is None:
+            return None
+        request = RunRequest.model_validate_json(row[0])
+        return request.run_id, request.agent, "queued" if row[1] else "running"
+
     def enqueue(self, thread_id: str, run_id: str, *, code_version: str) -> None:
         """A held lease stays held: its row is claimed again once released.
         Another run of the thread queued or held is never replaced: RuntimeError."""
@@ -1660,6 +1720,8 @@ class PostgresLeaseStore(_Store, LeaseStore):
         request: RunRequest,
         given: Mapping[str, object],
         now: float,
+        *,
+        after: int | None = None,
     ) -> bool:
         """Check for a matching worker, save answers and queue as one transaction."""
         code_version = request.code_version
@@ -1669,6 +1731,19 @@ class PostgresLeaseStore(_Store, LeaseStore):
             if _fetched(db.execute("SELECT pg_try_advisory_xact_lock(%s)", (key,))):
                 return False  # the exclusive lock fit: no worker holds a shared one
             self._enqueue(db, thread_id, request.run_id, code_version, resuming=True)
+            if (
+                after is not None
+                and db.execute(
+                    'SELECT 1 FROM outbox WHERE key COLLATE "C" >= %s'
+                    ' AND key COLLATE "C" < %s AND seq > %s LIMIT 1',
+                    (
+                        thread_prefix(thread_id),
+                        prefix_end(thread_prefix(thread_id)),
+                        after,
+                    ),
+                ).fetchone()
+            ):
+                raise PauseChanged(f"the pause on thread {thread_id!r} has changed")
             # The worker prunes closed responses against its current checkpoint.
             with db.cursor() as cursor:
                 _save_answers(cursor, thread_id, given, now)

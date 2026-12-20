@@ -32,16 +32,19 @@ from agents.harness import Harness
 from contract.fence import ThreadBusy
 from contract.outbox import StoredEvent
 from contract.run_input import RunTask
-from contract.runs import PauseAnswers
+from contract.runs import PauseAnswers, PauseChanged
 from contract.spend import is_tenant_allowance
+from contract.start_keys import StartKey
 from contract.version import VersionChanged
 from kernel.context import RunContext
 from kernel.control import InputKind
 from kernel.effects import Choice, Decision
 from kernel.ports import NoActiveRun, RunStatus
 from ports.agui import REASON, decision_from_resume
+from runtimes.langgraph import LangGraphHost
 from runtimes.wiring import Backend
 from server.auth import Caller
+from server.worker import answer, submit
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +85,17 @@ class Runs:
     def __init__(self, harness: Harness):
         self.harness = harness
         # On the harness's pool, like every other store it reads (#110).
-        self.records = Backend(harness.database, pool=harness.pool).recordings
+        backend = Backend(harness.database, pool=harness.pool)
+        self.records = backend.recordings
+        host = harness.host
+        self.leases = backend.leases if isinstance(harness.database, str) else None
+        self.routing = (
+            (self.leases, host.code_version)
+            if self.leases is not None
+            and isinstance(host, LangGraphHost)
+            and host.code_version
+            else None
+        )
         self.live: dict[str, _Live] = {}  # by thread: one execution at a time
         self.failed: set[str] = set()  # run ids whose task raised once started
 
@@ -109,27 +122,49 @@ class Runs:
                 return stored.run_id
         return None
 
+    async def _active(
+        self, thread_id: str, tenant_id: str
+    ) -> tuple[str, str, str] | None:
+        if self.leases is None:
+            return None
+        return await asyncio.to_thread(
+            self.leases.active, thread_id, tenant_id=tenant_id
+        )
+
     async def runs(
         self, thread_id: str, *, tenant_id: str
     ) -> list[dict[str, JsonValue]]:
         """The thread's runs, oldest first (by their first event)."""
+        active = await self._active(thread_id, tenant_id)
         last: dict[str, dict[str, JsonValue]] = {}
         for stored in await self.events(thread_id, tenant_id=tenant_id):
             last[stored.run_id] = stored.event
+        if active:
+            last.setdefault(active[0], {})
         listed: list[dict[str, JsonValue]] = []
         for run_id, event in last.items():
             started = await asyncio.to_thread(self.records.started, run_id)
+            admitting = active if active and active[0] == run_id else None
             listed.append(
                 {
                     "run_id": run_id,
                     "thread_id": thread_id,
-                    "agent": None if started is None else started.agent,
-                    "status": self._status(thread_id, run_id, event),
+                    "agent": started.agent
+                    if started
+                    else admitting[1]
+                    if admitting
+                    else None,
+                    "status": admitting[2]
+                    if admitting
+                    else self._status(thread_id, run_id, event),
                 }
             )
         return listed
 
     async def status(self, thread_id: str, run_id: str, *, tenant_id: str) -> str:
+        active = await self._active(thread_id, tenant_id)
+        if active and active[0] == run_id:
+            return active[2]
         events = await self.events(thread_id, tenant_id=tenant_id)
         mine = [e for e in events if e.run_id == run_id]
         if not mine:
@@ -145,7 +180,10 @@ class Runs:
         read that follows its end holds every event it wrote."""
         cursor = after
         while True:
-            running = self._running(thread_id) == run_id
+            active = await self._active(thread_id, tenant_id)
+            running = self._running(thread_id) == run_id or (
+                active is not None and active[0] == run_id
+            )
             batch = await self.events(thread_id, cursor, tenant_id=tenant_id)
             for stored in batch:
                 if stored.run_id == run_id:
@@ -237,11 +275,34 @@ class Runs:
         max_cost_usd: float | None = None,
         timeout_s: float | None = None,
         fresh: bool = False,
+        start_key: StartKey | None = None,
     ) -> dict[str, JsonValue]:
         if agent not in self.harness.registry.agents:
             raise Invalid(f"no agent {agent!r}")
         if context.tenant_id is None:
             raise ValueError("A run started over HTTP acts for a tenant (S3)")
+        if self.routing is not None:
+            leases, version = self.routing
+            try:
+                await self.harness.prepare_start(agent, task, context)
+                run_id = await submit(
+                    self.harness.host,
+                    leases,
+                    thread_id,
+                    agent,
+                    task,
+                    code_version=version,
+                    context=context,
+                    max_cost_usd=max_cost_usd,
+                    timeout_s=timeout_s,
+                    fresh=fresh,
+                    start_key=start_key,
+                )
+            except (RuntimeError, VersionChanged, ThreadBusy) as error:
+                raise Conflict(str(error)) from error
+            except (ValueError, KeyError) as error:
+                raise Invalid(str(error)) from error
+            return {"run_id": run_id, "status": "queued"}
         tenant_id = context.tenant_id
         before = await self.events(thread_id, tenant_id=tenant_id)
         run_id = await self._launch(
@@ -288,6 +349,9 @@ class Runs:
         """Answer the run's pause by approval or question id, or with AG-UI
         `ResumeEntry`s, then continue it through `Harness.resume` (`Host.resume`)."""
         tenant_id = caller.tenant_id
+        active = await self._active(thread_id, tenant_id)
+        if active and active[0] == run_id:
+            raise Conflict(f"run {run_id!r} is {active[2]}, not paused")
         events = await self.events(thread_id, tenant_id=tenant_id)
         mine = [e for e in events if e.run_id == run_id]
         if not mine:
@@ -304,6 +368,12 @@ class Runs:
             is_tenant_allowance(open_[key], answer) for key, answer in given.items()
         ):
             raise Forbidden("A tenant admin must allow additional tenant spend")
+        if self.routing is not None:
+            try:
+                await answer(self.harness.host, self.routing[0], thread_id, given)
+            except (RuntimeError, VersionChanged, ThreadBusy, PauseChanged) as error:
+                raise Conflict(str(error)) from error
+            return {"run_id": run_id, "status": "queued"}
         await self._launch(
             thread_id,
             lambda: self.harness.resume(thread_id, given),
