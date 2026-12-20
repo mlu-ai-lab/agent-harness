@@ -21,4 +21,5 @@ nav:
   - Run privately on a Mac mini: mac-mini.md
   - Evals and replay: evals-and-replay.md
   - Extending the harness: extending.md
+  - Continuous integration: ci.md
   - FAQ: faq.md
