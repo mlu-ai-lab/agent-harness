@@ -75,7 +75,7 @@ async function expectPrivate(response, harness) {
 }
 
 if (!live) {
-  acceptance("U87 configured OIDC forwards the signed-in caller", "#410", async ({ page, webHarness }, owner) => {
+  acceptance("U87 configured OIDC forwards the signed-in caller", null, async ({ page, webHarness }, owner) => {
     await signedIn(page, webHarness, owner);
     const { thread, run } = await send(page, "History check");
     await expect(state(page)).toHaveText("done");
@@ -89,7 +89,7 @@ if (!live) {
   });
 
   for (const session of ["missing", "invalid", "expired"]) {
-    acceptance(`U87 refuses a ${session} session`, "#410", async ({ page, webHarness }, owner) => {
+    acceptance(`U87 refuses a ${session} session`, null, async ({ page, webHarness }, owner) => {
       await openApp(page, webHarness.url, owner);
       if (session === "invalid") {
         await signedIn(page, webHarness, owner);
@@ -103,7 +103,7 @@ if (!live) {
     });
   }
 
-  acceptance("U88 development key stays on the server", "#410", async ({ page, webHarness }, owner) => {
+  acceptance("U88 development key stays on the server", null, async ({ page, webHarness }, owner) => {
     await openApp(page, webHarness.url, owner);
     await feature(owner, () => expect(page.getByRole("textbox", { name: "Message" })).toBeVisible());
     const { thread } = await send(page, "History check");
@@ -116,14 +116,14 @@ if (!live) {
     expect(JSON.stringify(await page.context().cookies())).not.toContain(webHarness.devKey);
   });
 
-  acceptance("U88 production refuses development configuration", "#410", async ({ page, webHarness }, owner) => {
+  acceptance("U88 production refuses development configuration", null, async ({ page, webHarness }, owner) => {
     await openApp(page, webHarness.url, owner);
     const denied = await page.request.post(webHarness.url + proxy + "/threads");
     await feature(owner, async () => expect([401, 403]).toContain(denied.status()));
     await expectPrivate(denied, webHarness);
   });
 
-  acceptance("U89 incremental chat resumes at the last SSE cursor", "#410", async ({ page, webHarness }, owner) => {
+  acceptance("U89 incremental chat resumes at the last SSE cursor", null, async ({ page, webHarness }, owner) => {
     await signedIn(page, webHarness, owner);
     const { thread, run } = await send(page, "Stream a report");
     await feature(owner, () => expect(chat(page)).toContainText("Preparing the report."));
@@ -256,7 +256,7 @@ if (!live) {
     expect(await page.evaluate(() => window.cspViolations)).toEqual([]);
   });
 
-  acceptance("U95 pages proxy routes and mutations fail closed", "#414", async ({ page, browser, webHarness }, owner) => {
+  acceptance("U95 pages proxy routes and mutations fail closed", null, async ({ page, browser, webHarness }, owner) => {
     await signedIn(page, webHarness, owner);
     const { thread, run } = await send(page, "History check");
     const guest = await browser.newContext();
