@@ -19,13 +19,8 @@ in a browser or in the Apple shells.
    this Mac account signs in. After each reboot, sign in and leave the
    session running. [Apple sleep and wake settings](https://support.apple.com/guide/mac-help/mchle41a6ccd/mac)
 4. Clone the repo into a permanent directory and check out the release you
-   intend to run. Run these commands from the repository root.
-
-   ```sh
-   just setup
-   npm --prefix clients/web ci
-   npm --prefix clients/web run build
-   ```
+   intend to run. Run `just setup` from the repository root.
+5. Run `npm --prefix clients/web ci` and then `npm --prefix clients/web run build`.
 
 ## Set up Doppler
 
@@ -46,13 +41,11 @@ Doppler's dashboard.
 | `HARNESS_CODE_VERSION` | Set to the deployed commit SHA so the server runs a worker that can recover compatible interrupted runs. |
 
 From the repo directory, configure the Doppler CLI under the same Mac
-account that starts the services. Select your dedicated project and config
-when prompted. The services fetch the config at every start.
+account that starts the services. The services fetch the config at every start.
 
-```sh
-doppler login
-doppler setup
-```
+1. Run `doppler login`.
+2. Run `doppler setup --project YOUR_PROJECT --config YOUR_CONFIG` with your
+   dedicated project and config names.
 
 [Doppler CLI setup](https://docs.doppler.com/docs/cli)
 
@@ -62,10 +55,8 @@ Run these commands in the same checkout. Use a persistent profile directory
 and the same launchd label prefix each time. Local ports 3000, 8123 and
 54339 must be available.
 
-```sh
-just mac-mini-install "$HOME/Library/Application Support/Agent Harness" com.agent-harness.personal
-just mac-mini-check "$HOME/Library/Application Support/Agent Harness" com.agent-harness.personal
-```
+1. `just mac-mini-install "$HOME/Library/Application Support/Agent Harness" com.agent-harness.personal`
+2. `just mac-mini-check "$HOME/Library/Application Support/Agent Harness" com.agent-harness.personal`
 
 Reboot, sign in and rerun `just mac-mini-check` with the same arguments.
 A successful check confirms both services respond and the Serve route is
@@ -77,10 +68,8 @@ for both observations. On the client only, disconnect Tailscale while
 keeping internet access. Run the second command, then reconnect and repeat
 the first command to confirm the service stayed up.
 
-```sh
-just mac-mini-probe tailnet https://your-mac.your-tailnet.ts.net:8443
-just mac-mini-probe off-tailnet https://your-mac.your-tailnet.ts.net:8443
-```
+1. `just mac-mini-probe tailnet https://your-mac.your-tailnet.ts.net:8443`
+2. `just mac-mini-probe off-tailnet https://your-mac.your-tailnet.ts.net:8443`
 
 For a browser check from an iPhone, first open the app on the tailnet. Turn
 off Tailscale on the iPhone, keep Wi-Fi or mobile data on, and load the same
@@ -89,9 +78,7 @@ the app loads again.
 
 ## Uninstall or update
 
-```sh
-just mac-mini-uninstall "$HOME/Library/Application Support/Agent Harness" com.agent-harness.personal
-```
+1. `just mac-mini-uninstall "$HOME/Library/Application Support/Agent Harness" com.agent-harness.personal`
 
 This removes the profile's Serve route and launch agents and stops the
 Postgres container. The named Docker volume and profile directory retain the

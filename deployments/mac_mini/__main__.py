@@ -269,8 +269,16 @@ class Profile:
                     )
                     break
         for role in reversed(ROLES):
-            if launchctl_state(self.service(role)):
-                run(LAUNCHCTL, "bootout", self.service(role))
+            service = self.service(role)
+            if launchctl_state(service):
+                run(LAUNCHCTL, "bootout", service)
+                # bootout hands shutdown to launchd. Wait until the job is absent
+                # before removing its plist or taking down the database.
+                deadline = time.monotonic() + 15
+                while launchctl_state(service):
+                    if time.monotonic() >= deadline:
+                        raise DeploymentError(f"launchd has not removed {service}.")
+                    time.sleep(0.2)
             self.plist(role).unlink(missing_ok=True)
         run(*self.compose(), "down")
         self.state.unlink()
