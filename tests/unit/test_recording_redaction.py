@@ -52,8 +52,12 @@ async def test_recorded_input_outcomes_and_arguments_replay_redacted(tmp_path, r
     assert started is not None
     assert started.task == REDACTED
     assert started.finished is not None and started.finished.answer == REDACTED
-    for row in (*store.run(status.run_id), *store.effects(status.run_id)):
+    recordings = store.run(status.run_id)
+    for row in (*recordings, *store.effects(status.run_id)):
         assert SECRET not in row.model_dump_json()
+    for row in recordings:
+        if row.path in (("llm:0",), ("tool:0.0",)):
+            assert row.result["redacted_request"] is True
     assert SECRET not in h.record(status.run_id).model_dump_json()
 
     replay = await h.replay(status.run_id)

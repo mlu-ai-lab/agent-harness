@@ -268,6 +268,7 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
         original: AskHuman | None = None,
     ) -> None:
         cache = None
+        request_redacted = False
         wire = cast(
             dict[str, JsonValue],
             redacted_recording(result.model_dump(mode="json", exclude={"status"})),
@@ -277,6 +278,9 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
             label = "llm"
             arguments = effect.model_dump(mode="json", exclude={"kind", "effect_id"})
             request_hash = _recorded_model_hash(
+                effect.messages, effect.tools, effect.settings
+            )
+            request_redacted = request_hash != model_request_hash(
                 effect.messages, effect.tools, effect.settings
             )
             if self.model_cache is not None:
@@ -289,6 +293,9 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
             label = f"tool:{effect.call.name}"
             arguments = effect.call.args
             request_hash = _recorded_tool_hash(effect.call.name, effect.call.args)
+            request_redacted = request_hash != tool_request_hash(
+                effect.call.name, effect.call.args
+            )
         elif isinstance(effect, AskHuman):
             self._settled(effect.request, result, ctx.approval_call_hash, original)
             kind, label, request_hash = "human", "human", ""
@@ -309,7 +316,7 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
                 request_hash=request_hash,
                 result={
                     **wire,
-                    "redacted_request": True,
+                    **({"redacted_request": True} if request_redacted else {}),
                     **({} if cache is None else {"request_cache": cache}),
                 },
             )
