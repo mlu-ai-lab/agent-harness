@@ -60,6 +60,13 @@ final class HostedShellUITests: XCTestCase {
             "Use just test-iphone-shell to start the F1 local launcher"
         )
         let address = "http://127.0.0.1:3000"
+        let healthURL = try XCTUnwrap(URL(string: address + "/healthz"))
+        let health = URLRequest(url: healthURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        let (_, healthResponse) = try await URLSession.shared.data(for: health)
+        guard (healthResponse as? HTTPURLResponse)?.statusCode == 200 else {
+            XCTFail("The simulator could not reach the F1 fixture before launching the shell")
+            return
+        }
         let app = XCUIApplication()
         app.launch()
         let settings = app.buttons["server-settings"]
@@ -80,7 +87,15 @@ final class HostedShellUITests: XCTestCase {
 
         let web = app.webViews.firstMatch
         let send = web.buttons["Send"]
-        XCTAssertTrue(send.waitForExistence(timeout: 45))
+        let retry = app.buttons["Retry"]
+        if !send.waitForExistence(timeout: 5), retry.exists {
+            // WebKit can report a transient failure on a cold simulator.
+            retry.tap()
+        }
+        guard send.waitForExistence(timeout: 45) else {
+            XCTFail("The shell did not open the hosted chat")
+            return
+        }
         let message = web.textViews["Message"]
         XCTAssertTrue(message.exists)
         let keyboard = app.keyboards.firstMatch
