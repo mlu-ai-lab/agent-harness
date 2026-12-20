@@ -314,7 +314,7 @@ async function openHistory(page, harness, owner, thread, run) {
   await expect(state(page)).toHaveText("done");
 }
 
-acceptance(live ? "L7 real-model browser journey" : "J7 / CI3 scripted browser journey", live ? "#414" : null, async ({ page, browser, webHarness }, owner) => {
+acceptance(live ? "L7 real-model browser journey" : "J7 / CI3 scripted browser journey", null, async ({ page, browser, webHarness }, owner) => {
   await signedIn(page, webHarness, owner);
   const { thread, run } = await send(page, "Run the report journey");
   await feature(owner, () => expect(chat(page)).toContainText(/preparing|report/i));
