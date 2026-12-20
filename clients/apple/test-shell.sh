@@ -12,6 +12,8 @@ case "$platform" in
         device=$(xcrun simctl list devices available -j | jq -er '
           .devices["com.apple.CoreSimulator.SimRuntime.iOS-18-6"]
           | map(select(.name == "iPhone 16")) | first | .udid // empty')
+        # Let simulator startup finish before the F1 server compiles its web app.
+        xcrun simctl bootstatus "$device" -b
         destination="platform=iOS Simulator,id=$device"
         command=(.venv/bin/python -m tests.f2_ios_launcher)
         ;;

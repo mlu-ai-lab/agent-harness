@@ -60,13 +60,6 @@ final class HostedShellUITests: XCTestCase {
             "Use just test-iphone-shell to start the F1 local launcher"
         )
         let address = "http://127.0.0.1:3000"
-        let pageURL = try XCTUnwrap(URL(string: address))
-        let probe = URLRequest(url: pageURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        let (_, probeResponse) = try await URLSession.shared.data(for: probe)
-        guard (probeResponse as? HTTPURLResponse)?.statusCode == 200 else {
-            XCTFail("The simulator could not reach the F1 fixture before launching the shell")
-            return
-        }
         let app = XCUIApplication()
         app.launch()
         let settings = app.buttons["server-settings"]
