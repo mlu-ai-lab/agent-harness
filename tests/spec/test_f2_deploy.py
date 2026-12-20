@@ -9,11 +9,10 @@ from uuid import uuid4
 
 import pytest
 
-from tests.support import ROOT, stub_xfail
+from tests.support import ROOT
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="launchd requires macOS")
-@stub_xfail("#438")
 def test_F2_D1_install_starts_services_and_uninstall_removes_them(tmp_path):
     tools = tmp_path / "bin"
     tools.mkdir()
