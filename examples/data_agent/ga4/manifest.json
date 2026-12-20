@@ -5,5 +5,5 @@
   "columns": ["event_date", "event_name", "device_category"],
   "row_count": 1000,
   "files": ["events.csv"],
-  "sha256": null
+  "sha256": "6e09b20db61a7e3340e73135c8d0bc7a2c3834c6928bff12ae11386881bed887"
 }
