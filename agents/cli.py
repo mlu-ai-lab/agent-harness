@@ -56,6 +56,7 @@ from contract.outbox import Outbox, StoredEvent
 from contract.retention import RETENTION_DAYS, due, parse_windows, retain
 from contract.run_input import attach_images
 from contract.runs import PauseAnswers, PauseChanged
+from contract.settings import load_settings
 from contract.spend import SpendLimit, is_tenant_allowance
 from contract.version import VersionChanged
 from kernel.agent import CANCELLED, COST_SPENT, TIMEOUT, DelegationError, FailClosed
@@ -210,7 +211,11 @@ def shell_context() -> RunContext:
 
 def _spend_limits() -> list[SpendLimit]:
     raw = os.environ.get("HARNESS_SPEND")
-    return [] if raw is None else TypeAdapter(list[SpendLimit]).validate_json(raw)
+    return (
+        load_settings().spend
+        if raw is None
+        else TypeAdapter(list[SpendLimit]).validate_json(raw)
+    )
 
 
 def build(
@@ -242,7 +247,10 @@ def build(
             for name, file in files.items()
         }
     if model is None:
-        named = files[given.agent].model
+        file = files[given.agent]
+        named = file.model
+        if "model" not in file.model_fields_set and not file.brain:
+            named = load_settings().model
         if named is None:
             raise ValueError(
                 f"{folder / given.agent}.md names no model: add `model:` or pass --model"
@@ -805,7 +813,8 @@ def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) ->
     if dry_run is None:  # --help
         return 0
     try:
-        windows = parse_windows(os.environ.get(RETENTION_DAYS))
+        raw = os.environ.get(RETENTION_DAYS)
+        windows = load_settings().retention_days if raw is None else parse_windows(raw)
     except ValueError as error:
         print(f"just retention: {error}", file=sys.stderr)
         return USAGE_ERROR

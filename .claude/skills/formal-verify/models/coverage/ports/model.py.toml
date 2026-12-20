@@ -34,17 +34,17 @@
 
 "PydanticAIModel.<doc>" = "a51ee5e6caf272b2c78a6d4d9108607275343b2a5d9289912f0c04657f534116"
 
-"PydanticAIModel.__init__" = "001dfa4d80203d149f51ada4c4f4bb351822d853e988a32ad1c4e51cb3383435"
+"PydanticAIModel.__init__" = "5e6eecd4930cab0fa7b70d8b247fd5393a26fe66ffc6fe70827d7ef21637fbf6"
 
 "PydanticAIModel._chain" = "a769487637acfb77bd51d1b1f0155a0cda769bcafdab8b5857ea91460b7c9f0e"
 
 "PydanticAIModel._instrumented" = "ac3c832ae077ac5eff6ff1948574bae94ba6b105c7ae455541cecc2772fca2a5"
 
-"PydanticAIModel._pick" = "ddb125e408775a375a3bdf1b9759d9805f7ea1340013fd98333c63bc06d40359"
+"PydanticAIModel._pick" = "dcba0a0864f106eb66116585e4a58a9714a6119702a335bf8f8903dfc3899b6d"
 
 "PydanticAIModel._through" = "0adc2af5be6a7aff4e0b54f390c063cb49e2ef22c4a189e298a30e1f4a007a35"
 
-"PydanticAIModel.ceiling" = "04824ba0e5a045bd2246bcbfb28a00011697b8c8c7c58bf4f2133b823de2b23d"
+"PydanticAIModel.ceiling" = "a0b0884dad59baeab00b67f22dc42407f7250a6c8c1bdf55f64b965602856a76"
 
 "PydanticAIModel.complete" = "aab6b71381fcd5e7d035baf430fb62bb7effc4383499d7b1dbd488fc094d4961"
 
@@ -68,11 +68,11 @@
 
 "_Named.<doc>" = "09d7477899ea5a964e28d74db4e01214c20f117c5855a2fe5c060502b0e37c70"
 
-"_Named.__init__" = "15e37998deff5bb6b255e968dd2816a69fa033ba74fbab2e1f6ac7df70475ed5"
+"_Named.__init__" = "7e47be790cbf67148cd38b3f8e85648043e7ff15a5749f58e71bf922f78046b5"
 
 "_Named.cache_setting" = "0d9d2b5a8d999866c3bb7d54db60df753970da58429e8256005a7f24886a9448"
 
-"_Named.output_limit" = "39daa6f070df7bf129a057f317d93a74591c6c2d64f0d61c15d75f33f06c13bf"
+"_Named.output_limit" = "52462ec3a1bdeae8f53234766e1df7a09d3881732672b9ee84a7136262c6aa04"
 
 "_Named.request" = "4b5f51bb62462a1b2da3e4595e607a0a06fe4215d3c886608c27b3ed24ee770f"
 
@@ -102,7 +102,7 @@
 
 "_kept_ids" = "50720de5230979474be9fcd1a4f252ea636e8a9205f0b02ff20ae8a1f1ccb1a5"
 
-"_output_limit" = "679562222e4d403fcadceca5a57ea0937b78a2b0be3ce50006f2e707eae2499f"
+"_output_limit" = "59003716555bf109c6b006ebb4042fa91f6817448109822bb1f60111dd954cef"
 
 "_part_fields" = "dbaaea9d7b786ea01d244f66369f7c153939cb81725dbc041a7645834e0b4c45"
 
@@ -163,6 +163,8 @@
 "from contract.messages import ToolCallPart" = "efb91712ccd9a4cf22b2c3ec48158d2053cb53100ce3a40ba678cc4ffb15f5fb"
 
 "from contract.messages import ToolResultPart" = "d95ed8ee7484f07a9ac7e01128ae43ee974d174e5a00d47c3bef093907ffdfb7"
+
+"from contract.settings" = "3cd4d6d9dc9371cb74321898e705090cadc9567892734eab7dedb219d3258364"
 
 "from dataclasses" = "75b5b268eebbb474305f133b6fe8a6ccb8cbf82dc8ed396204187cbd57cc32b3"
 

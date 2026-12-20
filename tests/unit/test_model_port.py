@@ -300,3 +300,34 @@ async def test_request_selected_model_gets_its_own_output_limit(monkeypatch):
     assert port.ceiling(ask(model=selected)) == port.ceiling(
         ask(model=selected, max_tokens=8192)
     )
+
+
+async def test_owner_output_defaults_match_the_provider_limit_and_ceiling(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "harness.toml").write_text(
+        "max_output_tokens = 333\nreasoning_max_output_tokens = 444\n"
+    )
+    monkeypatch.setenv("HARNESS_REASONING_MAX_OUTPUT_TOKENS", "555")
+    seen = []
+
+    def fn(messages, info):
+        seen.append(info.model_settings["max_tokens"])
+        return OK
+
+    selected = "gemini-2.5-pro"
+    monkeypatch.setattr(
+        "ports.model._build",
+        lambda candidate: model(fn, selected) if candidate == selected else candidate,
+    )
+    port = PydanticAIModel(model(fn))
+    await port.complete(ask())
+    await port.complete(ask(model=selected))
+    await port.complete(ask(max_tokens=90))
+
+    assert seen == [333, 555, 90]
+    assert port.ceiling(ask()) == port.ceiling(ask(max_tokens=333))
+    assert port.ceiling(ask(model=selected)) == port.ceiling(
+        ask(model=selected, max_tokens=555)
+    )

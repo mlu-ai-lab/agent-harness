@@ -1,0 +1,67 @@
+"""Owner defaults for the shipped harness, read at composition time."""
+
+import os
+import tomllib
+from pathlib import Path
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
+
+from contract.spend import SpendLimit
+
+PositiveInt = Annotated[int, Field(gt=0)]
+NonnegativeInt = Annotated[int, Field(ge=0)]
+PositiveNumber = Annotated[FiniteFloat, Field(gt=0)]
+
+
+class HarnessSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # None leaves the agent file's or brain's own default in effect.
+    model: str | None = Field(None, min_length=1)
+    max_steps: PositiveInt | None = None
+    max_cost_usd: PositiveNumber | None = None
+    timeout_s: PositiveNumber | None = None
+    answer_retries: NonnegativeInt | None = None
+    text_nudges: NonnegativeInt | None = None
+    sandbox_idle_ttl_s: PositiveNumber | None = None
+    workspace_max_bytes: PositiveInt | None = None
+    compaction_threshold_tokens: PositiveInt | None = None
+    compaction_keep_tokens: PositiveInt | None = None
+    guardrails_redact: bool | None = None
+    memory_recall_limit: Annotated[int, Field(ge=1, le=20)] | None = None
+
+    run_step_budget: PositiveInt = 500
+    max_output_tokens: PositiveInt = 4096
+    reasoning_max_output_tokens: PositiveInt = 8192
+    max_request_body_bytes: PositiveInt = 8 * 1024 * 1024
+    worker_max_attempts: PositiveInt = 3
+    spend: list[SpendLimit] = Field(default_factory=list)
+    retention_days: dict[str, Annotated[FiniteFloat, Field(strict=True, gt=0)]] = Field(
+        default_factory=dict
+    )
+
+
+# These original environment settings keep their existing readers, formats and
+# scope (including the shell-only spend override).
+_LEGACY_ENV = {"max_request_body_bytes", "retention_days", "spend"}
+
+
+def load_settings() -> HarnessSettings:
+    configured = os.environ.get("HARNESS_CONFIG")
+    path = Path(configured) if configured is not None else Path("harness.toml")
+    try:
+        with path.open("rb") as stream:
+            values = tomllib.load(stream)
+    except FileNotFoundError:
+        if configured is not None:
+            raise
+        values = {}
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"{path}: {error}") from error
+
+    for name in HarnessSettings.model_fields.keys() - _LEGACY_ENV:
+        key = f"HARNESS_{name.upper()}"
+        if key in os.environ:
+            values[name] = os.environ[key]
+    return HarnessSettings(**values)
