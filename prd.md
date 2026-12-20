@@ -11,6 +11,23 @@
 - The recorder strips known secret patterns and supports offline replay of the stripped copy. Trace content stays disabled until the deployment approves a sensitive-input policy (#386).
 - Operators can see retention status and counts. Tenant callers see only a generic success (#390).
 
+**F1 decisions (20 Dec 2026).**
+
+- Build the browser plumbing before M4 and run the harness locally and in CI. (ADR 0202)
+- Use standard AG-UI frontend tool declarations and allow each agent to name its client tools. (ADR 0203)
+- Pause the existing durable run while the app handles a client tool. (ADR 0204)
+- Let any eligible connected app answer and commit the first valid answer. (ADR 0205)
+- Continue the run after a configurable client-tool wait, ten minutes by default. (ADR 0206)
+- Let UI acts proceed by default with approval available per agent. (ADR 0207)
+- Keep the Next.js app in `clients/web` and sign in and forward requests through its thin server layer. (ADR 0208)
+- Default to Google sign-in with a configurable provider and a local development API key. (ADR 0209)
+- Stream web chat over the existing AG-UI SSE route. (ADR 0210)
+- Render A2UI question and approval cards in the browser. (ADR 0211)
+- Give the agent snapshot, act and query for supported UI SDK components. (ADR 0212)
+- Show run history using the existing authenticated run list. (ADR 0213)
+- Check the browser journey in Playwright with a scripted model in PRs and a real model nightly. (ADR 0214)
+- Apply Vercel CSP and auth checks to the web app. (ADR 0215)
+
 ## 0. How to use this document
 
 - Sections 1–5 explain what we're building and the rules. **Section 4 (invariants) is binding.** If a task seems to need breaking an invariant, stop and ask.
@@ -69,6 +86,9 @@ A small, framework-independent Python harness for running AI agents in productio
 | **Fence** | The thread id and fencing token an execution got when it took the thread's lock. Every write checks the token; a stale one raises `StaleFence` (C6) |
 | **Contained** | A tool risk level: the tool acts only inside the run's sandbox. Needs no approval, goes through the ledger like a write, and can be replayed into a fresh sandbox (F7) |
 | **Question** | What a run pauses for: a typed question to a human. An approval is the yes/no question about one exact tool call; `ask_user` asks the others (F9) |
+| **Client tool** | A tool executed by an app. The harness pauses for its result and resumes the same run (F22) |
+| **Frontend tool** | The AG-UI declaration of a tool an app offers to execute (F22) |
+| **Thin server layer** | The web server that signs users in and forwards requests to the harness with server-held credentials (W1) |
 | **Reference agent** | One of the three agents in `examples/` (coding, recommender, chat) that prove the building blocks: markdown agent files and `@tool` functions only (B1–B3) |
 | **Steer** | New input that joins a running run after its current step: the batch in flight finishes, then the model sees it (K10) |
 | **Follow-up** | New input that waits until a run's current work finishes: the agent gets it instead of ending (K10) |
@@ -120,6 +140,7 @@ kernel/        ring 0 · effects, ids, brain, context, loop, approvals, budget a
 ports/         adapters over borrowed libraries: models, tools, mcp, observers, events, postgres, eval export
 runtimes/      plain (core, in-process), langgraph (optional, durable); other engines only via adapters that pass the crash suite
 server/        threads/runs API, auth, workers, inspector, triggers, feedback, retention (M2)
+clients/web/   browser app and authenticated server layer (F1)
 evals/         per agent: eval cases (with frozen environments) and scorers (from M3)
 optimize/      offline text optimization (E10, later); never imported by agents
 tests/         unit, conformance, crash acceptance, separation
@@ -213,6 +234,7 @@ kernel  <-  contract  <-  {features, ports}  <-  runtimes  <-  agents
 | F19 | File understanding (describe files a model can't read) | Feature | Adapt | Pydantic AI `FileUnderstanding` | Later |
 | F20 | Background tools | Feature | Adapt (needs a durable design) | Harness `BackgroundTools` | Later |
 | F21 | Tool name prefixes for MCP servers | Feature | Adapt | Pydantic AI `PrefixTools` | Later |
+| F22 | Client tools | Feature and server | Write + depend | AG-UI frontend tools through the existing adapter | F1 ([#401](https://github.com/mlu-ai-lab/agent-harness/issues/401)) |
 | S1 | Threads and runs API, SSE events from the outbox | Server | Adapt + depend FastAPI | Pydantic AI FastAPI example; LangGraph Agent Server resource names (design) | M2a (#175) |
 | S2 | Interrupt and resume | Server | Write + depend | AG-UI `Interrupt`, `ResumeEntry`; Pydantic AI AG-UI adapter (adapt) | M2a (#175) |
 | S3 | Auth (company OIDC, per-user API keys), tenancy, run history, audit | Server | Write + depend | Authlib or PyJWT (token verification) | M2a (#176) |
@@ -242,7 +264,14 @@ kernel  <-  contract  <-  {features, ports}  <-  runtimes  <-  agents
 | E8 | Online sampling of production runs | Evals | Write (observer) | — | Later |
 | E9 | Version routing for A/B in production | Server | Write | — | Later |
 | E10 | Text optimization (prompts, tool descriptions, skills, rubrics) | Evals | Depend (optional extra) | standalone `gepa` | Later |
-| — | Realtime voice, ADK/MAF adapters, DBOS/Temporal/Restate/AWS Lambda durable-functions adapters, external memory adapters other than mem0, code mode, dynamic workflow, conversation search, browser chat UI / Vercel AI adapter, ACP | — | Park | — | — |
+| W1 | Web app and authenticated thin server layer | Client | Write + depend | Next.js, Google OpenID Connect | F1 ([#402](https://github.com/mlu-ai-lab/agent-harness/issues/402)) |
+| W2 | Streaming web chat | Client | Write + depend | AG-UI over existing SSE | F1 ([#403](https://github.com/mlu-ai-lab/agent-harness/issues/403)) |
+| W3 | Question and approval cards | Client | Write + depend | A2UI renderer | F1 ([#404](https://github.com/mlu-ai-lab/agent-harness/issues/404)) |
+| W4 | Snapshot, act and query | Client | Write + depend | Vercel UI SDK | F1 ([#405](https://github.com/mlu-ai-lab/agent-harness/issues/405)) |
+| W5 | Run history view | Client | Write | S1 run list and S3 tenancy | F1 ([#406](https://github.com/mlu-ai-lab/agent-harness/issues/406)) |
+| W6 | Web app CSP and auth checks | Client | Write | Vercel client-side-security and auth checks | F1 ([#407](https://github.com/mlu-ai-lab/agent-harness/issues/407)) |
+| W7 | Browser journey in PR CI and nightly | Tests | Write + depend | Playwright | F1 ([#408](https://github.com/mlu-ai-lab/agent-harness/issues/408)) |
+| — | Realtime voice, ADK/MAF adapters, DBOS/Temporal/Restate/AWS Lambda durable-functions adapters, external memory adapters other than mem0, code mode, dynamic workflow, conversation search, ACP | — | Park | — | — |
 
 ## 7. Requirements
 
@@ -1016,6 +1045,32 @@ RubricJudge(model: ModelPort, rubric: str)                                # a Sc
 - **Why the spend check is in the kernel.** Only the kernel sees every model call before it starts, in every agent and sub-agent, as K11's cap does; a port wrapper runs inside the step and can't pause (ADR 0113).
 - **Why the citation check is in the brain.** It reads the transcript (the `sql` results), which only brains read (invariant 15), and it is a check on the final answer, like A3's validation (ADR 0115).
 
+### Public interface (F1)
+
+F1 is the browser plumbing milestone before M4. The register's M0 component `F1` still means skills. The harness for this milestone runs locally and in CI. Screens and UX polish, the Mac and iOS shells, and native SwiftUI are scheduled after M4.
+
+**F22 · Client tools** ([#401](https://github.com/mlu-ai-lab/agent-harness/issues/401), ADRs 0203–0207)
+
+- Admit standard AG-UI frontend tool definitions (`RunAgentInput.tools`, with name, description and parameter schema) as the optional `tools` field on `POST /threads/{thread_id}/runs`. The agent file's `client_tools: [snapshot, act, query]` lists allowed names. With no line the agent has no client tools. Validate and pin the intersection of the offered and allowed definitions at admission. Reject invalid definitions and ambiguous or server-tool names. A later app can offer a compatible pinned tool without widening that run's allowlist.
+- Use ordinary tool calls and the existing durable pause/resume path. The AG-UI adapter exposes an unanswered frontend call using standard tool-call events and segment completion. The segment ends successfully with its pending frontend call IDs. Send standard AG-UI tool messages keyed by `toolCallId` in `messages` on `POST /threads/{thread_id}/runs/{run_id}/resume`. Map it back to the paused call and continue the same harness run. The durable binding includes the authenticated principal, thread, run and exact call. Frontend calls have no server-produced AG-UI result event.
+- Any connected app authorised for the run that offers the pinned tool can respond. The first valid answer (including a client-reported failure) commits once. Other clients see the settled call. Stale, malformed, duplicate and foreign answers cannot change it. Before dispatching a mutating call, reserve the right to execute it durably for one eligible app using the existing ledger guarantee. Reconnect and recovery can report that call's outcome but must never authorise a second execution of an act whose result is uncertain.
+- Set `client_tool_timeout_s` per agent (a positive finite number of seconds, default `600`). Persist the deadline when the call starts waiting for the app. If it expires first, resume the model with app unavailable, even with no browser connected. When an act may already have executed, report the uncertainty to the model and do not redispatch the call. Timeout and reply contend for the same outcome. Replaying a settled call uses its recorded result.
+- `client_tool_approval` is a per-agent boolean, default `false`. When enabled, an `act` waits for the existing exact-call approval before it can be dispatched. A rejection returns through the existing denial path. Explicit approval and the ledger reservation enforce separate guarantees. F22 adds no kernel effect or kernel change.
+
+**W1 · Web app and sign-in** ([#402](https://github.com/mlu-ai-lab/agent-harness/issues/402), ADRs 0202, 0208–0209). The app lives at `clients/web`. An authenticated, same-origin Next.js server layer forwards to the configured harness using that caller's accepted S3 identity. Google OpenID Connect is the default with a configurable provider. Local development may use a server-configured API key. The browser carries an app session and receives no harness keys, provider tokens or model credentials. The harness continues to own run behaviour and tenant checks.
+
+**W2 · Streaming chat** ([#403](https://github.com/mlu-ai-lab/agent-harness/issues/403), ADR 0210). Chat starts a run via the authenticated layer and displays its AG-UI SSE text as it arrives. Forward outbox sequence IDs and `Last-Event-ID` unchanged so reconnecting can continue the stream across segments.
+
+**W3 · Cards** ([#404](https://github.com/mlu-ai-lab/agent-harness/issues/404), ADR 0211). Render existing A2UI questions and approvals from the stream. Send answer, approve and deny actions through the existing authenticated resume route (S2).
+
+**W4 · UI SDK driving** ([#405](https://github.com/mlu-ai-lab/agent-harness/issues/405), ADR 0212). Offer `snapshot`, `act` and `query` as frontend tools. `snapshot` describes the supported component state and available targets, `act` clicks, types or chooses on a supported target, and `query` reads its state. Return structured failure for an invalid or stale target. The UI SDK adapter works with registered application components and uses the F22 protocol.
+
+**W5 · Run history** ([#406](https://github.com/mlu-ai-lab/agent-harness/issues/406), ADR 0213). List a selected thread's runs and state from the existing authenticated run list.
+
+**W6 · Web security** ([#407](https://github.com/mlu-ai-lab/agent-harness/issues/407), ADR 0215). Apply Vercel's client-side-security (CSP) and auth checks to the shared web boundary. Verify the emitted policy, the intended sign-in and browser flows, fail-closed route and mutation checks, and server-only credentials.
+
+**W7 · Browser verification** ([#408](https://github.com/mlu-ai-lab/agent-harness/issues/408), ADR 0214). Playwright runs against a local harness in PR CI with a scripted model, and nightly with one real model. The journey covers login, incremental chat, card approval, driving a UI SDK component, closing the tab mid-action and finding the continued run in history. F1 completion requires a passing deterministic run and a passing nightly live run.
+
 ### Kernel (ring 0)
 - **K1 Effects.** Five effect types, each with a stable, positional `effect_id` and an effect path (section 3). The model's tool call id is kept only as data (transcript, AG-UI mapping), because providers may repeat ids such as `call_0` across turns. `Done.answer` is JSON. Effect results are JSON-serialisable. Effect paths are compatibility data for runs in flight: a change to the paths a brain produces needs a K9 migration: a higher state version with an `upgrades` step from the old one, so a run in flight is migrated explicitly (K8, K9) and never silently matches old checkpoints to new paths (pinned by golden test U22).
 - **K2 Loop.** `make_agent(brain, max_steps)`: `start` → repeat (`decide` → batch → `fold`) until a lone `Done`, or until max steps. Returns an `AgentResult`: `done`, `stopped` (step or cost budget spent) or `failed` (a model failure, or a `Done` with `error` set, which a brain emits when it gives up, A3). Brain bugs (unknown effect, duplicate ids, `Done` in a batch, state that isn't JSON-serialisable) are not failures: they raise and fail the whole run, because replaying won't fix them.
@@ -1231,6 +1286,7 @@ We build what needs knowledge of the run; Pydantic Evals runs and scores every c
 | **M2a** a run as a service | T0 (#174), then: S1 and S2 (#175), S3 (#176), K10 (#177, arena), S4 (#103), E4 (#178), D3 (#147), one shared Postgres pool (#110), migrations (#92), the HTTP journey (#179) | A run is started, approved, cancelled, given new input and resumed over HTTP (A2, J4) |
 | **M2b** operations | T0 (#180), then: S7 leases with fencing takeover (#53, arena), version-tagged workers (#56, arena), S5 (#181), S8 with fork and E2's replay from step k (#51, arena), S9 (#128) | A killed worker's run is finished by another (X7); a run is started on a schedule; an operator can inspect, fork and fix a run; retention jobs run |
 | **M3** data agent v1 | T0 (#216), then: synthetic news-site data (#217) and the GA4 sample slice (#218); A4's `sql` (#219) and `search_metrics` (#221); P7 (#220); P8 (#222); F8 per user and tenant, per day and month (#223, arena); F10 strict citations (#224, arena); E1 (#225), E5 (#226), E3 on Pydantic Evals (#227); the data agent B4 (#228); its eval suite, journey and demo (#229). Not split (ADR 0111) | Investigates a metric drop end to end on the synthetic news site's planted cases, and on the GA4 sample slice as the real-data demo, with every number cited and checked and results redacted (A3, J6, L6); ships with at least 20 eval cases in `evals/data_agent/` (frozen environments, a quarter held out) run by Pydantic Evals in CI, the nightly run sent to Braintrust (CI2, G7) |
+| **F1** front-end plumbing (before M4) | T0 ([#400](https://github.com/mlu-ai-lab/agent-harness/issues/400)), then F22 ([#401](https://github.com/mlu-ai-lab/agent-harness/issues/401)), W1 ([#402](https://github.com/mlu-ai-lab/agent-harness/issues/402)), W2 ([#403](https://github.com/mlu-ai-lab/agent-harness/issues/403)), W3 ([#404](https://github.com/mlu-ai-lab/agent-harness/issues/404)), W4 ([#405](https://github.com/mlu-ai-lab/agent-harness/issues/405)), W5 ([#406](https://github.com/mlu-ai-lab/agent-harness/issues/406)), W6 ([#407](https://github.com/mlu-ai-lab/agent-harness/issues/407)), W7 ([#408](https://github.com/mlu-ai-lab/agent-harness/issues/408)) | A user signs in, sees streaming chat, approves a card, watches the agent drive a UI SDK component, closes the tab during an action and finds the continued run in history. J7 and one nightly L7 run pass. |
 | Later | P9, R3, A5–A6, F11–F21, S6, E6–E10, async sub-agents, external memory adapters other than mem0, memory consolidation, video agent, software factory | — |
 
 ## 10. Stack (pin; verify on install)
