@@ -44,7 +44,7 @@ from uuid import uuid4
 
 from cyclopts import App, Parameter
 from cyclopts.exceptions import CycloptsError
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 
 from agents.agentfile import load_agent_file, resolve
 from agents.harness import Harness
@@ -53,10 +53,10 @@ from agents.tools import FunctionTool
 from contract.audit import AuditLine
 from contract.leases import Clock
 from contract.outbox import Outbox, StoredEvent
-from contract.retention import RETENTION_DAYS, due, parse_windows, retain
+from contract.retention import due, retain
 from contract.run_input import attach_images
 from contract.runs import PauseAnswers, PauseChanged
-from contract.settings import load_settings
+from contract.settings import cli_spend_limits, load_settings, retention_windows
 from contract.spend import SpendLimit, is_tenant_allowance
 from contract.version import VersionChanged
 from kernel.agent import CANCELLED, COST_SPENT, TIMEOUT, DelegationError, FailClosed
@@ -170,7 +170,7 @@ def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         print(f"just run: {error}", file=sys.stderr)
         return USAGE_ERROR
     try:
-        spend = _spend_limits()
+        spend = cli_spend_limits()
         harness = build(given, model, spend=spend)
     except SETUP_ERRORS as error:
         print(f"just run: {error}", file=sys.stderr)
@@ -207,15 +207,6 @@ def shell_context() -> RunContext:
     except OSError:  # no login name in this environment
         user = "unknown"
     return RunContext(tenant_id="local", user_id=f"shell:{user}")
-
-
-def _spend_limits() -> list[SpendLimit]:
-    raw = os.environ.get("HARNESS_SPEND")
-    return (
-        load_settings().spend
-        if raw is None
-        else TypeAdapter(list[SpendLimit]).validate_json(raw)
-    )
 
 
 def build(
@@ -543,7 +534,7 @@ def resume(argv: Sequence[str] | None = None, *, model: ModelPort | None = None)
                 started.agent, "", given.json, given.tools, "langgraph", given.model
             ),
             model,
-            spend=_spend_limits(),
+            spend=cli_spend_limits(),
         )
         try:
             status = asyncio.run(harness.resume(given.thread, answers))
@@ -723,7 +714,7 @@ def fork(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         runtime = given.runtime or _ran_on(stores, given.thread)
         options = Options(agent, "", given.json, given.tools, runtime, given.model)
         harness = build(
-            options, model, spend=_spend_limits(), stores=_harness_stores(where)
+            options, model, spend=cli_spend_limits(), stores=_harness_stores(where)
         )
     except SETUP_ERRORS as error:
         print(f"just fork: {error}", file=sys.stderr)
@@ -813,8 +804,7 @@ def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) ->
     if dry_run is None:  # --help
         return 0
     try:
-        raw = os.environ.get(RETENTION_DAYS)
-        windows = load_settings().retention_days if raw is None else parse_windows(raw)
+        windows = retention_windows()
     except ValueError as error:
         print(f"just retention: {error}", file=sys.stderr)
         return USAGE_ERROR

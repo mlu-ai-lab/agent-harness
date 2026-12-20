@@ -5,8 +5,9 @@ import tomllib
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, TypeAdapter
 
+from contract.retention import RETENTION_DAYS, parse_windows
 from contract.spend import SpendLimit
 
 PositiveInt = Annotated[int, Field(gt=0)]
@@ -65,3 +66,31 @@ def load_settings() -> HarnessSettings:
         if key in os.environ:
             values[name] = os.environ[key]
     return HarnessSettings(**values)
+
+
+def request_body_limit() -> int:
+    key = "HARNESS_MAX_REQUEST_BODY_BYTES"
+    configured = os.environ.get(key)
+    if configured is None:
+        return load_settings().max_request_body_bytes
+    try:
+        limit = int(configured)
+        if limit > 0:
+            return limit
+    except ValueError:
+        pass
+    raise ValueError(f"{key} must be a positive integer")
+
+
+def retention_windows() -> dict[str, float]:
+    raw = os.environ.get(RETENTION_DAYS)
+    return load_settings().retention_days if raw is None else parse_windows(raw)
+
+
+def cli_spend_limits() -> list[SpendLimit]:
+    raw = os.environ.get("HARNESS_SPEND")
+    return (
+        load_settings().spend
+        if raw is None
+        else TypeAdapter(list[SpendLimit]).validate_json(raw)
+    )

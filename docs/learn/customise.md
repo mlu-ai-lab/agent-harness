@@ -2,21 +2,20 @@
 
 Put shared defaults in `harness.toml` in the working directory of the CLI, server or worker. Set `HARNESS_CONFIG` to use a different path. An explicitly named file must exist. The file is optional and can contain just the values you want to change.
 
-```toml
-max_steps = 60
-run_step_budget = 250
-max_output_tokens = 3072
-sandbox_idle_ttl_s = 3600
-memory_recall_limit = 8
+    max_steps = 60
+    run_step_budget = 250
+    max_output_tokens = 3072
+    sandbox_idle_ttl_s = 3600
+    memory_recall_limit = 8
 
-[[spend]]
-scope = "tenant"
-window = "day"
-usd = 25
+    [[spend]]
+    scope = "tenant"
+    window = "day"
+    usd = 25
 
-[retention_days]
-tenant-a = 14
-```
+    [retention_days]
+    tenant-a = 14
+
 
 An environment variable overrides its file entry. Use `HARNESS_` plus the uppercase setting name, for example `HARNESS_MAX_STEPS=40`. Explicit agent frontmatter overrides the shared defaults, including an explicit `null` where the agent field accepts it. Keep feature blocks in the agent files. A shared compaction threshold, for example, applies to agents with a `compaction:` block. It leaves compaction off for the others. Restart components after changing the file. Use the same settings on the HTTP process and its workers, and drain in-flight runs on their original configuration before rolling out changes to run behaviour. [Deploy and drain](../deploy-drain.md)
 

@@ -57,7 +57,6 @@ import asyncio
 import json
 import logging
 import math
-import os
 import time
 from collections.abc import (
     AsyncGenerator,
@@ -78,9 +77,9 @@ from agents.harness import Harness, NoMemoryBlock
 from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
 from contract.extras import extra_imports
-from contract.retention import RETENTION_DAYS, parse_windows, retain
+from contract.retention import retain
 from contract.run_input import UserMessage
-from contract.settings import load_settings
+from contract.settings import request_body_limit, retention_windows
 from contract.spend import SpendLimit
 from contract.start_keys import StartKey, StartKeys
 from contract.tenancy import ThreadOwners
@@ -113,21 +112,7 @@ with extra_imports("server"):
 
 logger = logging.getLogger(__name__)
 
-_REQUEST_BODY_LIMIT_SETTING = "HARNESS_MAX_REQUEST_BODY_BYTES"
 _BODY_TOO_LARGE = "Request body exceeds the server limit"
-
-
-def _request_body_limit() -> int:
-    configured = os.environ.get(_REQUEST_BODY_LIMIT_SETTING)
-    if configured is None:
-        return load_settings().max_request_body_bytes
-    try:
-        limit = int(configured)
-        if limit > 0:
-            return limit
-    except ValueError:
-        pass
-    raise ValueError(f"{_REQUEST_BODY_LIMIT_SETTING} must be a positive integer")
 
 
 class BoundedBody:
@@ -344,7 +329,7 @@ def create_app(
     run_worker: bool = False,
 ) -> FastAPI:
     """Serve the harness, with optional webhook senders and a colocated Postgres worker."""
-    request_body_limit = _request_body_limit()
+    body_limit = request_body_limit()
     if spend is not None:
         harness.configure_spend(spend)
     runs = Runs(harness)
@@ -377,7 +362,7 @@ def create_app(
     app.state.harness, app.state.auth, app.state.scores = harness, auth, scores
     app.state.webhooks = dict(webhooks or {})
     app.state.runs, app.state.owners = runs, owners
-    app.add_middleware(BoundedBody, max_bytes=request_body_limit)
+    app.add_middleware(BoundedBody, max_bytes=body_limit)
     app.add_middleware(Audited, audit=stores.audit)
 
     @app.exception_handler(RequestValidationError)
@@ -733,8 +718,7 @@ def create_app(
         Any verified caller may run it, for every tenant: it deletes only what
         each tenant's window already says (HARNESS_RETENTION_DAYS), as the
         nightly schedule would, so calling it early deletes nothing more."""
-        raw = os.environ.get(RETENTION_DAYS)
-        windows = load_settings().retention_days if raw is None else parse_windows(raw)
+        windows = retention_windows()
         deleted = await asyncio.to_thread(
             retain, retained, now=time.time(), windows=windows
         )
