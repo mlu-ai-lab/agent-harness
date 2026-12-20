@@ -1,62 +1,50 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, readCard } from "../lib/a2ui.jsx";
 import { followRun, resumeRun, startRun } from "../lib/runs.js";
 
-const currentRunKey = "agent-harness.current-run";
-
-function savedRun() {
-  try {
-    const value = JSON.parse(sessionStorage.getItem(currentRunKey));
-    if (typeof value?.thread === "string" && typeof value.run === "string") return value;
-  } catch {
-    // The chat still works when browser storage is unavailable.
-  }
-}
-
-function rememberRun(run) {
-  try {
-    sessionStorage.setItem(currentRunKey, JSON.stringify(run));
-  } catch {
-    // Reload recovery is optional when browser storage is unavailable.
-  }
-}
-
-export default function Chat({ agent }) {
+export default function Chat({ agent, initialRun }) {
   const [task, setTask] = useState("");
   const [sent, setSent] = useState("");
   const [messages, setMessages] = useState(new Map());
   const [cards, setCards] = useState([]);
   const [submitting, setSubmitting] = useState(false);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(initialRun?.status ?? "");
+  const [thread, setThread] = useState();
   const [error, setError] = useState("");
   const active = useRef(null);
 
   useEffect(() => {
-    const run = savedRun();
-    if (run) void watch(() => run);
+    if (initialRun) void watch(() => initialRun);
     return () => {
       active.current?.controller.abort();
       active.current = null;
     };
-  }, []);
+  }, [initialRun]);
 
   async function watch(load) {
     const controller = new AbortController();
     const execution = { controller, run: null, pause: null, submitted: false };
     active.current = execution;
     const receivedCards = new Map();
+    const replayOnly = ["done", "stopped", "failed"].includes(initialRun?.status);
 
     setMessages(new Map());
     setCards([]);
+    setSubmitting(false);
     setError("");
-    setStatus("starting");
+    setStatus(initialRun?.status ?? "starting");
     try {
       execution.run = await load(controller.signal);
       if (controller.signal.aborted) return;
-      rememberRun(execution.run);
-      await followRun(execution.run, receive, controller.signal);
+      if (!initialRun) {
+        const { thread, run } = execution.run;
+        setThread(thread);
+        window.history.replaceState(null, "", `/threads/${encodeURIComponent(thread)}?run=${encodeURIComponent(run)}`);
+      }
+      await followRun(execution.run, receive, controller.signal, { replayOnly });
     } catch (error) {
       if (!controller.signal.aborted) {
         setError(error.message);
@@ -67,6 +55,8 @@ export default function Chat({ agent }) {
     }
 
     function receive(event) {
+      // A finished run's earlier segments can supply text, but its cards are settled.
+      if (replayOnly && event.type !== "TEXT_MESSAGE_CONTENT") return false;
       switch (event.type) {
         case "CUSTOM": {
           const card = readCard(event, execution.run.run);
@@ -149,13 +139,16 @@ export default function Chat({ agent }) {
           <Card key={card.surface} card={card} disabled={submitting || status !== "paused"} onAction={submitAction} />
         ))}
       </div>
-      <form onSubmit={send} className="composer">
-        <label htmlFor="message">Message</label>
-        <textarea id="message" rows={3} value={task} onChange={e => setTask(e.target.value)} />
-        <button type="submit" disabled={busy || !task.trim()}>Send</button>
-      </form>
+      {!initialRun && (
+        <form onSubmit={send} className="composer">
+          <label htmlFor="message">Message</label>
+          <textarea id="message" rows={3} value={task} onChange={e => setTask(e.target.value)} />
+          <button type="submit" disabled={busy || !task.trim()}>Send</button>
+        </form>
+      )}
       <p role="status" aria-label="Run status">{status}</p>
       {error && <p role="alert">{error}</p>}
+      {thread && !initialRun && <Link href={`/threads/${encodeURIComponent(thread)}/history`}>Run history</Link>}
     </>
   );
 }

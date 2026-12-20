@@ -62,3 +62,18 @@ button:disabled {
 .run-card[inert] {
   opacity: .65;
 }
+
+.run-history {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.run-history :is(th, td) {
+  border-bottom: 1px solid GrayText;
+  padding: .65rem .5rem;
+  text-align: left;
+}
+
+.run-history th[scope="row"] {
+  overflow-wrap: anywhere;
+}
