@@ -63,4 +63,4 @@ spec:
 
 ## Encryption at rest
 
-Run data isn't encrypted by the application. The database's own encryption at rest covers it, and the redaction guardrail (F6) strips secrets before anything is saved (ADR 0089).
+Run data isn't encrypted by the application. Use database encryption at rest (ADR 0089). New run recordings strip recognized secret patterns before saving replay content (ADR 0200). Durable live-execution state has its own storage and retention policy.

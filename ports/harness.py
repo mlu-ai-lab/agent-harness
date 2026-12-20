@@ -112,8 +112,6 @@ with extra_imports("blocks"):
         PostgresMemoryStore,
         SqliteMemoryStore,
     )
-    from pydantic_ai_harness.prompt_injection_defender import PromptInjectionDefender
-    from pydantic_ai_harness.prompt_injection_defender._capability import _flagged
     from pydantic_ai_harness.spend_limits import (
         BatchSpendStore,
         InMemorySpendStore,
@@ -987,7 +985,7 @@ class HarnessRedactor:
     named for the earliest, secrets first on a tie. Text Harness won't scan
     (NFKC would lengthen it too far) is replaced whole."""
 
-    def __init__(self):
+    def __init__(self, *, secrets_only: bool = False):
         # Harness's detector over the three pattern sets; `secret_data()` and
         # `personal_data()` build the same detector over one set each, but take
         # no validator for an extra pattern, which the TFN check needs.
@@ -995,11 +993,9 @@ class HarnessRedactor:
             ("au_mobile", re.compile(AU_PATTERNS["au_mobile"]), _mobile),
             ("au_tfn", re.compile(AU_PATTERNS["au_tfn"]), _tfn),
         )
-        compiled = (
-            *_compile(DEFAULT_SECRET_PATTERNS, None, None),
-            *_compile(DEFAULT_PII_PATTERNS, None, None),
-            *au,
-        )
+        compiled = _compile(DEFAULT_SECRET_PATTERNS, None, None)
+        if not secrets_only:
+            compiled = (*compiled, *_compile(DEFAULT_PII_PATTERNS, None, None), *au)
         self._detect = _redactor(compiled, "[redacted:{name}]", MAX_ADDED_CHARS)
 
     def redact(self, text: str) -> str:
@@ -1017,11 +1013,20 @@ class HarnessInjectionCheck:
     result, flagged as the defender reports a verdict to `on_detection`."""
 
     def __init__(self):
+        with extra_imports("blocks"):
+            from pydantic_ai_harness.prompt_injection_defender import (
+                PromptInjectionDefender,
+            )
+            from pydantic_ai_harness.prompt_injection_defender._capability import (
+                _flagged,
+            )
+
         self._defense = PromptInjectionDefender()._defense
+        self._flagged = _flagged
 
     def check(self, text: str) -> str | None:
         verdict = self._defense.defend_tool_result({"content": text}, "tool")
-        if not _flagged(verdict):
+        if not self._flagged(verdict):
             return None
         found = ", ".join(verdict.detections) or "no named pattern"
         return f"possible prompt injection (risk {verdict.risk_level}: {found})"

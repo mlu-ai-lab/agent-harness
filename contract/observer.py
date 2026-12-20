@@ -252,6 +252,21 @@ class Observers(
     ) -> None:
         self._each("effect_finished", ctx, effect, result, usage)
 
+    def ask_finished(
+        self,
+        ctx: EffectContext,
+        effect: AskHuman,
+        result: EffectResult,
+        original: AskHuman,
+    ) -> None:
+        for observer in self.observers:
+            _call(
+                observer,
+                "ask_finished",
+                (ctx, effect, result, original),
+                fallback=("effect_finished", (ctx, effect, result, Usage())),
+            )
+
     def run_finished(self, run: RunInfo, outcome: RunStatus) -> None:
         self._each("run_finished", run, outcome)
 
@@ -391,4 +406,4 @@ def report_settled(
         watch = watch.model_copy(
             update={"approval_call_hash": original.request.args_hash}
         )
-    observers.effect_finished(watch, effect, result, Usage())
+    observers.ask_finished(watch, effect, result, original)

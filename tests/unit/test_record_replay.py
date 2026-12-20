@@ -179,10 +179,14 @@ def test_the_recorder_writes_model_and_tool_results_with_their_request_hash(tmp_
     model, tool = sorted(store.run("r"), key=lambda r: r.path)
     assert model.kind == "model"
     assert model.request_hash == model_request_hash(MESSAGES, [], {"model": "a"})
+    assert isinstance(model.result, dict)
     assert model.result["value"] == answer.model_dump(mode="json")
+    assert "redacted_request" not in model.result
     assert tool.kind == "tool"
     assert tool.request_hash == tool_request_hash("echo", {"value": "a"})
+    assert isinstance(tool.result, dict)
     assert EffectResult.model_validate(tool.result) == failed
+    assert "redacted_request" not in tool.result
 
 
 def question(number, args_hash="a"):
