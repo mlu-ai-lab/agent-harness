@@ -52,3 +52,5 @@ To grant additional spend after a run reaches a tenant limit, use the run API's 
 Send `DELETE /agents/{agent}/memory/{key}` with the caller's OIDC token or API key. The agent must have memory enabled. The route uses the caller's tenant and user and returns 204 when the note has been removed or is already absent from that scope. Send an `Idempotency-Key` to reuse the same operation on retry. [Memory deletion route](../../server/app.py "symbol:create_app.delete_memory") · [ADR 0182](../adr/0182-delete-live-user-memory.md)
 
 Existing pins, run records and replay receipts follow the current retention policy. A full erasure workflow is required before using real user data.
+
+A direct host start on an existing HTTP thread requires a `RunContext` whose tenant ID matches that thread's owner. Starts with a different tenant ID or with no tenant ID are refused before run state is written. [ADR 0199](../adr/0199-require-owned-thread-context-on-direct-start.md)

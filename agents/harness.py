@@ -523,6 +523,8 @@ class Harness:
         A memory scope the context lacks the ids for raises FailClosed before
         anything runs (F3).
         """
+        if thread is not None:
+            self._stores.require_start_tenant(thread, context or RunContext())
         await self.prepare_start(agent, task, context)
         thread = thread or str(uuid4())
         if not isinstance(task, str):
