@@ -18,6 +18,7 @@ server through `MCPTools.authorize` and `MCPTools.complete` (the server's
 import asyncio
 import base64
 import json
+import logging
 import os
 import secrets as random
 import time
@@ -95,6 +96,7 @@ def _require_mcp() -> None:
 CONNECT_TIMEOUT = 10
 REQUEST_TIMEOUT = 30
 _HINTS = {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
+logger = logging.getLogger(__name__)
 
 
 class MCPToolConfig(BaseModel):
@@ -498,11 +500,21 @@ class MCPTools(ToolPort):
     ) -> AsyncGenerator[ClientSession]:
         if server.transport == "stdio":
             command, *args = server.command
-            transport = stdio_client(
-                StdioServerParameters(command=command, args=args, env=secrets)
-            )
-            async with transport as streams, _initialize(*streams) as session:
-                yield session
+            phase = "connect"
+            try:
+                # Child stderr may contain credentials or arbitrary diagnostic text.
+                with open(os.devnull, "w", encoding="utf-8") as diagnostics:
+                    transport = stdio_client(
+                        StdioServerParameters(command=command, args=args, env=secrets),
+                        errlog=diagnostics,
+                    )
+                    async with transport as streams, _initialize(*streams) as session:
+                        phase = "session"
+                        yield session
+                        phase = "shutdown"
+            except Exception:
+                logger.warning("MCP stdio %s failed for %r", phase, server.name)
+                raise
         else:
             assert server.url is not None
             async with (
