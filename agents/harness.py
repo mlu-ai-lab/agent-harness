@@ -266,6 +266,18 @@ class Harness:
         self.pool: Pool | None = None if database is None else open_pool(database)
         self._closer = weakref.finalize(self, _close_pool, self.pool)
         stores = self._stores = Backend(self.database, pool=self.pool)
+        mcp = [
+            server.model_copy(
+                update={
+                    "safe_tools": settings.mcp_safe_tools.get(
+                        server.name, server.safe_tools
+                    )
+                }
+            )
+            if "safe_tools" not in server.model_fields_set
+            else server
+            for server in mcp
+        ]
         # MCP OAuth tokens (S4) live in the same database, on the same pool.
         self._mcp = MCPTools(
             mcp,

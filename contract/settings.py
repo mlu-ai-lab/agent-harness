@@ -1,5 +1,6 @@
 """Owner defaults for the shipped harness, read at composition time."""
 
+import json
 import os
 import tomllib
 from pathlib import Path
@@ -37,6 +38,7 @@ class HarnessSettings(BaseModel):
     reasoning_max_output_tokens: PositiveInt = 8192
     max_request_body_bytes: PositiveInt = 8 * 1024 * 1024
     worker_max_attempts: PositiveInt = 3
+    mcp_safe_tools: dict[str, frozenset[str]] = Field(default_factory=dict)
     spend: list[SpendLimit] = Field(default_factory=list)
     retention_days: dict[str, Annotated[FiniteFloat, Field(strict=True, gt=0)]] = Field(
         default_factory=dict
@@ -65,8 +67,14 @@ def load_settings() -> HarnessSettings:
 
     for name in HarnessSettings.model_fields.keys() - _LEGACY_ENV:
         key = f"HARNESS_{name.upper()}"
-        if key in os.environ:
-            values[name] = os.environ[key]
+        if (raw := os.environ.get(key)) is not None:
+            if name == "mcp_safe_tools":
+                try:
+                    values[name] = json.loads(raw)
+                except json.JSONDecodeError as error:
+                    raise ValueError(f"{key} must be a JSON object") from error
+            else:
+                values[name] = raw
     return HarnessSettings(**values)
 
 

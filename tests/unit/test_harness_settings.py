@@ -99,3 +99,36 @@ def test_explicit_file_and_existing_json_overrides(tmp_path, monkeypatch):
     monkeypatch.setenv("HARNESS_RETENTION_DAYS", '{"tenant-a":7}')
     assert cli_spend_limits()[0].usd == 10
     assert retention_windows() == {"tenant-a": 7}
+
+
+def test_mcp_safe_tool_defaults_keep_explicit_server_policy(tmp_path, monkeypatch):
+    from ports.mcp import MCPServer
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "harness.toml").write_text(
+        '[mcp_safe_tools]\ndefaulted = ["reviewed"]\nexplicit = ["shared"]\n'
+    )
+    (tmp_path / "mcp.yaml").write_text(
+        "defaulted:\n  transport: stdio\n  command: [unused]\n"
+        "explicit:\n  transport: stdio\n  command: [unused]\n  safe_tools: []\n"
+    )
+    programmatic = MCPServer.model_validate(
+        {
+            "name": "python",
+            "transport": "stdio",
+            "command": ["unused"],
+            "safe_tools": ["explicit"],
+        }
+    )
+
+    harness = Harness.from_dir(tmp_path, model=ScriptedModel({}), mcp=[programmatic])
+    assert harness.mcp.servers["defaulted"].safe_tools == {"reviewed"}
+    assert harness.mcp.servers["explicit"].safe_tools == set()
+
+    monkeypatch.setenv(
+        "HARNESS_MCP_SAFE_TOOLS", '{"defaulted":["env"],"python":["shared"]}'
+    )
+    harness = Harness.from_dir(tmp_path, model=ScriptedModel({}), mcp=[programmatic])
+    assert harness.mcp.servers["defaulted"].safe_tools == {"env"}
+    assert harness.mcp.servers["explicit"].safe_tools == set()
+    assert harness.mcp.servers["python"].safe_tools == {"explicit"}
