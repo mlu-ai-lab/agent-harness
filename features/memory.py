@@ -99,16 +99,23 @@ class MemoryExtension:
         *,
         scope: Literal["user", "tenant", "agent"] | None = None,  # None: the run's
         redactor: Redactor | None = None,
+        recall_limit: int = 5,
     ):
         """`scope` applies when the run context names no `memory_scope`.
         `redactor` runs on a remember's text before the provider sees it.
         Hosts supply their default redactor when binding a memory block."""
         self.provider, self.scope, self.redactor = provider, scope, redactor
+        self.recall_limit = recall_limit
         self.store: PinStore | None = None  # set on the copy a host binds
 
     def bound(self, store: PinStore) -> MemoryExtension:
         """A copy whose pinned reads resolve through `store`, the host's."""
-        copy = MemoryExtension(self.provider, scope=self.scope, redactor=self.redactor)
+        copy = MemoryExtension(
+            self.provider,
+            scope=self.scope,
+            redactor=self.redactor,
+            recall_limit=self.recall_limit,
+        )
         copy.store = store
         return copy
 
@@ -169,7 +176,10 @@ class _MemoryTools(ToolPort):
                 wrote=True,
             )
             return "Remembered."
-        query, limit = call.args.get("query"), call.args.get("limit", 5)
+        query, limit = (
+            call.args.get("query"),
+            call.args.get("limit", self.extension.recall_limit),
+        )
         if not isinstance(query, str) or type(limit) is not int:
             raise _invalid("recall needs a query and a whole-number limit")
         if not 1 <= limit <= MAX_RECALL:

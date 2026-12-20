@@ -100,6 +100,7 @@ from contract.messages import (
     ToolCallPart,
     ToolResultPart,
 )
+from contract.settings import HarnessSettings, load_settings
 from kernel.effects import ModelFailure
 from kernel.ports import (
     ModelPort,
@@ -182,8 +183,11 @@ class PydanticAIModel(ModelPort, CallCeiling):
         self._stand_ins: dict[int, tuple[object, InstrumentationSettings]] = {}
         self.strict = strict
         self.strict_off = strict_off()
-        self._fallback = [_Named(f, self.strict_off, cache) for f in fallback]
-        self._primary = _Named(model, self.strict_off, self.cache)
+        self._owner_settings = load_settings()
+        self._fallback = [
+            _Named(f, self.strict_off, cache, self._owner_settings) for f in fallback
+        ]
+        self._primary = _Named(model, self.strict_off, self.cache, self._owner_settings)
         self._limiter = ConcurrencyLimiter(max_concurrency) if max_concurrency else None
         self._default = self._chain(self._primary)
         self._picked: dict[str, Model] = {}
@@ -240,7 +244,7 @@ class PydanticAIModel(ModelPort, CallCeiling):
         if asked is not None and (type(asked) is not int or asked < 1):
             return None
         primary = (
-            (picked, _output_limit(picked, asked))
+            (picked, _output_limit(picked, asked, self._owner_settings))
             if picked is not None
             else (self._primary.name, self._primary.output_limit(asked))
         )
@@ -287,7 +291,7 @@ class PydanticAIModel(ModelPort, CallCeiling):
         if name not in self._picked:
             try:
                 self._picked[name] = self._chain(
-                    _Named(name, self.strict_off, self.cache)
+                    _Named(name, self.strict_off, self.cache, self._owner_settings)
                 )
             except (UserError, ValueError) as error:
                 raise ModelFailure("permanent", f"model {name!r}: {error}") from error
@@ -349,13 +353,18 @@ class PydanticAIEmbedder(Embedder):
         return [list(vector) for vector in result.embeddings]
 
 
-def _output_limit(name: str, asked: int | None) -> int:
+def _output_limit(name: str, asked: int | None, settings: HarnessSettings) -> int:
     """Keep reasoning room while bounding ordinary responses to a few pages."""
     model_name = name.rsplit(":", 1)[-1]
     reasoning = model_name.startswith(
         ("gpt-5", "gpt-6", "o1", "o3", "o4", "gemini-2.5", "gemini-3", "gemini-4")
     )
-    output = asked if asked is not None else 8192 if reasoning else 4096
+    default = (
+        settings.reasoning_max_output_tokens
+        if reasoning
+        else settings.max_output_tokens
+    )
+    output = asked if asked is not None else default
     context = window(name)
     return min(output, context) if context else output
 
@@ -434,8 +443,15 @@ class _Named(WrapperModel):
     so `complete` knows which model of a fallback chain answered. With `strict`
     off, its tools go without strict schemas, whatever the port asked."""
 
-    def __init__(self, model: str | Model, strict_off: Sequence[str], cache: bool):
+    def __init__(
+        self,
+        model: str | Model,
+        strict_off: Sequence[str],
+        cache: bool,
+        settings: HarnessSettings,
+    ):
         super().__init__(_build(model))
+        self._owner_settings = settings
         self.cache = cache
         self.name = model if isinstance(model, str) else model.model_name
         self.strict = not any(
@@ -454,7 +470,9 @@ class _Named(WrapperModel):
 
     def output_limit(self, asked: int | None) -> int:
         configured = (self.wrapped.settings or {}).get("max_tokens")
-        return _output_limit(self.name, asked if asked is not None else configured)
+        return _output_limit(
+            self.name, asked if asked is not None else configured, self._owner_settings
+        )
 
     def cache_setting(self, setting: JsonValue = True) -> JsonValue:
         return setting if self.cache else False

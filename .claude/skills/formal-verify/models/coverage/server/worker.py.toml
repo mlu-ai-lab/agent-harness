@@ -10,11 +10,11 @@
 
 "Worker" = "7d9f99eb45eb2868ccddad3403b9fe54499ff5cc81a76afdbb4af041905aa750"
 
-"Worker.__init__" = "6086d31d8dac5e25caccb4b42533f52db697aa4060c0ff767312e98ad3dd625f"
+"Worker.__init__" = "d07e7bb5c7e776f4a3f3ac75729f6226dfb1769b8e0b0d93cb3199113a35f6de"
 
 "Worker._renew" = "5c385207f3b0f959e7fb081525f8f1a4004b12e8fc56685d37e62917a2373b4f"
 
-"Worker._retry" = "2f0ca7c666b783595714b65f6a90058ce51aed388cf919f51bcd1c95221a47c8"
+"Worker._retry" = "34e973d9f7ea0294f8c8c6ea5e9babfc944c81aad11db5b2150fccbb9d608e09"
 
 "Worker._run" = "da472657995f3d6a0546c863ce4c35438e9e80e0d2d949af092b43db49974267"
 
@@ -25,8 +25,6 @@
 "Worker.serve" = "cf9ca547c58a3205fcdd6db02f1fd556c972572303b4c33baa03c56213a01dbb"
 
 "_DRAIN_QUIET_S" = "9985c8c0082a40c4b7f2892dfb5af7700d13b8624b4bd15a6d9c9c9a740337f2"
-
-"_MAX_ATTEMPTS" = "661e2be7a5fde7f7bf489065f0fef8592718692bdf4adbc46a6a6249a04b51bd"
 
 "_Queue" = "793e9cb458b1a09532449b73742da28695ffdbda3cfdb8cc8374e6abdf5ce0c5"
 
@@ -53,6 +51,8 @@
 "from contract.run_input" = "b900cccea8b65557bc0c14c8e4795848ef7e39521260b59de52410ff073aa2cd"
 
 "from contract.runs" = "0e159f74541c3a84a9fa4d86ee72f2ac9e07524a8e2d419a2645e4b1b45b83e7"
+
+"from contract.settings" = "dc42e2fedbe9ffd4881a09c3ce7f8b62990e62fed5c20228ec413da4aa83559c"
 
 "from contract.start_keys" = "7820f00e93fc63ce8bf7c5e9d174a27afe2b516ce14d12fd2df9b561d83f888f"
 

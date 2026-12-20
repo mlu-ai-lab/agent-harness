@@ -83,9 +83,15 @@ async def test_postgres_disconnect_mid_step_requeues_the_same_run(
     assert [req.path for req in model.requests] == [("llm:0",), ("llm:1",), ("llm:1",)]
 
 
+@pytest.mark.parametrize("configured_attempts", [None, 2])
 async def test_retries_stop_at_the_cap_and_show_failure_before_the_first_event(
-    api_client, tmp_stores, fake_clock, monkeypatch
+    api_client, tmp_stores, fake_clock, monkeypatch, tmp_path, configured_attempts
 ):
+    if configured_attempts is not None:
+        config = tmp_path / "harness.toml"
+        config.write_text(f"worker_max_attempts = {configured_attempts}\n")
+        monkeypatch.setenv("HARNESS_CONFIG", str(config))
+    attempts = configured_attempts or 3
     monkeypatch.setenv("HARNESS_CODE_VERSION", "v1")
     api, thread, run = await queued(api_client, ScriptedModel({}))
     host = api.harness.host
@@ -98,17 +104,17 @@ async def test_retries_stop_at_the_cap_and_show_failure_before_the_first_event(
 
     monkeypatch.setattr(host, "resume", disconnected)
     store = PostgresLeaseStore(tmp_stores.database, clock=fake_clock)
-    for attempt in range(3):
+    for attempt in range(attempts):
         lease = store.claim(f"worker-{attempt}", code_version="v1", ttl_s=30)
         assert lease is not None and lease.run_id == run
         await Worker(host, store, code_version="v1")._run(lease, time.monotonic() + 30)
         assert store.claim("immediate", code_version="v1", ttl_s=30) is None
         fake_clock.advance(2**attempt)
-    assert failed_attempts == 3
+    assert failed_attempts == attempts
     fake_clock.advance(60)
     assert store.claim("after-cap", code_version="v1", ttl_s=30) is None
     row = await api.wait(api.client(), thread, run, "failed", timeout=5)
-    assert row["error"] == "Worker recovery failed after 3 attempts"
+    assert row["error"] == f"Worker recovery failed after {attempts} attempts"
     stream = await asyncio.wait_for(
         api.client().get(f"/threads/{thread}/runs/{run}/stream"), 5
     )

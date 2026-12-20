@@ -44,7 +44,7 @@ from uuid import uuid4
 
 from cyclopts import App, Parameter
 from cyclopts.exceptions import CycloptsError
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 
 from agents.agentfile import load_agent_file, resolve
 from agents.harness import Harness
@@ -53,9 +53,10 @@ from agents.tools import FunctionTool
 from contract.audit import AuditLine
 from contract.leases import Clock
 from contract.outbox import Outbox, StoredEvent
-from contract.retention import RETENTION_DAYS, due, parse_windows, retain
+from contract.retention import due, retain
 from contract.run_input import attach_images
 from contract.runs import PauseAnswers, PauseChanged
+from contract.settings import cli_spend_limits, load_settings, retention_windows
 from contract.spend import SpendLimit, is_tenant_allowance
 from contract.version import VersionChanged
 from kernel.agent import CANCELLED, COST_SPENT, TIMEOUT, DelegationError, FailClosed
@@ -169,7 +170,7 @@ def main(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         print(f"just run: {error}", file=sys.stderr)
         return USAGE_ERROR
     try:
-        spend = _spend_limits()
+        spend = cli_spend_limits()
         harness = build(given, model, spend=spend)
     except SETUP_ERRORS as error:
         print(f"just run: {error}", file=sys.stderr)
@@ -208,11 +209,6 @@ def shell_context() -> RunContext:
     return RunContext(tenant_id="local", user_id=f"shell:{user}")
 
 
-def _spend_limits() -> list[SpendLimit]:
-    raw = os.environ.get("HARNESS_SPEND")
-    return [] if raw is None else TypeAdapter(list[SpendLimit]).validate_json(raw)
-
-
 def build(
     given: Options,
     model: ModelPort | None,
@@ -242,7 +238,10 @@ def build(
             for name, file in files.items()
         }
     if model is None:
-        named = files[given.agent].model
+        file = files[given.agent]
+        named = file.model
+        if "model" not in file.model_fields_set and not file.brain:
+            named = load_settings().model
         if named is None:
             raise ValueError(
                 f"{folder / given.agent}.md names no model: add `model:` or pass --model"
@@ -535,7 +534,7 @@ def resume(argv: Sequence[str] | None = None, *, model: ModelPort | None = None)
                 started.agent, "", given.json, given.tools, "langgraph", given.model
             ),
             model,
-            spend=_spend_limits(),
+            spend=cli_spend_limits(),
         )
         try:
             status = asyncio.run(harness.resume(given.thread, answers))
@@ -715,7 +714,7 @@ def fork(argv: Sequence[str] | None = None, *, model: ModelPort | None = None) -
         runtime = given.runtime or _ran_on(stores, given.thread)
         options = Options(agent, "", given.json, given.tools, runtime, given.model)
         harness = build(
-            options, model, spend=_spend_limits(), stores=_harness_stores(where)
+            options, model, spend=cli_spend_limits(), stores=_harness_stores(where)
         )
     except SETUP_ERRORS as error:
         print(f"just fork: {error}", file=sys.stderr)
@@ -805,7 +804,7 @@ def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) ->
     if dry_run is None:  # --help
         return 0
     try:
-        windows = parse_windows(os.environ.get(RETENTION_DAYS))
+        windows = retention_windows()
     except ValueError as error:
         print(f"just retention: {error}", file=sys.stderr)
         return USAGE_ERROR

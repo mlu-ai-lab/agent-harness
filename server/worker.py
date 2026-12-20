@@ -42,6 +42,7 @@ from contract.leases import Hold, Lease, LeaseStore, leased
 from contract.leases import NoWorker as NoWorker
 from contract.run_input import RunTask
 from contract.runs import RunRequest
+from contract.settings import load_settings
 from contract.start_keys import StartKey
 from kernel.context import RunContext
 from kernel.effects import Choice, Decision
@@ -53,7 +54,6 @@ _log = logging.getLogger(__name__)
 
 POLL_S = 0.2  # how often an idle worker looks for a run to claim
 _DRAIN_QUIET_S = 1.0
-_MAX_ATTEMPTS = 3
 
 
 class Worker:
@@ -70,6 +70,7 @@ class Worker:
             raise ValueError("Pass the worker's HARNESS_CODE_VERSION as code_version")
         self.host, self.leases = host, leases
         self.code_version, self.ttl_s, self.renew_s = code_version, ttl_s, renew_s
+        self._max_attempts = load_settings().worker_max_attempts
         self._draining = False
 
     def drain(self) -> None:
@@ -174,7 +175,7 @@ class Worker:
         )
         if store is None:
             return False
-        await asyncio.to_thread(store.retry, lease, max_attempts=_MAX_ATTEMPTS)
+        await asyncio.to_thread(store.retry, lease, max_attempts=self._max_attempts)
         return True
 
     async def _renew(self, hold: Hold) -> None:

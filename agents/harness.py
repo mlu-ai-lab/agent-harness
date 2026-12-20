@@ -59,7 +59,13 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
-from agents.agentfile import AgentFile, Compaction, load_agent_file, resolve
+from agents.agentfile import (
+    AgentFile,
+    Compaction,
+    apply_defaults,
+    load_agent_file,
+    resolve,
+)
 from agents.agentfile import Sandbox as SandboxConfig
 from agents.records import build_record
 from agents.toolloop import ToolLoopBrain, delegate_spec
@@ -79,6 +85,7 @@ from contract.pinning import Pinner
 from contract.records import RecordSink, RunRecord
 from contract.run_input import RunTask
 from contract.sandbox import SandboxBackend
+from contract.settings import load_settings
 from contract.spend import SpendLimit
 from contract.timeline import TimelineObserver
 from features.compaction import CompactionExtension
@@ -244,6 +251,7 @@ class Harness:
         `mcp_require_write_approval` defaults to true on Postgres. The HTTP
         server requires approval for MCP writes on either backend.
         """
+        settings = load_settings()
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.credentials = runtime, credentials
@@ -258,6 +266,18 @@ class Harness:
         self.pool: Pool | None = None if database is None else open_pool(database)
         self._closer = weakref.finalize(self, _close_pool, self.pool)
         stores = self._stores = Backend(self.database, pool=self.pool)
+        mcp = [
+            server.model_copy(
+                update={
+                    "safe_tools": settings.mcp_safe_tools.get(
+                        server.name, server.safe_tools
+                    )
+                }
+            )
+            if "safe_tools" not in server.model_fields_set
+            else server
+            for server in mcp
+        ]
         # MCP OAuth tokens (S4) live in the same database, on the same pool.
         self._mcp = MCPTools(
             mcp,
@@ -289,13 +309,22 @@ class Harness:
             load_agent_file(Path(a)) if isinstance(a, (Path, str)) else a
             for a in agents
         ]
+        loaded = [
+            apply_defaults(item, settings) if isinstance(item, AgentFile) else item
+            for item in loaded
+        ]
         for file in loaded:
             if isinstance(file, AgentFile) and file.citations and file.data is None:
                 raise ValueError(f"{file.path}: citations: strict needs data:")
         _check_one_sandbox(loaded)
         # Agent files as this harness read them, so a replay runs the agents it
         # was built from even when a file changes on disk afterwards (E2).
-        self._sources = loaded
+        self._sources = [
+            AgentFile.model_validate(item.model_dump())
+            if isinstance(item, AgentFile)
+            else item
+            for item in loaded
+        ]
         extensions = self._extensions = dict(extensions or {})
         unknown = extensions.keys() - {_name(a) for a in loaded}
         if unknown:
@@ -511,6 +540,9 @@ class Harness:
         `<folder>/mcp.yaml` maps server names to `MCPServer` fields; servers in
         `mcp=` replace its entries of their name (P3).
         """
+        settings = load_settings()
+        options.setdefault("run_step_budget", settings.run_step_budget)
+        options.setdefault("spend", settings.spend)
         manifest = Path(folder) / "mcp.yaml"
         if manifest.exists():
             given = list(options.get("mcp", ()))
@@ -947,7 +979,11 @@ class Harness:
             added.extend((workspace, workspace.copy_in))
         guardrails = configs.get("guardrails")
         if (memory := defaults.get("memory")) is not None:
-            added.append(MemoryExtension(self.memory, scope=memory.scope))
+            added.append(
+                MemoryExtension(
+                    self.memory, scope=memory.scope, recall_limit=memory.recall_limit
+                )
+            )
         if guardrails and "guardrails" not in have:
             from ports.harness import HarnessInjectionCheck, HarnessRedactor
 

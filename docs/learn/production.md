@@ -23,7 +23,7 @@ async for stored in runs.follow(
 
 [View on GitHub](../../server/app.py "symbol:create_app.stream")
 
-The HTTP API caps request bodies at 8 MiB by default. Set `HARNESS_MAX_REQUEST_BODY_BYTES` and the gateway limit together when deploying. [Deployment guide](../deploy-drain.md#bound-http-request-bodies)
+The HTTP API caps request bodies at 8 MiB by default. Set `max_request_body_bytes` in [harness.toml](customise.md) or use `HARNESS_MAX_REQUEST_BODY_BYTES`. Configure the gateway limit alongside it. [Deployment guide](../deploy-drain.md#bound-http-request-bodies)
 
 ## What recovers work after a worker dies?
 

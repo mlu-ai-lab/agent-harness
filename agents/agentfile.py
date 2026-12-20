@@ -42,6 +42,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agents.prompts import Prompts, prompts_of
+from contract.settings import HarnessSettings
 from features.sandbox import DEFAULT_IDLE_TTL_S
 from features.skills import split_frontmatter
 from features.workspace import DEFAULT_SNAPSHOT_MAX_BYTES
@@ -92,6 +93,7 @@ class Memory(_Block):
     """F3: the scope when the run context names none; the provider is the Harness's."""
 
     scope: Literal["user", "tenant", "agent"] = "user"
+    recall_limit: int = Field(5, strict=True, ge=1, le=20)
 
 
 class Guardrails(_Block):
@@ -170,11 +172,56 @@ def load_agent_file(path: Path) -> AgentFile:
     if meta["name"] != path.stem:
         raise ValueError(f"{path}: name {meta['name']!r} must match the file name")
     return AgentFile(
-        **Frontmatter.model_validate(meta).model_dump(),
+        **Frontmatter.model_validate(meta).model_dump(exclude_unset=True),
         prompt=body.strip(),
         path=path,
         prompts=prompts_of({path.name: raw}),
     )
+
+
+def apply_defaults(file: AgentFile, settings: HarnessSettings) -> AgentFile:
+    """Fill omitted fields on a copy, including fields of enabled blocks."""
+
+    def omitted(block: BaseModel, **values: Any) -> dict[str, Any]:
+        return {
+            key: value
+            for key, value in values.items()
+            if value is not None and key not in block.model_fields_set
+        }
+
+    updates = omitted(
+        file,
+        model=settings.model if not file.brain else None,
+        max_steps=settings.max_steps,
+        max_cost_usd=settings.max_cost_usd,
+        timeout_s=settings.timeout_s,
+        answer_retries=settings.answer_retries if not file.brain else None,
+        text_nudges=settings.text_nudges if not file.brain else None,
+    )
+    workspace = file.workspace
+    if isinstance(workspace, str) and settings.workspace_max_bytes is not None:
+        workspace = Workspace(folder=workspace)
+    for name, block, values in (
+        ("sandbox", file.sandbox, {"ttl_s": settings.sandbox_idle_ttl_s}),
+        ("workspace", workspace, {"max_bytes": settings.workspace_max_bytes}),
+        (
+            "compaction",
+            file.compaction,
+            {
+                "threshold_tokens": (
+                    settings.compaction_threshold_tokens if not file.brain else None
+                ),
+                "keep_tokens": settings.compaction_keep_tokens
+                if not file.brain
+                else None,
+            },
+        ),
+        ("guardrails", file.guardrails, {"redact": settings.guardrails_redact}),
+        ("memory", file.memory, {"recall_limit": settings.memory_recall_limit}),
+    ):
+        if isinstance(block, BaseModel) and (defaults := omitted(block, **values)):
+            updates[name] = block.model_copy(update=defaults)
+    return file.model_copy(update=updates)
 
 
 def resolve(ref: str) -> Any:

@@ -15,6 +15,7 @@ nav:
   - Core loop: core-loop.md
   - Guarantees and failure: guarantees.md
   - Building an agent: building-an-agent.md
+  - Customise the harness: customise.md
   - Add-ons: add-ons.md
   - Running in production: production.md
   - Evals and replay: evals-and-replay.md

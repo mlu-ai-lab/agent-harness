@@ -15,6 +15,7 @@ The learning pages describe the implementation in this checkout. Use the PRD for
 - [Guarantees and failure](docs/learn/guarantees.md): Crash recovery, ledger outcomes, approval and version checks.
 - [Building an agent](docs/learn/building-an-agent.md): Agent files, Python tools and the counter example.
 - [Add-ons](docs/learn/add-ons.md): Skills, MCP, sandbox, memory and other optional capabilities.
+- [Customise the harness](docs/learn/customise.md): Shared defaults, agent overrides and deployment settings.
 - [Running in production](docs/learn/production.md): Persistence, run API, workers and operations.
 - [Evals and replay](docs/learn/evals-and-replay.md): Recorded outcomes, public run records and isolated trials.
 - [Extending the harness](docs/learn/extending.md): Ports, pure hooks, wrappers and observation.
