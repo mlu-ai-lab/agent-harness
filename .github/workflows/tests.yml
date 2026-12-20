@@ -120,7 +120,7 @@ jobs:
           name: f1-scripted-browser-evidence
           path: tests/browser/test-results/
   f2-apple:
-    name: F2 Apple (${{ matrix.platform }})${{ matrix.trial }}
+    name: F2 Apple (${{ matrix.platform }})
     runs-on: macos-15
     timeout-minutes: 20
     strategy:
@@ -133,14 +133,6 @@ jobs:
           - platform: iOS
             cases: 2
             passes: 1
-          - platform: iOS
-            cases: 2
-            passes: 1
-            trial: ' trial 2'
-          - platform: iOS
-            cases: 2
-            passes: 1
-            trial: ' trial 3'
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
@@ -202,7 +194,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
-          name: f2-ui-${{ matrix.platform }}${{ matrix.trial }}
+          name: f2-ui-${{ matrix.platform }}
           path: ${{ runner.temp }}/f2-${{ matrix.platform }}.xcresult/
   # Use each shard's own result. GitHub can report a matrix as successful
   # if a shard was cancelled before any runner picked it up.
