@@ -6,4 +6,4 @@ Let UI acts proceed by default with approval available per agent.
 
 Reason: Visible UI interactions stay responsive and owners can require consent for each exact call.
 
-Tickets: [#401](https://github.com/mlu-ai-lab/agent-harness/issues/401).
+Tickets: [#412](https://github.com/mlu-ai-lab/agent-harness/issues/412).

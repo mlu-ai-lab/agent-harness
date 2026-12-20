@@ -6,4 +6,4 @@ Use standard AG-UI frontend tool declarations and allow each agent to name its c
 
 Reason: Apps can advertise the tools they support and the agent owner controls which of those tools the model sees.
 
-Tickets: [#401](https://github.com/mlu-ai-lab/agent-harness/issues/401).
+Tickets: [#412](https://github.com/mlu-ai-lab/agent-harness/issues/412).

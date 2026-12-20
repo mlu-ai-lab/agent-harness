@@ -6,4 +6,4 @@ Stream web chat over the existing AG-UI SSE route.
 
 Reason: The outbox already lets the client reconnect and continue from the last event.
 
-Tickets: [#403](https://github.com/mlu-ai-lab/agent-harness/issues/403).
+Tickets: [#410](https://github.com/mlu-ai-lab/agent-harness/issues/410).

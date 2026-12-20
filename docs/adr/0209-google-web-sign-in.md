@@ -6,4 +6,4 @@ Default to Google sign-in with a configurable provider and a local development A
 
 Reason: Users can sign in through OpenID Connect and developers can work against a local harness.
 
-Tickets: [#402](https://github.com/mlu-ai-lab/agent-harness/issues/402).
+Tickets: [#410](https://github.com/mlu-ai-lab/agent-harness/issues/410).

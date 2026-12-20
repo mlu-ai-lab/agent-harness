@@ -6,4 +6,4 @@ Continue the run after a configurable client-tool wait, ten minutes by default.
 
 Reason: A closed app cannot leave a run waiting indefinitely.
 
-Tickets: [#401](https://github.com/mlu-ai-lab/agent-harness/issues/401).
+Tickets: [#412](https://github.com/mlu-ai-lab/agent-harness/issues/412).

@@ -6,4 +6,4 @@ Render A2UI question and approval cards in the browser.
 
 Reason: The harness already emits the cards and validates actions on its resume route.
 
-Tickets: [#404](https://github.com/mlu-ai-lab/agent-harness/issues/404).
+Tickets: [#411](https://github.com/mlu-ai-lab/agent-harness/issues/411).

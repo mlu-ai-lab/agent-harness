@@ -6,4 +6,4 @@ Pause the existing durable run while the app handles a client tool.
 
 Reason: The run can recover after a disconnect or crash and the kernel keeps its existing effects.
 
-Tickets: [#401](https://github.com/mlu-ai-lab/agent-harness/issues/401).
+Tickets: [#412](https://github.com/mlu-ai-lab/agent-harness/issues/412).

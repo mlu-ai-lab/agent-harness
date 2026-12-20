@@ -6,4 +6,4 @@ Check the browser journey in Playwright with a scripted model in PRs and a real 
 
 Reason: The deterministic journey catches integration regressions and the live journey checks the model-driven path.
 
-Tickets: [#408](https://github.com/mlu-ai-lab/agent-harness/issues/408).
+Tickets: [#414](https://github.com/mlu-ai-lab/agent-harness/issues/414).

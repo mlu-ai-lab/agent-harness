@@ -6,4 +6,4 @@ Give the agent snapshot, act and query for supported UI SDK components.
 
 Reason: A real component exercises model-directed reading and interaction end to end.
 
-Tickets: [#405](https://github.com/mlu-ai-lab/agent-harness/issues/405).
+Tickets: [#412](https://github.com/mlu-ai-lab/agent-harness/issues/412).
