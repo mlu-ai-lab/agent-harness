@@ -45,6 +45,16 @@
 - Gate PRs with scripted campaigns and add-on contracts. ([ADR 0229](docs/adr/0229-experiment-agent-test-seams.md))
 - Give each use case its own milestone and apply the rule of two. ([ADR 0230](docs/adr/0230-one-milestone-per-use-case.md))
 
+**F2 decisions (20 Dec 2026).**
+
+- Open the live web app in a native window on each device. ([ADR 0231](docs/adr/0231-open-the-hosted-web-app-in-native-shells.md))
+- Host privately on the owner's Mac mini now and keep deployment pieces swappable for GCP later. ([ADR 0232](docs/adr/0232-keep-deployment-pieces-swappable.md))
+- Trust Tailscale sign-in only through Tailscale Serve on loopback and keep Google selectable. ([ADR 0233](docs/adr/0233-select-tailscale-sign-in-at-the-server.md))
+- Share one SwiftUI project for the Mac and iPhone targets. ([ADR 0234](docs/adr/0234-share-one-swiftui-project.md))
+- Send run notifications through an add-on that keeps a durable send record. ([ADR 0235](docs/adr/0235-send-run-notifications-through-an-add-on.md))
+- Sign under the owner's paid Apple developer account and distribute the iPhone app through TestFlight. ([ADR 0236](docs/adr/0236-sign-with-the-owner-account-and-use-testflight.md))
+- Keep the Apple clients beside the web app in this repo. ([ADR 0237](docs/adr/0237-keep-apple-clients-in-the-harness-repo.md))
+
 ## 0. How to use this document
 
 - Sections 1–5 explain what we're building and the rules. **Section 4 (invariants) is binding.** If a task seems to need breaking an invariant, stop and ask.
@@ -1305,6 +1315,7 @@ We build what needs knowledge of the run; Pydantic Evals runs and scores every c
 | **M3** data agent v1 | T0 (#216), then: synthetic news-site data (#217) and the GA4 sample slice (#218); A4's `sql` (#219) and `search_metrics` (#221); P7 (#220); P8 (#222); F8 per user and tenant, per day and month (#223, arena); F10 strict citations (#224, arena); E1 (#225), E5 (#226), E3 on Pydantic Evals (#227); the data agent B4 (#228); its eval suite, journey and demo (#229). Not split (ADR 0111) | Investigates a metric drop end to end on the synthetic news site's planted cases, and on the GA4 sample slice as the real-data demo, with every number cited and checked and results redacted (A3, J6, L6); ships with at least 20 eval cases in `evals/data_agent/` (frozen environments, a quarter held out) run by Pydantic Evals in CI, the nightly run sent to Braintrust (CI2, G7) |
 | **F1** front-end plumbing (before M4) | T0 ([#400](https://github.com/mlu-ai-lab/agent-harness/issues/400)), then W1 and W2 ([#410](https://github.com/mlu-ai-lab/agent-harness/issues/410)), W3 ([#411](https://github.com/mlu-ai-lab/agent-harness/issues/411)), F22 and W4 ([#412](https://github.com/mlu-ai-lab/agent-harness/issues/412)), W5 ([#413](https://github.com/mlu-ai-lab/agent-harness/issues/413)), W6 and W7 ([#414](https://github.com/mlu-ai-lab/agent-harness/issues/414)) | A user signs in, sees streaming chat, approves a card, watches the agent drive a UI SDK component, closes the tab during an action and finds the continued run in history. J7 and one nightly L7 run pass. |
 | **M4** experiment agent | See [M4 scope and tickets](#m4-experiment-agent). | An approved campaign can wait through a server restart, stay within its job budget and report one sealed test score. The same agent runs on MovieLens and MIND-small. |
+| **F2** Mac and iPhone shells | See [F2 scope and tickets](#f2-mac-and-iphone-shells). | The [F2 acceptance cases](docs/test-plan.md#f2-mac-and-iphone-shells) and the Mac mini and real-push checks pass. |
 | Later | P9, R3, A5–A6, F11–F21, S6, E6–E10, async sub-agents, external memory adapters other than mem0, memory consolidation, video agent, software factory | — |
 
 ### M4 experiment agent
@@ -1325,6 +1336,18 @@ T0 ([#422](https://github.com/mlu-ai-lab/agent-harness/issues/422)) starts after
 | M4.6 | Nightly measurement, settings and documentation | [#428](https://github.com/mlu-ai-lab/agent-harness/issues/428) | 0228, 0229 |
 
 Scripted acceptance cases gate PRs. The nightly real-model MovieLens campaign measures gain over the published baseline, cost and steps. M4 uses public data downloaded at test time. Code editing by the agent, live research and cloud runners are deferred. The retro records the gaps this use case found and which became add-ons under the rule of two (ADR 0230).
+
+### F2 Mac and iPhone shells
+
+The [F2 spec issue](https://github.com/mlu-ai-lab/agent-harness/issues/435) defines the scope, deployment boundary and deferred work. [T0 (#436)](https://github.com/mlu-ai-lab/agent-harness/issues/436) starts after the spec PR merges and writes the cases in the [F2 test plan](docs/test-plan.md#f2-mac-and-iphone-shells). The issues below define each slice and its dependencies.
+
+| Spec ID | Slice | Owning issue | Decisions (ADR) |
+|---|---|---|---|
+| F2.1 | Tailscale sign-in | [#437](https://github.com/mlu-ai-lab/agent-harness/issues/437) | 0233 |
+| F2.2 | Mac mini deployment | [#438](https://github.com/mlu-ai-lab/agent-harness/issues/438) | 0232 |
+| F2.3 | Mac app | [#439](https://github.com/mlu-ai-lab/agent-harness/issues/439) | 0231, 0234, 0236, 0237 |
+| F2.4 | iPhone app | [#440](https://github.com/mlu-ai-lab/agent-harness/issues/440) | 0231, 0234, 0236, 0237 |
+| F2.5 | Notifications | [#441](https://github.com/mlu-ai-lab/agent-harness/issues/441) | 0234, 0235, 0236 |
 
 ## 10. Stack (pin; verify on install)
 
