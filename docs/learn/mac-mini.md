@@ -11,9 +11,9 @@ in a browser or in the Apple shells.
    Start Docker Desktop and enable **Start Docker Desktop when you sign in**.
 2. Sign in to Tailscale on the Mac and your client devices. Enable MagicDNS
    and HTTPS certificates in the Tailscale admin console. Allow your client
-   devices to reach the Mac on TCP 8443 in your tailnet policy. Use
-   `tailscale status` to find the Mac's full name. HTTPS port 8443 must be
-   free on Serve. [Tailscale Serve setup](https://tailscale.com/docs/features/tailscale-serve)
+   devices to reach the Mac on TCP 8443 in your tailnet policy. Run
+   `tailscale status --json` on the Mac and use its `Self.DNSName` without
+   the trailing dot. HTTPS port 8443 must be free on Serve. [Tailscale Serve setup](https://tailscale.com/docs/features/tailscale-serve)
 3. In **System Settings → Energy**, enable **Prevent automatic sleeping when
    the display is off**. The launch agents and Docker Desktop start after
    this Mac account signs in. After each reboot, sign in and leave the
