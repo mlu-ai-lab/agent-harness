@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.learn_links import render
+from scripts.learn_links import LINK, REPO, render
 
 GITHUB = "https://github.com/mlu-ai-lab/agent-harness"
 SHA = "a" * 40
@@ -89,3 +89,15 @@ def test_published_index_links_to_built_pages(tmp_path: Path) -> None:
         f"[Graph data]({site}graph.json)\n"
         f"[Readme]({GITHUB}/blob/{SHA}/README.md)\n"
     )
+
+
+def test_learning_guide_index_lists_every_page() -> None:
+    index = (REPO / "llms.txt").read_text(encoding="utf-8")
+    guide = index.split("## Learning guide\n", 1)[1].split("\n## ", 1)[0]
+    indexed_paths = {match["url"] for match in LINK.finditer(guide)}
+    page_paths = {
+        page.relative_to(REPO).as_posix()
+        for page in (REPO / "docs/learn").rglob("*.md")
+    }
+
+    assert page_paths <= indexed_paths
