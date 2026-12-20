@@ -55,8 +55,10 @@ if [[ $ready != true ]]; then
     exit 1
 fi
 
+# Both WebKit hosts need the chat bundles ready before the UI test types.
+.venv/bin/python -m tests.f2_ios_launcher warm "$scratch/page.html"
+
 if [[ "$platform" == iOS ]]; then
-    .venv/bin/python -m tests.f2_ios_launcher warm "$scratch/page.html"
     set -- ONLY_ACTIVE_ARCH=YES "$@"
     export TEST_RUNNER_F1_LAUNCHER_CONTROL_PORT
     TEST_RUNNER_F1_LAUNCHER_CONTROL_PORT=$(cat "$scratch/control-port")
