@@ -96,13 +96,6 @@ class NotificationDelivery:
         )
         self.sender = sender
         self.enabled = tuple(kind for kind in KINDS if enabled.get(kind, False))
-        with self._locked() as query:
-            query(
-                "INSERT INTO notification_cursor"
-                " SELECT 1, COALESCE(MAX(seq), 0) FROM outbox WHERE TRUE"
-                " ON CONFLICT (id) DO NOTHING",
-                (),
-            )
 
     @contextmanager
     def _locked(self) -> Generator[Query]:
@@ -155,6 +148,12 @@ class NotificationDelivery:
             ).fetchone()
             if previous == identity:
                 return
+            query(
+                "INSERT INTO notification_cursor (tenant_id, seq)"
+                " SELECT ?, COALESCE(MAX(seq), 0) FROM outbox WHERE tenant_id = ?"
+                " ON CONFLICT (tenant_id) DO NOTHING",
+                (who.tenant_id, who.tenant_id),
+            )
             # Reassignment must not deliver the previous account's queued alerts.
             query(
                 "DELETE FROM notification_sends WHERE token = ? AND sent = 0", (token,)
@@ -169,17 +168,15 @@ class NotificationDelivery:
                 (token, *identity),
             )
 
-    def _queue_events(self, query: Query) -> None:
-        cursor = query(
-            "SELECT seq FROM notification_cursor WHERE id = 1", ()
-        ).fetchone()[0]
+    def _queue_events(self, query: Query, tenant: str, cursor: int) -> None:
         events = query(
-            "SELECT seq, key, event, tenant_id FROM outbox WHERE seq > ? ORDER BY seq LIMIT ?",
-            (cursor, _BATCH),
+            "SELECT seq, key, event FROM outbox"
+            " WHERE seq > ? AND tenant_id = ? ORDER BY seq LIMIT ?",
+            (cursor, tenant, _BATCH),
         ).fetchall()
-        for seq, key, event, tenant in events:
+        for seq, key, event in events:
             kinds = set(_kinds(json.loads(event))).intersection(self.enabled)
-            if not kinds or tenant is None:
+            if not kinds:
                 continue
             thread, run, _ = json.loads(key)
             record = query(
@@ -200,20 +197,28 @@ class NotificationDelivery:
             for kind in sorted(kinds):
                 for (token,) in devices:
                     query(
-                        "INSERT INTO notification_sends (id, seq, thread_id, run_id, kind, token)"
-                        " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (seq, kind, token) DO NOTHING",
-                        (str(uuid4()), seq, thread, run, kind, token),
+                        "INSERT INTO notification_sends"
+                        " (id, seq, tenant_id, thread_id, run_id, kind, token)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (seq, kind, token) DO NOTHING",
+                        (str(uuid4()), seq, tenant, thread, run, kind, token),
                     )
         if events:
             query(
-                "UPDATE notification_cursor SET seq = ? WHERE id = 1", (events[-1][0],)
+                "UPDATE notification_cursor SET seq = ? WHERE tenant_id = ?",
+                (events[-1][0], tenant),
             )
 
     def deliver_pending(self) -> None:
         """Queue durable run events and attempt each eligible send in this batch."""
         with self._locked() as query:
             with self._transaction(query):
-                self._queue_events(query)
+                cursors = query(
+                    "SELECT c.tenant_id, c.seq FROM notification_cursor c"
+                    " WHERE EXISTS (SELECT 1 FROM notification_devices d WHERE d.tenant_id = c.tenant_id)",
+                    (),
+                ).fetchall()
+                for tenant, cursor in cursors:
+                    self._queue_events(query, tenant, cursor)
             pending = query(
                 "SELECT id, kind FROM notification_sends WHERE sent = 0 AND retry_at <= ?"
                 " ORDER BY seq, id",
@@ -227,7 +232,8 @@ class NotificationDelivery:
         with self._locked() as query:
             row = query(
                 "SELECT s.id, s.run_id, s.kind, s.token, s.thread_id, d.platform"
-                " FROM notification_sends s JOIN notification_devices d ON d.token = s.token"
+                " FROM notification_sends s JOIN notification_devices d"
+                " ON d.token = s.token AND d.tenant_id = s.tenant_id"
                 " WHERE s.id = ? AND s.sent = 0 AND s.retry_at <= ?",
                 (send_id, time.time()),
             ).fetchone()
