@@ -458,9 +458,11 @@ class Harness:
 
     def server_tool_names(self, agent: str) -> set[str]:
         """Names the agent already owns, including known MCP tools."""
-        brain = self.registry.agents[agent].brain
-        names = reserved_names(brain)
-        for server in servers(brain):
+        configured = self.registry.agents[agent]
+        names = reserved_names(configured.brain)
+        for extension in configured.extensions:
+            names.update(tool.name for tool in getattr(extension, "native_tools", ()))
+        for server in servers(configured.brain):
             names.update(self._mcp_details.get(server, {}).get("tools", {}))
         return names
 
