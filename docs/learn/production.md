@@ -34,6 +34,13 @@ worker of the same release can retry it after a short delay. After three
 unsuccessful attempts, the run list shows `failed` and an error. If Postgres is
 unreachable when scheduling a retry, the lease can still expire for takeover.
 
+A K2 error saved in the run's checkpoint reports as `failed` after a server
+restart. HTTP resume accepts answers to a paused run. Workers recover interrupted
+runs with leases. For an interrupted run without a lease, open a shell on the
+matching release, build the host with the run's original storage and
+configuration, and call `await harness.host.resume(thread_id, {})`. Use this
+after the original execution has stopped. A saved terminal error ends the run.
+
 ## Where do operators configure access and data lifetime?
 
 The server supports OIDC and API-key authentication. MCP OAuth callbacks can reach any replica using the same database, server configuration and tenant token key. Pending flows expire after ten minutes and are cleared by OAuth requests or the retention job. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)
