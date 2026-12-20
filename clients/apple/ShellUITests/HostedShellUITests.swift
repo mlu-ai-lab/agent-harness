@@ -30,12 +30,26 @@ final class HostedShellUITests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 45))
         let message = web.textViews["Message"]
         XCTAssertTrue(message.exists)
+        // The textarea can be visible before WebKit gives it keyboard focus.
+        let focusedMessage = web.textViews.matching(
+            NSPredicate(format: "hasKeyboardFocus == true")
+        )["Message"]
         message.click()
-        message.typeText("Publish the demo report")
+        if !focusedMessage.waitForExistence(timeout: 3) {
+            message.click()
+        }
+        guard focusedMessage.waitForExistence(timeout: 10) else {
+            XCTFail("Clicking Message did not give it keyboard focus")
+            return
+        }
+        let request = "Publish the demo report"
+        app.typeText(request)
+        XCTAssertEqual(message.value as? String, request)
+
         let ready = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: send
         )
-        guard XCTWaiter.wait(for: [ready], timeout: 45) == .completed else {
+        guard XCTWaiter.wait(for: [ready], timeout: 15) == .completed else {
             XCTFail("The web app did not enable Send after entering the message")
             return
         }
