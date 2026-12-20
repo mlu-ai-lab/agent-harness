@@ -83,8 +83,22 @@ final class HostedShellUITests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 45))
         let message = web.textViews["Message"]
         XCTAssertTrue(message.exists)
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForNonExistence(timeout: 10) else {
+            XCTFail("The server address keyboard did not dismiss")
+            return
+        }
         message.tap()
-        message.typeText("Publish the demo report")
+        if !keyboard.waitForExistence(timeout: 5) {
+            message.tap()
+        }
+        guard keyboard.waitForExistence(timeout: 10) else {
+            XCTFail("Tapping Message did not open the keyboard")
+            return
+        }
+        let request = "Publish the demo report"
+        app.typeText(request)
+        XCTAssertEqual(message.value as? String, request)
         let done = app.buttons["Done"]
         if done.exists {
             done.tap()
