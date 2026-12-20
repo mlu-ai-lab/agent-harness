@@ -51,3 +51,8 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending (LangGraphHost lands in #8; the scenario still needs #9–#11) | #9–#12 |
 | [Workers: a killed worker's run finished by another](./workers.md) | `workers` | — (added in #180; pending until #53) | #53 |
 | [The data agent: a drop investigated with cited numbers (J6)](./data-agent.md) | `data_agent` | `langgraph` | #229 |
+
+On the macOS CI runner, `verify.py drive mac-mini` runs F2-D1. It exercises
+the real launchd jobs and HTTP listeners with a disposable local Postgres
+database and command stand-ins for Docker, Doppler and Tailscale. The workflow
+uploads the verdict and test output as `f2-mac-mini-evidence`.
