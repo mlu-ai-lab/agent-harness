@@ -34,6 +34,7 @@ from pydantic import BaseModel
 
 from contract.fence import ThreadBusy, ThreadLock, fenced
 from contract.outbox import prefix_end, thread_prefix
+from contract.tokens import MCPPendingRows
 from kernel.effects import EffectResult
 
 DAY_S = 86400.0
@@ -83,6 +84,7 @@ KEPT_TABLES = (
     "sandboxes",
     "harness_migrations",
     "mcp_tokens",
+    "mcp_pending_authorizations",  # independently expired by OAuth and retain()
     "spend_counters",
     "spend_tokens",  # SQLite
     "spend_dedup",  # Postgres
@@ -202,10 +204,14 @@ def retain(
     (`Checkpoints`) for the LangGraph host's (`runtimes.langgraph.LangGraphStores`);
     without it, no checkpoint is deleted (PlainHost keeps none). If present,
     `retention_threads` takes the fence only when no worker owns queued work
-    for the thread.
+    for the thread. Also clears expired MCP authorizations when the backend
+    provides an MCP store.
     """
     contents: RunContents = cast(Any, stores).retention
     backend = cast(Any, stores)
+    mcp_tokens = getattr(backend, "mcp_tokens", None)
+    if isinstance(mcp_tokens, MCPPendingRows):
+        mcp_tokens.expire_pending(now)
     threads: ThreadLock = getattr(backend, "retention_threads", None) or backend.threads
     checkpoints: Checkpoints | None = getattr(stores, "checkpoints", None)
     deleted = 0

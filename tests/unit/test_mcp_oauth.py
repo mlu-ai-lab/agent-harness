@@ -1,6 +1,8 @@
 """#103 (S4, ADR 0119): MCP OAuth tokens, a run's connection, and connecting a server."""
 
+import asyncio
 import base64
+import hashlib
 import os
 import sqlite3
 from urllib.parse import parse_qs, urlparse
@@ -9,10 +11,12 @@ import pytest
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import SecretStr
 
+from contract.retention import retain
 from kernel.context import CredentialMissing, CredentialsHandle, RunContext
 from kernel.effects import ToolCall, ToolFailure, ToolSpec
 from kernel.ids import RunScope
 from kernel.ports import ToolContext
+from ports import mcp
 from ports.mcp import (
     TOKEN_KEY,
     AuthorizationFailed,
@@ -21,8 +25,9 @@ from ports.mcp import (
     UnknownAuthorization,
 )
 from ports.secrets import SecretManagerCredentials
+from runtimes.wiring import Backend
 from tests.server import FakeSecretManager
-from tests.support import mcp_tool
+from tests.support import backends, mcp_tool
 
 pytestmark = pytest.mark.unit
 
@@ -223,6 +228,11 @@ async def test_a_user_connects_a_server_and_a_run_then_uses_it(
     assert query["redirect_uri"] == "https://app.example/connected"
     assert query["client_id"] == "registered"
     assert query["code_challenge_method"] == "S256"
+    with sqlite3.connect(database) as db:
+        (sealed,) = db.execute(
+            "SELECT sealed FROM mcp_pending_authorizations WHERE state = ?",
+            (query["state"],),
+        ).fetchone()
 
     other = CONTEXT.model_copy(update={"user_id": "43"})
     with pytest.raises(UnknownAuthorization):
@@ -237,7 +247,10 @@ async def test_a_user_connects_a_server_and_a_run_then_uses_it(
     assert b"AT-1" not in database.read_bytes()
     [grant] = fake_mcp_server.token_requests()
     assert (grant["grant_type"], grant["code"]) == ("authorization_code", "CODE-1")
-    assert grant["code_verifier"]
+    assert grant["code_verifier"].encode() not in sealed
+    assert query["code_challenge"] == base64.urlsafe_b64encode(
+        hashlib.sha256(grant["code_verifier"].encode()).digest()
+    ).decode().rstrip("=")
 
     await tools.run(ToolCall(id="c", name="lookup", args={"value": "x"}), ctx("lookup"))
     [call] = fake_mcp_server.calls("lookup")
@@ -275,7 +288,67 @@ async def test_a_new_start_replaces_the_users_open_flow(connectable):
     first = await tools.authorize("docs", CONTEXT)
     second = await tools.authorize("docs", CONTEXT)
     old, new = (parse_qs(urlparse(u).query)["state"][0] for u in (first, second))
-    assert old != new and list(tools._pending) == [new]
+    assert old != new
     with pytest.raises(UnknownAuthorization):
         await tools.complete(old, "CODE-1", CONTEXT)
     assert await tools.complete(new, "CODE-1", CONTEXT) == "docs"
+
+
+@pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
+async def test_another_instance_can_consume_a_flow_only_once(
+    connectable, tmp_stores, fake_mcp_server
+):
+    original, _, _ = connectable
+
+    def instance():
+        return MCPTools(
+            list(original.servers.values()),
+            original.credentials,
+            tokens=tmp_stores.database,
+            redirect_uri=original.redirect_uri,
+        )
+
+    url = await instance().authorize("docs", CONTEXT)
+    state = parse_qs(urlparse(url).query)["state"][0]
+    outsider = CONTEXT.model_copy(update={"tenant_id": "another-tenant"})
+    with pytest.raises(UnknownAuthorization):
+        await instance().complete(state, "CODE-1", outsider)
+    outcomes = await asyncio.gather(
+        instance().complete(state, "CODE-1", CONTEXT),
+        instance().complete(state, "CODE-1", CONTEXT),
+        return_exceptions=True,
+    )
+    assert outcomes.count("docs") == 1
+    assert sum(isinstance(result, UnknownAuthorization) for result in outcomes) == 1
+    assert len(fake_mcp_server.token_requests()) == 1
+
+
+@pytest.mark.parametrize("cleanup", ["callback", "retention"])
+async def test_expired_flows_are_deleted(
+    connectable, monkeypatch, fake_mcp_server, cleanup
+):
+    tools, database, _ = connectable
+    monkeypatch.setattr(mcp, "AUTHORIZE_TTL", -1)
+    url = await tools.authorize("docs", CONTEXT)
+    state = parse_qs(urlparse(url).query)["state"][0]
+    if cleanup == "retention":
+        assert retain(Backend(database), now=mcp.time.time(), windows={}) == 0
+    else:
+        with pytest.raises(UnknownAuthorization):
+            await tools.complete(state, "CODE-1", CONTEXT)
+    with sqlite3.connect(database) as db:
+        assert db.execute(
+            "SELECT COUNT(*) FROM mcp_pending_authorizations"
+        ).fetchone() == (0,)
+    assert fake_mcp_server.token_requests() == []
+
+
+async def test_wrong_issuer_is_refused_before_token_exchange(
+    connectable, fake_mcp_server
+):
+    tools, _, _ = connectable
+    url = await tools.authorize("docs", CONTEXT)
+    state = parse_qs(urlparse(url).query)["state"][0]
+    with pytest.raises(AuthorizationFailed):
+        await tools.complete(state, "CODE-1", CONTEXT, iss="https://other.example")
+    assert fake_mcp_server.token_requests() == []
