@@ -1,3 +1,3 @@
 export function GET() {
-  return new Response("ok");
+  return new Response("agent-harness:web", { headers: { "Cache-Control": "no-store" } });
 }

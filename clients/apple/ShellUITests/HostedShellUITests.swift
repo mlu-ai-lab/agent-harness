@@ -32,6 +32,13 @@ final class HostedShellUITests: XCTestCase {
         XCTAssertTrue(message.exists)
         message.click()
         message.typeText("Publish the demo report")
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: send
+        )
+        guard XCTWaiter.wait(for: [ready], timeout: 45) == .completed else {
+            XCTFail("The web app did not enable Send after entering the message")
+            return
+        }
         send.click()
         let approve = web.buttons["Approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 20))
