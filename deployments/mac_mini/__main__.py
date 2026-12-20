@@ -204,6 +204,8 @@ class Profile:
         for port in (SERVER_PORT, WEB_PORT):
             # Detect occupied listener ports before launchd starts either job.
             with socket.socket() as listener:
+                # A recently stopped job can still have connections in TIME_WAIT.
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 listener.bind((LOOPBACK, port))
         require_free_ingress(serve_config())
         if not (WEB / ".next/BUILD_ID").is_file():
