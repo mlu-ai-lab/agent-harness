@@ -30,12 +30,46 @@ final class HostedShellUITests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 45))
         let message = web.textViews["Message"]
         XCTAssertTrue(message.exists)
+        // The textarea can be visible before WebKit gives it keyboard focus.
+        let focusedMessage = web.textViews.matching(
+            NSPredicate(format: "hasKeyboardFocus == true")
+        )["Message"]
         message.click()
-        message.typeText("Publish the demo report")
+        if !focusedMessage.waitForExistence(timeout: 3) {
+            message.click()
+        }
+        guard focusedMessage.waitForExistence(timeout: 10) else {
+            XCTFail("Clicking Message did not give it keyboard focus")
+            return
+        }
+        let request = "Publish the demo report"
+        // WebKit can take focus while the app is still hydrating the composer.
+        // Replace an incomplete draft before submitting anything.
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                if !focusedMessage.exists {
+                    message.click()
+                    XCTAssertTrue(focusedMessage.waitForExistence(timeout: 10))
+                }
+                app.typeKey("a", modifierFlags: .command)
+            }
+            app.typeText(request)
+            let acceptedDraft = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    message.value as? String == request && send.isEnabled
+                },
+                object: nil
+            )
+            if XCTWaiter.wait(for: [acceptedDraft], timeout: 5) == .completed {
+                break
+            }
+        }
+        XCTAssertEqual(message.value as? String, request)
+
         let ready = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: send
         )
-        guard XCTWaiter.wait(for: [ready], timeout: 45) == .completed else {
+        guard XCTWaiter.wait(for: [ready], timeout: 15) == .completed else {
             XCTFail("The web app did not enable Send after entering the message")
             return
         }

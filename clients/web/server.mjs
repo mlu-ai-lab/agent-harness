@@ -10,7 +10,8 @@ if (!Number.isInteger(port) || port <= 0 || port > 65535) {
 }
 
 const hostname = "127.0.0.1";
-const app = next({ dev: process.env.NODE_ENV === "development", hostname, port });
+const dev = process.env.NODE_ENV === "development";
+const app = next({ dev, hostname, port, webpack: dev && process.env.WEB_DEV_BUNDLER === "webpack" });
 await app.prepare();
 const handle = app.getRequestHandler();
 createServer(signInProvider() === "tailscale" ? tailscaleIngress(handle) : handle)

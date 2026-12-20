@@ -2,7 +2,6 @@ import { test as base, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { createServer } from "node:net";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -15,26 +14,25 @@ export const tenantOne = "acme";
 export const tenantTwo = "other";
 const serveMarker = "fixture-serve-marker";
 
-async function freePort() {
-  const socket = createServer().listen(0, "127.0.0.1");
-  await once(socket, "listening");
-  const { port } = socket.address();
-  await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
-  return port;
-}
-
-function launch(command, args, cwd, env) {
-  const process = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+function launch(command, args, cwd, env, ipc = false) {
+  const stdio = ["ignore", "pipe", "pipe"];
+  if (ipc) stdio.push("ipc");
+  const process = spawn(command, args, { cwd, env, stdio });
   let logs = "";
   process.stdout.on("data", chunk => { logs += chunk; });
   process.stderr.on("data", chunk => { logs += chunk; });
   process.on("error", error => { logs += error.message; });
   return {
-    async ready(url) {
+    configure(settings) {
+      return new Promise((resolve, reject) => {
+        process.send(settings, error => error ? reject(error) : resolve());
+      });
+    },
+    async ready(probe) {
       for (let i = 0; i < 300 && process.exitCode === null && !process.signalCode; i++) {
         try {
-          const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
-          if (response.ok) return;
+          const result = await probe();
+          if (result) return result;
         } catch {
           // A process can take a moment to bind. An exhausted probe fails setup.
         }
@@ -50,6 +48,10 @@ function launch(command, args, cwd, env) {
       try { await closed; } finally { clearTimeout(fallback); }
     },
   };
+}
+
+function healthy(url) {
+  return async () => (await fetch(url, { signal: AbortSignal.timeout(1000) })).ok;
 }
 
 async function serveIngress(webPort) {
@@ -69,39 +71,48 @@ async function serveIngress(webPort) {
     request.pipe(upstream);
   }).listen(0, "127.0.0.1");
   await once(ingress, "listening");
-  return ingress;
+  return {
+    url: `http://127.0.0.1:${ingress.address().port}`,
+    close() {
+      ingress.close();
+      ingress.closeAllConnections();
+    },
+  };
 }
 
 export const test = base.extend({
   signInProvider: ["", { option: true }],
   webHarness: async ({ signInProvider }, use, info) => {
     const folder = await mkdtemp(path.join(tmpdir(), "harness-f1-"));
-    const harnessPort = await freePort();
-    const webPort = await freePort();
-    const harnessUrl = `http://127.0.0.1:${harnessPort}`;
     const tailscale = signInProvider === "tailscale";
-    const ingress = tailscale ? await serveIngress(webPort) : undefined;
-    const localWebUrl = `http://127.0.0.1:${webPort}`;
-    const webUrl = ingress ? `http://127.0.0.1:${ingress.address().port}` : localWebUrl;
     const development = info.title.includes("development key");
     const devKey = `hk_${randomBytes(32).toString("base64url")}`;
     // Only the Python harness receives model credentials. The web process receives a
     // small environment and its own server-side local fixture configuration.
     const serverModule = tailscale ? "tests.f2_browser_server" : "tests.f1_server";
-    const harness = launch("uv", ["run", "--no-sync", "python", "-m", serverModule,
-      folder, String(harnessPort), live ? "live" : "scripted", webUrl], root, { ...process.env, F1_DEV_API_KEY: devKey });
-    let web;
+    const portFile = path.join(folder, "web-port");
+    const web = launch(process.execPath, [fileURLToPath(new URL("./web-server.mjs", import.meta.url)),
+      portFile], path.join(root, "clients/web"), {
+      PATH: process.env.PATH,
+      NODE_ENV: development ? "development" : "production",
+    }, true);
+    let harness;
+    let ingress;
     try {
-      await harness.ready(`${harnessUrl}/openapi.json`);
-      const { issuer, audience } = JSON.parse(await readFile(path.join(folder, "oidc.json"), "utf8"));
+      const webPort = await web.ready(async () => Number(await readFile(portFile, "utf8")));
+      const localWebUrl = `http://127.0.0.1:${webPort}`;
+      ingress = tailscale ? await serveIngress(webPort) : undefined;
+      const webUrl = ingress?.url ?? localWebUrl;
+      harness = launch("uv", ["run", "--no-sync", "python", "-m", serverModule,
+        folder, live ? "live" : "scripted", webUrl], root, { ...process.env, F1_DEV_API_KEY: devKey });
+      const { issuer, audience, harnessUrl } = await harness.ready(async () =>
+        JSON.parse(await readFile(path.join(folder, "oidc.json"), "utf8")));
+      await harness.ready(healthy(`${harnessUrl}/openapi.json`));
       const discovery = await fetch(`${issuer}/.well-known/openid-configuration`);
       if (!discovery.ok || (await discovery.json()).issuer !== issuer) {
         throw new Error("Fake OIDC discovery failed");
       }
-      web = launch(process.execPath, ["server.mjs"], path.join(root, "clients/web"), {
-        PATH: process.env.PATH,
-        PORT: String(webPort),
-        NODE_ENV: development ? "development" : "production",
+      await web.configure({
         HARNESS_URL: harnessUrl,
         WEB_ORIGIN: webUrl,
         ...(signInProvider ? { WEB_SIGN_IN: signInProvider } : {}),
@@ -111,15 +122,12 @@ export const test = base.extend({
         OIDC_CLIENT_SECRET: "local-oidc-client-secret",
         WEB_DEV_API_KEY: development || info.title.includes("refuses development") ? devKey : "",
       });
-      await web.ready(`${localWebUrl}/healthz`);
+      await web.ready(healthy(`${localWebUrl}/healthz`));
       await use({ url: webUrl, harnessUrl, issuer, folder, devKey });
     } finally {
-      if (ingress) {
-        ingress.close();
-        ingress.closeAllConnections();
-      }
-      if (web) await web.close();
-      await harness.close();
+      ingress?.close();
+      await web.close();
+      await harness?.close();
       await rm(folder, { recursive: true, force: true });
     }
   },

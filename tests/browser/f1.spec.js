@@ -284,21 +284,30 @@ if (!live) {
 }
 
 async function driveUncertainAct(page, second, harness, owner, thread, run) {
-  await second.goto(harness.url + `/threads/${thread}?run=${run}`);
   const view = page.getByRole("combobox", { name: "Report view" });
   await feature(owner, () => expect(view).toHaveValue("Summary"));
-  const laterReply = new Promise(resolve => {
-    page.route("**/resume", async route => {
-      const messages = route.request().postDataJSON()?.messages ?? [];
-      if (messages.some(message => message.role === "tool") && await view.inputValue() === "Details") {
-        await route.abort();
-        resolve();
-      } else await route.continue();
+  const laterReply = Promise.withResolvers();
+  await page.route("**/resume", async route => {
+    const messages = route.request().postDataJSON()?.messages ?? [];
+    const details = messages.some(message => {
+      if (message.role !== "tool") return false;
+      const result = JSON.parse(message.content);
+      return result.target === "report-view" && result.value === "Details";
     });
+    if (details) {
+      await route.abort();
+      laterReply.resolve();
+    } else await route.continue();
   });
   await writeFile(path.join(harness.folder, "later-act"), "");
   await expect(view).toHaveValue("Details");
-  await laterReply;
+  await laterReply.promise;
+  // Join while the first browser's act is still unresolved. Joining earlier
+  // lets the second browser reserve it and changes the failure being tested.
+  const stream = second.waitForResponse(response =>
+    new URL(response.url()).pathname === runPath(thread, run) + "/stream");
+  await second.goto(harness.url + `/threads/${thread}?run=${run}`);
+  await stream;
   await expect(second.getByRole("combobox", { name: "Report view" })).not.toHaveValue("Details");
   await page.close();
   await expire(harness);
