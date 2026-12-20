@@ -329,3 +329,22 @@ async def test_crash_after_the_service_commits_never_repeats_it(tmp_path, idempo
         assert tools.calls == []
         assert result.error_kind == "unknown_outcome"
         assert store.get(key).status == "started"
+
+
+@pytest.mark.parametrize(
+    "key", ["", idempotency_key(SCOPE.model_copy(update={"run_id": "other"}))]
+)
+async def test_irreversible_call_requires_its_own_ledger_key(tmp_path, key):
+    store = SQLiteLedgerStore(tmp_path / "harness.sqlite")
+    tools = Tools()
+    ctx = ToolContext(
+        scope=SCOPE, idempotency_key=key, attempt=1, spec=spec(risk="irreversible")
+    )
+
+    with pytest.raises(ToolFailure, match="idempotency key") as rejected:
+        await LedgerExtension(store).wrap_tools(tools).run(call().call, ctx)
+
+    assert rejected.value.kind == "invalid_args"
+    assert rejected.value.nothing_sent
+    assert tools.calls == []
+    assert store.get(key) is None
