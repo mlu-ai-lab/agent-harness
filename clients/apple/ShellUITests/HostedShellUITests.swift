@@ -46,6 +46,7 @@ final class HostedShellUITests: XCTestCase {
         }
         try await waitForLauncherToStop(address: address)
         app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         app.launch() // Reopen using the saved address after both services stop.
         XCTAssertTrue(app.staticTexts["Server Unreachable"].waitForExistence(timeout: 20))
     }
