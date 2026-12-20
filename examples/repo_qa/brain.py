@@ -137,5 +137,5 @@ class RepoQABrain(ToolLoopBrain):
 
 def build_brain(**options: Any) -> RepoQABrain:
     # Bound each request under the harness cap, including its reserved output.
-    settings = {**options.pop("settings"), "max_tokens": 4096}
+    settings = {"max_tokens": 4096, **options.pop("settings")}
     return RepoQABrain(**options, settings=settings)

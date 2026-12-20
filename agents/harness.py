@@ -1282,7 +1282,15 @@ def _markdown_brain(
     if prebuilt:  # a prebuilt instance carries its own tools and settings
         carried = [
             k
-            for k in ("tools", "delegates", "skills", "model", "mcp", "ask_user")
+            for k in (
+                "tools",
+                "delegates",
+                "skills",
+                "model",
+                "max_tokens",
+                "mcp",
+                "ask_user",
+            )
             if getattr(file, k)
         ]
         if carried:
@@ -1340,7 +1348,11 @@ def _markdown_brain(
             tools=specs,
             skills=file.skills,
             delegates={delegate_tool(t): t for t in file.delegates},
-            settings={"model": file.model} if file.model else {},
+            settings={
+                k: v
+                for k, v in (("model", file.model), ("max_tokens", file.max_tokens))
+                if v is not None
+            },
             description=file.description,
             **answers,
         )

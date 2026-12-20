@@ -209,3 +209,94 @@ async def test_cache_setting_is_resolved_for_the_fallback_candidate():
         await PydanticAIModel(fallback, cache=False).complete(ask())
     ).message
     assert seen == [True, None]
+
+
+async def test_output_limit_defaults_and_ceiling_follow_each_candidate():
+    from kernel.ports import Usage
+    from ports.prices import price
+
+    seen = []
+
+    def unavailable(messages, info):
+        seen.append(info.model_settings.get("max_tokens"))
+        raise ModelConnectionError("claude", "down", phase="read")
+
+    def fallback(messages, info):
+        seen.append(info.model_settings.get("max_tokens"))
+        return OK
+
+    gemini = "gemini-2.5-pro"
+    claude = model(unavailable)
+    google = model(fallback, name=gemini)
+    port = PydanticAIModel(claude, fallback=[google], max_concurrency=1)
+
+    await port.complete(ask())
+    assert seen == [4096, 8192]
+    gemini_port = PydanticAIModel(google)
+    claude_bound = PydanticAIModel(claude).ceiling(ask(max_tokens=seen[0]))
+    gemini_bound = gemini_port.ceiling(ask(max_tokens=seen[1]))
+    gemini_small = gemini_port.ceiling(ask(max_tokens=4096))
+    assert claude_bound is not None
+    assert gemini_bound is not None and gemini_small is not None
+    assert port.ceiling(ask()) == max(claude_bound, gemini_bound)
+    assert gemini_bound - gemini_small == price(gemini, Usage(output=4096))
+
+    seen.clear()
+    await port.complete(ask(max_tokens=50))
+    assert seen == [50, 50]
+
+
+async def test_model_instance_limit_is_the_default_for_its_ceiling():
+    seen = []
+
+    def fn(messages, info):
+        seen.append(info.model_settings.get("max_tokens"))
+        return OK
+
+    port = PydanticAIModel(
+        FunctionModel(fn, model_name="claude-sonnet-4-5", settings={"max_tokens": 300})
+    )
+    await port.complete(ask())
+    assert seen == [300]
+    assert port.ceiling(ask()) == port.ceiling(ask(max_tokens=300))
+
+
+async def test_agent_file_passes_max_tokens_to_the_model(tmp_path):
+    from agents.harness import Harness
+
+    seen = []
+
+    def fn(messages, info):
+        seen.append(info.model_settings.get("max_tokens"))
+        return OK
+
+    (tmp_path / "lead.md").write_text(
+        "---\ndescription: Lead\nmax_tokens: 321\n---\nSay ok.\n"
+    )
+    harness = Harness.from_dir(
+        tmp_path, model=PydanticAIModel(model(fn)), home=tmp_path / "home"
+    )
+    await harness.run("lead", "hello")
+
+    assert seen and set(seen) == {321}
+
+
+async def test_request_selected_model_gets_its_own_output_limit(monkeypatch):
+    seen = []
+
+    def fn(messages, info):
+        seen.append(info.model_settings.get("max_tokens"))
+        return OK
+
+    selected = "gemini-2.5-pro"
+    monkeypatch.setattr(
+        "ports.model._build",
+        lambda candidate: model(fn, selected) if candidate == selected else candidate,
+    )
+    port = PydanticAIModel(model(fn))
+    await port.complete(ask(model=selected))
+
+    assert seen == [8192]
+    assert port.ceiling(ask(model=selected)) == port.ceiling(
+        ask(model=selected, max_tokens=8192)
+    )
