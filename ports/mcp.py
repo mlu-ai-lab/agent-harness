@@ -118,6 +118,7 @@ class MCPServer(BaseModel):
     credentials: dict[str, str] = Field(default_factory=dict)
     # an unlisted tool gets MCPToolConfig()'s defaults
     tools: dict[str, MCPToolConfig] = Field(default_factory=dict)
+    safe_tools: frozenset[str] = Field(default_factory=frozenset)
     # streamable_http with OAuth (S4, #103): the mcp SDK's OAuthClientProvider over
     # the run's user and tenant's MCPTokens, encrypted with the tenant's TOKEN_KEY
     oauth: bool = False
@@ -157,6 +158,7 @@ class MCPTools(ToolPort):
         tokens: Path | str | MCPTokenRows | None = None,
         # Where the authorization server sends the user back (`authorize`).
         redirect_uri: str | None = None,
+        require_write_approval: bool = False,
     ):
         if servers:
             _require_mcp()
@@ -166,6 +168,7 @@ class MCPTools(ToolPort):
         if tokens is None and any(server.oauth for server in servers):
             raise ValueError("MCP servers with OAuth need a token database")
         self.tokens, self.redirect_uri = tokens, redirect_uri
+        self.require_write_approval = require_write_approval
         self.servers: dict[str, MCPServer] = {}
         for server in servers:
             if server.name in self.servers:
@@ -214,7 +217,9 @@ class MCPTools(ToolPort):
             raise ToolFailure(
                 "retryable", f"Could not list tools on MCP server {name!r}"
             ) from None
-        described = [_describe(server, tool) for tool in tools]
+        described = [
+            _describe(server, tool, self.require_write_approval) for tool in tools
+        ]
         hidden = (*secrets.values(), *_tokens(auth))
         if hidden and any(
             _contains_secret(spec.model_dump(mode="json"), hidden)
@@ -232,6 +237,14 @@ class MCPTools(ToolPort):
             raise ToolFailure("invalid_args", f"No MCP server bound to {call.name!r}")
         if call.name != ctx.spec.name:
             raise ToolFailure("invalid_args", f"Unexpected MCP tool {call.name!r}")
+        if (
+            self.require_write_approval
+            and ctx.spec.risk != "read"
+            and call.name not in server.safe_tools
+            and not ctx.spec.requires_approval
+        ):
+            # A run pinned before this policy has no approval check to execute.
+            raise ToolFailure("permanent", "MCP write requires an approval pin")
         secrets = await self._secrets(server, ctx.run_context, ctx.scope)
         auth = await self._auth(server, ctx.run_context, ctx.scope)
         sent = False
@@ -540,7 +553,7 @@ async def _initialize(read, write) -> AsyncGenerator[ClientSession]:
 
 
 def _describe(
-    server: MCPServer, tool: types.Tool
+    server: MCPServer, tool: types.Tool, require_approval: bool
 ) -> tuple[ToolSpec, dict[str, JsonValue]]:
     config = server.tools.get(tool.name, MCPToolConfig())
     spec = ToolSpec(
@@ -549,7 +562,12 @@ def _describe(
         input_schema=tool.input_schema,
         risk=config.risk,
         idempotent=config.idempotent,
-        requires_approval=config.approval,
+        requires_approval=config.approval
+        or (
+            require_approval
+            and config.risk != "read"
+            and tool.name not in server.safe_tools
+        ),
     )
     hints = (
         {}

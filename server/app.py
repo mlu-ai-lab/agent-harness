@@ -372,6 +372,7 @@ def create_app(
             await runs.close()
             harness.close()
 
+    harness.require_mcp_write_approval()
     app = FastAPI(title="agent-harness", lifespan=lifespan)
     app.state.harness, app.state.auth, app.state.scores = harness, auth, scores
     app.state.webhooks = dict(webhooks or {})

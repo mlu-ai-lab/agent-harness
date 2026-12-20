@@ -54,3 +54,7 @@ A workspace's initial copy can hold up to 16 MiB of file contents by default. Se
 ## Where are working configurations?
 
 The [coding agent](../../examples/coding/agents/coding.md) enables a sandbox, workspace and question flow. The [chat agent](../../examples/chat/agents/chat.md) shows user-scoped memory. The [data agent](../../examples/data_agent/agents/data_agent.md) uses SQL and strict citations. The [installation extras table](../../README.md#installation) lists dependencies by capability.
+
+## When do MCP tools require approval?
+
+The HTTP server requires approval before calling an MCP write or irreversible tool on either backend. Postgres also applies this default to standalone runs. For a standalone SQLite deployment, pass `mcp_require_write_approval=True` to `Harness` or `Harness.from_dir`. A trusted `risk: read` configuration identifies a read-only tool. A server's `safe_tools` list in `mcp.yaml` names reviewed write tools that can run without approval. An explicit `approval: true` still requires approval, and server annotations have no effect on policy. [ADR 0198](../adr/0198-require-approval-for-mcp-writes.md)

@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from ports.mcp import TOKEN_KEY
+from ports.mcp import TOKEN_KEY, MCPToolConfig
 from ports.secrets import SecretManagerCredentials
 from server.app import create_app
 from tests.server import API, FakeSecretManager, HeaderAuth, service_harness
@@ -41,7 +41,11 @@ async def api(tmp_path, fake_mcp_server):
         {"lead": LEAD},
         model,
         credentials=SecretManagerCredentials(store, template=TEMPLATE),
-        mcp=[fake_mcp_server.http("docs", oauth=True)],
+        mcp=[
+            fake_mcp_server.http(
+                "docs", oauth=True, tools={"search": MCPToolConfig(risk="read")}
+            )
+        ],
         mcp_redirect_uri="https://app.example/connected",
     )
     made = API(harness=harness, app=create_app(harness, auth=HeaderAuth()), oidc=None)

@@ -220,6 +220,7 @@ class Harness:
         spend: Sequence[SpendLimit] = (),
         record_sinks: Sequence[RecordSink] = (),
         mcp_redirect_uri: str | None = None,
+        mcp_require_write_approval: bool | None = None,
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
@@ -240,6 +241,8 @@ class Harness:
         {redact: true}`; a failing sink is logged and changes nothing (E1, #225).
         `mcp_redirect_uri`: where an MCP server's authorization server sends a
         user back when they connect a server with OAuth (`mcp.authorize`, S4).
+        `mcp_require_write_approval` defaults to true on Postgres. The HTTP
+        server requires approval for MCP writes on either backend.
         """
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
@@ -261,6 +264,9 @@ class Harness:
             credentials,
             tokens=stores.mcp_tokens if any(s.oauth for s in mcp) else None,
             redirect_uri=mcp_redirect_uri,
+            require_write_approval=database is not None
+            if mcp_require_write_approval is None
+            else mcp_require_write_approval,
         )
         self._spend = SpendLimits(spend, stores.spend) if spend else None
         # One SandboxExtension per agent-file `sandbox:` setting (F7).
@@ -396,6 +402,20 @@ class Harness:
         # a caller may keep only `harness.host`, as a worker does (S7, DB11).
         self._closer.detach()
         self._closer = weakref.finalize(self.host, _close_pool, self.pool)
+
+    def require_mcp_write_approval(self) -> None:
+        """Enable the production policy before serving HTTP requests."""
+        for agent in self.registry.agents.values():
+            if servers(agent.brain) and "approvals" not in _capabilities(
+                agent.extensions
+            ):
+                raise FailClosed(f"{agent.brain.name!r}: MCP servers require approvals")
+        self._mcp.require_write_approval = True
+        for name, details in self._mcp_details.items():
+            safe = self._mcp.servers[name].safe_tools
+            for tool, policy in details["tools"].items():
+                if policy["risk"] != "read" and tool not in safe:
+                    policy["approval"] = True
 
     def configure_spend(self, limits: Sequence[SpendLimit]) -> None:
         """Apply server policy before serving runs."""
@@ -843,6 +863,10 @@ class Harness:
     def _required(self, brain: Brain, have: set[str]) -> list[Any]:
         """The extensions `brain` needs that its other extensions don't provide."""
         needed = required_capabilities(brain.tools) | self._mcp_policy(brain)
+        if servers(brain):
+            needed |= {
+                "approvals"
+            }  # the server can enable approval for discovered writes
         if any(t.name == ASK_USER for t in getattr(brain, "model_tools", ()) or ()):
             needed |= {"approvals"}  # a question's answer is saved there (F9)
         needed -= have
@@ -994,7 +1018,7 @@ class Harness:
         unknown = set(names) - self._mcp.servers.keys()
         if unknown:
             raise FailClosed(f"{brain.name!r}: unknown MCP servers {sorted(unknown)}")
-        approval = any(
+        approval = (bool(names) and self._mcp.require_write_approval) or any(
             config.approval
             for name in names
             for config in self._mcp.servers[name].tools.values()
