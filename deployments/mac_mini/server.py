@@ -6,17 +6,19 @@ from pathlib import Path
 from urllib.parse import quote
 
 import uvicorn
+from fastapi.responses import Response
 
 from agents.cli import tools_in
 from agents.harness import Harness
 from contract.settings import load_settings
-from deployments.mac_mini.settings import DATABASE_PORT, LOOPBACK, MARKER, SERVER_PORT
+from deployments.mac_mini.settings import LOOPBACK, MARKER, SERVER_HEALTH, Ports
 from kernel.ports import RunContext
 from ports.model import PydanticAIModel
 from server.tailscale import create_tailscale_app
 
 
 def serve(root: Path) -> None:
+    ports = Ports.from_env()
     identities = {
         login: RunContext(user_id=mapping["user_id"], tenant_id=mapping["tenant_id"])
         for login, mapping in json.loads(os.environ["TAILSCALE_IDENTITIES"]).items()
@@ -32,19 +34,20 @@ def serve(root: Path) -> None:
         tools=[tool for module in tool_modules for tool in tools_in(module)],
         home=root,
         runtime="langgraph",
-        database=f"postgresql://harness:{password}@{LOOPBACK}:{DATABASE_PORT}/harness",
+        database=f"postgresql://harness:{password}@{LOOPBACK}:{ports.database}/harness",
     )
     try:
-        uvicorn.run(
-            create_tailscale_app(
-                harness,
-                identities=identities,
-                serve_marker=os.environ[MARKER],
-                run_worker=bool(os.environ.get("HARNESS_CODE_VERSION")),
-            ),
-            host=LOOPBACK,
-            port=SERVER_PORT,
-            proxy_headers=False,
+        app = create_tailscale_app(
+            harness,
+            identities=identities,
+            serve_marker=os.environ[MARKER],
+            run_worker=bool(os.environ.get("HARNESS_CODE_VERSION")),
         )
+
+        @app.get("/healthz", include_in_schema=False)
+        async def health() -> Response:
+            return Response(SERVER_HEALTH, media_type="text/plain")
+
+        uvicorn.run(app, host=LOOPBACK, port=ports.server, proxy_headers=False)
     finally:
         harness.close()

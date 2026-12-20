@@ -54,5 +54,6 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 On the macOS CI runner, `verify.py drive mac-mini` runs F2-D1. It exercises
 the real launchd jobs and HTTP listeners with a disposable local Postgres
-database and command stand-ins for Docker, Doppler and Tailscale. The workflow
-uploads the verdict and test output as `f2-mac-mini-evidence`.
+database and command stand-ins for Docker, Doppler and Tailscale. It also
+covers occupied ports and Serve routes, health identity, Doppler setup and
+Node.js 22 selection. The workflow uploads the verdict and test output as `f2-mac-mini-evidence`.

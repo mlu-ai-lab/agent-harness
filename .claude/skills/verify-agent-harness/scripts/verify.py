@@ -1589,6 +1589,11 @@ def mac_mini_journey(run_id, variant, opts):
             ["just", "test", "-v", "tests/spec/test_f2_deploy.py"],
         )
         r.check("F2-D1 installs, starts and uninstalls both launchd jobs", code == 0)
+        code, _ = r.step(
+            "profile-regressions",
+            ["just", "test", "-v", "tests/unit/test_mac_mini_install.py"],
+        )
+        r.check("Mac mini ports, health, Doppler setup and Node 22", code == 0)
     return r.finish()
 
 

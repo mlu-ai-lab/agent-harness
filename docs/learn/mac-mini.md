@@ -1,87 +1,97 @@
 # Run privately on a Mac mini
 
-The Mac mini runs the harness and web app on loopback. Tailscale Serve
-publishes the web app over HTTPS to your tailnet. Use that HTTPS address
-in a browser or in the Apple shells.
+The harness and web app listen on loopback. Tailscale Serve
+publishes the web app over HTTPS to your tailnet. Use that address in a
+browser or in the Apple shells.
 
 ## Prepare the Mac
 
-1. Sign in to the Mac user account that will run the services. Install
-   Docker Desktop, Tailscale, Doppler CLI, Node.js 22, `uv` and `just`.
-   Start Docker Desktop and enable **Start Docker Desktop when you sign in**.
-2. Sign in to Tailscale on the Mac and your client devices. Enable MagicDNS
-   and HTTPS certificates in the Tailscale admin console. Allow your client
-   devices to reach the Mac on TCP 8443 in your tailnet policy. Run
-   `tailscale status --json` on the Mac and use its `Self.DNSName` without
-   the trailing dot. HTTPS port 8443 must be free on Serve. [Tailscale Serve setup](https://tailscale.com/docs/features/tailscale-serve)
+1. Sign in to the Mac account that will run the services. Install Docker
+   Desktop, Tailscale, Doppler CLI, Node.js 22, `uv` and `just`. Start Docker
+   Desktop and enable **Start Docker Desktop when you sign in**.
+2. Sign in to Tailscale on the Mac and on your client devices. Enable MagicDNS
+   and HTTPS certificates and allow clients to reach the Mac on your chosen
+   HTTPS port in the tailnet policy. [Tailscale Serve setup](https://tailscale.com/docs/features/tailscale-serve)
 3. In **System Settings → Energy**, enable **Prevent automatic sleeping when
-   the display is off**. The launch agents and Docker Desktop start after
-   this Mac account signs in. After each reboot, sign in and leave the
-   session running. [Apple sleep and wake settings](https://support.apple.com/guide/mac-help/mchle41a6ccd/mac)
-4. Clone the repo into a permanent directory and check out the release you
-   intend to run. Run `just setup` from the repository root.
-5. Run `npm --prefix clients/web ci` and then `npm --prefix clients/web run build`.
-
-## Set up Doppler
-
-Create a dedicated Doppler config for this deployment. Set these values in
-Doppler's dashboard.
-
-| Setting | Value |
-| --- | --- |
-| `WEB_ORIGIN` | `https://<mac-name>.<tailnet-name>.ts.net:8443`, with no trailing slash. |
-| `WEB_TAILSCALE_SERVE_MARKER` | A private random token of at least 32 URL-safe characters. Generate it locally with `openssl rand -hex 32` and paste it into Doppler. |
-| `TAILSCALE_IDENTITIES` | JSON that maps each allowed Tailscale login to a harness user and tenant, for example `{"you@example.com":{"user_id":"owner","tenant_id":"personal"}}`. |
-| `POSTGRES_PASSWORD` | A unique random password for the local Postgres database. Keep it stable across reinstalls that use the same database volume. |
-| `HARNESS_AGENTS_DIR` | Absolute path to the directory with your agent Markdown files. |
-| `HARNESS_AGENT` | Name of the web app's agent, for example `lead` for `lead.md`. |
-| `HARNESS_MODEL` | Model for the harness, for example `openai:gpt-4.1-mini`. |
-| `OPENAI_API_KEY` | Your provider credential when using that OpenAI model. For another provider, set the credential it requires. |
-| `HARNESS_TOOL_MODULES` | Optional space-separated import paths for your agent's Python tool modules. |
-| `HARNESS_CODE_VERSION` | Set to the deployed commit SHA so the server runs a worker that can recover compatible interrupted runs. |
-
-From the repo directory, configure the Doppler CLI under the same Mac
-account that starts the services. The services fetch the config at every start.
-
-1. Run `doppler login`.
-2. Run `doppler setup --project YOUR_PROJECT --config YOUR_CONFIG` with your
-   dedicated project and config names.
-
-[Doppler CLI setup](https://docs.doppler.com/docs/cli)
+   the display is off**. After reboot, sign in to let the launch agents and
+   Docker Desktop start. [Apple sleep and wake settings](https://support.apple.com/guide/mac-help/mchle41a6ccd/mac)
+4. Check out the release in a permanent directory and run `just setup` at
+   the repo root. Put Node.js 22 first on PATH for the web build, then run
+   `npm --prefix clients/web ci` and `npm --prefix clients/web run build`.
+   The installer searches PATH and the Homebrew `node@22` locations for
+   Node.js 22. If you use a version manager, you can set `MAC_MINI_NODE`
+   to the absolute path of its Node.js 22 binary. The web service runs
+   the resolved binary after reboot.
 
 ## Install and check
 
-Run these commands in the same checkout. Use a persistent profile directory
-and the same launchd label prefix each time. Local ports 3000, 8123 and
-54339 must be available.
+Run `doppler login` on the Mac with access to the Doppler project and its
+`prd` environment. The installer uses a dedicated `prd_mac_mini` config in
+`incubator`. Set `MAC_MINI_DOPPLER_PROJECT` at install time to select a
+different project. The project needs an existing `prd` environment.
+The services use the selected project and config explicitly at every
+start. [Doppler CLI setup](https://docs.doppler.com/docs/cli)
 
-1. `just mac-mini-install "$HOME/Library/Application Support/Agent Harness" com.agent-harness.personal`
-2. `just mac-mini-check "$HOME/Library/Application Support/Agent Harness" com.agent-harness.personal`
+The installer fills in settings for the counter example agent, generates
+a Postgres password and a Serve marker, records the checkout's commit, and
+uses the Mac's Tailscale name and signed-in identity to set up the origin
+and login mapping. It preserves the password and marker across reinstalls.
+Fill in **`OPENAI_API_KEY`** in the dedicated config for the default OpenAI
+model, then rerun install. For another model, set `HARNESS_MODEL` and
+pass its required credential name as `MAC_MINI_PROVIDER_KEY` when installing.
 
-Reboot, sign in and rerun `just mac-mini-check` with the same arguments.
-A successful check confirms both services respond and the Serve route is
-private. The profile directory also holds `server.log` and `web.log`.
+| Install setting | Default |
+| --- | --- |
+| `MAC_MINI_SERVER_PORT` | 8123 |
+| `MAC_MINI_WEB_PORT` | 3000 |
+| `MAC_MINI_DATABASE_PORT` | 54339 |
+| `MAC_MINI_HTTPS_PORT` | 8443 |
 
-From a client Mac with a checkout, while connected to your tailnet, substitute
-your configured address in the commands below. Use the same client and URL
-for both observations. On the client only, disconnect Tailscale while
-keeping internet access. Run the second command, then reconnect and repeat
-the first command to confirm the service stayed up.
+Use free ports. For example, when web port 3000 and Serve HTTPS port
+8443 are in use, choose alternatives such as 3100 and 10000. The installer
+reports collisions and leaves existing Serve routes in place.
 
-1. `just mac-mini-probe tailnet https://your-mac.your-tailnet.ts.net:8443`
-2. `just mac-mini-probe off-tailnet https://your-mac.your-tailnet.ts.net:8443`
+```sh
+profile="$HOME/Library/Application Support/Agent Harness"
+label=com.agent-harness.personal
+MAC_MINI_WEB_PORT=3100 MAC_MINI_HTTPS_PORT=10000 just mac-mini-install "$profile" "$label"
+just mac-mini-check "$profile" "$label"
+```
 
-For a browser check from an iPhone, first open the app on the tailnet. Turn
-off Tailscale on the iPhone, keep Wi-Fi or mobile data on, and load the same
-URL in a new tab. It should fail to connect. Reconnect Tailscale and confirm
-the app loads again.
+Rerun `just mac-mini-check` after signing back in following a reboot.
+It uses the installed ports, checks both services, verifies the private
+Serve mapping, and requires the HTTPS endpoint to return Agent Harness
+web health. Logs are in the profile directory.
 
-## Uninstall or update
+On a separate client Mac, substitute the installed HTTPS address from
+`WEB_ORIGIN`. Run the first command while connected to Tailscale. On
+that client, disconnect Tailscale while keeping internet access, run
+the second command, then reconnect and repeat the first command.
 
-1. `just mac-mini-uninstall "$HOME/Library/Application Support/Agent Harness" com.agent-harness.personal`
+```sh
+just mac-mini-probe tailnet https://your-mac.your-tailnet.ts.net:10000
+just mac-mini-probe off-tailnet https://your-mac.your-tailnet.ts.net:10000
+```
 
-This removes the profile's Serve route and launch agents and stops the
-Postgres container. The named Docker volume and profile directory retain the
-run data and logs. To update, uninstall from the old checkout, update the
-checkout and the code version in Doppler, then build and install again using
-the same directory and label prefix.
+On iPhone, open the app on the tailnet, disconnect Tailscale while
+keeping Wi-Fi or mobile data on, and load the same URL in a new browser
+tab. It should fail to connect. Reconnect and confirm the app loads.
+
+## Change the agent or uninstall
+
+For your own agents, set `HARNESS_AGENTS_DIR` to the absolute path,
+`HARNESS_AGENT` to the web app's agent name and `HARNESS_TOOL_MODULES`
+to any space-separated tool modules it needs. For a different login
+mapping, set `TAILSCALE_IDENTITIES` in Doppler. Clear `WEB_ORIGIN`
+before reinstalling if the Mac's Tailscale hostname changes.
+
+```sh
+just mac-mini-uninstall "$profile" "$label"
+```
+
+Uninstall removes the recorded Serve route and launch agents and stops
+the Postgres container. It retains the named Docker volume, deployment
+config and logs. With legacy installs that lack a recorded route
+identity, inspect the old Serve route before reusing its port. To
+update, uninstall, check out the new release, rebuild and reinstall
+with the same profile directory, label, port choices and Doppler project.
