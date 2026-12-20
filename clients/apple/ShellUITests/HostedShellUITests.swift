@@ -43,7 +43,27 @@ final class HostedShellUITests: XCTestCase {
             return
         }
         let request = "Publish the demo report"
-        app.typeText(request)
+        // WebKit can take focus while the app is still hydrating the composer.
+        // Replace an incomplete draft before submitting anything.
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                if !focusedMessage.exists {
+                    message.click()
+                    XCTAssertTrue(focusedMessage.waitForExistence(timeout: 10))
+                }
+                app.typeKey("a", modifierFlags: .command)
+            }
+            app.typeText(request)
+            let acceptedDraft = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    message.value as? String == request && send.isEnabled
+                },
+                object: nil
+            )
+            if XCTWaiter.wait(for: [acceptedDraft], timeout: 5) == .completed {
+                break
+            }
+        }
         XCTAssertEqual(message.value as? String, request)
 
         let ready = XCTNSPredicateExpectation(
