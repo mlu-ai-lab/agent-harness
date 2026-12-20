@@ -132,6 +132,8 @@
 
 "ToolContext._credentials" = "fb8a779498cc70593460fbf22bd5e8c77c62126bb6d4c7778a617efd6853f1fd"
 
+"ToolContext._resolved_secrets" = "1ba2a00e8ee527e9f03046978fb2b6a854327ae24e9e5906a6e9f42b824534d7"
+
 "ToolContext.attempt" = "166d39fd1852ebbaf0578a252e5ed9b871c53a95a7facfb91d22ea24b7d9287c"
 
 "ToolContext.idempotency_key" = "08ca7327f441ddf2d1c160a555e158a7b0d2771105eb2bec45d2325fb9cbbce9"
@@ -142,13 +144,15 @@
 
 "ToolContext.scope" = "be84299e7e9bc118bc7dc0086394153defc4f24993a945ae441379677339639d"
 
-"ToolContext.secret" = "8b66136a0e2bbab787729a14ab5cbb805473db9f196f694392f0205d1cc6dab4"
+"ToolContext.secret" = "f7125e83e2ccce3d289869ee966ad8f7e14fc3f389a61571be141b8ffdac9ff2"
 
 "ToolContext.spec" = "8da6bc0f13f979ec10309fe0c2dd4f2f28da756e6ace825e9e1e77db75d569ef"
 
 "ToolPort" = "75257af17abf8d27410e3f0fb97b161c8a8e15ca5d2652fa176854cd5df9628c"
 
 "ToolPort.run" = "aa07edb63e7f9b4fcb26dee9ad28b57e7fc883b23dd5ba86ddb363b467658911"
+
+"_redact_credentials" = "2502cd7afb257e31f06e1dbe224464a1dccfff599855efc5ae3f80d922400018"
 
 "from collections.abc" = "cd8a9aa513379066256058781352991c2933365885282629fe8f10e19bc181c2"
 
@@ -201,3 +205,5 @@
 "from pydantic" = "3d9e65c6db69a43f719c57f05ea5b80d751cdfd74c689c00c577e8cd448ab2a4"
 
 "from typing" = "9d65ee7ea2cee8ed446093984bbc794152cd01eff05ed5179f7fb127e9bf0ac1"
+
+"import re" = "a830333312c4c9c2233bb02762bd498203b1c3bf0527614735693b4b79f6d167"

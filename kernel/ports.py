@@ -1,3 +1,4 @@
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Literal, Protocol
@@ -98,6 +99,29 @@ class ChargedFailure(ModelFailure):
 type AddUsage = Callable[[tuple[str, ...], Usage], None]
 
 
+def _redact_credentials(value: JsonValue, secrets: set[str]) -> JsonValue:
+    if not secrets:
+        return value
+    pattern = re.compile(
+        "|".join(re.escape(s) for s in sorted(secrets, key=len, reverse=True))
+    )
+    placeholder = "[redacted:credential]"
+
+    def redact(item: JsonValue) -> JsonValue:
+        if isinstance(item, str):
+            return pattern.sub(placeholder, item)
+        if isinstance(item, list):
+            return [redact(child) for child in item]
+        if isinstance(item, dict):
+            # Replacing a property name could collide with another property.
+            if any(pattern.search(key) for key in item):
+                return placeholder
+            return {key: redact(child) for key, child in item.items()}
+        return item
+
+    return redact(value)
+
+
 class ToolContext(BaseModel):
     scope: RunScope
     idempotency_key: str
@@ -107,6 +131,7 @@ class ToolContext(BaseModel):
     mcp_server: str | None = None  # trusted routing from the run's pin
     # The host's resolver: never dumped or shown, so never saved (K6).
     _credentials: CredentialResolver | None = PrivateAttr(default=None)
+    _resolved_secrets: set[str] = PrivateAttr(default_factory=set)
 
     def __init__(self, *, credentials: CredentialResolver | None = None, **data: Any):
         super().__init__(**data)
@@ -125,7 +150,7 @@ class ToolContext(BaseModel):
         if self._credentials is None:
             raise CredentialMissing(f"no credential resolver for {name!r} ({whose})")
         try:
-            return await lookup(
+            secret = await lookup(
                 self._credentials,
                 handle,
                 name,
@@ -135,6 +160,9 @@ class ToolContext(BaseModel):
             )
         except CredentialMissing:
             raise CredentialMissing(f"no secret {name!r} for {whose}") from None
+        if value := secret.get_secret_value():
+            self._resolved_secrets.add(value)
+        return secret
 
 
 class Finished(BaseModel):

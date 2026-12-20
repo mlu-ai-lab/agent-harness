@@ -32,7 +32,7 @@ from contract.charges import (
 )
 from contract.events import Events
 from contract.extras import MissingExtra
-from contract.forks import ForkSource, reusable
+from contract.forks import ForkPrincipal, ForkSource, reusable
 from contract.model_step import (
     ModelStep,
 )
@@ -311,6 +311,11 @@ class Forks(Protocol):
 
     async def fork(
         self, thread_id: str, *, from_step: int, into: str | None = None
+    ) -> RunStatus:
+        raise NotImplementedError
+
+    async def fork_for(
+        self, thread_id: str, *, from_step: int, into: str, principal: ForkPrincipal
     ) -> RunStatus:
         raise NotImplementedError
 

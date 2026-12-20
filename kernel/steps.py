@@ -34,6 +34,7 @@ from kernel.ports import (
     ModelResult,
     ToolContext,
     ToolPort,
+    _redact_credentials,
 )
 from kernel.subagents import Delegation
 
@@ -179,8 +180,13 @@ class _Boundary(ToolPort):
             value = await asyncio.wait_for(
                 self.tools.run(call, ctx), ctx.spec.timeout_s
             )
-        except ToolFailure:
-            raise
+        except ToolFailure as failure:
+            if not ctx._resolved_secrets:
+                raise
+            message = _redact_credentials(str(failure), ctx._resolved_secrets)
+            raise ToolFailure(
+                failure.kind, str(message), nothing_sent=failure.nothing_sent
+            ) from None
         except TimeoutError:
             # The request may have been sent (K5).
             kind = "retryable" if read else "unknown_outcome"
@@ -191,9 +197,14 @@ class _Boundary(ToolPort):
             raise ToolFailure("permanent", str(missing)) from None
         except Exception as exc:
             kind = "permanent" if read else "unknown_outcome"
-            raise ToolFailure(kind, f"tool raised {type(exc).__name__}: {exc}") from exc
+            message = f"tool raised {type(exc).__name__}: {exc}"
+            if ctx._resolved_secrets:
+                message = str(_redact_credentials(message, ctx._resolved_secrets))
+                raise ToolFailure(kind, message) from None
+            raise ToolFailure(kind, message) from exc
         try:
-            return json.loads(json.dumps(value, allow_nan=False))
+            value = json.loads(json.dumps(value, allow_nan=False))
+            return _redact_credentials(value, ctx._resolved_secrets)
         except TypeError, ValueError, RecursionError:
             raise ToolFailure("permanent", "non-JSON result") from None
 

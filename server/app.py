@@ -549,9 +549,7 @@ def create_app(
         request.state.audit_detail = {
             "fork": {"thread_id": into, "from_step": body.from_step}
         }
-        forked = await runs.fork(
-            thread_id, body.from_step, into=into, tenant_id=who.tenant_id
-        )
+        forked = await runs.fork(thread_id, body.from_step, into=into, caller=who)
         request.state.audit_detail["fork"] |= {"run_id": forked["run_id"]}
         return forked
 

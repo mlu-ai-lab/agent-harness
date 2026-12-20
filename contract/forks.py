@@ -18,6 +18,20 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
+from kernel.context import RunContext
+
+type ForkPrincipal = tuple[str, str]  # tenant, user
+
+
+class ForkAccessDenied(PermissionError):
+    """The selected source run acts for a different principal."""
+
+
+def check_fork_access(context: RunContext, principal: ForkPrincipal | None) -> None:
+    if principal is not None and principal != (context.tenant_id, context.user_id):
+        raise ForkAccessDenied("The source run belongs to another principal")
+
+
 _TURN = re.compile(r"^(?:llm|tool|agent):(\d+)")
 # The steps a fork can take from its source: model calls, tool calls,
 # sub-agents and questions. A pin, version, stamp or kept outcome is part of

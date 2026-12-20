@@ -28,7 +28,7 @@
 
 "LangGraphHost._fenced" = "7a79a1cdac47ffc21855866e2096b96befd0faa392b1c6a19810ea0ddf4b804a"
 
-"LangGraphHost._fork" = "077cfb2a314dd42100242a6ff5c1039a4b758325a2d570fe8591034908b3b2e8"
+"LangGraphHost._fork" = "5a5d8126de694f1cdf8e8fbc619afc560f21133e3b69cf28b7ab200d0e71b088"
 
 "LangGraphHost._graph" = "20bee4bf360b569425cf442d297c43c2725eb429c7f9bf01b0b83b60e25fb27d"
 
@@ -64,7 +64,9 @@
 
 "LangGraphHost.deliver" = "399e2891d9278d44e46259fda7b545e1581d6b90c9e982fbeea12732f8bb52e7"
 
-"LangGraphHost.fork" = "edf8b8e29c726c422d4a28fcea55f34acde02871ab7ea1b60d46839d781deee0"
+"LangGraphHost.fork" = "a493742dd95e94fae0a8dc55869a8820f497991761cc1b7324e0413b469f06a4"
+
+"LangGraphHost.fork_for" = "ddaa4bb54720ea011d60cf58a09e9e897b8e3e53c07746f799abe66de89e4c58"
 
 "LangGraphHost.queue" = "ad36d77213c13d6e0821bae2c5c2a8ec86c63f8e97624063f35da12eea120dd5"
 
@@ -274,7 +276,11 @@
 
 "from contract.forks import ForkDiverged" = "8ec9196dc56fcc24e0b8337602d0977608b03012d7ad535dd2e953c6fa6c81d7"
 
+"from contract.forks import ForkPrincipal" = "2787195d8664be3e3df49763a08b40ec799b903f0ac2f8d27e5713ea3ffa5d73"
+
 "from contract.forks import ForkSource" = "198832f2cd7f11a36685df2d5fb73d1a685d49587d79ac8adbeaee505be58d97"
+
+"from contract.forks import check_fork_access" = "9c41ace90accc5eb8cdc4fb34260ef4015b626d590114031e304e7858c5aa0e8"
 
 "from contract.forks import check_step" = "bf4221a6ed3b5e0a7de160c9be32043ddaea8ee34d21ddbf9b3bfc0603450579"
 

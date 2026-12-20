@@ -66,6 +66,7 @@ from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
 from contract.extras import MissingExtra
+from contract.forks import ForkPrincipal
 from contract.ledger import (
     LedgerExtension,
     merge,
@@ -606,6 +607,18 @@ class Harness:
         await self._sweep()
         host = cast(Forks, self.host)
         status = await host.fork(thread, from_step=from_step, into=into)
+        await self._release(into, status)
+        return status
+
+    async def fork_for(
+        self, thread: str, *, from_step: int, into: str, principal: ForkPrincipal
+    ) -> RunStatus:
+        """Fork only if the selected source acts for the authenticated principal."""
+        await self._sweep()
+        host = cast(Forks, self.host)
+        status = await host.fork_for(
+            thread, from_step=from_step, into=into, principal=principal
+        )
         await self._release(into, status)
         return status
 
