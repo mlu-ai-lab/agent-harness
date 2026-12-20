@@ -411,6 +411,10 @@ The linked issues own the follow-up coverage.
 | [#172](https://github.com/mlu-ai-lab/agent-harness/issues/172) | K11 and P1: verify that the provider request and lost-call ceiling use the same output limit for a model default and an agent override. |
 | [#239](https://github.com/mlu-ai-lab/agent-harness/issues/239) | S4: start a flow on one server process and complete it on another. Verify caller isolation and cleanup of abandoned flows. |
 | [#374](https://github.com/mlu-ai-lab/agent-harness/issues/374) | Run the security review and its targeted tests on the final pre-deploy code. Track findings and the release gate in the issue. |
+| [#387](https://github.com/mlu-ai-lab/agent-harness/issues/387) | P3, C1 and C2: an unreviewed externally mutating MCP tool pauses before a call. A configured safe tool can run without approval unless it explicitly requires it. An untrusted read hint cannot exempt a tool. |
+| [#391](https://github.com/mlu-ai-lab/agent-harness/issues/391) | S3 and K6: direct starts on an HTTP-owned thread reject a missing or different tenant before writing or calling a port. The owning tenant's context can start the run. |
+| [#386](https://github.com/mlu-ai-lab/agent-harness/issues/386) | E1, E2 and P4: recognized secrets in the task, model response and effect arguments are absent from the saved recording. Replay serves the stripped copy without live calls. Trace content stays off by default. |
+| [#390](https://github.com/mlu-ai-lab/agent-harness/issues/390) | S9 and S3: authenticated tenant callers receive generic success. A configured operator receives the count with existing scheduler authentication. A matching user ID in another tenant grants no operator access. |
 
 ### Adversarial checklist (use when adding tests for any milestone)
 
