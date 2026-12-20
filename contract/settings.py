@@ -54,10 +54,12 @@ def load_settings() -> HarnessSettings:
     try:
         with path.open("rb") as stream:
             values = tomllib.load(stream)
-    except FileNotFoundError:
+    except FileNotFoundError as error:
         if configured is not None:
-            raise
+            raise ValueError(f"HARNESS_CONFIG file does not exist: {path}") from error
         values = {}
+    except OSError as error:
+        raise ValueError(f"Cannot read harness settings: {error}") from error
     except tomllib.TOMLDecodeError as error:
         raise ValueError(f"{path}: {error}") from error
 

@@ -1,9 +1,35 @@
 import pytest
 
+from agents import cli
 from agents.harness import Harness
 from agents.toolloop import ToolLoopBrain
 from contract.settings import cli_spend_limits, retention_windows
-from tests.support import ScriptedModel
+from tests.support import ScriptedModel, final
+
+
+def configured_model():
+    return ScriptedModel({("llm:0",): final("Owner model answered.")})
+
+
+def test_cli_uses_the_configured_model_for_an_agent_without_one(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents/lead.md").write_text("---\ndescription: Lead\n---\nHi")
+    (tmp_path / "harness.toml").write_text(
+        'model = "python:tests.unit.test_harness_settings:configured_model"\n'
+    )
+
+    assert cli.main(["lead", "hello"]) == 0
+    assert "Owner model answered." in capsys.readouterr().out
+
+
+def test_cli_reports_a_missing_explicit_config(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HARNESS_CONFIG", str(tmp_path / "absent.toml"))
+
+    assert cli.main(["lead", "hello"]) == 1
+    assert "absent.toml" in capsys.readouterr().err
 
 
 def test_file_and_env_defaults_reach_the_harness(tmp_path, monkeypatch):
