@@ -10,7 +10,7 @@ import pytest
 
 from agents.tools import tool
 from contract.observer import RunInfo
-from contract.real_data import DestinationPolicy, DestinationUse
+from contract.real_data import DestinationUse
 from contract.records import RunRecord
 from contract.retention import DEFAULT_DAYS
 from contract.settings import load_settings
@@ -46,6 +46,12 @@ class StorageProbe:
         self.probe.receive(record.answer)
 
 
+class DeploymentAuth(HeaderAuth):
+    def authenticate(self, headers: Mapping[str, str]):
+        caller = super().authenticate(headers)
+        return caller.model_copy(update={"via": "oidc", "deployment_role": "runner"})
+
+
 class DestinationServer:
     def __init__(self, root: Path, probes: Mapping[Destination, Probe]):
         self.root = root
@@ -59,16 +65,14 @@ class DestinationServer:
         return self.api.client(identity, "synthetic-tenant")
 
     def _start(self) -> API:
-        settings = load_settings()
         uses = {
             kind: DestinationUse(kind, endpoint) for kind, endpoint in ALLOWLIST.items()
         }
-        policy = DestinationPolicy(settings.destination_allowlist, self.sink)
 
         @tool
         def lookup() -> str:
             """Read from the synthetic fixture source."""
-            if settings.real_data:
+            if (policy := harness.real_data_policy) is not None:
                 policy.touch_source("synthetic-fixture", uses["outbound"])
             self.probes["outbound"].receive("sample")
             return "Synthetic source replied"
@@ -87,7 +91,7 @@ class DestinationServer:
             real_data_audit=self.sink,
             destination_uses=tuple(uses.values()),
         )
-        return API(harness, create_app(harness, auth=HeaderAuth()), oidc=None)
+        return API(harness, create_app(harness, auth=DeploymentAuth()), oidc=None)
 
     async def run(self, caller: httpx.AsyncClient, *, task: str) -> Run:
         assert self.api is not None

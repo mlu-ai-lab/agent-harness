@@ -77,6 +77,7 @@ from agents.harness import Harness, NoMemoryBlock
 from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
 from contract.extras import extra_imports
+from contract.real_data import DestinationKind, DestinationRefused
 from contract.retention import retain
 from contract.run_input import UserMessage
 from contract.settings import request_body_limit, retention_windows
@@ -98,7 +99,7 @@ from server.notifications import (
     NotificationSender,
     install_notification_routes,
 )
-from server.runs import Conflict, Invalid, NotFound, RunError, Runs
+from server.runs import Conflict, Forbidden, Invalid, NotFound, RunError, Runs
 from server.triggers import Started, idempotent_start, request_hash
 from server.worker import Worker
 
@@ -249,11 +250,24 @@ def caller(request: Request) -> Caller:
     else:
         who = auth.authenticate(request.headers)
     request.state.caller = who
+    if request.app.state.real_data and (
+        who.deployment_role is None or who.via in {"api_key", "webhook"}
+    ):
+        raise Forbidden("A deployment role is required")
     return who
 
 
 # A route's verified caller (S3).
 type Who = Annotated[Caller, Depends(caller)]
+
+
+def require_admin(who: Who) -> None:
+    if who.deployment_role != "admin":
+        raise Forbidden("The admin role is required")
+
+
+class DestinationSettings(BaseModel, extra="forbid"):
+    destination_allowlist: dict[DestinationKind, tuple[str, ...]]
 
 
 def runs_of(request: Request) -> Runs:
@@ -264,9 +278,18 @@ type Served = Annotated[Runs, Depends(runs_of)]
 
 
 async def owned(thread_id: str, who: Who, request: Request) -> None:
-    """A 404 unless the caller's tenant owns the thread (S3)."""
+    """Apply tenant isolation and real-data thread ownership."""
     owners: ThreadOwners = request.app.state.owners
-    if await asyncio.to_thread(owners.owner, thread_id) != who.tenant_id:
+    if request.app.state.real_data and not (
+        who.deployment_role == "admin" and request.method == "GET"
+    ):
+        user = await asyncio.to_thread(
+            owners.user_owner, thread_id, tenant_id=who.tenant_id
+        )
+        allowed = user == who.user_id
+    else:
+        allowed = await asyncio.to_thread(owners.owner, thread_id) == who.tenant_id
+    if not allowed:
         raise NotFound(f"no thread {thread_id!r}")
 
 
@@ -360,6 +383,9 @@ def create_app(
     `retention_operators` lists the verified (tenant ID, user ID) identities
     that may see the retention job's service-wide deletion count.
     """
+    policy = harness.real_data_policy
+    if policy is not None and webhooks:
+        raise ValueError("Real-data automation requires a deployment service identity")
     body_limit = request_body_limit()
     if spend is not None:
         harness.configure_spend(spend)
@@ -415,6 +441,7 @@ def create_app(
     harness.require_mcp_write_approval()
     app = FastAPI(title="agent-harness", lifespan=lifespan)
     app.state.harness, app.state.auth, app.state.scores = harness, auth, scores
+    app.state.real_data = policy is not None
     app.state.webhooks = dict(webhooks or {})
     app.state.runs, app.state.owners = runs, owners
     app.add_middleware(BoundedBody, max_bytes=body_limit)
@@ -456,7 +483,13 @@ def create_app(
         owner = await asyncio.to_thread(
             owners.claim, thread_id, tenant_id=who.tenant_id, user_id=who.user_id
         )
-        if owner != who.tenant_id:
+        if owner != who.tenant_id or (
+            policy is not None
+            and await asyncio.to_thread(
+                owners.user_owner, thread_id, tenant_id=who.tenant_id
+            )
+            != who.user_id
+        ):
             raise NotFound(f"no thread {thread_id!r}")
 
     async def once(
@@ -494,6 +527,23 @@ def create_app(
     async def auth_session(who: Who) -> Response:
         """Confirm the proxy's per-request credentials without returning identity data."""
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+    if policy is not None:
+        active_policy = policy
+
+        @app.get("/settings", dependencies=[Depends(require_admin)])
+        def get_settings() -> DestinationSettings:
+            return DestinationSettings(destination_allowlist=active_policy.allowlist())
+
+        @app.patch("/settings", dependencies=[Depends(require_admin)])
+        def update_settings(body: DestinationSettings) -> DestinationSettings:
+            try:
+                active_policy.replace_allowlist(body.destination_allowlist)
+            except DestinationRefused, ValueError:
+                raise Invalid(
+                    "Invalid allowlist or missing active destination"
+                ) from None
+            return get_settings()
 
     @app.post("/threads")
     async def create_thread(who: Who) -> dict[str, str]:
@@ -547,9 +597,11 @@ def create_app(
             exclude=({"fresh"} if not body.fresh else set())
             | ({"tools"} if body.tools is None else set())
         )
-        _, started = await once(
-            who.tenant_id, f"start:{idempotency_key}", request, thread_id, start
-        )
+        key = f"start:{idempotency_key}"
+        if policy is not None:
+            principal = sha256(who.user_id.encode()).hexdigest()
+            key = f"start:user:{principal}:{idempotency_key}"
+        _, started = await once(who.tenant_id, key, request, thread_id, start)
         return started
 
     @app.get("/threads/{thread_id}/runs", dependencies=OWNED)
@@ -585,6 +637,14 @@ def create_app(
                 id=str(stored.seq), event=str(stored.event["type"]), data=stored.event
             )
         if x_client_session:
+            if (
+                policy is not None
+                and await asyncio.to_thread(
+                    owners.user_owner, thread_id, tenant_id=who.tenant_id
+                )
+                != who.user_id
+            ):
+                return
             await client_tools.reserve(
                 who,
                 thread_id,
@@ -828,11 +888,13 @@ def create_app(
         Any verified caller may run it, for every tenant: it deletes only what
         each tenant's window already says (HARNESS_RETENTION_DAYS), as the
         nightly schedule would, so calling it early deletes nothing more."""
+        if policy is not None:
+            require_admin(who)
         windows = retention_windows()
         deleted = await asyncio.to_thread(
             retain, retained, now=time.time(), windows=windows
         )
-        if (who.tenant_id, who.user_id) in retention_operator_ids:
+        if policy is not None or (who.tenant_id, who.user_id) in retention_operator_ids:
             return {"status": "ok", "deleted": deleted}
         return {"status": "ok"}
 

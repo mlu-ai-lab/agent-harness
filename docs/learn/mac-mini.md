@@ -40,6 +40,11 @@ Fill in **`OPENAI_API_KEY`** in the dedicated config for the default OpenAI
 model, then rerun install. For another model, set `HARNESS_MODEL` and
 pass its required credential name as `MAC_MINI_PROVIDER_KEY` when installing.
 
+When assembling a real-data deployment, include a `role` of `runner` or
+`admin` alongside `user_id` and `tenant_id` in each allowed
+`TAILSCALE_IDENTITIES` entry. Sign-in uses that role after Serve verifies the
+login.
+
 | Install setting | Default |
 | --- | --- |
 | `MAC_MINI_SERVER_PORT` | 8123 |

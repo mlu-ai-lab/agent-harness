@@ -9,7 +9,7 @@ from agents.harness import Harness
 from contract.extras import extra_imports
 from kernel.ports import RunContext
 from server.app import create_app
-from server.auth import Caller, Unauthorized
+from server.auth import Caller, DeploymentRole, Unauthorized
 from server.notifications import NotificationSender
 
 with extra_imports("server"):
@@ -26,10 +26,19 @@ def _loopback(request: Request) -> bool:
 
 
 class TailscaleAuth:
-    def __init__(self, identities: Mapping[str, RunContext], serve_marker: str):
+    def __init__(
+        self,
+        identities: Mapping[str, RunContext],
+        serve_marker: str,
+        *,
+        roles: Mapping[str, DeploymentRole] | None = None,
+    ):
         if not re.fullmatch(r"[A-Za-z0-9_-]+", serve_marker):
             raise ValueError("The Serve marker must be a nonempty URL-safe token")
         self._marker = serve_marker.encode()
+        roles = roles or {}
+        if roles.keys() - identities.keys():
+            raise ValueError("Each configured role needs a mapped identity")
         self._callers: dict[str, Caller] = {}
         for login, identity in identities.items():
             if not login or not identity.user_id or not identity.tenant_id:
@@ -37,7 +46,10 @@ class TailscaleAuth:
                     "Each Tailscale mapping needs a login, user and tenant"
                 )
             self._callers[login] = Caller(
-                user_id=identity.user_id, tenant_id=identity.tenant_id, via="tailscale"
+                user_id=identity.user_id,
+                tenant_id=identity.tenant_id,
+                via="tailscale",
+                deployment_role=roles.get(login),
             )
 
     def authenticate_request(self, request: Request) -> Caller:
@@ -60,6 +72,7 @@ def create_tailscale_app(
     *,
     identities: Mapping[str, RunContext],
     serve_marker: str,
+    roles: Mapping[str, DeploymentRole] | None = None,
     run_worker: bool = False,
     notification_sender: NotificationSender | None = None,
     notification_types: Mapping[str, bool] | None = None,
@@ -67,7 +80,7 @@ def create_tailscale_app(
     """Serve the run API on loopback with ASGI proxy-header rewriting disabled."""
     return create_app(
         harness,
-        auth=TailscaleAuth(identities, serve_marker),
+        auth=TailscaleAuth(identities, serve_marker, roles=roles),
         run_worker=run_worker,
         notification_sender=notification_sender,
         notification_types=notification_types,

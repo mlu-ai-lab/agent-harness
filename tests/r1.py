@@ -28,6 +28,7 @@ from tests.workers import FakeClock
 
 if TYPE_CHECKING:
     from tests.r1_destinations import DestinationServer
+    from tests.r1_identity import IdentityServer
 
 
 Database = Path | str
@@ -214,12 +215,14 @@ def open_masking_server(
 
 def open_identity_server(
     root: Path, *, profile: Literal["mac-mini", "iap"], oidc: FakeOIDC
-) -> AbstractAsyncContextManager[Server]:
+) -> AbstractAsyncContextManager[IdentityServer]:
     """Map distinct runners and an admin in one tenant using the profile sign-in.
 
     For IAP, map the fixture OIDC service principal to deployment automation.
     """
-    raise NotImplementedError("#464 real-data identity mapping")
+    from tests.r1_identity import identity_server
+
+    return identity_server(root, profile=profile, oidc=oidc)
 
 
 def open_retention_server(

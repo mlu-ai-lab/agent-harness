@@ -292,6 +292,8 @@
 
 "PostgresThreadOwners.owner" = "1d607f11390681e504067698e0518f397a6a3112c6f346b2a8437e076d399b5d"
 
+"PostgresThreadOwners.user_owner" = "1e56461ae8ba84d2d1b36775bcaad66a570a48d07d7c4da9d52af3b51410d95e"
+
 "PostgresTimeline" = "565cd471dd9b3aa867d21780304147708ffb0e604088e34d499b676a8cf7a707"
 
 "PostgresTimeline.<doc>" = "ef57a441aa0db9e5bc2debc3bbea750676bdfcc25e5a20419fcb7b1db04209f6"

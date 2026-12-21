@@ -857,6 +857,14 @@ class SQLiteThreadOwners(_Store, ThreadOwners):
             ).fetchone()
         return None if row is None else row[0]
 
+    def user_owner(self, thread_id: str, *, tenant_id: str) -> str | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT user_id FROM threads WHERE thread_id = ? AND tenant_id = ?",
+                (thread_id, tenant_id),
+            ).fetchone()
+        return None if row is None else row[0]
+
 
 class SQLiteAPIKeys(_Store, APIKeyRows):
     """`api_keys(...)`: each key's record and its secret's digest, never the secret."""

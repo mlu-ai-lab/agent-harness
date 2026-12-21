@@ -252,6 +252,8 @@
 
 "SQLiteThreadOwners.owner" = "3d1626154afefe5d4e9fa4d0337ca3f9cfbbbe0ada2e339465a7507d0af7bb5e"
 
+"SQLiteThreadOwners.user_owner" = "bd760db3f0e3fd986c0e831ec8c6b416a2644f1a1eb3904185cf4b435dd77b9e"
+
 "SQLiteTimeline" = "009bdce76e2bf92ea618634bfcdac317fbd5fa27fa1688b6686508fafb0af7e9"
 
 "SQLiteTimeline.<doc>" = "a23b0e83a9cca3e78fe069891de714cefb35c1f3493b5a9425e9dce21bc52773"
