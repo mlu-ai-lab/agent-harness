@@ -99,3 +99,15 @@ async def test_vertex_binding_refuses_an_agent_model_override(monkeypatch):
         )
         with pytest.raises(ModelFailure, match="fixed Vertex model"):
             await model.complete(request)
+
+
+def test_iap_rejects_an_excessively_long_assertion(fake_oidc):
+    import pytest
+
+    from deployments.gcp.auth import IAP_HEADER, IAPAuth
+    from server.auth import Unauthorized
+
+    auth = IAPAuth(fake_oidc.config, tenant="configured", role="runner")
+    token = fake_oidc.token("synthetic-user", "fixture", expires_in=3600)
+    with pytest.raises(Unauthorized, match="lifetime"):
+        auth.authenticate({IAP_HEADER: token})

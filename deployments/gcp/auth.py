@@ -52,11 +52,25 @@ class IAPAuth:
     def __init__(self, oidc: OIDCConfig, *, tenant: str, role: DeploymentRole):
         if not tenant or role not in ("runner", "admin"):
             raise ValueError("IAP needs a tenant and a deployment role")
+
         # IAP has a subject but no harness tenant claim. Use the subject as the
         # verifier's second required claim, then assign the deployment tenant.
-        self.verifier = OIDCVerifier(oidc.model_copy(update={"tenant_claim": "sub"}))
+        def verified_role(
+            user: str, tenant: str, claims: Mapping[str, object]
+        ) -> DeploymentRole:
+            issued, expires = claims.get("iat"), claims.get("exp")
+            if (
+                type(issued) is not int
+                or type(expires) is not int
+                or not 0 < expires - issued <= 660
+            ):
+                raise Unauthorized("IAP assertion lifetime refused")
+            return role
+
+        self.verifier = OIDCVerifier(
+            oidc.model_copy(update={"tenant_claim": "sub"}), roles=verified_role
+        )
         self.tenant = tenant
-        self.role = role
 
     def authenticate(self, headers: Mapping[str, str]) -> Caller:
         assertion = next(
@@ -70,5 +84,5 @@ class IAPAuth:
             user_id=caller.user_id,
             tenant_id=self.tenant,
             via="oidc",
-            deployment_role=self.role,
+            deployment_role=caller.deployment_role,
         )
