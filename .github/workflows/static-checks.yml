@@ -1,0 +1,93 @@
+name: Static and OS sandbox checks
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint and types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - uses: extractions/setup-just@v3
+      - run: uv sync --locked
+      - run: |
+          just lint fmt-check typecheck layers
+          just glossary check
+          just docs-build
+          just formal-stale
+  os-sandbox-linux:
+    name: OS sandbox (Linux)
+    # Use a runner with unprivileged user namespaces available to bubblewrap.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18.1-alpine
+        env:
+          POSTGRES_USER: harness
+          POSTGRES_PASSWORD: harness
+          POSTGRES_DB: harness
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U harness -d harness"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgresql://harness:harness@localhost:5432/harness
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - uses: extractions/setup-just@v3
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap socat ripgrep
+      - run: npm install -g @anthropic-ai/sandbox-runtime@0.0.81
+      - run: uv sync --locked
+      - run: just test tests/contract/test_os_sandbox.py tests/spec/test_os_sandbox.py -rx
+      - run: just crash -k OSB_S2 -rx
+  os-sandbox-macos:
+    name: OS sandbox (macOS)
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - uses: extractions/setup-just@v3
+      - run: test -x /usr/bin/sandbox-exec
+      - run: npm install -g @anthropic-ai/sandbox-runtime@0.0.81
+      - run: uv sync --locked
+      - run: just test tests/contract/test_os_sandbox.py -rx
+  static-checks:
+    name: Require lint, types and OS sandbox suites
+    needs: [lint, os-sandbox-linux, os-sandbox-macos]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          test "$LINT" = success
+          test "$LINUX" = success
+          test "$MACOS" = success
+        env:
+          LINT: ${{ needs.lint.result }}
+          LINUX: ${{ needs.os-sandbox-linux.result }}
+          MACOS: ${{ needs.os-sandbox-macos.result }}

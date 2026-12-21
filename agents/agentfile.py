@@ -55,7 +55,8 @@ class _Block(BaseModel):
 class Sandbox(_Block):
     """F7: network true makes run_command a write tool that needs approval."""
 
-    backend: Literal["docker", "e2b"] = "docker"
+    backend: Literal["docker", "e2b", "os"] = "docker"
+    allowed_domains: tuple[str, ...] = ()
     image: str | None = None  # None: the backend's default image
     network: bool = False
     ttl_s: float = Field(DEFAULT_IDLE_TTL_S, gt=0)

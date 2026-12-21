@@ -16,24 +16,7 @@ concurrency:
 
 jobs:
   static:
-    name: lint and types
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.14"
-          enable-cache: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.23.5"
-      - uses: extractions/setup-just@v3
-      - run: uv sync --locked
-      - run: |
-          just lint fmt-check typecheck layers
-          just glossary check
-          just docs-build
-          just formal-stale
+    uses: ./.github/workflows/static-checks.yml
   core:
     name: core install
     runs-on: ubuntu-latest

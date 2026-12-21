@@ -1153,6 +1153,10 @@ class Harness:
         name the same backend and image share one."""
         if self.real_data_policy is not None:
             raise FailClosed("Real-data mode requires a deployment sandbox adapter")
+        if config.backend == "os":
+            from ports.os_sandbox import OsSandbox
+
+            return OsSandbox(allowed_domains=config.allowed_domains)
         try:
             from ports.harness import DockerSandbox, E2BSandbox
         except MissingExtra as error:
