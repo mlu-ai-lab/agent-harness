@@ -36,6 +36,8 @@ A whole-file `write_file` based on the redacted read can put the placeholder int
 
 ## How does an add-on declare tool risk?
 
+For isolation, setup, and network settings, see [Choosing a sandbox backend](sandboxes.md).
+
 A sandbox expires after 24 hours of inactivity by default. Set `sandbox: {ttl_s: ...}` in the agent file to use a different idle period in seconds. The sweep deletes expired sandboxes, and a resumed run can rebuild a deleted sandbox from its saved log. [ADR 0186](../adr/0186-sandbox-idle-ttl.md)
 
 The workspace's `apply_changes` tool declares its policy through a tool spec. These policy fields from [apply_changes_spec](../../features/workspace.py "symbol:apply_changes_spec") put the patch behind the irreversible-tool policy and require approval.

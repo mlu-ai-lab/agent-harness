@@ -17,6 +17,7 @@ nav:
   - Building an agent: building-an-agent.md
   - Customise the harness: customise.md
   - Add-ons: add-ons.md
+  - Choosing a sandbox backend: sandboxes.md
   - Running in production: production.md
   - Run privately on a Mac mini: mac-mini.md
   - Run privately on Google Cloud: gcp.md
