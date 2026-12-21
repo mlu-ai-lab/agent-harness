@@ -78,6 +78,14 @@ a coded audit trail and the ledger keys needed to prevent repeated effects.
 Register a tenant-scoped, retry-safe erase binding for each external storage
 add-on. The tracing adapter flushes before calling its deployment's binding.
 
+The R1 follow-up specifies a pending receipt for a store that accepts deletion
+and confirms it later. A recheck after a configurable delay of 24 hours by
+default deletes any matching data that remains or reappears. It records the
+result in the coded audit trail and closes the receipt after every store has
+confirmed removal. If the recheck cannot verify removal, the receipt stays
+open and the job raises an alert. The generic GCP profile will use this path
+for trace erasure. [ADR 0267](../adr/0267-keep-erasure-receipts-pending-until-verified.md)
+
 An admin can save a finished real-data run using
 `POST /threads/{thread_id}/runs/{run_id}/eval-case` and retrieve its masked case
 and record from `GET /eval-cases/{case_id}`. Saved cases remain available for

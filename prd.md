@@ -67,6 +67,10 @@
 - Erase one person through every registered store and return a receipt. ([ADR 0250](docs/adr/0250-require-erase-by-code-on-storage-add-ons.md), [ADR 0251](docs/adr/0251-erase-one-person-and-return-a-receipt.md))
 - Ship a generic GCP profile while keeping the harness vendor-neutral. ([ADR 0252](docs/adr/0252-ship-a-generic-gcp-profile.md))
 
+**R1 erasure decision (21 Dec 2026).**
+
+- Keep the receipt open when a store accepts deletion but still needs to confirm it. Recheck after 24 hours by default, delete any matching data that remains or reappears, and mark the receipt complete once every store has confirmed. Alert if the recheck cannot verify removal. ([ADR 0267](docs/adr/0267-keep-erasure-receipts-pending-until-verified.md))
+
 **OS-level sandbox decisions (21 Dec 2026).**
 
 - Let each agent opt into the OS-level backend. Run contained commands in a private folder and reattach to it or rebuild it from the sandbox log after a crash. Docker stays the default. ([ADR 0262](docs/adr/0262-add-an-os-level-sandbox-backend.md))
@@ -1381,6 +1385,10 @@ The [R1 spec issue](https://github.com/mlu-ai-lab/agent-harness/issues/460) defi
 | R1.3 | Runner and admin roles | [#464](https://github.com/mlu-ai-lab/agent-harness/issues/464) | 0248 |
 | R1.4 | Erasure and retention | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) | 0247, 0250, 0251 |
 | R1.5 | Generic GCP deployment profile | [#466](https://github.com/mlu-ai-lab/agent-harness/issues/466) | 0249, 0252 |
+
+**R1.4 follow-up ([#479](https://github.com/mlu-ai-lab/agent-harness/issues/479)).** The existing admin erase route and command return a receipt with confirmed removals and identify each store whose erase-by-code result is pending. The erasure remains scoped to the admin's tenant. A durable job rechecks pending stores after a configurable delay (24 hours by default), deletes any matching data that remains or reappears, and verifies its absence. Record the outcome in the coded audit trail and close the receipt only after every store confirms removal. If a store still holds matching data or absence cannot be verified, leave the receipt open and raise an alert. SQLite and Postgres preserve pending work and confirmed results across crashes and idempotent retries.
+
+The generic GCP profile uses this path for asynchronous trace deletion through the tracing adapter. The [R1 test plan](docs/test-plan.md#r1-ready-for-real-data) exercises the existing seams with synthetic readers and stand-ins.
 
 ## 10. Stack (pin; verify on install)
 
