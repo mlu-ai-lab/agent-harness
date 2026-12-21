@@ -76,7 +76,6 @@ async def test_OSB_C1_commands_and_files_are_isolated(native, tmp_path):
         await backend.attach(NAME)
 
 
-@EXECUTION
 async def test_OSB_C2_fresh_backend_reattaches_without_replaying(native):
     backend, root = native
     box = await backend.create(NAME)
@@ -120,7 +119,6 @@ def stores(tmp_path):
     return SQLiteSandboxLog(database), LedgerExtension(SQLiteLedgerStore(database))
 
 
-@EXECUTION
 async def test_OSB_C3_missing_scratch_is_rebuilt_in_log_order(native, tmp_path):
     backend, root = native
     log, ledger = stores(tmp_path)
@@ -140,7 +138,6 @@ async def test_OSB_C3_missing_scratch_is_rebuilt_in_log_order(native, tmp_path):
     assert (result["exit_code"], result["stdout"]) == (0, "ab")
 
 
-@EXECUTION
 async def test_OSB_C4_rebuild_exit_mismatch_rejects_one_new_call(native, tmp_path):
     backend, root = native
     log, ledger = stores(tmp_path)

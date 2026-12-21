@@ -18,11 +18,9 @@ from runtimes.wiring import Backend
 from tests.os_sandbox_worker import agent, command_script, finish, results
 from tests.support import ScriptedModel
 
-EXECUTION = pytest.mark.xfail(strict=True, reason="#470", raises=NotImplementedError)
 NETWORK = pytest.mark.xfail(strict=True, reason="#471")
 
 
-@EXECUTION
 async def test_OSB_S1_configured_agent_runs_inside_its_scratch(api_client):
     commands = ["pwd -P; printf 'local' > file", "cat file"]
     api = await api_client(
@@ -51,7 +49,6 @@ async def test_OSB_S1_configured_agent_runs_inside_its_scratch(api_client):
         ),
     ],
 )
-@EXECUTION
 async def test_OSB_S3_missing_prerequisite_stops_without_fallback(
     api_client, monkeypatch, tmp_path, missing, diagnostic
 ):
@@ -136,7 +133,6 @@ def fetch(host: str, port: int, path: str) -> str:
     return f"curl --noproxy '' -fsS --max-time 5 http://{host}:{port}/{path}"
 
 
-@NETWORK
 async def test_OSB_S4_omitted_allowlist_denies_the_request(api_client, destination):
     port, requests = destination
     api = await api_client(

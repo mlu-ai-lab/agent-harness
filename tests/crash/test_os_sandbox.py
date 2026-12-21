@@ -37,7 +37,6 @@ def worker(root, database, name):
 
 
 @pytest.mark.parametrize("tmp_stores", ["postgres"], indirect=True)
-@pytest.mark.xfail(strict=True, reason="#470", raises=NotImplementedError)
 async def test_OSB_S2_killed_worker_does_not_reissue_commands_or_model_calls(
     api_client, tmp_stores, tmp_path, monkeypatch
 ):
