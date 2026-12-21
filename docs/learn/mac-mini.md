@@ -1,4 +1,5 @@
 # Run privately on a Mac mini
+For the separate Google Cloud profile, see [Run privately on Google Cloud](gcp.md).
 
 The harness and web app listen on loopback. Tailscale Serve
 publishes the web app over HTTPS to your tailnet. Use that address in a

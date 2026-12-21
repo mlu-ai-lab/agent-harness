@@ -19,6 +19,7 @@ nav:
   - Add-ons: add-ons.md
   - Running in production: production.md
   - Run privately on a Mac mini: mac-mini.md
+  - Run privately on Google Cloud: gcp.md
   - Evals and replay: evals-and-replay.md
   - Extending the harness: extending.md
   - Continuous integration: ci.md
