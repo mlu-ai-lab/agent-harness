@@ -80,6 +80,7 @@ from contract.erasure import (
     EraseStore,
     ErasureReceipt,
     ErasureUnavailable,
+    TraceErasureUnwired,
     erase_by_code,
 )
 from contract.evals import Case, Environment, SavedEvalCase
@@ -950,7 +951,7 @@ class Harness:
         if self._record_sinks and "external_run_records" not in addons:
             raise ErasureUnavailable("The record sinks need an erasure binding")
         if self._has_external_observers and "traces" not in addons:
-            raise ErasureUnavailable("The observer outputs need an erasure binding")
+            raise TraceErasureUnwired("Trace erasure is not wired for this deployment")
         stores["traces"] = Eraser(lambda tenant, code: 0)
         stores.update(addons)
         return erase_by_code(

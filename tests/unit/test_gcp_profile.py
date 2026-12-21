@@ -1,3 +1,5 @@
+import pytest
+
 from contract.audit import AuditEvent
 from deployments.gcp.audit import CloudLoggingAudit
 
@@ -32,7 +34,6 @@ def test_iap_assigns_the_role_and_tenant_of_the_verified_service(fake_oidc):
 
 
 def test_iap_rejects_a_token_for_the_runner_service_at_the_admin_service(fake_oidc):
-    import pytest
 
     from deployments.gcp.auth import IAP_HEADER, IAPAuth
     from server.auth import Unauthorized
@@ -77,7 +78,6 @@ def test_langfuse_acceptance_and_query_absence_do_not_prove_erasure(tmp_path):
 
 async def test_vertex_binding_refuses_an_agent_model_override(monkeypatch):
     import google.auth
-    import pytest
     from google.auth.credentials import AnonymousCredentials
 
     from kernel.effects import ModelFailure
@@ -102,7 +102,6 @@ async def test_vertex_binding_refuses_an_agent_model_override(monkeypatch):
 
 
 def test_iap_rejects_an_excessively_long_assertion(fake_oidc):
-    import pytest
 
     from deployments.gcp.auth import IAP_HEADER, IAPAuth
     from server.auth import Unauthorized
@@ -111,3 +110,44 @@ def test_iap_rejects_an_excessively_long_assertion(fake_oidc):
     token = fake_oidc.token("synthetic-user", "fixture", expires_in=3600)
     with pytest.raises(Unauthorized, match="lifetime"):
         auth.authenticate({IAP_HEADER: token})
+
+
+async def test_unwired_trace_erasure_keeps_the_run_and_audit(tmp_path, fake_oidc):
+    from tests.r1 import PRIMARY, ReaderSource, lookup_model
+    from tests.r1_deployment import Deployment
+
+    profile = Deployment(tmp_path, "gcp", fake_oidc, wire_trace=False)
+    try:
+        app = await profile.start(source=ReaderSource(PRIMARY), model=lookup_model())
+        runner = await app.sign_in("runner-a")
+        run = await app.run(runner)
+        admin = await app.sign_in("admin")
+        response = await app.erase(admin, PRIMARY.identifier)
+        assert response.status_code == 409
+        assert "Trace erasure is not wired for this deployment" in response.text
+        assert (await app.result(runner, run)).is_success
+        assert all(not event["kind"].startswith("erasure_") for event in app.audit())
+    finally:
+        await profile.stop()
+
+
+@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#479")
+async def test_gcp_erasure_returns_a_pending_trace_receipt(tmp_path, fake_oidc):
+    from tests.r1 import PRIMARY, ReaderSource, lookup_model
+    from tests.r1_deployment import Deployment
+
+    profile = Deployment(tmp_path, "gcp", fake_oidc, wire_trace=False)
+    try:
+        app = await profile.start(source=ReaderSource(PRIMARY), model=lookup_model())
+        await app.run(await app.sign_in("runner-a"))
+        response = await app.erase(await app.sign_in("admin"), PRIMARY.identifier)
+        if response.status_code == 409 and (
+            "Trace erasure is not wired for this deployment" in response.text
+        ):
+            raise NotImplementedError(
+                "GCP trace erasure needs the pending receipt path"
+            )
+        assert response.is_success
+        assert "traces" in response.json()["pending"]
+    finally:
+        await profile.stop()

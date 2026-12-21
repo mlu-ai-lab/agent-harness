@@ -67,6 +67,10 @@ class ErasureUnavailable(RuntimeError):
     """The composition cannot complete erasure for all its stores."""
 
 
+class TraceErasureUnwired(ErasureUnavailable):
+    """The deployment has an observer without a trace erasure binding."""
+
+
 class Eraser:
     def __init__(self, remove: Callable[[str, str], int]):
         self.remove = remove

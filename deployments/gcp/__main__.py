@@ -9,7 +9,6 @@ from typing import Literal
 import uvicorn
 
 from agents.cli import tools_in
-from contract.erasure import EraseStore
 from deployments.gcp.audit import CloudLoggingAudit
 from deployments.gcp.auth import IAP_ISSUER, IAP_JWKS
 from deployments.gcp.server import build_harness, create_gcp_app
@@ -34,9 +33,6 @@ async def serve() -> None:
 
     trace_origin = os.environ["GCP_LANGFUSE_ORIGIN"]
     bindings = import_module(os.environ["GCP_BINDINGS_MODULE"])
-    eraser = getattr(bindings, "trace_erasure", None)
-    if not isinstance(eraser, EraseStore):
-        raise ValueError("The profile requires a trace erasure binding")
     secrets = GoogleSecretManagerCredentials(project=project)
     audit = CloudLoggingAudit.for_project(project)
     oidc = OIDCConfig(
@@ -54,7 +50,6 @@ async def serve() -> None:
             endpoint=trace_origin,
             public_key=os.environ["LANGFUSE_PUBLIC_KEY"],
             secret_key=os.environ["LANGFUSE_SECRET_KEY"],
-            erasure=eraser,
         ) as trace:
             harness = await build_harness(
                 agents=Path(os.environ["HARNESS_AGENTS_DIR"]),
@@ -64,7 +59,6 @@ async def serve() -> None:
                 trace_origin=trace_origin,
                 model=model,
                 trace=trace,
-                trace_erasure=trace,
                 audit=audit,
                 secrets=secrets.store,
                 masking_key=os.environ["GCP_MASKING_KEY_SECRET"],

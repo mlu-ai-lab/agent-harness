@@ -30,7 +30,7 @@ async def real_data_harness(
     secrets: SecretStore,
     masking_key: str,
     trace: Observer,
-    trace_erasure: EraseStore,
+    trace_erasure: EraseStore | None,
     credentials: CredentialResolver,
 ) -> Harness:
     if not load_settings().real_data:
@@ -48,5 +48,5 @@ async def real_data_harness(
         destination_uses=destinations,
         masking_codes=await masking_codes(secrets, masking_key),
         observers=[trace],
-        erasure_stores={"traces": trace_erasure},
+        erasure_stores={} if trace_erasure is None else {"traces": trace_erasure},
     )

@@ -464,7 +464,7 @@ def otlp_tracer_provider() -> TracerProvider:
 
 @contextmanager
 def langfuse_observer(
-    *, endpoint: str, public_key: str, secret_key: str, erasure: EraseStore
+    *, endpoint: str, public_key: str, secret_key: str
 ) -> Generator[OpenTelemetryObserver]:
     """Send metadata to a deployment-owned Langfuse OTLP/HTTP endpoint."""
     import requests
@@ -485,7 +485,7 @@ def langfuse_observer(
     provider = TracerProvider()
     provider.add_span_processor(BatchSpanProcessor(exporter))
     try:
-        yield OpenTelemetryObserver(provider, erasure=erasure)
+        yield OpenTelemetryObserver(provider)
     finally:
         provider.shutdown()
 

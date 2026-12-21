@@ -7,10 +7,11 @@ The [infrastructure configuration](../../deployments/gcp/infra/versions.tf)
 takes project-specific values as inputs.
 
 The repository verifies the lifecycle with synthetic readers and stand-ins.
-Langfuse accepts trace deletion into a queue. The deployment needs a trace
-erasure binding that accounts for buffered observations before it can issue a
-completed erasure receipt. The profile requires an explicit binding and the
-repository currently supplies only a test double for it.
+The GCP admin erase action returns HTTP 409 with “Trace erasure is not wired
+for this deployment” before deleting anything. Langfuse queues trace deletions.
+[Issue #479](https://github.com/mlu-ai-lab/agent-harness/issues/479) will wire
+pending receipts and a later recheck. Use synthetic data with this profile
+until that path ships.
 [Langfuse trace deletion limitations](https://langfuse.com/docs/administration/data-deletion#trace-deletion-limitations)
 
 ## Private deployment inputs
@@ -39,8 +40,8 @@ revisions so erasure and reader lookup continue to find existing codes.
    Add secret versions using an approved secret management workflow. Use the
    private database IP reported by the module. Ensure the runtime and Langfuse
    host images both trust the relevant TLS certificate authorities.
-3. Enable the workloads after the private image, accounts, secret versions and
-   trace erasure binding are ready. Route runners and automation to the runner
+3. Enable the workloads after the private image, accounts and secret versions
+   are ready. Route runners and automation to the runner
    URL and administrators to the admin URL.
 
 The Cloud Run application verifies the signed IAP header against its own

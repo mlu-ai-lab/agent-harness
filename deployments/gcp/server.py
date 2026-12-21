@@ -47,7 +47,6 @@ async def build_harness(
     trace_origin: str,
     model: ModelPort,
     trace: Observer,
-    trace_erasure: EraseStore,
     audit: AuditSink,
     secrets: SecretStore,
     masking_key: str,
@@ -55,6 +54,7 @@ async def build_harness(
     tools: Sequence[FunctionTool] = (),
     sources: Sequence[PersonalSource] = (),
     extra_destinations: Sequence[DestinationUse] = (),
+    trace_erasure: EraseStore | None = None,
 ) -> Harness:
     return await real_data_harness(
         agents=agents,

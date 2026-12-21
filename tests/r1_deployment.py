@@ -102,9 +102,10 @@ class DeploymentServer(RetentionServer):
 
 
 class Deployment:
-    def __init__(self, root: Path, name, oidc):
+    def __init__(self, root: Path, name, oidc, *, wire_trace: bool = True):
         self.root, self.name, self.oidc = root, name, oidc
         self.stack: AsyncExitStack | None = None
+        self.wire_trace = wire_trace
 
     async def start(self, *, source, model):
         @tool(personal_fields=("reader_id",), source="readers")
@@ -199,7 +200,7 @@ class Deployment:
                         region=REGION,
                         trace_origin=TRACE,
                         trace=trace,
-                        trace_erasure=trace,
+                        trace_erasure=trace if self.wire_trace else None,
                         audit=CloudLoggingAudit(service.write),
                         credential_template="{kind}-{id}-{name}",
                     )
