@@ -12,16 +12,23 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 import httpx
 
+from contract.audit import AuditEvent as AuditEvent
 from contract.messages import Msg, TextPart, ToolResultPart
+from contract.real_data import DestinationRefused as DestinationRefused
 from contract.records import RunRecord
 from contract.retention import RetentionStub
+from ports.file_audit import FileAudit as FileAudit
 from tests.server import FakeOIDC, FakeSecretManager
 from tests.support import ScriptedModel, final, response
 from tests.workers import FakeClock
+
+if TYPE_CHECKING:
+    from tests.r1_destinations import DestinationServer
+
 
 Database = Path | str
 Destination = Literal["model", "trace", "storage", "outbound"]
@@ -104,10 +111,6 @@ class Probe:
         self.calls.append(payload)
 
 
-class DestinationRefused(ValueError):
-    """A destination validation error observable by a caller."""
-
-
 class MissingDeclaration(ValueError):
     """A deployment validation error observable by an operator."""
 
@@ -124,15 +127,6 @@ class Run:
     thread_id: str
     run_id: str
     answer: str
-
-
-@dataclass(frozen=True)
-class AuditEvent:
-    kind: str
-    reader_code: str | None = None
-    destination: str | None = None
-    tool: str | None = None
-    source: str | None = None
 
 
 class Server(Protocol):
@@ -190,13 +184,17 @@ def open_destination_server(
     real_data: bool | None = None,
     destinations: Mapping[Destination, str] | None = None,
     probes: Mapping[Destination, Probe] | None = None,
-) -> AbstractAsyncContextManager[Server]:
+) -> AbstractAsyncContextManager[DestinationServer]:
     """Set deployment dials before startup, leaving unset dials at their defaults.
 
     The probe journey exercises all configured endpoints. The destinations
     argument controls approval while leaving the endpoints themselves intact.
     """
-    raise NotImplementedError("#462 real-data destination checks")
+    from tests.r1_destinations import destination_server
+
+    return destination_server(
+        root, real_data=real_data, destinations=destinations, probes=probes
+    )
 
 
 def open_masking_server(
@@ -347,18 +345,6 @@ AUDIT_EVENTS = (
 
 class AuditSink(Protocol):
     def emit(self, event: AuditEvent) -> None: ...
-
-
-class FileAudit:
-    def __init__(self, path: Path):
-        raise NotImplementedError("#462 local file audit sink")
-
-    def emit(self, event: AuditEvent) -> None:
-        raise NotImplementedError("#462 local file audit sink")
-
-    @staticmethod
-    def read(path: Path) -> list[dict]:
-        return [json.loads(line) for line in path.read_text().splitlines()]
 
 
 class LoggingService:

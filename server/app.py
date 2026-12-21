@@ -282,8 +282,9 @@ OWNED = [Depends(owned)]
 class Audited:
     """ASGI middleware: one audit line per HTTP request (S3)."""
 
-    def __init__(self, app: Any, audit: AuditLog):
+    def __init__(self, app: Any, audit: AuditLog, real_data: bool = False):
         self.app, self.audit = app, audit
+        self.real_data = real_data
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -294,7 +295,7 @@ class Audited:
         async def write(status: int) -> None:
             nonlocal written
             written = True
-            line = audit_line(scope, status)
+            line = audit_line(scope, status, real_data=self.real_data)
             try:
                 await asyncio.to_thread(self.audit.write, line)
             except Exception:
@@ -312,11 +313,22 @@ class Audited:
                 await write(500)
 
 
-def audit_line(scope: Any, status: int) -> AuditLine:
+def audit_line(scope: Any, status: int, *, real_data: bool = False) -> AuditLine:
     state = scope.get("state") or {}
     who: Caller | None = state.get("caller")
     route = scope.get("route")
-    template = getattr(route, "path", None) or scope["path"]
+    template = getattr(route, "path", None)
+    if real_data:
+        # Keep the HTTP outcome and matched route without recording user claims,
+        # path parameters or request data. R1 events have a separate sink.
+        return AuditLine(
+            at=time.time(),
+            who=None,
+            tenant_id=None,
+            action=f"{scope['method']} {template or '<unmatched>'}",
+            outcome=str(status),
+        )
+    template = template or scope["path"]
     params = scope.get("path_params") or {}
     return AuditLine(
         at=time.time(),
@@ -406,7 +418,9 @@ def create_app(
     app.state.webhooks = dict(webhooks or {})
     app.state.runs, app.state.owners = runs, owners
     app.add_middleware(BoundedBody, max_bytes=body_limit)
-    app.add_middleware(Audited, audit=stores.audit)
+    app.add_middleware(
+        Audited, audit=stores.audit, real_data=harness.real_data_policy is not None
+    )
     if delivery is not None:
         install_notification_routes(app, delivery=delivery)
 

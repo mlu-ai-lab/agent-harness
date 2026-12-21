@@ -39,7 +39,6 @@ def assert_audit_contract(sink, read):
     assert PRIMARY.identifier not in text_of(emitted)
 
 
-@stub_xfail("#462")
 def test_R1_C3_file_audit_sink_contract(tmp_path):
     path = tmp_path / "audit.jsonl"
     assert_audit_contract(FileAudit(path), lambda: FileAudit.read(path))

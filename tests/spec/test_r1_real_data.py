@@ -26,7 +26,6 @@ from tests.r1 import (
 from tests.support import stub_xfail
 
 
-@stub_xfail("#462")
 async def test_R1_S1_real_data_is_opt_in_and_approved_destinations_work(tmp_path):
     probes = {kind: Probe() for kind in DESTINATIONS}
     async with open_destination_server(tmp_path / "defaults") as app:
@@ -45,7 +44,6 @@ async def test_R1_S1_real_data_is_opt_in_and_approved_destinations_work(tmp_path
             assert probe.calls, kind
 
 
-@stub_xfail("#462")
 @pytest.mark.parametrize("kind", DESTINATIONS)
 async def test_R1_S2_unlisted_destination_is_refused_and_audited(tmp_path, kind):
     probes = {name: Probe() for name in DESTINATIONS}

@@ -71,6 +71,7 @@ from agents.records import build_record
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
+from contract.audit import AuditEvent, AuditSink
 from contract.client_tools import client_tool_mutates
 from contract.extras import MissingExtra
 from contract.forks import ForkPrincipal
@@ -83,6 +84,8 @@ from contract.observer import Observer
 from contract.outbox import Outbox
 from contract.permissions import PermissionsExtension
 from contract.pinning import Pinner
+from contract.real_data import DestinationPolicy, DestinationUse
+from contract.real_data_audit import AuditObserver
 from contract.records import RecordSink, RunRecord
 from contract.run_input import RunTask, user_task
 from contract.sandbox import SandboxBackend
@@ -155,7 +158,7 @@ from ports.credentials import EnvCredentials
 from ports.jsonschema import JsonSchemaValidator
 from ports.mcp import MCPServer, MCPTools
 from ports.model import PydanticAIModel
-from ports.postgres import open_pool
+from ports.postgres import open_pool, postgres_destination
 from ports.replay import (
     Diverged,
     MeteredHuman,
@@ -229,6 +232,8 @@ class Harness:
         record_sinks: Sequence[RecordSink] = (),
         mcp_redirect_uri: str | None = None,
         mcp_require_write_approval: bool | None = None,
+        real_data_audit: AuditSink | None = None,
+        destination_uses: Sequence[DestinationUse] | None = None,
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
@@ -251,8 +256,29 @@ class Harness:
         user back when they connect a server with OAuth (`mcp.authorize`, S4).
         `mcp_require_write_approval` defaults to true on Postgres. The HTTP
         server requires approval for MCP writes on either backend.
+        In real-data mode the deployment supplies an audit sink and declares
+        every network origin its injected ports use (an empty sequence is
+        an entirely local composition). Dynamic adapters also check the actual
+        destination with DestinationPolicy before each outbound call.
         """
         settings = load_settings()
+        self.real_data_policy: DestinationPolicy | None = None
+        if settings.real_data:
+            if real_data_audit is None or destination_uses is None:
+                raise FailClosed(
+                    "Real-data mode requires an audit sink and deployment destination declarations"
+                )
+            policy = DestinationPolicy(settings.destination_allowlist, real_data_audit)
+            for use in destination_uses:
+                policy.require(use)
+            if database is not None:
+                policy.require(postgres_destination(database))
+            if mcp or isinstance(model, PydanticAIModel):
+                raise FailClosed(
+                    "Real-data mode requires deployment adapters that check actual model and MCP destinations"
+                )
+            self.real_data_policy = policy
+            observers = (*observers, AuditObserver(real_data_audit))
         home = Path(home)
         home.mkdir(parents=True, exist_ok=True)
         self.runtime, self.credentials = runtime, credentials
@@ -396,6 +422,9 @@ class Harness:
                 ),
             ],
             self._mcp,
+            audit=None
+            if self.real_data_policy is None
+            else self.real_data_policy.audit,
         )
         for agent in self.registry.agents.values():
             _check_bindings(
@@ -441,6 +470,8 @@ class Harness:
         # a caller may keep only `harness.host`, as a worker does (S7, DB11).
         self._closer.detach()
         self._closer = weakref.finalize(self.host, _close_pool, self.pool)
+        if self.real_data_policy is not None:
+            self.real_data_policy.audit.emit(AuditEvent("settings_changed"))
 
     def require_mcp_write_approval(self) -> None:
         """Enable the production policy before serving HTTP requests."""
@@ -1045,6 +1076,8 @@ class Harness:
     def _default_sandbox(self, config: SandboxConfig) -> SandboxBackend:
         """`Harness(sandbox=None)`: Docker, or E2B for `backend: e2b`; agents that
         name the same backend and image share one."""
+        if self.real_data_policy is not None:
+            raise FailClosed("Real-data mode requires a deployment sandbox adapter")
         try:
             from ports.harness import DockerSandbox, E2BSandbox
         except MissingExtra as error:
@@ -1304,13 +1337,20 @@ class _ReplayHarness(Harness):
 
 
 class _HarnessTools(FunctionTools):
-    def __init__(self, tools: Sequence[FunctionTool], mcp: MCPTools):
+    def __init__(
+        self, tools: Sequence[FunctionTool], mcp: MCPTools, *, audit: AuditSink | None
+    ):
         super().__init__(tools)
         self.mcp = mcp
+        self.audit = audit
 
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         if ctx.mcp_server is not None:
             return await self.mcp.run(call, ctx)
+        if self.audit is not None and call.name in self.tools:
+            self.audit.emit(
+                AuditEvent("tool_touched", tool=call.name, run_id=ctx.scope.run_id)
+            )
         return await super().run(call, ctx)
 
 

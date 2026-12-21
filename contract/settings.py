@@ -6,8 +6,16 @@ import tomllib
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, TypeAdapter
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    TypeAdapter,
+)
 
+from contract.real_data import DestinationKind, origin
 from contract.retention import RETENTION_DAYS, parse_windows
 from contract.spend import SpendLimit
 
@@ -17,7 +25,7 @@ PositiveNumber = Annotated[FiniteFloat, Field(gt=0)]
 
 
 class HarnessSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     # None leaves the agent file's or brain's own default in effect.
     model: str | None = Field(None, min_length=1)
@@ -38,6 +46,10 @@ class HarnessSettings(BaseModel):
     reasoning_max_output_tokens: PositiveInt = 8192
     max_request_body_bytes: PositiveInt = 8 * 1024 * 1024
     worker_max_attempts: PositiveInt = 3
+    real_data: bool = False
+    destination_allowlist: dict[
+        DestinationKind, tuple[Annotated[str, AfterValidator(origin)], ...]
+    ] = Field(default_factory=dict)
     mcp_safe_tools: dict[str, frozenset[str]] = Field(default_factory=dict)
     spend: list[SpendLimit] = Field(default_factory=list)
     retention_days: dict[str, Annotated[FiniteFloat, Field(strict=True, gt=0)]] = Field(
@@ -68,7 +80,7 @@ def load_settings() -> HarnessSettings:
     for name in HarnessSettings.model_fields.keys() - _LEGACY_ENV:
         key = f"HARNESS_{name.upper()}"
         if (raw := os.environ.get(key)) is not None:
-            if name == "mcp_safe_tools":
+            if name in {"mcp_safe_tools", "destination_allowlist"}:
                 try:
                     values[name] = json.loads(raw)
                 except json.JSONDecodeError as error:
