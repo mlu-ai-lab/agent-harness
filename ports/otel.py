@@ -36,6 +36,7 @@ as generations.
 
 import json
 import logging
+from base64 import b64encode
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -58,6 +59,7 @@ from contract.observer import (
     RunInfo,
     RunInputs,
 )
+from contract.real_data import origin
 from contract.settings import load_settings
 from contract.version import VersionStamp
 from kernel.effects import (
@@ -458,6 +460,34 @@ def otlp_tracer_provider() -> TracerProvider:
     provider.add_span_processor(HarnessSpanProcessor())
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
     return provider
+
+
+@contextmanager
+def langfuse_observer(
+    *, endpoint: str, public_key: str, secret_key: str, erasure: EraseStore
+) -> Generator[OpenTelemetryObserver]:
+    """Send metadata to a deployment-owned Langfuse OTLP/HTTP endpoint."""
+    import requests
+
+    endpoint = origin(endpoint)
+    if not endpoint.startswith("https://") or not public_key or not secret_key:
+        raise ValueError("Set a private HTTPS Langfuse origin and project keys")
+
+    session = requests.Session()
+    session.trust_env = False
+    token = b64encode(f"{public_key}:{secret_key}".encode()).decode("ascii")
+    exporter = OTLPSpanExporter(
+        endpoint=f"{endpoint}/api/public/otel/v1/traces",
+        headers={"Authorization": f"Basic {token}"},
+        session=session,
+        timeout=10,
+    )
+    provider = TracerProvider()
+    provider.add_span_processor(BatchSpanProcessor(exporter))
+    try:
+        yield OpenTelemetryObserver(provider, erasure=erasure)
+    finally:
+        provider.shutdown()
 
 
 class _RedactedContent(trace.TracerProvider):

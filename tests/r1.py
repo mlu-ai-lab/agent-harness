@@ -387,7 +387,9 @@ class LoggingService:
 
 
 def cloud_audit(service: LoggingService) -> AuditSink:
-    raise NotImplementedError("#466 Cloud Logging audit adapter")
+    from deployments.gcp.audit import CloudLoggingAudit
+
+    return CloudLoggingAudit(service.write)
 
 
 class Profile(Protocol):
@@ -400,4 +402,6 @@ def open_profile(
     root: Path, name: Literal["mac-mini", "gcp"], *, oidc: FakeOIDC
 ) -> Profile:
     """Start the shipped profile with external services and launchers replaced."""
-    raise NotImplementedError("#466 deployment profile composition")
+    from tests.r1_deployment import Deployment
+
+    return Deployment(root, name, oidc)

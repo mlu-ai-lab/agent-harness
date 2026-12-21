@@ -81,8 +81,10 @@ all = [
     { name = "duckdb" },
     { name = "fastapi" },
     { name = "google-cloud-bigquery" },
+    { name = "google-cloud-logging" },
     { name = "google-cloud-secret-manager" },
     { name = "httpx", extra = ["http2"] },
+    { name = "httpx2" },
     { name = "langfuse" },
     { name = "langgraph" },
     { name = "langgraph-checkpoint-postgres" },
@@ -96,8 +98,10 @@ all = [
     { name = "pydantic-ai-slim", extra = ["google", "openai"] },
     { name = "pydantic-evals" },
     { name = "pyjwt", extra = ["crypto"] },
+    { name = "requests" },
     { name = "scipy" },
     { name = "standardwebhooks" },
+    { name = "uvicorn" },
 ]
 aws-secrets = [
     { name = "boto3" },
@@ -116,10 +120,36 @@ evals = [
     { name = "opentelemetry-sdk" },
     { name = "pydantic-ai-harness", extra = ["prompt-injection-defender"] },
     { name = "pydantic-evals" },
+    { name = "requests" },
     { name = "scipy" },
 ]
 ga4 = [
     { name = "google-cloud-bigquery" },
+]
+gcp = [
+    { name = "a2ui-agent-sdk" },
+    { name = "ag-ui-protocol" },
+    { name = "anthropic", extra = ["vertex"] },
+    { name = "cryptography" },
+    { name = "fastapi" },
+    { name = "google-cloud-logging" },
+    { name = "google-cloud-secret-manager" },
+    { name = "httpx", extra = ["http2"] },
+    { name = "httpx2" },
+    { name = "langfuse" },
+    { name = "langgraph" },
+    { name = "langgraph-checkpoint-postgres" },
+    { name = "langgraph-checkpoint-sqlite" },
+    { name = "mcp" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
+    { name = "pydantic-ai-slim", extra = ["google", "openai"] },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "requests" },
+    { name = "standardwebhooks" },
+    { name = "uvicorn" },
 ]
 google-secrets = [
     { name = "google-cloud-secret-manager" },
@@ -142,6 +172,7 @@ mem0 = [
 ]
 models = [
     { name = "anthropic", extra = ["vertex"] },
+    { name = "httpx2" },
     { name = "pydantic-ai-slim", extra = ["google", "openai"] },
 ]
 postgres = [
@@ -167,6 +198,7 @@ server = [
 tracing = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
+    { name = "requests" },
 ]
 ui = [
     { name = "a2ui-agent-sdk" },
@@ -207,9 +239,10 @@ protobuf7 = [
 requires-dist = [
     { name = "a2ui-agent-sdk", marker = "extra == 'ui'", specifier = "==0.14.1" },
     { name = "ag-ui-protocol", marker = "extra == 'ui'", specifier = "==1.0.0" },
-    { name = "agent-harness", extras = ["aws-secrets", "braintrust", "data", "evals", "ga4", "google-secrets", "langfuse", "models", "postgres", "sandbox", "server", "tracing"], marker = "extra == 'all'" },
+    { name = "agent-harness", extras = ["aws-secrets", "braintrust", "data", "evals", "ga4", "gcp", "google-secrets", "langfuse", "models", "postgres", "sandbox", "server", "tracing"], marker = "extra == 'all'" },
     { name = "agent-harness", extras = ["blocks"], marker = "extra == 'sandbox'" },
     { name = "agent-harness", extras = ["blocks", "tracing"], marker = "extra == 'evals'" },
+    { name = "agent-harness", extras = ["google-secrets", "models", "postgres", "server", "tracing", "langfuse"], marker = "extra == 'gcp'" },
     { name = "agent-harness", extras = ["langgraph", "mcp"], marker = "extra == 'server'" },
     { name = "agent-harness", extras = ["ui"], marker = "extra == 'langgraph'" },
     { name = "anthropic", extras = ["vertex"], marker = "extra == 'models'", specifier = "==2.3.0" },
@@ -221,8 +254,10 @@ requires-dist = [
     { name = "fastapi", marker = "extra == 'server'", specifier = "==0.168.1" },
     { name = "genai-prices", specifier = "==0.3.0" },
     { name = "google-cloud-bigquery", marker = "extra == 'ga4'", specifier = "==3.47.2" },
+    { name = "google-cloud-logging", marker = "extra == 'gcp'", specifier = "==3.17.3" },
     { name = "google-cloud-secret-manager", marker = "extra == 'google-secrets'", specifier = "==2.34.0" },
     { name = "httpx", extras = ["http2"], marker = "extra == 'server'", specifier = "==0.28.1" },
+    { name = "httpx2", marker = "extra == 'models'", specifier = "==2.16.0" },
     { name = "jsonschema", specifier = "==4.26.0" },
     { name = "langfuse", marker = "extra == 'langfuse'", specifier = "==5.3.0" },
     { name = "langgraph", marker = "extra == 'langgraph'", specifier = "==1.2.17" },
@@ -244,10 +279,12 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'server'", specifier = "==2.15.1" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "referencing", specifier = "==0.37.0" },
+    { name = "requests", marker = "extra == 'tracing'", specifier = "==2.34.2" },
     { name = "scipy", marker = "extra == 'evals'", specifier = "==1.18.1" },
     { name = "standardwebhooks", marker = "extra == 'server'", specifier = "==1.4.2" },
+    { name = "uvicorn", marker = "extra == 'gcp'", specifier = "==0.56.0" },
 ]
-provides-extras = ["models", "ui", "langgraph", "postgres", "mcp", "server", "data", "evals", "blocks", "sandbox", "tracing", "google-secrets", "aws-secrets", "braintrust", "ga4", "langfuse", "mem0", "all"]
+provides-extras = ["models", "ui", "langgraph", "postgres", "mcp", "server", "data", "evals", "blocks", "sandbox", "tracing", "google-secrets", "gcp", "aws-secrets", "braintrust", "ga4", "langfuse", "mem0", "all"]
 
 [package.metadata.requires-dev]
 audit = [{ name = "pip-audit", specifier = "==2.10.1" }]
@@ -934,6 +971,37 @@ requests = [
 ]
 
 [[package]]
+name = "google-cloud-appengine-logging"
+version = "1.11.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "google-auth" },
+    { name = "grpcio" },
+    { name = "proto-plus" },
+    { name = "protobuf", version = "6.33.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-13-agent-harness-mem0'" },
+    { name = "protobuf", version = "7.37.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'extra-13-agent-harness-mem0' or extra == 'group-13-agent-harness-protobuf7'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ac/34/aec7eca310c84a106a22dfaad076766c2e2ebe0389bdb88270a22c807f9d/google_cloud_appengine_logging-1.11.0.tar.gz", hash = "sha256:ce053792df98fde4790c5f070176088c9ebf0e55a37c754c8f8e11b28ddb4d73", size = 21678, upload-time = "2026-10-01T18:14:43.6Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2f/a8/da5d9865b0e1ce53194eb1052484303f86e94cd87f3b6d49511690f70ea6/google_cloud_appengine_logging-1.11.0-py3-none-any.whl", hash = "sha256:4d70953a0f35d0295256d977e7e3962242674d64c72fcb3e48b10a1cbf4f9b54", size = 20251, upload-time = "2026-10-01T18:08:00.913Z" },
+]
+
+[[package]]
+name = "google-cloud-audit-log"
+version = "0.6.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "googleapis-common-protos" },
+    { name = "protobuf", version = "6.33.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-13-agent-harness-mem0'" },
+    { name = "protobuf", version = "7.37.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'extra-13-agent-harness-mem0' or extra == 'group-13-agent-harness-protobuf7'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/20/cd/5f73ed48869615dfc041368e9846154d61ab60e399adcd18594b73df3dec/google_cloud_audit_log-0.6.3.tar.gz", hash = "sha256:ea963f8327325d53f660aabe3a67ab3fd5c124b3a9fead46e0d2f8c1a444643d", size = 41012, upload-time = "2026-10-22T23:43:18.511Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/99/0c/d5218347d58348ae15e41fd4efadc4c349eef02484d606e290bfcaa2f65d/google_cloud_audit_log-0.6.3-py3-none-any.whl", hash = "sha256:dcb3ac771b48ed09dfdb77e2a3ad229e0a7fcb209253dde6cca3fd4004695c29", size = 40385, upload-time = "2026-10-22T23:42:49.361Z" },
+]
+
+[[package]]
 name = "google-cloud-bigquery"
 version = "3.47.2"
 source = { registry = "https://pypi.org/simple" }
@@ -962,6 +1030,28 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/24/ef/bfeba5c01ed5cff4b768c98f1911fa568eaef15ef5785813123ce67d71ff/google_cloud_core-2.9.2.tar.gz", hash = "sha256:e89f2fc35ceae247803940c17fec20ee447a270f4f945a1d44c708c392adf49b", size = 47203, upload-time = "2026-12-15T19:27:25.491Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1c/76/bd3cf09cc3e5f82d2276fde7865b3c82ea3f1df90db8541429f08ba633b3/google_cloud_core-2.9.2-py3-none-any.whl", hash = "sha256:d4e66eff6820044cf239ee5782eaa3f21f39833fab8061c2ac811141efbbd23a", size = 36576, upload-time = "2026-12-15T19:27:06.735Z" },
+]
+
+[[package]]
+name = "google-cloud-logging"
+version = "3.17.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "google-auth" },
+    { name = "google-cloud-appengine-logging" },
+    { name = "google-cloud-audit-log" },
+    { name = "google-cloud-core" },
+    { name = "grpc-google-iam-v1" },
+    { name = "grpcio" },
+    { name = "opentelemetry-api" },
+    { name = "proto-plus" },
+    { name = "protobuf", version = "6.33.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-13-agent-harness-mem0'" },
+    { name = "protobuf", version = "7.37.0", source = { registry = "https://pypi.org/simple" }, marker = "extra != 'extra-13-agent-harness-mem0' or extra == 'group-13-agent-harness-protobuf7'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6f/f5/10e67be8931f5cba57945068dbcd2a9d4acc82196d72b1cfaa697e9e17e4/google_cloud_logging-3.17.3.tar.gz", hash = "sha256:94039290d3922709c6ca219279c05e8c1bb0b1fa7f509c9f021cd8abd5dc8c44", size = 301670, upload-time = "2026-12-10T20:56:33.102Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3a/f6/34a391f16265ed45dc164090498146af87b374c3e749cdac05cdeeef0804/google_cloud_logging-3.17.3-py3-none-any.whl", hash = "sha256:9c7cf3efa3c9edb5512c106c75852e4259495e6ac6ce00a9c69fd7f9af1c92c7", size = 236071, upload-time = "2026-12-10T20:56:31.61Z" },
 ]
 
 [[package]]
