@@ -540,6 +540,8 @@ The owner or a bot runs the [#438 Mac mini check](https://github.com/mlu-ai-lab/
 
 [T0 (#461)](https://github.com/mlu-ai-lab/agent-harness/issues/461) writes the cases below against stub interfaces first. Each starts strict-xfail with its single implementation owner as the reason. Use synthetic readers only, a scripted model and stand-ins for external services. Assert what callers and add-ons can observe through the three seams in the [R1 spec](https://github.com/mlu-ai-lab/agent-harness/issues/460).
 
+For the [#479](https://github.com/mlu-ai-lab/agent-harness/issues/479) follow-up, use a controlled clock and an asynchronous trace stand-in. The new cases exercise pending receipts and rechecks through the same three seams.
+
 #### Seam 1 · Real-data run through the server
 
 Drive the public server and settings interfaces. Inspect what the scripted model, test destinations, and the public read and export paths receive. Use the existing redaction and retention cases as prior art and a controlled clock for retention.
@@ -557,6 +559,8 @@ Drive the public server and settings interfaces. Inspect what the scripted model
 | R1-S9 | As an admin, erase a synthetic reader by identifier through the server route and through the command, using fresh fixtures for each. Verify that memory, run records, recordings, sessions and traces no longer hold that reader's data. The receipt lists what each store removed, and the audit trail records the request and completion using the code. | R1.4 | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) |
 | R1-S10 | Run the existing retention job before and after the real-data window expires and verify that it keeps the full record before expiry and only the existing stub after expiry. Exercise the default 30-day window and a changed window. | R1.4 | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) |
 | R1-S11 | Save a chosen run as an eval case and verify that the case stays masked and remains available after the source run becomes a retention stub. | R1.4 | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) |
+| R1-S12 | As an admin, erase a synthetic reader through the route and command with separate fixtures. A synchronous store reports its removal count while an async store accepts deletion and still holds the target. Verify both entry points show the expected per-store results, the receipt stays open, and the audit trail has a coded request without a completion. | R1.4 | [#479](https://github.com/mlu-ai-lab/agent-harness/issues/479) |
+| R1-S13 | Advance a controlled clock to just before and then to the recheck deadline, once with the default 24-hour delay and once with an overridden delay. A stand-in reintroduces a matching record after initial deletion. Verify the job leaves it until the deadline, then deletes it, confirms absence, closes the same receipt, and records the coded recheck and completion. If matching data survives or verification fails, verify the receipt stays open with an alert and no completion audit. | R1.4 | [#479](https://github.com/mlu-ai-lab/agent-harness/issues/479) |
 
 #### Seam 2 · Storage and audit contracts
 
@@ -568,12 +572,15 @@ Drive each registered storage add-on through its public contract. Use SQLite and
 | R1-C2 | Interrupt erase by code with a process crash and exercise it after restart on both databases. Verify through the same contract that the target's data is absent, the other reader's data remains and the completed operation reports what was removed. | R1.4 | [#465](https://github.com/mlu-ai-lab/agent-harness/issues/465) |
 | R1-C3 | Through the local file sink's audit contract, record run starts, tools and sources touched, destination refusals, detector warnings, erasure requests and completions, and settings changes. Read the emitted events and verify that personal identifiers appear only as stand-in codes. | R1.1 | [#462](https://github.com/mlu-ai-lab/agent-harness/issues/462) |
 | R1-C4 | Run the R1-C3 audit contract with the Cloud Logging sink and a stand-in for the logging service. | R1.5 | [#466](https://github.com/mlu-ai-lab/agent-harness/issues/466) |
+| R1-C5 | Through erase by code, verify an async store reports pending on acceptance and confirms removal only after verifying absence. Keep a second reader's data intact through erasure and recheck. | R1.4 | [#479](https://github.com/mlu-ai-lab/agent-harness/issues/479) |
+| R1-C6 | On SQLite and Postgres, interrupt a recheck after deletion and before confirmation is saved. Restart and retry the same pending erasure. Verify it resumes, preserves earlier confirmed counts, leaves the other reader's data intact and produces a single completed receipt and completion audit. Repeat the recheck after completion and verify the recorded result is unchanged. | R1.4 | [#479](https://github.com/mlu-ai-lab/agent-harness/issues/479) |
 
 #### Seam 3 · Deployment profile contract
 
 | ID | Assertion | Spec | Owner |
 |---|---|---|---|
 | R1-D1 | With stand-ins in CI, run the same start, sign-in, synthetic-reader run, erase, audit and stop sequence against the Mac mini and GCP profiles. Verify that the caller can complete the sequence and observe the receipt and coded audit events on both profiles. | R1.5 | [#466](https://github.com/mlu-ai-lab/agent-harness/issues/466) |
+| R1-D2 | Run the generic GCP profile with an asynchronous Langfuse stand-in in CI. Erase a synthetic reader and observe the trace store pending in the receipt. Run the recheck after the delay and observe verified trace removal, receipt completion and coded audit. | R1.5 | [#479](https://github.com/mlu-ai-lab/agent-harness/issues/479) |
 
 [#466](https://github.com/mlu-ai-lab/agent-harness/issues/466) also delivers the real-data deployment guide and allowlist preset. The existing strict docs build checks the guide.
 
