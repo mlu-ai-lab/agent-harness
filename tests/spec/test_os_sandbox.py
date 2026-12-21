@@ -18,6 +18,7 @@ from runtimes.wiring import Backend
 from tests.os_sandbox_worker import agent, command_script, finish, results
 from tests.support import ScriptedModel
 
+
 async def test_OSB_S1_configured_agent_runs_inside_its_scratch(api_client):
     commands = ["pwd -P; printf 'local' > file", "cat file"]
     api = await api_client(
