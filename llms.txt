@@ -16,6 +16,7 @@ The learning pages describe the implementation in this checkout. Use the PRD for
 - [Building an agent](docs/learn/building-an-agent.md): Agent files, Python tools and the counter example.
 - [Customise the harness](docs/learn/customise.md): Shared defaults, agent overrides and deployment settings.
 - [Add-ons](docs/learn/add-ons.md): Skills, MCP, sandbox, memory and other optional capabilities.
+- [Choosing a sandbox backend](docs/learn/sandboxes.md): Docker, E2B and OS-level isolation, network policy, recovery and setup.
 - [Running in production](docs/learn/production.md): Persistence, run API, workers and operations.
 - [Run privately on a Mac mini](docs/learn/mac-mini.md): Tailscale Serve, Apple shells and run notifications.
 - [Run privately on Google Cloud](docs/learn/gcp.md): Private infrastructure, IAP roles and deployment settings.

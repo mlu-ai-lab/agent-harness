@@ -15,7 +15,7 @@ import json
 from hashlib import sha256
 from typing import Protocol, runtime_checkable
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 
 from kernel.agent import FailClosed
 from kernel.ids import RunScope
@@ -25,6 +25,12 @@ class CommandResult(BaseModel):
     exit_code: int
     stdout: str
     stderr: str
+
+
+class NetworkCommandResult(CommandResult):
+    """A command result with runtime-reported refusals for the audit trail."""
+
+    refused_domains: tuple[str, ...] = Field(exclude=True)
 
 
 class SandboxGone(Exception):
