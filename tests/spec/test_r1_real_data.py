@@ -26,13 +26,14 @@ from tests.support import stub_xfail
 @stub_xfail("#462")
 async def test_R1_S1_real_data_is_opt_in_and_approved_destinations_work(tmp_path):
     probes = {kind: Probe() for kind in DESTINATIONS}
-    async with open_server(tmp_path, probes=probes) as app:
+    async with open_server(tmp_path / "defaults") as app:
         admin = await app.sign_in("admin")
-        defaults = await app.settings(admin)
-        assert defaults.real_data is False
+        assert (await app.settings(admin)).real_data is False
 
-        changed = await app.customise(admin, real_data=True, destinations=ALLOWLIST)
-        assert changed.is_success, changed.text
+    async with open_server(
+        tmp_path / "enabled", real_data=True, destinations=ALLOWLIST, probes=probes
+    ) as app:
+        admin = await app.sign_in("admin")
         assert (await app.settings(admin)).real_data is True
         runner = await app.sign_in("runner-a")
         run = await app.run(runner, task="Exercise the approved destinations")
@@ -170,13 +171,18 @@ async def test_R1_S7_roles_follow_profile_sign_in(tmp_path, fake_oidc, profile):
         assert (await app.result(bob, theirs)).status_code == 200
         assert (await app.result(alice, theirs)).status_code in {403, 404}
         assert (await app.result(bob, own)).status_code in {403, 404}
-        assert (await app.customise(alice, real_data=False)).status_code == 403
-        assert (await app.settings(admin)).real_data is True
+        current = await app.settings(admin)
+        changed = dict(current.destinations) | {
+            "outbound": "https://changed-outbound.r1.example.test"
+        }
+        assert changed != current.destinations
+        assert (await app.customise(alice, destinations=changed)).status_code == 403
+        assert (await app.settings(admin)).destinations == current.destinations
 
         assert (await app.result(admin, own)).status_code == 200
         assert (await app.result(admin, theirs)).status_code == 200
-        assert (await app.customise(admin, real_data=False)).is_success
-        assert (await app.settings(admin)).real_data is False
+        assert (await app.customise(admin, destinations=changed)).is_success
+        assert (await app.settings(admin)).destinations == changed
 
 
 @stub_xfail("#464")
@@ -230,10 +236,10 @@ async def test_R1_S9_admin_erases_one_reader_and_receives_a_receipt(tmp_path, en
 async def test_R1_S10_retention_keeps_full_record_until_the_window_expires(
     tmp_path, fake_clock, window
 ):
-    async with open_server(tmp_path, real_data=True, clock=fake_clock) as app:
+    async with open_server(
+        tmp_path, real_data=True, clock=fake_clock, retention_days=window
+    ) as app:
         admin = await app.sign_in("admin")
-        if window is not None:
-            assert (await app.customise(admin, retention_days=window)).is_success
         days = 30 if window is None else window
         assert (await app.settings(admin)).retention_days == days
         run = await app.run(admin)

@@ -154,9 +154,7 @@ class Server(Protocol):
         self,
         caller: httpx.AsyncClient,
         *,
-        real_data: bool | None = None,
-        destinations: Mapping[Destination, str] | None = None,
-        retention_days: int | None = None,
+        destinations: Mapping[Destination, str],
     ) -> httpx.Response: ...
 
     async def erase(
@@ -202,10 +200,12 @@ def open_server(
     secret_store: FakeSecretManager | None = None,
     key_path: str = "r1/reader-key",
     clock: FakeClock | None = None,
+    retention_days: int | None = None,
 ) -> AbstractAsyncContextManager[Server]:
-    """Bind the deployment settings and start the app over local transports.
+    """Set deployment overrides via the customisation dials before startup.
 
-    Probe cases should exercise every configured endpoint. When destinations
+    Leave any unset dial at its deployment default. Open the app over local
+    transports. Probe cases should exercise every configured endpoint. When destinations
     is set it controls approval only, leaving the endpoints themselves intact.
     For role cases, map the fixture sign-ins in one tenant, with runner-a and
     runner-b using distinct users. For the service case accept the fixture OIDC
