@@ -1597,6 +1597,10 @@ def real_data_journey(run_id, variant, opts):
         ],
     )
     r.check("R1-S7/S8: both profiles enforce roles and automation signs in", code == 0)
+    r.check(
+        "R1-C1/C2: TEST_DATABASE_URL is configured",
+        bool(os.environ.get("TEST_DATABASE_URL")),
+    )
     code, _ = r.step(
         "erasure-retention-eval",
         [
@@ -1639,7 +1643,7 @@ JOURNEYS = {
     "recommender": (["langgraph"], reference_journey("recommender")),
     "chat": (["langgraph"], reference_journey("chat")),
     "server": (["sqlite"], server_journey),
-    "real-data": (["sqlite"], real_data_journey),
+    "real-data": (["sqlite-postgres"], real_data_journey),
     "workers": (["postgres"], workers),
     "data_agent": (["langgraph"], data_agent_journey),
 }

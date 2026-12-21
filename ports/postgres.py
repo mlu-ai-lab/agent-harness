@@ -31,7 +31,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLog
-from contract.erasure_rows import ERASURE_SCHEMA, ErasureRows
+from contract.erasure_rows import ERASURE_SCHEMA, MEMORY_SCOPES, ErasureRows
 from contract.extras import MissingExtra
 from contract.feedback import FeedbackStore
 from contract.fence import (
@@ -1297,6 +1297,7 @@ _LATER: tuple[LiteralString, ...] = (
     *NOTIFICATION_SCHEMA,
     *ERASURE_SCHEMA,
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS real_data BOOLEAN NOT NULL DEFAULT FALSE",
+    MEMORY_SCOPES,
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1433,6 +1434,15 @@ class AsyncPool:
                 limit,
             )
         return [(str(path), str(content)) for path, content in rows]
+
+    async def own_memory_scope(self, tenant: str, prefix: str) -> None:
+        async with self.acquire() as db:
+            await db.execute(
+                "INSERT INTO memory_scope_owners (prefix, tenant_id) VALUES ($1, $2)"
+                " ON CONFLICT DO NOTHING",
+                prefix,
+                tenant,
+            )
 
     async def tag(self, tenant: str, path: str | None, operation: str) -> None:
         """Mark a memory file and its operation receipt as `tenant`'s (U63)."""

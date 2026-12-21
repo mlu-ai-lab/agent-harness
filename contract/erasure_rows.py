@@ -26,6 +26,12 @@ ERASURE_SCHEMA: tuple[LiteralString, ...] = (
 )
 
 
+MEMORY_SCOPES = (
+    "CREATE TABLE IF NOT EXISTS memory_scope_owners"
+    " (prefix TEXT PRIMARY KEY, tenant_id TEXT NOT NULL)"
+)
+
+
 class ErasureRows:
     def __init__(
         self,
@@ -159,9 +165,11 @@ class ErasureRows:
         operation = erasure_key(tenant_id, code)
         with self.transaction() as query:
             removed = query(
-                f"DELETE FROM {self.memory_table} WHERE tenant_id = ?"
+                f"DELETE FROM {self.memory_table} WHERE (tenant_id = ?"
+                " OR (tenant_id IS NULL AND EXISTS (SELECT 1 FROM memory_scope_owners"
+                " WHERE prefix = substr(path, 1, 65) AND tenant_id = ?)))"
                 " AND replace(content, ?, '') <> content RETURNING path",
-                (tenant_id, code),
+                (tenant_id, tenant_id, code),
             ).fetchall()
             _add(query, operation, "memory", len(removed))
         return self.count(operation, "memory")

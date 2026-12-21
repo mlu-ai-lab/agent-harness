@@ -15,7 +15,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLog
-from contract.erasure_rows import ERASURE_SCHEMA, ErasureRows
+from contract.erasure_rows import ERASURE_SCHEMA, MEMORY_SCOPES, ErasureRows
 from contract.feedback import FeedbackStore
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFiles
@@ -1336,6 +1336,7 @@ _LATER = (
     *NOTIFICATION_SCHEMA,
     *ERASURE_SCHEMA,
     "ALTER TABLE recorded_runs ADD COLUMN real_data INTEGER NOT NULL DEFAULT 0",
+    MEMORY_SCOPES,
 )
 
 _CHANGES = [

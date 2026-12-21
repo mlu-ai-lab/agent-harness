@@ -285,12 +285,16 @@ class Harness:
         destination with DestinationPolicy before each outbound call.
         Supply `masking_codes` loaded from the deployment secret store and
         `personal_sources` for any sources bound to the registered tools.
+        Bind persistent observer outputs, external memory and record sinks in
+        `erasure_stores` under `traces`, `external_memory` and
+        `external_run_records`, respectively. Each binding erases every
+        destination in its group, including buffered output.
         """
         settings = load_settings()
         self.real_data_retention_days = settings.real_data_retention_days
         self._erasure_stores = dict(erasure_stores or {})
-        self._erasure_observers = tuple(observers)
-        self._erasure_memory = memory
+        self._has_external_observers = bool(observers)
+        self._has_external_memory = memory is not None
         self.real_data_policy: DestinationPolicy | None = None
         self.masking: Masking | None = None
         sources = None
@@ -941,11 +945,11 @@ class Harness:
         addons = self._erasure_stores
         if stores.keys() & addons.keys():
             raise ErasureUnavailable("An add-on uses a built-in erasure store name")
-        if self._erasure_memory is not None and "external_memory" not in addons:
+        if self._has_external_memory and "external_memory" not in addons:
             raise ErasureUnavailable("The memory provider needs an erasure binding")
         if self._record_sinks and "external_run_records" not in addons:
             raise ErasureUnavailable("The record sinks need an erasure binding")
-        if self._erasure_observers and "traces" not in addons:
+        if self._has_external_observers and "traces" not in addons:
             raise ErasureUnavailable("The observer outputs need an erasure binding")
         stores["traces"] = Eraser(lambda tenant, code: 0)
         stores.update(addons)

@@ -95,6 +95,7 @@ KEPT_TABLES = (
     "start_keys",
     "outbox_floor",  # SQLite
     "run_leases",  # Postgres; one scheduling slot per thread
+    "memory_scope_owners",
     "memory_files",  # SQLite
     "memory_operations",
     "memory_metadata",
