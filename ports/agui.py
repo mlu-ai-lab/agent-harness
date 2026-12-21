@@ -49,6 +49,7 @@ with extra_imports("ui"):
         CustomEvent,
         Interrupt,
         ResumeEntry,
+        RunErrorEvent,
         RunFinishedEvent,
         RunFinishedInterruptOutcome,
         RunFinishedSuccessOutcome,
@@ -273,6 +274,7 @@ _MAPPING: dict[str, _Mapper] = {
         thread_id=thread, run_id=_run(run, fact)
     ),
     "RUN_FINISHED": _run_finished,
+    "RUN_ERROR": lambda run, thread, fact: RunErrorEvent(message=fact["message"]),
     "TEXT_MESSAGE_START": lambda run, thread, fact: TextMessageStartEvent(
         message_id=_join(run, _path(fact)),
         role="assistant",

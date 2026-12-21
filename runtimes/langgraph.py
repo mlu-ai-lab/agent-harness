@@ -142,6 +142,7 @@ from contract.runs import (
     carried,
     previous_state,
 )
+from contract.sandbox import SandboxUnavailable
 from contract.spend import SpendGuard, SpendStep
 from contract.sqlite import connect
 from contract.sqlite import fenced_transaction as sqlite_fenced
@@ -1069,6 +1070,13 @@ class LangGraphHost(HostBase, Host):
             self.backend.inbox.phase(
                 execution.run.thread_id, execution.run.run_id, "closed"
             )
+            if isinstance(error, SandboxUnavailable):
+                scope = RunScope(
+                    thread_id=execution.run.thread_id,
+                    run_id=execution.run.run_id,
+                    path=(),
+                )
+                self.events.run_failed(scope, execution.segment, str(error))
             self.observers.run_raised(execution.run, type(error).__name__, str(error))
 
     @contextmanager

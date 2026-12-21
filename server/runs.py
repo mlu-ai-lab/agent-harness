@@ -173,6 +173,8 @@ class Runs:
             }
             if active and active[0] == run_id:
                 row.update(agent=active[1], status=active[2])
+            if event.get("type") == "RUN_ERROR":
+                row["error"] = event.get("message")
             if run_id == checkpoint_failure:
                 row["status"] = "failed"
             if failure := failures.get(run_id):
@@ -233,7 +235,7 @@ class Runs:
     ) -> str:
         if self._running(thread_id) == run_id:
             return "running"
-        if run_id in self.failed:
+        if run_id in self.failed or last.get("type") == "RUN_ERROR":
             return "failed"
         if last.get("type") != "RUN_FINISHED":
             return "running"  # killed mid-segment: resumable, never replaced
