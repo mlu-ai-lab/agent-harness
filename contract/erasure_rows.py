@@ -17,10 +17,12 @@ from contract.retention import (
 )
 
 ERASURE_SCHEMA: tuple[LiteralString, ...] = (
-    "CREATE TABLE IF NOT EXISTS erasure_counts (operation TEXT NOT NULL,"
-    " store TEXT NOT NULL, count BIGINT NOT NULL, PRIMARY KEY (operation, store))",
-    "CREATE TABLE IF NOT EXISTS erasure_pending (operation TEXT NOT NULL,"
-    " thread_id TEXT NOT NULL, PRIMARY KEY (operation, thread_id))",
+    "CREATE TABLE IF NOT EXISTS erasure_counts (tenant_id TEXT NOT NULL,"
+    " operation TEXT NOT NULL, store TEXT NOT NULL, count BIGINT NOT NULL,"
+    " PRIMARY KEY (tenant_id, operation, store))",
+    "CREATE TABLE IF NOT EXISTS erasure_pending (tenant_id TEXT NOT NULL,"
+    " operation TEXT NOT NULL, thread_id TEXT NOT NULL,"
+    " PRIMARY KEY (tenant_id, operation, thread_id))",
     "CREATE TABLE IF NOT EXISTS saved_eval_cases (tenant_id TEXT NOT NULL,"
     " case_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant_id, case_id))",
 )
@@ -76,22 +78,22 @@ class ErasureRows:
                 )
             )
 
-    def pending(self, operation: str) -> set[str]:
+    def pending(self, tenant_id: str, operation: str) -> set[str]:
         with self.read() as query:
             return {
                 row[0]
                 for row in query(
-                    "SELECT thread_id FROM erasure_pending WHERE operation = ?",
-                    (operation,),
+                    "SELECT thread_id FROM erasure_pending WHERE tenant_id = ? AND operation = ?",
+                    (tenant_id, operation),
                 )
             }
 
-    def plan_thread(self, operation: str, thread: str) -> None:
+    def plan_thread(self, tenant_id: str, operation: str, thread: str) -> None:
         with self.transaction() as query:
             query(
-                "INSERT INTO erasure_pending (operation, thread_id) VALUES (?, ?)"
+                "INSERT INTO erasure_pending (tenant_id, operation, thread_id) VALUES (?, ?, ?)"
                 " ON CONFLICT DO NOTHING",
-                (operation, thread),
+                (tenant_id, operation, thread),
             )
 
     def erase_thread(self, operation: str, tenant_id: str, thread: str) -> None:
@@ -145,19 +147,19 @@ class ErasureRows:
                         seq,
                     ),
                 )
-            _add(query, operation, "run_records", len(records))
-            _add(query, operation, "recordings", len(recordings))
-            _add(query, operation, "sessions", 1)
+            _add(query, tenant_id, operation, "run_records", len(records))
+            _add(query, tenant_id, operation, "recordings", len(recordings))
+            _add(query, tenant_id, operation, "sessions", 1)
             query(
-                "DELETE FROM erasure_pending WHERE operation = ? AND thread_id = ?",
-                (operation, thread),
+                "DELETE FROM erasure_pending WHERE tenant_id = ? AND operation = ? AND thread_id = ?",
+                (tenant_id, operation, thread),
             )
 
-    def count(self, operation: str, store: str) -> int:
+    def count(self, tenant_id: str, operation: str, store: str) -> int:
         with self.read() as query:
             row = query(
-                "SELECT count FROM erasure_counts WHERE operation = ? AND store = ?",
-                (operation, store),
+                "SELECT count FROM erasure_counts WHERE tenant_id = ? AND operation = ? AND store = ?",
+                (tenant_id, operation, store),
             ).fetchone()
         return 0 if row is None else int(row[0])
 
@@ -171,8 +173,8 @@ class ErasureRows:
                 " AND replace(content, ?, '') <> content RETURNING path",
                 (tenant_id, tenant_id, code),
             ).fetchall()
-            _add(query, operation, "memory", len(removed))
-        return self.count(operation, "memory")
+            _add(query, tenant_id, operation, "memory", len(removed))
+        return self.count(tenant_id, operation, "memory")
 
     def real_data_run(self, thread_id: str, run_id: str) -> bool:
         with self.read() as query:
@@ -206,8 +208,8 @@ class ErasureRows:
                 " AND replace(payload, ?, '') <> payload RETURNING case_id",
                 (tenant_id, code),
             ).fetchall()
-            _add(query, operation, "eval_cases", len(removed))
-        return self.count(operation, "eval_cases")
+            _add(query, tenant_id, operation, "eval_cases", len(removed))
+        return self.count(tenant_id, operation, "eval_cases")
 
 
 def _outbox_bounds(thread: str) -> tuple[str, str]:
@@ -215,9 +217,10 @@ def _outbox_bounds(thread: str) -> tuple[str, str]:
     return lower, prefix_end(lower)
 
 
-def _add(query: Query, operation: str, store: str, count: int) -> None:
+def _add(query: Query, tenant_id: str, operation: str, store: str, count: int) -> None:
     query(
-        "INSERT INTO erasure_counts (operation, store, count) VALUES (?, ?, ?)"
-        " ON CONFLICT (operation, store) DO UPDATE SET count = erasure_counts.count + excluded.count",
-        (operation, store, count),
+        "INSERT INTO erasure_counts (tenant_id, operation, store, count) VALUES (?, ?, ?, ?)"
+        " ON CONFLICT (tenant_id, operation, store) DO UPDATE"
+        " SET count = erasure_counts.count + excluded.count",
+        (tenant_id, operation, store, count),
     )

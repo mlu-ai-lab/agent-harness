@@ -1625,7 +1625,7 @@ class LangGraphStores(Backend):
             if (tenant, code) not in erased:
                 self.erase_run_data(tenant, code, key)
                 erased.add((tenant, code))
-            return rows.count(key, store)
+            return rows.count(tenant, key, store)
 
         return {
             "memory": Eraser(rows.erase_memory),
@@ -1639,7 +1639,7 @@ class LangGraphStores(Backend):
     def erase_run_data(self, tenant: str, code: str, operation: str) -> None:
         rows = self.erasure
         threads = self.retention_threads
-        pending = rows.pending(operation)
+        pending = rows.pending(tenant, operation)
         for thread in rows.threads(tenant):
             if thread not in pending and not (
                 rows.matches_thread(thread, code)
@@ -1650,12 +1650,12 @@ class LangGraphStores(Backend):
             try:
                 with fenced(fence):
                     # Another erasure or retention job may have run after discovery.
-                    if thread not in rows.pending(operation) and not (
+                    if thread not in rows.pending(tenant, operation) and not (
                         rows.matches_thread(thread, code)
                         or self.checkpoints.contains(thread, code)
                     ):
                         continue
-                    rows.plan_thread(operation, thread)
+                    rows.plan_thread(tenant, operation, thread)
                     self.checkpoints.forget(thread)
                     rows.erase_thread(operation, tenant, thread)
             finally:

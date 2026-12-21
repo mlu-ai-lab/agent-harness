@@ -13,7 +13,7 @@ import json
 from hashlib import sha256
 from typing import Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 
 from contract.records import EffectRecord
 from contract.run_input import RunTask
@@ -62,7 +62,7 @@ class RecordedRun(BaseModel):
     trace_id: str | None = None
     finished: AgentResult | None = None
     redact: bool = False
-    real_data: bool = False
+    real_data: bool = Field(default=False, exclude=True)
 
 
 class RecordedDecision(BaseModel):
