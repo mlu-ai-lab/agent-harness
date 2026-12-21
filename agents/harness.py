@@ -50,7 +50,8 @@ import time
 import weakref
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from copy import copy
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -67,6 +68,7 @@ from agents.agentfile import (
     resolve,
 )
 from agents.agentfile import Sandbox as SandboxConfig
+from agents.personal_sources import PersonalSource, PersonalSources
 from agents.records import build_record
 from agents.toolloop import ToolLoopBrain, delegate_spec
 from agents.tools import FunctionTool, FunctionTools
@@ -95,6 +97,15 @@ from contract.timeline import TimelineObserver
 from features.compaction import CompactionExtension
 from features.data import SEARCH_METRICS, SQL, DataExtension, load_metrics
 from features.guardrails import GuardrailsExtension
+from features.masking import (
+    MaskedHuman,
+    MaskedMemory,
+    MaskedModel,
+    Masking,
+    MaskToolResults,
+    StandInCodes,
+    mask_answers,
+)
 from features.memory import MEMORY_TOOLS, MemoryExtension
 from features.outputs import READ_OUTPUT, LargeOutputsExtension
 from features.sandbox import (
@@ -234,6 +245,8 @@ class Harness:
         mcp_require_write_approval: bool | None = None,
         real_data_audit: AuditSink | None = None,
         destination_uses: Sequence[DestinationUse] | None = None,
+        masking_codes: StandInCodes | None = None,
+        personal_sources: Sequence[PersonalSource] = (),
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
@@ -260,10 +273,15 @@ class Harness:
         every network origin its injected ports use (an empty sequence is
         an entirely local composition). Dynamic adapters also check the actual
         destination with DestinationPolicy before each outbound call.
+        Supply `masking_codes` loaded from the deployment secret store and
+        `personal_sources` for any sources bound to the registered tools.
         """
         settings = load_settings()
         self.real_data_policy: DestinationPolicy | None = None
-        if settings.real_data:
+        self.masking: Masking | None = None
+        sources = None
+        declarations = {}
+        if settings.real_data and not isinstance(self, _ReplayHarness):
             if real_data_audit is None or destination_uses is None:
                 raise FailClosed(
                     "Real-data mode requires an audit sink and deployment destination declarations"
@@ -278,6 +296,26 @@ class Harness:
                 raise FailClosed(
                     "Real-data mode requires deployment adapters that check actual model and MCP destinations"
                 )
+            if masking_codes is None:
+                raise FailClosed("Real-data mode requires a deployment masking key")
+            sources = PersonalSources(personal_sources, masking_codes)
+            functions = [
+                *tools,
+                *(
+                    spec
+                    for item in agents
+                    if not isinstance(item, (Path, str, AgentFile))
+                    for spec in (item.brain if isinstance(item, Agent) else item).tools
+                    if isinstance(spec, FunctionTool)
+                ),
+            ]
+            declarations = {spec.name: sources.declaration(spec) for spec in functions}
+            self.masking = Masking(masking_codes, real_data_audit)
+            model = MaskedModel(model, self.masking, declarations)
+            if human is not None:
+                human = MaskedHuman(human, self.masking)
+            if memory is not None:
+                memory = MaskedMemory(memory, self.masking)
             self.real_data_policy = policy
             observers = (*observers, AuditObserver(real_data_audit))
         home = Path(home)
@@ -344,6 +382,14 @@ class Harness:
         for file in loaded:
             if isinstance(file, AgentFile) and file.citations and file.data is None:
                 raise ValueError(f"{file.path}: citations: strict needs data:")
+        if self.masking is not None and any(
+            isinstance(file, AgentFile)
+            and (file.data is not None or file.sandbox is not None or file.client_tools)
+            for file in loaded
+        ):
+            raise FailClosed(
+                "Real-data mode requires declared adapters for data, sandbox and client tools"
+            )
         _check_one_sandbox(loaded)
         # Agent files as this harness read them, so a replay runs the agents it
         # was built from even when a file changes on disk afterwards (E2).
@@ -410,6 +456,12 @@ class Harness:
                 options["timeout_s"] = info.file.timeout_s
             built.append(make_agent(item, extensions=(*info.added, *given), **options))
             self._built[name] = info
+        if self.masking is not None:
+            masking = MaskToolResults(self.masking, declarations)
+            built = [
+                replace(agent, extensions=(*agent.extensions, masking))
+                for agent in built
+            ]
         self.registry: Registry = build_registry(built, run_step_budget=run_step_budget)
 
         self.tool_port = _HarnessTools(
@@ -426,7 +478,13 @@ class Harness:
             audit=None
             if self.real_data_policy is None
             else self.real_data_policy.audit,
+            sources=sources,
         )
+        if sources is not None:
+            declarations.update(
+                (spec.name, sources.declaration(spec))
+                for spec in self.tool_port.tools.values()
+            )
         for agent in self.registry.agents.values():
             _check_bindings(
                 agent.brain, self.tool_port, _capabilities(agent.extensions)
@@ -639,6 +697,7 @@ class Harness:
         """
         if thread is not None:
             self._stores.require_start_tenant(thread, context or RunContext())
+        task = self.mask_input(task)
         await self.prepare_start(agent, task, context)
         thread = thread or str(uuid4())
         if not isinstance(task, str):
@@ -664,6 +723,11 @@ class Harness:
         )
         await self._release(thread, status)
         return status
+
+    def mask_input[T: JsonValue](self, value: T, *, run_id: str | None = None) -> T:
+        if self.masking is None:
+            return value
+        return self.masking.mask(value, run_id=run_id)
 
     async def prepare_start(
         self, agent: str, task: RunTask, context: RunContext | None
@@ -700,6 +764,11 @@ class Harness:
         `accept_new_version` (K9).
         """
         thread = run.requests[0].scope.thread_id if isinstance(run, Paused) else run
+        if self.masking is not None:
+            # Preserve PauseAnswers' run/sequence binding when the server supplies it.
+            given = copy(answers) if isinstance(answers, dict) else dict(answers)
+            given.update(mask_answers(self.masking, answers))
+            answers = given
         status = await self.host.resume(
             thread, answers, accept_new_version=accept_new_version
         )
@@ -885,7 +954,12 @@ class Harness:
         if self._memory is None:
             from ports.harness import HarnessMemory
 
-            self._memory = HarnessMemory(self.database)
+            provider = HarnessMemory(self.database)
+            self._memory = (
+                provider
+                if self.masking is None
+                else MaskedMemory(provider, self.masking)
+            )
         return self._memory
 
     async def forget(
@@ -1339,11 +1413,17 @@ class _ReplayHarness(Harness):
 
 class _HarnessTools(FunctionTools):
     def __init__(
-        self, tools: Sequence[FunctionTool], mcp: MCPTools, *, audit: AuditSink | None
+        self,
+        tools: Sequence[FunctionTool],
+        mcp: MCPTools,
+        *,
+        audit: AuditSink | None,
+        sources: PersonalSources | None,
     ):
         super().__init__(tools)
         self.mcp = mcp
         self.audit = audit
+        self.sources = sources
 
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         if ctx.mcp_server is not None:
@@ -1352,7 +1432,24 @@ class _HarnessTools(FunctionTools):
             self.audit.emit(
                 AuditEvent("tool_touched", tool=call.name, run_id=ctx.scope.run_id)
             )
-        return await super().run(call, ctx)
+        spec = self.tools.get(call.name)
+        if self.sources is None or spec is None:
+            return await super().run(call, ctx)
+        resolved = await self.sources.resolve(spec, call, ctx)
+        try:
+            return await spec.invoke(resolved, ctx)
+        except ToolFailure as error:
+            # Adapter failures can contain request fragments, including resolved values.
+            raise ToolFailure(
+                error.kind,
+                "Tool adapter rejected the call",
+                nothing_sent=error.nothing_sent,
+            ) from None
+        except TimeoutError:
+            raise TimeoutError from None
+        except Exception:
+            kind = "permanent" if spec.risk == "read" else "unknown_outcome"
+            raise ToolFailure(kind, "Tool adapter failed") from None
 
 
 class _PureHooks:

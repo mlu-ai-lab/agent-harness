@@ -83,6 +83,23 @@ server process. Update the deployment's configuration to carry a change across
 restarts or to other replicas.
 [Destination policy decision](../adr/0253-bind-real-data-destinations-at-composition.md)
 
+Load the masking key with `agents.masking_secrets.masking_codes(secret_store, path)`
+and pass the returned object to `Harness(masking_codes=...)`. Use the same key
+on every worker for stable codes across runs. Supply source definitions through
+`personal_sources`. Each source and each `@tool` declares `personal_fields`,
+using an empty tuple when it has none. For a tool that reads from a registered
+source, set `source` to its name. Put personal identifiers in named JSON fields,
+including inside lists or nested objects. The detector also masks common email
+and phone formats in text and sends a coded warning to the audit sink.
+
+A tool can accept a code in a declared string argument. The source's lookup
+receives the code, the function that computes codes, and the call context.
+Use that context to limit the lookup to records the caller can access. Use the
+same canonical identifier for lookup and tool results. Start with stores containing
+only masked runs and memories. Use declared adapters for personal data sources.
+The built-in data, sandbox and client-tool blocks are refused in this mode.
+[Source resolution decision](../adr/0255-resolve-codes-in-the-owning-source.md)
+
 ## Other places to customise
 
 | Dial | Default and location | Trade-off |

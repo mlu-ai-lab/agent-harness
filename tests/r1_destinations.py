@@ -8,6 +8,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from agents.masking_secrets import masking_codes
+from agents.personal_sources import PersonalSource
 from agents.tools import tool
 from contract.observer import RunInfo
 from contract.real_data import DestinationUse
@@ -18,7 +20,7 @@ from ports.file_audit import FileAudit
 from ports.recording_observer import RecordingObserver
 from server.app import create_app
 from tests.r1 import ALLOWLIST, Destination, Probe, Run, Settings
-from tests.server import API, FINAL, HeaderAuth, service_harness
+from tests.server import API, FINAL, FakeSecretManager, HeaderAuth, service_harness
 from tests.support import ScriptedModel, final, response
 
 AGENT = """---
@@ -61,15 +63,15 @@ class DestinationServer:
 
     async def sign_in(self, identity: str) -> httpx.AsyncClient:
         if self.api is None:
-            self.api = self._start()
+            self.api = await self._start()
         return self.api.client(identity, "synthetic-tenant")
 
-    def _start(self) -> API:
+    async def _start(self) -> API:
         uses = {
             kind: DestinationUse(kind, endpoint) for kind, endpoint in ALLOWLIST.items()
         }
 
-        @tool
+        @tool(personal_fields=(), source="synthetic-fixture")
         def lookup() -> str:
             """Read from the synthetic fixture source."""
             if (policy := harness.real_data_policy) is not None:
@@ -90,6 +92,10 @@ class DestinationServer:
             record_sinks=[StorageProbe(self.probes["storage"])],
             real_data_audit=self.sink,
             destination_uses=tuple(uses.values()),
+            masking_codes=await masking_codes(
+                FakeSecretManager({"fixture": "synthetic-destination-key"}), "fixture"
+            ),
+            personal_sources=(PersonalSource("synthetic-fixture", ()),),
         )
         return API(harness, create_app(harness, auth=DeploymentAuth()), oidc=None)
 

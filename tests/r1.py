@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 import httpx
 
+from agents.personal_sources import MissingDeclaration as MissingDeclaration
 from contract.audit import AuditEvent as AuditEvent
 from contract.messages import Msg, TextPart, ToolResultPart
 from contract.real_data import DestinationRefused as DestinationRefused
@@ -29,6 +30,7 @@ from tests.workers import FakeClock
 if TYPE_CHECKING:
     from tests.r1_destinations import DestinationServer
     from tests.r1_identity import IdentityServer
+    from tests.r1_masking import MaskingServer
 
 
 Database = Path | str
@@ -93,12 +95,16 @@ def lookup_model(*, resolve: bool = False) -> ScriptedModel:
             ]
         )
 
+    def remember_code(request):
+        return response(calls=[("note", "remember", {"text": code_in(request)})])
+
     script = {
         ("llm:0",): response(calls=[("lookup", "lookup_reader", {"name": "sample"})]),
-        ("llm:1",): use_code if resolve else lambda request: final(code_in(request)),
+        ("llm:1",): use_code if resolve else remember_code,
     }
     if resolve:
-        script[("llm:2",)] = lambda request: final(code_in(request))
+        script[("llm:2",)] = remember_code
+    script[(f"llm:{3 if resolve else 2}",)] = lambda request: final(code_in(request))
     return ScriptedModel(script)
 
 
@@ -110,10 +116,6 @@ class Probe:
 
     def receive(self, payload: object) -> None:
         self.calls.append(payload)
-
-
-class MissingDeclaration(ValueError):
-    """A deployment validation error observable by an operator."""
 
 
 @dataclass(frozen=True)
@@ -208,9 +210,20 @@ def open_masking_server(
     source_fields: tuple[str, ...] | None = ("reader_id",),
     secret_store: FakeSecretManager | None = None,
     key_path: str = "r1/reader-key",
-) -> AbstractAsyncContextManager[Server]:
+) -> AbstractAsyncContextManager[MaskingServer]:
     """Start in real-data mode with the declared fixtures and local transports."""
-    raise NotImplementedError("#463 real-data masking")
+    from tests.r1_masking import masking_server
+
+    return masking_server(
+        root,
+        model=model,
+        source=source,
+        other_source=other_source,
+        tool_fields=tool_fields,
+        source_fields=source_fields,
+        secret_store=secret_store,
+        key_path=key_path,
+    )
 
 
 def open_identity_server(

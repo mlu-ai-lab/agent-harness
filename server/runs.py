@@ -32,6 +32,7 @@ from contract.runs import PauseAnswers, PauseChanged
 from contract.spend import is_tenant_allowance
 from contract.start_keys import StartKey
 from contract.version import VersionChanged
+from features.masking import mask_answers
 from kernel.context import RunContext
 from kernel.control import InputKind
 from kernel.effects import Choice, Decision
@@ -290,7 +291,9 @@ class Runs:
         if status not in ("running", "paused"):
             raise Conflict(f"run {run_id!r} is {status}, so it cannot accept input")
         try:
-            await self.harness.host.send_input(thread_id, message, kind=kind)
+            await self.harness.host.send_input(
+                thread_id, self.harness.mask_input(message, run_id=run_id), kind=kind
+            )
         except NoActiveRun as error:
             raise Conflict(str(error)) from error
         except ValueError as error:
@@ -326,6 +329,7 @@ class Runs:
         if context.tenant_id is None:
             raise ValueError("A run started over HTTP acts for a tenant (S3)")
         if self.routing is not None:
+            task = self.harness.mask_input(task)
             leases, version = self.routing
             try:
                 await self.harness.prepare_start(agent, task, context)
@@ -454,6 +458,8 @@ class Runs:
         given = PauseAnswers(run_id, last)
         given.update(answers)
         if self.routing is not None:
+            if self.harness.masking is not None:
+                given.update(mask_answers(self.harness.masking, given, run_id=run_id))
             try:
                 await answer(self.harness.host, self.routing[0], thread_id, given)
             except (RuntimeError, VersionChanged, ThreadBusy, PauseChanged) as error:
