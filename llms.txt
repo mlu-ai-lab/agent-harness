@@ -18,6 +18,7 @@ The learning pages describe the implementation in this checkout. Use the PRD for
 - [Add-ons](docs/learn/add-ons.md): Skills, MCP, sandbox, memory and other optional capabilities.
 - [Running in production](docs/learn/production.md): Persistence, run API, workers and operations.
 - [Run privately on a Mac mini](docs/learn/mac-mini.md): Tailscale Serve, Apple shells and run notifications.
+- [Run privately on Google Cloud](docs/learn/gcp.md): Private infrastructure, IAP roles and deployment settings.
 - [Evals and replay](docs/learn/evals-and-replay.md): Recorded outcomes, public run records and isolated trials.
 - [Extending the harness](docs/learn/extending.md): Ports, pure hooks, wrappers and observation.
 - [Continuous integration](docs/learn/ci.md): Required `check` and `formal` jobs, Apple UI tests and CodeQL.
