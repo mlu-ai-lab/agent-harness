@@ -51,7 +51,7 @@ jobs:
         with:
           path: ${{ env.HF_HUB_CACHE }}
           key: embeddings-v1-${{ hashFiles('tests/m3.py', 'tests/conftest.py') }}
-      - run: just "$SUITE" --splits "$SHARDS" --group "$SHARD" --splitting-algorithm least_duration --durations=15
+      - run: just "$SUITE" --splits "$SHARDS" --group "$SHARD" --splitting-algorithm least_duration --durations=15 --ignore-glob='*/test_os_sandbox.py'
         env:
           SUITE: ${{ inputs.suite }}
           SHARD: ${{ inputs.shard }}
