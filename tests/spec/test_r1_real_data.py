@@ -66,7 +66,6 @@ async def test_R1_S2_unlisted_destination_is_refused_and_audited(tmp_path, kind)
         assert matching
 
 
-@stub_xfail("#463")
 async def test_R1_S3_declared_fields_are_coded_at_every_boundary(tmp_path):
     source = ReaderSource(PRIMARY)
     model = lookup_model()
@@ -89,7 +88,6 @@ async def test_R1_S3_declared_fields_are_coded_at_every_boundary(tmp_path):
         assert codes[0] == codes[1]
 
 
-@stub_xfail("#463")
 async def test_R1_S4_only_the_owning_source_receives_the_resolved_identifier(
     tmp_path, fake_secret_manager
 ):
@@ -115,7 +113,6 @@ async def test_R1_S4_only_the_owning_source_receives_the_resolved_identifier(
         assert PRIMARY.identifier not in text_of([r.messages for r in model.requests])
 
 
-@stub_xfail("#463")
 async def test_R1_S5_detector_masks_an_undeclared_email_and_warns(tmp_path):
     email = "synthetic-detector@example.test"
     source = ReaderSource(PRIMARY, extra={"comment": f"Contact {email} about delivery"})
@@ -133,7 +130,6 @@ async def test_R1_S5_detector_masks_an_undeclared_email_and_warns(tmp_path):
         assert email not in text_of(app.audit())
 
 
-@stub_xfail("#463")
 @pytest.mark.parametrize("missing", ["tool", "source"])
 async def test_R1_S6_missing_personal_field_declarations_prevent_start(
     tmp_path, missing

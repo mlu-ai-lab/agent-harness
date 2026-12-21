@@ -36,6 +36,17 @@ RESERVED = frozenset({FINAL_ANSWER, READ_SKILL.name})  # brains answer these the
 class FunctionTool(ToolSpec):
     """A ToolSpec with the function that runs it; calling it calls the function."""
 
+    _personal_fields: frozenset[str] | None = PrivateAttr(default=None)
+    _source: str | None = PrivateAttr(default=None)
+
+    @property
+    def personal_fields(self) -> frozenset[str] | None:
+        return self._personal_fields
+
+    @property
+    def source(self) -> str | None:
+        return self._source
+
     _fn: Callable[..., Any] = PrivateAttr()
     _args: Callable[[Mapping[str, JsonValue]], dict[str, Any]] = PrivateAttr()
     _context: str | None = PrivateAttr(default=None)  # the ToolContext parameter
@@ -73,6 +84,8 @@ def tool(
     idempotent: bool = False,
     timeout_s: float | None = None,
     max_attempts: int = 1,
+    personal_fields: tuple[str, ...] | None = None,
+    source: str | None = None,
 ) -> Callable[[Callable[..., Any]], FunctionTool]: ...
 
 
@@ -87,10 +100,13 @@ def tool(
     idempotent: bool = False,
     timeout_s: float | None = None,
     max_attempts: int = 1,
+    personal_fields: tuple[str, ...] | None = None,
+    source: str | None = None,
 ) -> FunctionTool | Callable[[Callable[..., Any]], FunctionTool]:
     """`@tool`, or `@tool(risk="write", approval=True, ...)`: a FunctionTool.
 
-    `approval` sets `requires_approval`; the other flags are ToolSpec's fields.
+    `approval` sets `requires_approval`. In real-data mode, `personal_fields`
+    declares JSON field names and `source` names a registered data source.
     """
 
     def build(fn: Callable[..., Any]) -> FunctionTool:
@@ -125,6 +141,10 @@ def tool(
         )
         spec._fn, spec._context = fn, context
         spec._args = tool_args(fn, name=tool_name)
+        spec._personal_fields = (
+            None if personal_fields is None else frozenset(personal_fields)
+        )
+        spec._source = source
         return spec
 
     return build(fn) if fn is not None else build
@@ -137,7 +157,11 @@ class FunctionTools(ToolPort):
         self.tools: dict[str, FunctionTool] = {}
         for spec in tools:
             known = self.tools.setdefault(spec.name, spec)
-            if known.fn is not spec.fn:
+            if (
+                known.fn is not spec.fn
+                or known.personal_fields != spec.personal_fields
+                or known.source != spec.source
+            ):
                 raise ValueError(f"Two functions are named tool {spec.name!r}")
 
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:

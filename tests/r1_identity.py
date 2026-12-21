@@ -8,13 +8,14 @@ from typing import Literal
 import httpx
 import pytest
 
+from agents.masking_secrets import masking_codes
 from deployments.gcp.auth import profile_auth
 from kernel.ports import RunContext
 from ports.file_audit import FileAudit
 from server.app import create_app
 from server.tailscale import create_tailscale_app
 from tests.r1 import Destination, Run, Settings
-from tests.server import API, FINAL, FakeOIDC, service_harness
+from tests.server import API, FINAL, FakeOIDC, FakeSecretManager, service_harness
 from tests.support import ScriptedModel, final
 
 TENANT = "r1"
@@ -97,6 +98,9 @@ async def identity_server(
             ScriptedModel({("llm:0",): final("Run complete")}),
             real_data_audit=FileAudit(root / "audit.jsonl"),
             destination_uses=(),
+            masking_codes=await masking_codes(
+                FakeSecretManager({"fixture": "synthetic-identity-key"}), "fixture"
+            ),
         )
         if profile == "mac-mini":
             app = create_tailscale_app(

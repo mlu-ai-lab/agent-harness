@@ -1,4 +1,4 @@
-# Real-data destination and role checks
+# Real-data destinations, masking and roles
 
 The journey uses an HTTP server with synthetic endpoint receivers and the
 local file audit sink.
@@ -10,6 +10,10 @@ local file audit sink.
 - The file sink preserves the coded audit-event contract.
 - Both sign-in profiles isolate runners' threads and let admins read them and
   change settings. Automation signs in using the configured service identity.
+- Synthetic reader results carry stable codes in the model, step log, recordings,
+  memory, traces and audit. Only the owning source can look up its reader.
+- The detector masks undeclared emails and warns, and startup rejects missing
+  personal field declarations.
 
 ## How to get to it (user POV)
 
@@ -24,4 +28,4 @@ Run `uv run python .claude/skills/verify-agent-harness/scripts/verify.py drive r
 
 Use synthetic data and transports. The journey covers
 `contract/real_data.py`, `contract/settings.py`, `contract/audit.py`,
-`ports/file_audit.py` and their assembly in the harness and HTTP server.
+`ports/file_audit.py`, `features/masking.py`, `agents/personal_sources.py` and their assembly in the harness and HTTP server.

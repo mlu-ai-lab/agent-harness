@@ -1573,6 +1573,20 @@ def real_data_journey(run_id, variant, opts):
     )
     r.check("R1-C3: the file sink preserves the coded event contract", code == 0)
     code, _ = r.step(
+        "stand-in-codes",
+        [
+            "just",
+            "test",
+            "-v",
+            spec,
+            "-k",
+            "'R1_S3 or R1_S4 or R1_S5 or R1_S6'",
+        ],
+    )
+    r.check(
+        "R1-S3–S6: coded boundaries, source lookup and declaration checks", code == 0
+    )
+    code, _ = r.step(
         "deployment-roles",
         [
             "just",
