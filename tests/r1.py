@@ -184,34 +184,56 @@ class Server(Protocol):
     def client(self, *, headers: Mapping[str, str]) -> httpx.AsyncClient: ...
 
 
-def open_server(
+def open_destination_server(
     root: Path,
     *,
     real_data: bool | None = None,
     destinations: Mapping[Destination, str] | None = None,
     probes: Mapping[Destination, Probe] | None = None,
-    model: ScriptedModel | None = None,
-    source: ReaderSource | None = None,
+) -> AbstractAsyncContextManager[Server]:
+    """Set deployment dials before startup, leaving unset dials at their defaults.
+
+    The probe journey exercises all configured endpoints. The destinations
+    argument controls approval while leaving the endpoints themselves intact.
+    """
+    raise NotImplementedError("#462 real-data destination checks")
+
+
+def open_masking_server(
+    root: Path,
+    *,
+    model: ScriptedModel,
+    source: ReaderSource,
     other_source: ReaderSource | None = None,
     tool_fields: tuple[str, ...] | None = ("reader_id",),
     source_fields: tuple[str, ...] | None = ("reader_id",),
-    profile: Literal["mac-mini", "iap"] = "mac-mini",
-    oidc: FakeOIDC | None = None,
     secret_store: FakeSecretManager | None = None,
     key_path: str = "r1/reader-key",
+) -> AbstractAsyncContextManager[Server]:
+    """Start in real-data mode with the declared fixtures and local transports."""
+    raise NotImplementedError("#463 real-data masking")
+
+
+def open_identity_server(
+    root: Path, *, profile: Literal["mac-mini", "iap"], oidc: FakeOIDC
+) -> AbstractAsyncContextManager[Server]:
+    """Map distinct runners and an admin in one tenant using the profile sign-in.
+
+    For IAP, map the fixture OIDC service principal to deployment automation.
+    """
+    raise NotImplementedError("#464 real-data identity mapping")
+
+
+def open_retention_server(
+    root: Path,
+    *,
+    model: ScriptedModel | None = None,
+    source: ReaderSource | None = None,
     clock: FakeClock | None = None,
     retention_days: int | None = None,
 ) -> AbstractAsyncContextManager[Server]:
-    """Set deployment overrides via the customisation dials before startup.
-
-    Leave any unset dial at its deployment default. Open the app over local
-    transports. Probe cases should exercise every configured endpoint. When destinations
-    is set it controls approval only, leaving the endpoints themselves intact.
-    For role cases, map the fixture sign-ins in one tenant, with runner-a and
-    runner-b using distinct users. For the service case accept the fixture OIDC
-    service principal under the profile's service identity mapping.
-    """
-    raise NotImplementedError("R1 real-data server composition")
+    """Compose real-data erasure and retention with an optional clock and window."""
+    raise NotImplementedError("#465 real-data erasure and retention")
 
 
 def text_of(value: object) -> str:
@@ -247,14 +269,14 @@ def open_erasure_stores(
     database: Database,
     root: Path,
 ) -> AbstractContextManager[Mapping[str, ReaderStore]]:
-    raise NotImplementedError("R1 registered storage adapters")
+    raise NotImplementedError("#465 registered storage adapters")
 
 
 def erase_by_code(
     database: Database, stores: Mapping[str, ReaderStore], code: str
 ) -> Mapping[str, int]:
     """Invoke the same durable erase-by-code operation the admin entry points use."""
-    raise NotImplementedError("R1 erase-by-code contract")
+    raise NotImplementedError("#465 erase-by-code contract")
 
 
 def seed_erasure_stores(stores: Mapping[str, ReaderStore]):
@@ -329,10 +351,10 @@ class AuditSink(Protocol):
 
 class FileAudit:
     def __init__(self, path: Path):
-        raise NotImplementedError("R1 local file audit sink")
+        raise NotImplementedError("#462 local file audit sink")
 
     def emit(self, event: AuditEvent) -> None:
-        raise NotImplementedError("R1 local file audit sink")
+        raise NotImplementedError("#462 local file audit sink")
 
     @staticmethod
     def read(path: Path) -> list[dict]:
@@ -350,7 +372,7 @@ class LoggingService:
 
 
 def cloud_audit(service: LoggingService) -> AuditSink:
-    raise NotImplementedError("R1 Cloud Logging audit adapter")
+    raise NotImplementedError("#466 Cloud Logging audit adapter")
 
 
 class Profile(Protocol):
@@ -363,4 +385,4 @@ def open_profile(
     root: Path, name: Literal["mac-mini", "gcp"], *, oidc: FakeOIDC
 ) -> Profile:
     """Start the shipped profile with external services and launchers replaced."""
-    raise NotImplementedError("R1 deployment profile composition")
+    raise NotImplementedError("#466 deployment profile composition")
