@@ -20,7 +20,7 @@ dependencies = [
 agent-harness = "agents.cli:main"
 
 [project.optional-dependencies]
-models = ["pydantic-ai-slim[openai,google]==2.82.0", "anthropic[vertex]==2.3.0"]
+models = ["pydantic-ai-slim[openai,google]==2.82.0", "anthropic[vertex]==2.3.0", "httpx2==2.16.0"]
 ui = ["ag-ui-protocol==1.0.0", "a2ui-agent-sdk==0.14.1"]
 langgraph = [
     "agent-harness[ui]",
@@ -47,8 +47,10 @@ sandbox = ["agent-harness[blocks]", "pydantic-ai-harness[e2b]==0.82.0"]
 tracing = [
     "opentelemetry-sdk==1.46.1",
     "opentelemetry-exporter-otlp-proto-http==1.46.1",
+    "requests==2.34.2",
 ]
 google-secrets = ["google-cloud-secret-manager==2.34.0"]
+gcp = ["agent-harness[google-secrets,models,postgres,server,tracing,langfuse]", "google-cloud-logging==3.17.3", "uvicorn==0.56.0"]
 aws-secrets = ["boto3==1.45.3"]
 braintrust = ["braintrust==0.58.0"]
 ga4 = ["google-cloud-bigquery==3.47.2"]
@@ -56,7 +58,7 @@ langfuse = ["langfuse==5.3.0"]
 # mem0 is tested in a separate protobuf 6 environment (ADR 0142).
 mem0 = ["mem0ai==2.2.1"]
 all = [
-    "agent-harness[aws-secrets,braintrust,data,evals,ga4,google-secrets,langfuse,models,postgres,sandbox,server,tracing]",
+    "agent-harness[aws-secrets,braintrust,data,evals,ga4,gcp,google-secrets,langfuse,models,postgres,sandbox,server,tracing]",
 ]
 
 [build-system]
@@ -64,7 +66,7 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["agents*", "contract*", "evals*", "examples*", "features*", "kernel*", "ports*", "runtimes*", "server*"]
+include = ["agents*", "contract*", "deployments*", "evals*", "examples*", "features*", "kernel*", "ports*", "runtimes*", "server*"]
 
 [tool.setuptools.package-data]
 contract = ["*.json"]

@@ -34,9 +34,10 @@ ADR 0104).
 import inspect
 import json
 import os
+import re
 from base64 import b64decode, b64encode
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import replace
 from decimal import Decimal
@@ -100,6 +101,7 @@ from contract.messages import (
     ToolCallPart,
     ToolResultPart,
 )
+from contract.real_data import origin
 from contract.settings import HarnessSettings, load_settings
 from kernel.effects import ModelFailure
 from kernel.ports import (
@@ -165,6 +167,23 @@ class PydanticAIModel(ModelPort, CallCeiling):
         | None = None,  # a TracerProvider for Pydantic AI's model spans
         cache: bool = True,  # P8: Pydantic AI's `cache` setting where supported
     ):
+        settings = load_settings()
+        if settings.real_data:
+            raise ValueError("Real-data mode requires a deployment model adapter")
+        self._configure(
+            model, fallback, max_concurrency, strict, instrument, cache, settings
+        )
+
+    def _configure(
+        self,
+        model: str | Model,
+        fallback: Sequence[str | Model],
+        max_concurrency: int | None,
+        strict: bool,
+        instrument: object | None,
+        cache: bool,
+        settings: HarnessSettings,
+    ) -> None:
         self.cache = cache
         self.instrument = instrument
         # One settings object per content choice, both on the given provider.
@@ -183,9 +202,7 @@ class PydanticAIModel(ModelPort, CallCeiling):
         self._stand_ins: dict[int, tuple[object, InstrumentationSettings]] = {}
         self.strict = strict
         self.strict_off = strict_off()
-        self._owner_settings = load_settings()
-        if self._owner_settings.real_data:
-            raise ValueError("Real-data mode requires a deployment model adapter")
+        self._owner_settings = settings
         self._fallback = [
             _Named(f, self.strict_off, cache, self._owner_settings) for f in fallback
         ]
@@ -319,6 +336,73 @@ class PydanticAIModel(ModelPort, CallCeiling):
         if self._limiter is None:
             return chain
         return ConcurrencyLimitedModel(chain, limiter=self._limiter)
+
+
+class _FixedVertexAdapter(PydanticAIModel):
+    def __init__(self, model: Model):
+        self._configure(model, (), None, True, None, False, load_settings())
+
+    def _pick(self, name: JsonValue) -> Model:
+        if name is not None and name != self._primary.name:
+            raise ModelFailure("permanent", "The deployment uses a fixed Vertex model")
+        return self._default
+
+
+class VertexModel:
+    """A fixed project, region and Gemini model with no provider fallback."""
+
+    def __init__(self, adapter: _FixedVertexAdapter):
+        self._adapter = adapter
+
+    async def complete(self, request: ModelRequest) -> ModelResult:
+        try:
+            return await self._adapter.complete(request)
+        except ModelFailure as error:
+            raise ModelFailure(
+                error.kind, "The fixed Vertex model refused or failed the request"
+            ) from None
+
+    def ceiling(self, request: ModelRequest) -> Decimal | None:
+        return self._adapter.ceiling(request)
+
+    def recording_cache(self, settings: dict[str, JsonValue]) -> JsonValue:
+        return self._adapter.recording_cache(settings)
+
+
+def vertex_origin(region: str) -> str:
+    if not re.fullmatch(r"[a-z]+-[a-z]+[0-9]+", region):
+        raise ValueError("Vertex requires a single Google Cloud region")
+    return f"https://{region}-aiplatform.googleapis.com"
+
+
+@asynccontextmanager
+async def vertex_model(
+    *, project: str, region: str, model: str
+) -> AsyncGenerator[VertexModel]:
+    with extra_imports("models"):
+        import httpx2
+        from pydantic_ai.models.google import GoogleModel
+        from pydantic_ai.providers.google_cloud import GoogleCloudProvider
+
+    if not re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", model):
+        raise ValueError("Set a Gemini model ID for the fixed Vertex deployment")
+    endpoint = vertex_origin(region)
+
+    async def check(request: httpx2.Request) -> None:
+        actual = f"{request.url.scheme}://{request.url.netloc.decode('ascii')}"
+        if origin(actual) != endpoint:
+            raise ModelFailure("permanent", "Vertex request left its configured origin")
+
+    async with httpx2.AsyncClient(
+        timeout=1200,
+        trust_env=False,
+        follow_redirects=False,
+        event_hooks={"request": [check]},
+    ) as transport:
+        provider = GoogleCloudProvider(
+            project=project, location=region, base_url=endpoint, http_client=transport
+        )
+        yield VertexModel(_FixedVertexAdapter(GoogleModel(model, provider=provider)))
 
 
 class PydanticAIEmbedder(Embedder):

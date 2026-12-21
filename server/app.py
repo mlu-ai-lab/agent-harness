@@ -76,7 +76,7 @@ from pydantic import BaseModel, Field, JsonValue, SecretStr, StrictBool, model_v
 from agents.harness import Harness, NoMemoryBlock
 from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
-from contract.erasure import ErasureReceipt, ErasureUnavailable
+from contract.erasure import ErasureReceipt, ErasureUnavailable, TraceErasureUnwired
 from contract.evals import SavedEvalCase
 from contract.extras import extra_imports
 from contract.fence import ThreadBusy
@@ -579,6 +579,10 @@ def create_app(
                 raise Invalid("A valid real identifier is required") from None
             except ThreadBusy:
                 raise Conflict("A matching session is busy. Retry erasure.") from None
+            except TraceErasureUnwired:
+                raise Conflict(
+                    "Trace erasure is not wired for this deployment"
+                ) from None
             except ErasureUnavailable:
                 raise Conflict(
                     "Erasure cannot complete for every registered store"

@@ -48,7 +48,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 | [MCP tools](./mcp.md) | `mcp` | — (added after M1b) | — |
 | [Reference agents (J1–J3)](./reference-agents.md) | `coding`, `recommender`, `chat` | — (added in #155; `coding` and `recommender` pass since #157 and #158; `chat` pending until #159) | #157–#159 |
 | [The run API in a server process (J4)](./server.md) | `server` | SQLite | #179 |
-| [Real-data destinations, masking and roles](./real-data.md) | `real-data` | SQLite | #462, #463, #464 |
+| [Real-data destinations, masking and roles](./real-data.md) | `real-data` | SQLite and Postgres | #462–#466 |
 | [Investigation end to end, with crashes](./investigation.md) | `investigation` | pending (LangGraphHost lands in #8; the scenario still needs #9–#11) | #9–#12 |
 | [Workers: a killed worker's run finished by another](./workers.md) | `workers` | — (added in #180; pending until #53) | #53 |
 | [The data agent: a drop investigated with cited numbers (J6)](./data-agent.md) | `data_agent` | `langgraph` | #229 |

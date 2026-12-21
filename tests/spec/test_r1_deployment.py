@@ -10,10 +10,8 @@ from tests.r1 import (
     lookup_model,
     open_profile,
 )
-from tests.support import stub_xfail
 
 
-@stub_xfail("#466")
 @pytest.mark.parametrize("name", ["mac-mini", "gcp"])
 async def test_R1_D1_deployment_lifecycle(tmp_path, fake_oidc, name):
     profile = open_profile(tmp_path, name, oidc=fake_oidc)

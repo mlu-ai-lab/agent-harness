@@ -34,9 +34,11 @@
 
 "PydanticAIModel.<doc>" = "a51ee5e6caf272b2c78a6d4d9108607275343b2a5d9289912f0c04657f534116"
 
-"PydanticAIModel.__init__" = "57390fea6896b33976ff7048b3ce08e73f8f5380edadbfa4b6696e8f9af099c4"
+"PydanticAIModel.__init__" = "3c044618e5cd2612bd654911b604b08f713102bb076aef5ba8bc6c1d2e7f32c8"
 
 "PydanticAIModel._chain" = "a769487637acfb77bd51d1b1f0155a0cda769bcafdab8b5857ea91460b7c9f0e"
+
+"PydanticAIModel._configure" = "c73b791a977dd81a8a335d9111f140ecd42e1dfb76913b8dac7554a3fe42d33f"
 
 "PydanticAIModel._instrumented" = "ac3c832ae077ac5eff6ff1948574bae94ba6b105c7ae455541cecc2772fca2a5"
 
@@ -63,6 +65,24 @@
 "TRACE_CONTENT" = "a314c13892c5c919197778ce7374d9b6b6c78c16eab83065e49bf5c1d9c5a843"
 
 "VERTEX" = "c0747ae879116a3ded3a8e24c77f641466df503600a6d6630709ccbc5d50f37d"
+
+"VertexModel" = "e600bdbf22c99a7d47ce2f575b16cf3b8f1dad84afe788892c95038f509f98cc"
+
+"VertexModel.<doc>" = "f18b5180f1aa3739fca6a632d491f2113414459e9184e06a9460bd12af7fe338"
+
+"VertexModel.__init__" = "c778fd7cf8bdda7a48eae67759ad8ae5b5841b3e37797e610246df69f9cb3fa3"
+
+"VertexModel.ceiling" = "4234acd778221e91965c967663bf000e1006515045f366c361754fb4e7fa2ac7"
+
+"VertexModel.complete" = "7e96a9d2c41b5cbe28e083046ae789840e5ba3c5bd4def388771d07e43afd8ad"
+
+"VertexModel.recording_cache" = "c99287dbb72bdbd5678f1673b65b5f3158be0c5cd71d02c6a7e7b5201cf27f69"
+
+"_FixedVertexAdapter" = "509684d34f13fad0ecdc9499ec869bec426ac94b110d0ff4e43c001315bf8a1e"
+
+"_FixedVertexAdapter.__init__" = "1fc91a430f5951a4e019ebb4bbc5c173162c5ac80fa77e5f75651acbc0c8277e"
+
+"_FixedVertexAdapter._pick" = "ac96e05ab41a1a8cb9ed6e65be3a286638354cf887d00bf534c96eee10626cba"
 
 "_Named" = "a80f85088528c30e209e58d1fe1a46ed40837d76b476f46f298ce313dea71c54"
 
@@ -130,9 +150,9 @@
 
 "from base64" = "a94763c294bf67dda31455ae4d00975aea79ba13211b1e3991545e59337d4dab"
 
-"from collections.abc" = "3b7c166715fd2fb9be3e7e6dc8920def92d3468f821a77dcc2e5ba9394b1d5cf"
+"from collections.abc" = "5e2a26bf867b26f154e278a30c872be8f762ece7cfe3cdda1631cab117cb6917"
 
-"from contextlib" = "74494dc56372da3335890cfa11402961ec7a586b1bd4e6b87e8e1b9497c94a3c"
+"from contextlib" = "e6a2c334355cc55e3b3dbb37fb8207a8441906ca581bb934734b150f83148c70"
 
 "from contextvars" = "0f874086b692c2ecb0d6a8fb60a98ffe32f181ec6c687d47065026a06b9782d8"
 
@@ -163,6 +183,8 @@
 "from contract.messages import ToolCallPart" = "efb91712ccd9a4cf22b2c3ec48158d2053cb53100ce3a40ba678cc4ffb15f5fb"
 
 "from contract.messages import ToolResultPart" = "d95ed8ee7484f07a9ac7e01128ae43ee974d174e5a00d47c3bef093907ffdfb7"
+
+"from contract.real_data" = "db7de4a39d95e0f0ab2becc533600e813efc08bc8f5f1aafd10903e30c322c8d"
 
 "from contract.settings" = "3cd4d6d9dc9371cb74321898e705090cadc9567892734eab7dedb219d3258364"
 
@@ -272,6 +294,8 @@
 
 "import os" = "3727adff524e0616022eadd8f4af21a0778b29fc4c77bdfefd1afce2cbf5e4b7"
 
+"import re" = "a830333312c4c9c2233bb02762bd498203b1c3bf0527614735693b4b79f6d167"
+
 "strict_off" = "e174d0c23e5510989d33b942fd8dcb27b76862e53ebdbf6b7858ea772a8d3640"
 
 "to_pydantic_ai" = "6137d8eba06630fdb4c14662ecbb32ee81da0cd03894e4ae9d0d8ecc60fd0ae7"
@@ -283,6 +307,10 @@
 "tool_schema" = "6483f172e72b991fb3e2aff00d5607b704a7f0edc99200e599752935bead65a4"
 
 "trim_request" = "d8b099402b01adc52ba142a6874286946198ff75e3e92218449c8b9c5a09f2d0"
+
+"vertex_model" = "9d9c9c9ef2e3deeac413fac2582d104eb51ea4a59b80080ec4067807869172e4"
+
+"vertex_origin" = "8b2ef02c0b59ee2ed4acbcf34f082239c64a9cf5a217831e7c182e09dbaef414"
 
 "without_notes" = "c40205cf83582c6ce91a63735582e86e9dbbc6c780680d01d098a053d9b9d57c"
 

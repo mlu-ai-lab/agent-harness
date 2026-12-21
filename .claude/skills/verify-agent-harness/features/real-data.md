@@ -5,6 +5,9 @@ local file audit sink.
 
 ## Sub-features
 
+- The Mac mini and GCP compositions run the same deployment lifecycle against
+  local stand-ins. The Cloud Logging sink preserves the coded audit contract.
+
 - Real-data mode defaults to off. Listed destinations receive run traffic.
 - Each refused destination receives zero calls. The audit sink records the refusal.
 - The file sink preserves the coded audit-event contract.

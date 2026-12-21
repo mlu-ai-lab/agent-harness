@@ -2,7 +2,18 @@
 
 from collections.abc import Collection, Mapping
 
-from server.auth import Authenticator, DeploymentRole, OIDCConfig, OIDCVerifier
+from server.auth import (
+    Authenticator,
+    Caller,
+    DeploymentRole,
+    OIDCConfig,
+    OIDCVerifier,
+    Unauthorized,
+)
+
+IAP_HEADER = "x-goog-iap-jwt-assertion"
+IAP_ISSUER = "https://cloud.google.com/iap"
+IAP_JWKS = "https://www.gstatic.com/iap/verify/public_key-jwk"
 
 
 def profile_auth(
@@ -33,3 +44,45 @@ def profile_auth(
         return None
 
     return Authenticator(oidc=OIDCVerifier(oidc, roles=role))
+
+
+class IAPAuth:
+    """The IAP policy grants one role per Cloud Run service audience."""
+
+    def __init__(self, oidc: OIDCConfig, *, tenant: str, role: DeploymentRole):
+        if not tenant or role not in ("runner", "admin"):
+            raise ValueError("IAP needs a tenant and a deployment role")
+
+        # IAP has a subject but no harness tenant claim. Use the subject as the
+        # verifier's second required claim, then assign the deployment tenant.
+        def verified_role(
+            user: str, tenant: str, claims: Mapping[str, object]
+        ) -> DeploymentRole:
+            issued, expires = claims.get("iat"), claims.get("exp")
+            if (
+                type(issued) is not int
+                or type(expires) is not int
+                or not 0 < expires - issued <= 660
+            ):
+                raise Unauthorized("IAP assertion lifetime refused")
+            return role
+
+        self.verifier = OIDCVerifier(
+            oidc.model_copy(update={"tenant_claim": "sub"}), roles=verified_role
+        )
+        self.tenant = tenant
+
+    def authenticate(self, headers: Mapping[str, str]) -> Caller:
+        assertion = next(
+            (value for name, value in headers.items() if name.lower() == IAP_HEADER),
+            None,
+        )
+        if not assertion:
+            raise Unauthorized("IAP assertion required")
+        caller = self.verifier.verify(assertion)
+        return Caller(
+            user_id=caller.user_id,
+            tenant_id=self.tenant,
+            via="oidc",
+            deployment_role=caller.deployment_role,
+        )
