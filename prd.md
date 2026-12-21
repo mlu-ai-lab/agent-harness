@@ -67,6 +67,12 @@
 - Erase one person through every registered store and return a receipt. ([ADR 0250](docs/adr/0250-require-erase-by-code-on-storage-add-ons.md), [ADR 0251](docs/adr/0251-erase-one-person-and-return-a-receipt.md))
 - Ship a generic GCP profile while keeping the harness vendor-neutral. ([ADR 0252](docs/adr/0252-ship-a-generic-gcp-profile.md))
 
+**OS-level sandbox decisions (21 Dec 2026).**
+
+- Let each agent opt into the OS-level backend. Run contained commands in a private folder and reattach to it or rebuild it from the sandbox log after a crash. Docker stays the default. ([ADR 0262](docs/adr/0262-add-an-os-level-sandbox-backend.md))
+- Start with network access off. Let each agent list the domains it needs and audit blocked connections when auditing is enabled. ([ADR 0263](docs/adr/0263-deny-sandbox-network-access-by-default.md))
+- Stop the run with a clear error if the selected sandbox cannot start. Never fall back to another backend. ([ADR 0264](docs/adr/0264-stop-if-the-os-level-sandbox-cannot-start.md))
+
 ## 0. How to use this document
 
 - Sections 1–5 explain what we're building and the rules. **Section 4 (invariants) is binding.** If a task seems to need breaking an invariant, stop and ask.
@@ -258,7 +264,7 @@ kernel  <-  contract  <-  {features, ports}  <-  runtimes  <-  agents
 | F4 | Compaction and model view | Feature | Depend trims, vendor summary prompt | Harness `ClearToolResults`, `DeduplicateFileReads`, `ClampOversizedMessages`, `CompactOnRequest`; Pi (MIT) and Codex (Apache-2.0) summary prompts | Building blocks (#162) |
 | F5 | Large tool outputs to files | Feature | Depend | Harness `ToolOutputLimits` | Building blocks (#163) |
 | F6 | Guardrails and redaction | Feature | Depend detectors, adapt policy | Harness `guardrails.detectors`, `PromptInjectionDefender` | Building blocks (#165) |
-| F7 | Code sandbox | Feature | Depend | Harness `DockerContainerBackend`, `E2BSandboxBackend` | Building blocks (#160) |
+| F7 | Code sandbox | Feature | Depend | Harness `DockerContainerBackend`, `E2BSandboxBackend`, Anthropic sandbox-runtime | Building blocks (#160), OS-level sandbox (#469–#471) |
 | F8 | Spend limits | Feature policy, contract admission and accounting through the durable question mechanism | Depend stores, write policy | Harness `spend_limits` stores, `genai-prices` | M1b (the run context's budget, enforced by K11), M3 (per user and tenant, per day and month, #223) |
 | F9 | Ask the user | Feature | Adapt + depend `a2ui-agent-sdk` | Harness `ask_user` types; A2UI | Building blocks (#132) |
 | F10 | Citations, checked strictly | Feature | Write | Pydantic AI citation parts (shape) | M3 (#224) |
@@ -850,6 +856,7 @@ GuardrailsExtension(*, redactor: Redactor | None = None, injection: InjectionChe
 
 # 6. agents/agentfile.py: every block is turned on per agent in its file, off by default
 # sandbox:    {backend: docker | e2b, image: str, network: false, ttl_s: 86400}  (#206, network: true makes run_command a write tool that needs approval)
+# The optional OS-level backend is also selectable per agent (F7, ADRs 0262–0264, #470 and #471).
 # workspace:  <folder>                       (needs sandbox)
 # compaction: {trims: [clear_tool_results, deduplicate_file_reads, clamp_oversized_messages], threshold_tokens: int, compact_tool: false, keep_tokens: 20000}
 # outputs:    {limit_chars: int, head_chars: int, tail_chars: int}
@@ -1223,6 +1230,7 @@ F1 is the browser plumbing milestone before M4. The register's M0 component `F1`
   - **Prompt-injection defence:** Harness `PromptInjectionDefender` checks tool results in the redact-result stage; the agent file says whether a detection warns the model or replaces the result. Structural containment stays the guarantee: untrusted input can't grant tools (invariant 12), and irreversible actions need approval.
   - **Policy hook:** `GuardrailsExtension(policies=...)` runs each `Policy` in the guardrails stage, before approval: `Allow`, `Block` or `NeedsApproval`, the most restrictive winning (K7).
 - **F7 Sandbox (building blocks, #160, ADR 0070).** One sandbox per run, behind `SandboxBackend`: Docker by default (Harness `DockerContainerBackend`), E2B by config (Harness `E2BSandboxBackend`, `E2B_API_KEY` from Doppler).
+  - **OS-level backend:** Each agent can select a third backend that uses the optional Anthropic sandbox-runtime tool. It uses the same `SandboxBackend` interface and runs contained commands in a private scratch folder per run. Resume reattaches to the folder or rebuilds it from the sandbox log, using ADR 0096's exit-code mismatch handling. If the sandbox cannot start, the run stops with a clear error and never falls back. Network access is off by default, and each agent can allow specific domains. Refusals go to the audit trail when enabled. The kernel needs no change. See [#469 for acceptance tests](https://github.com/mlu-ai-lab/agent-harness/issues/469), [#470 for execution and recovery](https://github.com/mlu-ai-lab/agent-harness/issues/470) and [#471 for network policy and setup docs](https://github.com/mlu-ai-lab/agent-harness/issues/471).
   - **Contained risk:** sandbox commands are `contained` tools: no approval, through the ledger like a write, replayable. A kernel change (invariant 17); the ticket writes its ADR.
   - **Crash safety (option D):** the sandbox's name comes from the run (`sandbox_name`). A resume reattaches to it. Only when it is gone (a reboot, another machine) does the run get a fresh sandbox, into which the run's finished contained commands are replayed from the `SandboxLog` in the order they finished; no model call is repeated.
   - **Boundaries:** no network by default. Anything that leaves the sandbox (network access, copying a file out) is a `write` or `irreversible` tool, through the ledger and approvals; with `network: true`, `run_command` is a `write` tool that needs approval. No secrets enter the sandbox (no environment variables or files with credentials); tools that need credentials run outside it (K6, S4).
