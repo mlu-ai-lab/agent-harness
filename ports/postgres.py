@@ -13,6 +13,7 @@ fence in force (C6, `fenced_transaction`).
 """
 
 import json
+import os
 import time
 from collections.abc import AsyncGenerator, Callable, Generator, Mapping, Sequence
 from contextlib import (
@@ -66,6 +67,7 @@ from contract.outbox import (
     thread_prefix,
 )
 from contract.pinning import PinStore
+from contract.real_data import DestinationUse
 from contract.recording import RecordingStore, RunRecords
 from contract.retention import (
     RUN_TABLES,
@@ -131,6 +133,7 @@ from kernel.ids import RunScope
 try:
     import psycopg
     from psycopg import sql
+    from psycopg.conninfo import conninfo_to_dict
     from psycopg.rows import tuple_row
     from psycopg_pool import ConnectionPool
 except ModuleNotFoundError as error:
@@ -143,6 +146,31 @@ else:
 def _require_postgres() -> None:
     if _postgres_import_error is not None:
         raise MissingExtra("postgres") from _postgres_import_error
+
+
+def postgres_destination(url: str) -> DestinationUse:
+    """Report the network origin selected by libpq without exposing its DSN.
+
+    Require one explicit TCP host and port in real-data deployments. Service
+    files, hostaddr overrides and multi-host failover can select another origin.
+    """
+    _require_postgres()
+    try:
+        options = conninfo_to_dict(url)
+    except psycopg.ProgrammingError:
+        return DestinationUse("storage", "")
+    host = options.get("host", "")
+    port = options.get("port", "")
+    if (
+        not isinstance(host, str)
+        or not host
+        or not port
+        or any(options.get(option) for option in ("hostaddr", "service"))
+        or any(os.environ.get(key) for key in ("PGHOSTADDR", "PGSERVICE"))
+    ):
+        return DestinationUse("storage", "")
+    authority = f"[{host}]" if ":" in host else host
+    return DestinationUse("storage", f"postgresql://{authority}:{port}")
 
 
 def open_pool(url: str, *, max_size: int = 16) -> ConnectionPool:

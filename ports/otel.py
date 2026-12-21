@@ -57,6 +57,7 @@ from contract.observer import (
     RunInfo,
     RunInputs,
 )
+from contract.settings import load_settings
 from contract.version import VersionStamp
 from kernel.effects import (
     AgentResult,
@@ -443,6 +444,8 @@ def otlp_tracer_provider() -> TracerProvider:
     and with the headers the standard `OTEL_EXPORTER_OTLP_*` variables name, and
     samples as `OTEL_TRACES_SAMPLER` says (every trace by default), with a
     `HarnessSpanProcessor`. Keys come from the environment, never a file."""
+    if load_settings().real_data:
+        raise ValueError("Real-data mode requires a deployment trace adapter")
     provider = TracerProvider()
     provider.add_span_processor(HarnessSpanProcessor())
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))

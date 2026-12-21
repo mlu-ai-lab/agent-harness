@@ -52,6 +52,31 @@ These apply to Markdown agents built by the harness. For a custom brain named wi
 
 The run API accepts a cost cap and a timeout per start, and a caller can supply these directly to the Python harness. Use spend windows for aggregate costs and the run or agent cap for a single investigation. [Spend guarantees](guarantees.md)
 
+## Real-data settings
+
+`real_data` defaults to `false`. Set it to `true` in `harness.toml` or use
+`HARNESS_REAL_DATA=true`. The destination allowlist groups approved origins by
+`model`, `trace`, `storage` and `outbound`. The environment override
+`HARNESS_DESTINATION_ALLOWLIST` takes the same mapping as JSON.
+
+    real_data = true
+
+    [destination_allowlist]
+    model = ["https://model.example.test"]
+    trace = ["https://trace.example.test"]
+    storage = ["postgresql://store.example.test:5432"]
+    outbound = ["https://readers.example.test"]
+
+Specify the scheme, host and port if the transport declares one. Keep
+credentials, query parameters and resource paths in the transport
+configuration. The deployment supplies its destination declarations and an
+audit sink to `Harness`. Use `DestinationPolicy.require` before dispatch if an
+adapter can select a different origin at runtime. A remote Postgres deployment
+specifies a single host and port. SQLite and the local file audit sink need no
+network approval. Restart after changing these settings. The remaining R1
+tickets supply masking, role checks, erasure, retention and profile wiring.
+[Destination policy decision](../adr/0253-bind-real-data-destinations-at-composition.md)
+
 ## Other places to customise
 
 | Dial | Default and location | Trade-off |

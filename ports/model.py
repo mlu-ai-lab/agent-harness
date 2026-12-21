@@ -184,6 +184,8 @@ class PydanticAIModel(ModelPort, CallCeiling):
         self.strict = strict
         self.strict_off = strict_off()
         self._owner_settings = load_settings()
+        if self._owner_settings.real_data:
+            raise ValueError("Real-data mode requires a deployment model adapter")
         self._fallback = [
             _Named(f, self.strict_off, cache, self._owner_settings) for f in fallback
         ]

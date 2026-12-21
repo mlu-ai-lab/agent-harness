@@ -1550,6 +1550,31 @@ def data_agent_journey(run_id, variant, opts):
     return r.finish()
 
 
+def real_data_journey(run_id, variant, opts):
+    r = Run(run_id, f"real-data-{variant}")
+    spec = "tests/spec/test_r1_real_data.py"
+    contract = "tests/contract/test_r1_contracts.py"
+    code, _ = r.step(
+        "destination-policy",
+        [
+            "just",
+            "test",
+            "-v",
+            f"{spec}::test_R1_S1_real_data_is_opt_in_and_approved_destinations_work",
+            f"{spec}::test_R1_S2_unlisted_destination_is_refused_and_audited",
+        ],
+    )
+    r.check(
+        "R1-S1/S2: listed traffic arrives and refused traffic is audited", code == 0
+    )
+    code, _ = r.step(
+        "file-audit",
+        ["just", "test", "-v", f"{contract}::test_R1_C3_file_audit_sink_contract"],
+    )
+    r.check("R1-C3: the file sink preserves the coded event contract", code == 0)
+    return r.finish()
+
+
 JOURNEYS = {
     "loop": (["done", "budget", "model-failure"], simple("loop", check_loop)),
     "human": (["approve", "deny"], simple("human", check_human)),
@@ -1574,6 +1599,7 @@ JOURNEYS = {
     "recommender": (["langgraph"], reference_journey("recommender")),
     "chat": (["langgraph"], reference_journey("chat")),
     "server": (["sqlite"], server_journey),
+    "real-data": (["sqlite"], real_data_journey),
     "workers": (["postgres"], workers),
     "data_agent": (["langgraph"], data_agent_journey),
 }

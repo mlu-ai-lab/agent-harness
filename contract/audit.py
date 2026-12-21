@@ -6,7 +6,8 @@ never rewritten; retention (S9) keeps them past a run's window. A line names the
 caller, never a credential.
 """
 
-from typing import Protocol
+from dataclasses import dataclass
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, JsonValue
 
@@ -29,3 +30,32 @@ class AuditLog(Protocol):
     def lines(self, *, tenant_id: str | None = None) -> list[AuditLine]:
         """Every line in writing order; only `tenant_id`'s when given."""
         raise NotImplementedError
+
+
+@dataclass(frozen=True)
+class AuditEvent:
+    """R1 audit payload. Person references must already be stand-in codes.
+
+    Tool and source names are deployment metadata. Never copy input, results,
+    identity claims or exception text into an audit event.
+    """
+
+    kind: Literal[
+        "run_started",
+        "tool_touched",
+        "source_touched",
+        "destination_refused",
+        "detector_warning",
+        "erasure_requested",
+        "erasure_completed",
+        "settings_changed",
+    ]
+    reader_code: str | None = None
+    destination: str | None = None
+    tool: str | None = None
+    source: str | None = None
+    run_id: str | None = None
+
+
+class AuditSink(Protocol):
+    def emit(self, event: AuditEvent) -> None: ...
