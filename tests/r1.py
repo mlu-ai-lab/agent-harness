@@ -30,6 +30,7 @@ from tests.workers import FakeClock
 if TYPE_CHECKING:
     from tests.r1_destinations import DestinationServer
     from tests.r1_identity import IdentityServer
+    from tests.r1_masking import MaskingServer
 
 
 Database = Path | str
@@ -209,7 +210,7 @@ def open_masking_server(
     source_fields: tuple[str, ...] | None = ("reader_id",),
     secret_store: FakeSecretManager | None = None,
     key_path: str = "r1/reader-key",
-) -> AbstractAsyncContextManager[Server]:
+) -> AbstractAsyncContextManager[MaskingServer]:
     """Start in real-data mode with the declared fixtures and local transports."""
     from tests.r1_masking import masking_server
 
