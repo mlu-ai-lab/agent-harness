@@ -577,6 +577,35 @@ Drive each registered storage add-on through its public contract. Use SQLite and
 
 [#466](https://github.com/mlu-ai-lab/agent-harness/issues/466) also delivers the real-data deployment guide and allowlist preset. The existing strict docs build checks the guide.
 
+### OS-level sandbox backend
+
+[T0 (#469)](https://github.com/mlu-ai-lab/agent-harness/issues/469) writes these cases first against stubs. Each starts strict-xfail with its single implementation owner as the reason. Use public test data and controlled fixtures.
+
+#### Seam 1 · Sandbox backend contract
+
+Run the OS-level backend contract on Linux CI with bubblewrap installed and on macOS CI with Seatbelt. Exercise rebuild via the existing sandbox feature that owns the log, using the same backend.
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| OSB-C1 | Create a named sandbox, write and read a file, and run commands in the private scratch folder. Verify a file change, command output and both zero and nonzero exit codes. Verify a command cannot change a host fixture or another run's scratch folder. Delete twice and verify attach reports `SandboxGone`. | F7, ADR 0262 | [#470](https://github.com/mlu-ai-lab/agent-harness/issues/470) |
+| OSB-C2 | Reattach by name from a fresh backend instance. The existing files and changes made by finished commands are available without replaying those commands. | F7, ADR 0262 | [#470](https://github.com/mlu-ai-lab/agent-harness/issues/470) |
+| OSB-C3 | Remove the scratch folder between attempts. The sandbox feature rebuilds it from finished commands in log order and restores the expected contents. | F7, ADR 0262 | [#470](https://github.com/mlu-ai-lab/agent-harness/issues/470) |
+| OSB-C4 | During rebuild, make a logged command return a different exit code. The next call that would run fails once as `permanent`, naming the mismatching command before the new command runs. Later calls use the rebuilt sandbox and saved ledger answers remain available, as in ADR 0096. | F7, ADR 0262 | [#470](https://github.com/mlu-ai-lab/agent-harness/issues/470) |
+
+#### Seam 2 · Agent run through the server
+
+Select the backend in the agent config. Drive the public run API with a scripted model. Use controlled endpoints for the domain cases.
+
+| ID | Assertion | Spec | Owner |
+|---|---|---|---|
+| OSB-S1 | Start the configured agent through the server. Its contained command runs in the run's private scratch folder and returns the expected result without an approval pause. | F7, ADR 0262 | [#470](https://github.com/mlu-ai-lab/agent-harness/issues/470) |
+| OSB-S2 | Kill the worker during a contained command. On resume, its result is `unknown_outcome` and the run finishes without reissuing that command, rerunning finished commands in the surviving folder, or repeating a model call. | F7, ADR 0262 | [#470](https://github.com/mlu-ai-lab/agent-harness/issues/470) |
+| OSB-S3 | Run with sandbox-runtime missing, and again with OS sandbox support unavailable. Each run stops with an error identifying the missing prerequisite. No command runs and no other backend is started. | F7, ADR 0264 | [#470](https://github.com/mlu-ai-lab/agent-harness/issues/470) |
+| OSB-S4 | Omit the domain allowlist. Verify it defaults to empty and the test destination receives no request. | F7, ADR 0263 | [#471](https://github.com/mlu-ai-lab/agent-harness/issues/471) |
+| OSB-S5 | Configure a domain for one agent. A request to that domain succeeds and a request to an unlisted domain is refused before it reaches the destination. With auditing enabled, the refusal appears in the audit trail. A second agent without that domain on its list is also refused. | F7, ADR 0263 | [#471](https://github.com/mlu-ai-lab/agent-harness/issues/471) |
+
+[#471](https://github.com/mlu-ai-lab/agent-harness/issues/471) also delivers a guide comparing Docker, E2B and the OS-level backend on isolation strength, startup, network policy and crash recovery, with setup for macOS and Linux. The existing strict docs build checks the guide.
+
 ### Adversarial checklist (use when adding tests for any milestone)
 
 For every guarantee, ask how each of these could break it, and add an outer test for every credible answer:
