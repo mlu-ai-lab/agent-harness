@@ -18,9 +18,6 @@ from runtimes.wiring import Backend
 from tests.os_sandbox_worker import agent, command_script, finish, results
 from tests.support import ScriptedModel
 
-NETWORK = pytest.mark.xfail(strict=True, reason="#471")
-
-
 async def test_OSB_S1_configured_agent_runs_inside_its_scratch(api_client):
     commands = ["pwd -P; printf 'local' > file", "cat file"]
     api = await api_client(
@@ -148,7 +145,6 @@ async def test_OSB_S4_omitted_allowlist_denies_the_request(api_client, destinati
     assert requests == []
 
 
-@NETWORK
 async def test_OSB_S5_allowlist_is_per_agent_and_refusals_are_audited(
     api_client, destination
 ):
