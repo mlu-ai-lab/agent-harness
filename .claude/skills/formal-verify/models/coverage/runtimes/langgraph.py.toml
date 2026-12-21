@@ -100,11 +100,17 @@
 
 "LangGraphStores.checkpoints" = "9e3998c635402cd135ae255855660821475f4bdbfc57165c7e3524a20f1c1db3"
 
+"LangGraphStores.erase_run_data" = "055939fa5b58869579f64bb80d9b25eecfb3e0845abaf98b2e07522843a5f820"
+
+"LangGraphStores.erase_stores" = "64d8c7ca0f2046987534fa26268e91e48e7f96e2a5cc7a320d52126af416911d"
+
 "_Checkpoints" = "f5d32dfd25d0d1bc8c7e9bb383ca97ca132f3bfe7ec583ebb2cdd3494f1ef122"
 
 "_Checkpoints.<doc>" = "1a972260adc1551e78f62e50593fb4024dcc8af7316740f10f71207b561f8aed"
 
 "_Checkpoints.__init__" = "79ce77536b99247fd3a8f047af07ca6f43011b3d4805e33ddb4d12f5b499fe85"
+
+"_Checkpoints.contains" = "e77c1a83767f276aa1701b019fe31ea74cd73d1cf1c23aa7ecdd779476ed294e"
 
 "_Checkpoints.forget" = "45e94d1b60bf106d2fc2c6ad0d2c3847a2bab183ea9168e76bafcdffc63f9485"
 
@@ -293,6 +299,8 @@
 "from contract.client_tools import bind_client_tools" = "4c598dc89b459956d387b2fa1ff00e00dcfde591d42f510d56e1992275d1a7a3"
 
 "from contract.client_tools import client_tools" = "da3dfc309b7255e6bb80b6be77cf493b085015e8b4d6cca11860cc90d2352613"
+
+"from contract.erasure" = "6e899dedc3c5c570c74049ed8a64a775bd688c977f0bfbd3f13ec725099ada8e"
 
 "from contract.events" = "65bc946765baca9187879ac3866593c5958abd238f443bf5ae779e0d6af7b787"
 

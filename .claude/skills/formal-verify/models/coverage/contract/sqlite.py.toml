@@ -66,6 +66,10 @@
 
 "SQLiteCallMarks.spend_calls" = "eb829f1fcb7eb74565c33b3fc617bb6e0f4d76e0b968253498c77046f6d79b35"
 
+"SQLiteErasureStore" = "89261940a90bdf16863717ead7c3f5d8b99ec7b1a7b543f1ab9bf8d5d86bbcd7"
+
+"SQLiteErasureStore.rows" = "ab553b3bc102a9400cd0ff285632d1df1e4cf70c18dd2103089118a3b62c8ba7"
+
 "SQLiteFeedbackStore" = "ff2e820432b945492c58913e4668f0efbf32473e9657d6ab3b1aaec8dcfdf0bd"
 
 "SQLiteFeedbackStore.<doc>" = "d3b286c789fa9786e1f9b02e2a83953a57e15844c06d9cb91bbb5756309fb498"
@@ -270,7 +274,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "a5f33150e83f61b674e4559f4cd9c150dcd76053350ddc07df5d65aa7ae1409f"
+"_LATER" = "5b82a3f3522b8359086c09df15368e81328b642fd046d1c2128c8c63e6feb5a1"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -303,6 +307,8 @@
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
 "from contract.audit" = "c597106bf2368d6e270b437d979ac0a2643c05513fa95b4ce1d840e4a4f309e2"
+
+"from contract.erasure_rows" = "c88defaec65be771ab039a9ca36e7b8119aa051299b5ecfa2bc4c993eaf8f288"
 
 "from contract.feedback" = "b9a8e9dca5eeb8b2ba456c08154325c5e75eebf4ef7cca9339b00a0af4392f03"
 
@@ -451,6 +457,8 @@
 "from contract.tokens import TokenKind" = "1e385b4bad58a92c1851c80c56467ad656fc4284ce4c5b9eb42dbf27a9f0f4b1"
 
 "from contract.tokens import _PendingAuthorizationQueries" = "6b36f26d77ea0fd9a6f284e342dcf2cb0e920dcc1c4100bf4a4bd1f8c22f4e7a"
+
+"from functools" = "229bdea34d12d6000d11d79387a47b9fe148c43d9f9bc2ade7681e23a6364ff6"
 
 "from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
 

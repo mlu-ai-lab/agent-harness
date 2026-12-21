@@ -155,6 +155,7 @@ def recorded_run(run_id: str, row: Sequence[Any]) -> RecordedRun:
         if finished is None
         else AgentResult.model_validate_json(finished),
         redact=bool(redact),
+        real_data=len(row) > 10 and bool(row[10]),
     )
 
 
@@ -395,8 +396,8 @@ class _RecordingQueries(_QueryStore):
         with self._query(fenced=True) as query:
             query(
                 f"{self._insert_first} INTO recorded_runs (run_id, thread_id, agent, task,"
-                " max_cost_usd, context, previous, redact, input_message, tenant_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                " max_cost_usd, context, previous, redact, input_message, real_data, tenant_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
                 + _TENANT
                 + f"){self._first_conflict}",
                 (
@@ -409,6 +410,7 @@ class _RecordingQueries(_QueryStore):
                     None if run.previous is None else json_text(run.previous),
                     run.redact,
                     None if isinstance(run.task, str) else json_text(run.task),
+                    run.real_data,
                     run.thread_id,
                 ),
             )
@@ -416,7 +418,7 @@ class _RecordingQueries(_QueryStore):
     def started(self, run_id: str) -> RecordedRun | None:
         with self._query() as query:
             row = query(
-                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact, input_message"
+                "SELECT thread_id, agent, task, max_cost_usd, context, previous, trace_id, finished, redact, input_message, real_data"
                 " FROM recorded_runs WHERE run_id=?",
                 (run_id,),
             ).fetchone()

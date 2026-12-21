@@ -50,6 +50,7 @@ from contract.sqlite import (
     SQLiteAttemptStore,
     SQLiteAuditLog,
     SQLiteCallMarks,
+    SQLiteErasureStore,
     SQLiteFeedbackStore,
     SQLiteForkLog,
     SQLiteInboxStore,
@@ -99,6 +100,7 @@ from ports.postgres import (
     PostgresAttemptStore,
     PostgresAuditLog,
     PostgresCallMarks,
+    PostgresErasureStore,
     PostgresFeedbackStore,
     PostgresForkLog,
     PostgresInboxStore,
@@ -146,6 +148,10 @@ class Backend:
         if isinstance(database, str):
             return postgres(database, pool=self.pool)
         return sqlite(database)
+
+    @cached_property
+    def erasure(self):
+        return self._open(SQLiteErasureStore, PostgresErasureStore).rows()
 
     @cached_property
     def mcp_tokens(self):

@@ -198,11 +198,13 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
         *,
         model_cache: Callable[[dict[str, JsonValue]], JsonValue] | None = None,
         redact: bool = False,
+        real_data: bool = False,
         completed: Callable[[str], None] | None = None,
     ):
         self.store = store
         self.model_cache = model_cache
         self.redact = redact
+        self.real_data = real_data
         self.completed = completed
         self.plain_stamps: StampLog | None = None
         # The state each run continues, from `run_continues` to its `run_input`.
@@ -231,6 +233,7 @@ class Recorder(Observer, RunInputs, ContinuedRuns, RunBoundaries):
                         dict[str, JsonValue] | None, redacted_recording(previous)
                     ),
                     redact=self.redact,
+                    real_data=self.real_data,
                 )
             )
 

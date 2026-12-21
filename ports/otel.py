@@ -45,6 +45,7 @@ from typing import Any
 
 from pydantic import JsonValue
 
+from contract.erasure import EraseStore, ErasureUnavailable
 from contract.extras import extra_imports
 from contract.guardrails import Redactor
 from contract.observer import (
@@ -147,7 +148,9 @@ class OpenTelemetryObserver(
         *,
         content: bool = False,
         redactor: Redactor | None = None,  # runs over content before export (F6)
+        erasure: EraseStore | None = None,
     ):
+        self.erasure = erasure
         self.provider = tracer_provider
         self.content = content
         self.redactor = redactor
@@ -162,6 +165,11 @@ class OpenTelemetryObserver(
         self.agents: dict[_Key, _Agent] = {}  # each running agent's span and stamp
         self.tasks: dict[_Key, str] = {}  # with content: each agent's task
         self.tools: dict[tuple[_Key, int], trace.Span] = {}  # by key and attempt
+
+    def erase_by_code(self, tenant_id: str, code: str) -> int:
+        if self.erasure is None or not self.provider.force_flush():
+            raise ErasureUnavailable("The tracing backend could not prepare erasure")
+        return self.erasure.erase_by_code(tenant_id, code)
 
     # Runs and agents
 

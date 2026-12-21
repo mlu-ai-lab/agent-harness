@@ -16,7 +16,7 @@ from pydantic import (
 )
 
 from contract.real_data import DestinationKind, origin
-from contract.retention import RETENTION_DAYS, parse_windows
+from contract.retention import DEFAULT_DAYS, RETENTION_DAYS, parse_windows
 from contract.spend import SpendLimit
 
 PositiveInt = Annotated[int, Field(gt=0)]
@@ -47,6 +47,7 @@ class HarnessSettings(BaseModel):
     max_request_body_bytes: PositiveInt = 8 * 1024 * 1024
     worker_max_attempts: PositiveInt = 3
     real_data: bool = False
+    real_data_retention_days: PositiveNumber = DEFAULT_DAYS
     destination_allowlist: dict[
         DestinationKind, tuple[Annotated[str, AfterValidator(origin)], ...]
     ] = Field(default_factory=dict)

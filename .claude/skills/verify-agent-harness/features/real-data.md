@@ -1,4 +1,4 @@
-# Real-data destinations, masking and roles
+# Real-data destinations, masking, roles and retention
 
 The journey uses an HTTP server with synthetic endpoint receivers and the
 local file audit sink.
@@ -14,6 +14,10 @@ local file audit sink.
   memory, traces and audit. Only the owning source can look up its reader.
 - The detector masks undeclared emails and warns, and startup rejects missing
   personal field declarations.
+
+- Admin erasure works through HTTP and the command. Receipts recover across a
+  process crash. Retention preserves masked saved cases.
+- Set `TEST_DATABASE_URL` to exercise the SQLite and Postgres erasure contracts.
 
 ## How to get to it (user POV)
 

@@ -23,7 +23,6 @@ from tests.r1 import (
     open_retention_server,
     text_of,
 )
-from tests.support import stub_xfail
 
 
 async def test_R1_S1_real_data_is_opt_in_and_approved_destinations_work(tmp_path):
@@ -188,7 +187,6 @@ async def test_R1_S8_automation_uses_service_identity_without_a_shared_key(
         assert (await app.result(service, run)).status_code == 200
 
 
-@stub_xfail("#465")
 @pytest.mark.parametrize("entry", ["route", "command"])
 async def test_R1_S9_admin_erases_one_reader_and_receives_a_receipt(tmp_path, entry):
     async with open_retention_server(
@@ -220,7 +218,6 @@ async def test_R1_S9_admin_erases_one_reader_and_receives_a_receipt(tmp_path, en
         assert_erasure_audit(app.audit(), code, PRIMARY.identifier)
 
 
-@stub_xfail("#465")
 @pytest.mark.parametrize("window", [None, 7], ids=["default-30-days", "custom-7-days"])
 async def test_R1_S10_retention_keeps_full_record_until_the_window_expires(
     tmp_path, fake_clock, window
@@ -248,7 +245,6 @@ async def test_R1_S10_retention_keeps_full_record_until_the_window_expires(
         assert stub.cost_usd == float(record.usage.cost_usd)
 
 
-@stub_xfail("#465")
 async def test_R1_S11_masked_eval_case_outlives_its_source_run(tmp_path, fake_clock):
     async with open_retention_server(
         tmp_path,

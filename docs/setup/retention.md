@@ -10,12 +10,12 @@ The harness has no scheduler of its own (ADR 0087). The retention job runs once 
 export HARNESS_RETENTION_DAYS='{"tenant-a": 7, "tenant-b": 90}'
 ```
 
-The server's `POST /retention` route and `just retention` read the same variable, so give both the same value.
+The server's `POST /retention` route and `just retention` read the same variable, so give both the same value. In real-data mode, `real_data_retention_days` in the harness settings or `HARNESS_REAL_DATA_RETENTION_DAYS` sets the default for runs recorded in that mode. The default is 30 days. Tenant overrides still take precedence.
 
 ## Two ways to run it
 
 - `just retention [--dry-run]` on a machine that can reach the database. It reads `HARNESS_DATABASE` (a `postgresql://` URL or a SQLite file). `--dry-run` lists the runs past their window and deletes nothing.
-- `POST /retention` on the server, with any valid caller's credentials (an API key or an OIDC token). It returns `{"status": "ok"}` and writes one audit line. Configured retention operators also receive the service-wide `deleted` count. It deletes only what each tenant's window already allows, so whoever calls it can't delete anything early.
+- `POST /retention` on the server, with any valid caller's credentials (an API key or an OIDC token). It returns `{"status": "ok"}` and writes one audit line. In real-data mode the deployment admin role is required. Configured retention operators also receive the service-wide `deleted` count. It deletes only what each tenant's window already allows, so whoever calls it can't delete anything early.
 
 A run whose thread is busy at that moment is left for the next night.
 

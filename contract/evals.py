@@ -56,6 +56,13 @@ class Case(BaseModel):
         )
 
 
+class SavedEvalCase(BaseModel):
+    """A selected masked case and its self-contained record for offline scoring."""
+
+    case: Case
+    record: RunRecord
+
+
 class Score(BaseModel):
     value: float = Field(ge=0, le=1)
     passed: bool

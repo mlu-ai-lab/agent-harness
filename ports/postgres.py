@@ -22,6 +22,7 @@ from contextlib import (
     asynccontextmanager,
     contextmanager,
 )
+from functools import partial
 from threading import Lock
 from typing import LiteralString, cast
 
@@ -30,6 +31,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLog
+from contract.erasure_rows import ERASURE_SCHEMA, MEMORY_SCOPES, ErasureRows
 from contract.extras import MissingExtra
 from contract.feedback import FeedbackStore
 from contract.fence import (
@@ -1293,6 +1295,9 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE INDEX IF NOT EXISTS inbox_client_deadline ON inbox_runs (client_deadline)"
     " WHERE phase = 'paused' AND client_deadline IS NOT NULL",
     *NOTIFICATION_SCHEMA,
+    *ERASURE_SCHEMA,
+    "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS real_data BOOLEAN NOT NULL DEFAULT FALSE",
+    MEMORY_SCOPES,
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1430,6 +1435,15 @@ class AsyncPool:
             )
         return [(str(path), str(content)) for path, content in rows]
 
+    async def own_memory_scope(self, tenant: str, prefix: str) -> None:
+        async with self.acquire() as db:
+            await db.execute(
+                "INSERT INTO memory_scope_owners (prefix, tenant_id) VALUES ($1, $2)"
+                " ON CONFLICT DO NOTHING",
+                prefix,
+                tenant,
+            )
+
     async def tag(self, tenant: str, path: str | None, operation: str) -> None:
         """Mark a memory file and its operation receipt as `tenant`'s (U63)."""
         async with self.acquire() as db, db.transaction():
@@ -1470,6 +1484,13 @@ class _RawConnection:
         async with psycopg.AsyncRawCursor(self.db) as cursor:
             await cursor.execute(query, args)
             return await cursor.fetchall() if rows and cursor.description else []
+
+
+class PostgresErasureStore(_Store):
+    def rows(self) -> ErasureRows:
+        return ErasureRows(
+            self._query, partial(self._query, fenced=True), postgres=True
+        )
 
 
 class PostgresRetentionStore(_Store, RetentionStore, RunContents):

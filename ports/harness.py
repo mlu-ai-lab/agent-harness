@@ -844,6 +844,9 @@ class HarnessMemory(MemoryProvider):
                 pool.memories, limit=PIN_LIMIT
             )
             self._tag: Callable[[str, str | None, str], Awaitable[None]] = pool.tag
+            self._own_scope: Callable[[str, str], Awaitable[None]] = (
+                pool.own_memory_scope
+            )
             return
         path = Path(database)
         with closing(connect(path)) as db:
@@ -856,7 +859,10 @@ class HarnessMemory(MemoryProvider):
         async def tag(tenant: str, file: str | None, operation: str) -> None:
             await asyncio.to_thread(_sqlite_tag, path, tenant, file, operation)
 
-        self._files, self._tag = files, tag
+        async def own_scope(tenant: str, prefix: str) -> None:
+            await asyncio.to_thread(_sqlite_own_memory_scope, path, tenant, prefix)
+
+        self._files, self._tag, self._own_scope = files, tag, own_scope
 
     async def recall(
         self, scope: str, query: str, *, limit: int = 5
@@ -877,7 +883,13 @@ class HarnessMemory(MemoryProvider):
         operation = MemoryOperation(
             id=f"remember:{key}", fingerprint=_digest(scope, text)
         )
-        path = _folder(scope) + key
+        folder = _folder(scope)
+        tenant = scope_tenant(scope)
+        if tenant is not None:
+            # The library commits the file before the separate tenant tag write.
+            # Record its scope first so erasure can still find a half-tagged file.
+            await self._own_scope(tenant, folder)
+        path = folder + key
         await self.store.write(path, text, expected_version=None, operation=operation)
         await self._tagged(scope, path, operation)
         return key
@@ -912,6 +924,15 @@ class HarnessMemory(MemoryProvider):
         tenant = scope_tenant(scope)
         if tenant is not None:
             await self._tag(tenant, path, operation.id)
+
+
+def _sqlite_own_memory_scope(database: Path, tenant: str, prefix: str) -> None:
+    with closing(connect(database)) as db:
+        db.execute(
+            "INSERT INTO memory_scope_owners (prefix, tenant_id) VALUES (?, ?)"
+            " ON CONFLICT DO NOTHING",
+            (prefix, tenant),
+        )
 
 
 def _sqlite_tag(database: Path, tenant: str, path: str | None, operation: str) -> None:

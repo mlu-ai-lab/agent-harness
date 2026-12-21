@@ -110,6 +110,7 @@ from contract.client_tools import (
     bind_client_tools,
     client_tools,
 )
+from contract.erasure import Eraser, EraseStore, contains_code, erasure_key
 from contract.events import event_key, tool_call_id
 from contract.extras import extra_imports
 from contract.fence import Fence, ThreadBusy, fenced
@@ -1609,6 +1610,57 @@ class LangGraphStores(Backend):
     def checkpoints(self) -> _Checkpoints:
         return _Checkpoints(self.database, self.pool)
 
+    def erase_stores(self) -> dict[str, EraseStore]:
+        """Bind the receipt to the actual stores used by this host.
+
+        Run records, recordings and sessions share a transaction. Checkpoints
+        can contain earlier turns of the same thread, so the whole matching
+        thread is the deletion unit.
+        """
+        rows = self.erasure
+        erased: set[tuple[str, str]] = set()
+
+        def against_run_data(tenant: str, code: str, *, store: str) -> int:
+            key = erasure_key(tenant, code)
+            if (tenant, code) not in erased:
+                self.erase_run_data(tenant, code, key)
+                erased.add((tenant, code))
+            return rows.count(tenant, key, store)
+
+        return {
+            "memory": Eraser(rows.erase_memory),
+            **{
+                name: Eraser(partial(against_run_data, store=name))
+                for name in ("run_records", "recordings", "sessions")
+            },
+            "eval_cases": Eraser(rows.erase_evals),
+        }
+
+    def erase_run_data(self, tenant: str, code: str, operation: str) -> None:
+        rows = self.erasure
+        threads = self.retention_threads
+        pending = rows.pending(tenant, operation)
+        for thread in rows.threads(tenant):
+            if thread not in pending and not (
+                rows.matches_thread(thread, code)
+                or self.checkpoints.contains(thread, code)
+            ):
+                continue
+            fence = threads.acquire(thread)
+            try:
+                with fenced(fence):
+                    # Another erasure or retention job may have run after discovery.
+                    if thread not in rows.pending(tenant, operation) and not (
+                        rows.matches_thread(thread, code)
+                        or self.checkpoints.contains(thread, code)
+                    ):
+                        continue
+                    rows.plan_thread(tenant, operation, thread)
+                    self.checkpoints.forget(thread)
+                    rows.erase_thread(operation, tenant, thread)
+            finally:
+                threads.release(fence)
+
 
 class _Checkpoints:
     """A thread's checkpoints and writes, deleted through LangGraph's own
@@ -1618,6 +1670,15 @@ class _Checkpoints:
     def __init__(self, database: Path | str, pool: Pool | None = None):
         self.database, self.pool = database, pool
         _checkpoints(database, pool)
+
+    def contains(self, thread_id: str, code: str) -> bool:
+        with _saver(self.database, self.pool) as saver:
+            return any(
+                contains_code(
+                    (item.checkpoint, item.metadata, item.pending_writes), code
+                )
+                for item in saver.list({"configurable": {"thread_id": thread_id}})
+            )
 
     def forget(self, thread_id: str) -> None:
         with _saver(self.database, self.pool) as saver:

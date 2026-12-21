@@ -18,6 +18,8 @@
 
 "AsyncPool.memories" = "d1f68ad590ffb4e3821fe3227c02bda74e57d79055d2e521af3a1bc33b18da04"
 
+"AsyncPool.own_memory_scope" = "e155355eb73f26dbb96d1800da551bed6bd846c59f0bdc1cb2299f25f5832f23"
+
 "AsyncPool.tag" = "6439efa55b31708d6e65a4d28f692cd365aae0c85d880b825c00c65040475d1a"
 
 "PostgresAPIKeys" = "09e9f13e8756fd3334c82341c76146baceff8f30e7c213146b614855ce17d2b8"
@@ -73,6 +75,10 @@
 "PostgresCallMarks.mark" = "35249f32c6f7fe2ad1d2a99945aa994c517f67862d613ce12b1f733cb7396336"
 
 "PostgresCallMarks.spend_calls" = "6c47ea1ca3c5686091f7e6a76c5568d5641f34f93104fcf5f58c0cac9497073f"
+
+"PostgresErasureStore" = "26c1698bd986eec75267935d01c7362ac17ea5cf416ad16b1966a49efbb86df7"
+
+"PostgresErasureStore.rows" = "cf71f10c9d7cd257faa39ebaeb281b813589c55dc39ba25fc45094e947a69c48"
 
 "PostgresFeedbackStore" = "1ae19e0d393a9597ed5917d99bafdfad70a86628d65df052c19b7bdfa3bb38e0"
 
@@ -330,7 +336,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "c9e64021a940eb94bf322ed7ac809208ea190b6b426005fd201868e38c516412"
+"_LATER" = "9657acc9462833cb2e979c2267c4c7711d25573e2a7ddfb4b7b036af708c1a84"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -423,6 +429,8 @@
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
 "from contract.audit" = "c597106bf2368d6e270b437d979ac0a2643c05513fa95b4ce1d840e4a4f309e2"
+
+"from contract.erasure_rows" = "c88defaec65be771ab039a9ca36e7b8119aa051299b5ecfa2bc4c993eaf8f288"
 
 "from contract.extras" = "7353126806ce30de66c8eabc84785ace9dccc0bffd1290762416641b5e4f45fa"
 
@@ -593,6 +601,8 @@
 "from contract.tokens import TokenKind" = "1e385b4bad58a92c1851c80c56467ad656fc4284ce4c5b9eb42dbf27a9f0f4b1"
 
 "from contract.tokens import _PendingAuthorizationQueries" = "6b36f26d77ea0fd9a6f284e342dcf2cb0e920dcc1c4100bf4a4bd1f8c22f4e7a"
+
+"from functools" = "229bdea34d12d6000d11d79387a47b9fe148c43d9f9bc2ade7681e23a6364ff6"
 
 "from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
 
