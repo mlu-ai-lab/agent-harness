@@ -30,9 +30,11 @@ from weakref import WeakValueDictionary
 
 from pydantic import JsonValue
 
+from contract.audit import AuditLine, AuditLog
 from contract.fence import StaleFence
 from contract.sandbox import (
     CommandResult,
+    NetworkCommandResult,
     Sandbox,
     SandboxBackend,
     SandboxGone,
@@ -108,6 +110,7 @@ class SandboxExtension:
         if not (isinstance(ttl_s, (int, float)) and math.isfinite(ttl_s) and ttl_s > 0):
             raise ValueError("ttl_s must be a finite number of seconds above 0")
         self.backend, self.log = backend, log
+        self.audit: AuditLog | None = None
         self.image, self.network, self.ttl_s = image, network, float(ttl_s)
         self.answers = [run_command_spec(network=network)]  # the tools it runs itself
         self.reattach = _Reattach(self)
@@ -188,6 +191,10 @@ class SandboxExtension:
     async def command(self, scope: RunScope, command: str) -> JsonValue:
         """`run_command`'s body: run `command` in the run's sandbox, log it once it
         finished, and return its `CommandResult` as JSON."""
+        result = await self._command(scope, command)
+        return result.model_dump(mode="json")
+
+    async def _command(self, scope: RunScope, command: str) -> CommandResult:
         try:
             box = await self.sandbox(scope)
         except SandboxUnavailable, ToolFailure, StaleFence:
@@ -210,7 +217,7 @@ class SandboxExtension:
         if not self.network:  # a networked command is a write: never replayed
             entry = {"op": "run", "command": command, "timeout_s": COMMAND_TIMEOUT_S}
             self.log.append(scope, {**entry, "exit_code": result.exit_code})
-        return result.model_dump(mode="json")
+        return result
 
 
 def write_entry(files: Mapping[str, bytes]) -> JsonValue:
@@ -265,7 +272,27 @@ class _SandboxTools(ToolPort):
     async def run(self, call: ToolCall, ctx: ToolContext) -> JsonValue:
         if call.name != RUN_COMMAND:
             return await self.inner.run(call, ctx)
-        return await self.extension.command(ctx.scope, str(call.args["command"]))
+        result = await self.extension._command(ctx.scope, str(call.args["command"]))
+        audit = self.extension.audit
+        if audit is not None and isinstance(result, NetworkCommandResult):
+            for domain in result.refused_domains:
+                try:
+                    await asyncio.to_thread(
+                        audit.write,
+                        AuditLine(
+                            at=time.time(),
+                            who=ctx.run_context.user_id,
+                            tenant_id=ctx.run_context.tenant_id,
+                            action="sandbox_network",
+                            thread_id=ctx.scope.thread_id,
+                            run_id=ctx.scope.run_id,
+                            outcome="refused",
+                            detail={"domain": domain},
+                        ),
+                    )
+                except Exception:
+                    _log.exception("Could not audit sandbox network refusal")
+        return result.model_dump(mode="json")
 
 
 class _Reattach:

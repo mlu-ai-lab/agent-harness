@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import platform
+import re
 import shutil
 import signal
 import stat
@@ -16,6 +17,7 @@ from uuid import uuid4
 
 from contract.sandbox import (
     CommandResult,
+    NetworkCommandResult,
     Sandbox,
     SandboxBackend,
     SandboxGone,
@@ -37,6 +39,13 @@ _RUNTIME_READS = (
     "/Library/Apple",
 )
 _IO_TIMEOUT = 30
+# Diagnostic emitted by the pinned CLI's strict allowlist filter. Capture only
+# the destination host, never request URLs, credentials or debug output.
+_REFUSAL = re.compile(
+    rb"^\[SandboxDebug\] No matching config rule, denying: "
+    rb"([A-Za-z0-9._:\[\]%-]{1,253}):[0-9]{1,5}$",
+    re.MULTILINE,
+)
 
 # srt launches the OS sandbox. This wrapper owns its process group and watches
 # a pipe held by the worker so the CLI is stopped even if the worker is killed.
@@ -56,9 +65,10 @@ exit "$status"
 # command. It distinguishes failure to start from a command's own exit code.
 _COMMAND = """
 printf '%s\n' "$1" >&2
-export PATH="$2" HOME="$PWD" TMPDIR="$PWD"
-command=$3
-shift 3
+exec 2>"$2"
+export PATH="$3" HOME="$PWD" TMPDIR="$PWD"
+command=$4
+shift 4
 exec /bin/sh -c "$command" sh "$@"
 """
 
@@ -89,9 +99,13 @@ class OsSandbox(SandboxBackend):
             raise SandboxGone(name)
         _require_private(self.root)
         _require_private(path)
-        return _Scratch(name, path.resolve())
+        return _Scratch(name, path.resolve(), self.allowed_domains)
 
     async def create(self, name: str, *, network: bool = False) -> Sandbox:
+        if self.allowed_domains and not network:
+            raise SandboxUnavailable(
+                "An OS sandbox allowlist requires network approval"
+            )
         if sys.platform not in ("linux", "darwin"):
             raise SandboxUnavailable(
                 "OS sandbox requires Linux bubblewrap or macOS Seatbelt"
@@ -150,9 +164,10 @@ def _runtime(search_path: str) -> Path:
 
 
 class _Scratch:
-    def __init__(self, name: str, path: Path):
+    def __init__(self, name: str, path: Path, allowed_domains: tuple[str, ...]):
         self.name = name
         self.path = path
+        self.allowed_domains = allowed_domains
 
     async def run(
         self, command: str, *, timeout_s: float | None = None
@@ -223,7 +238,11 @@ class _Scratch:
                 )
         scratch = {"path": str(self.path), "literal": True}
         config = {
-            "network": {"allowedDomains": [], "deniedDomains": []},
+            "network": {
+                "allowedDomains": self.allowed_domains,
+                "deniedDomains": [],
+                "strictAllowlist": True,
+            },
             "filesystem": {
                 "denyRead": ["/"],
                 "allowRead": [
@@ -235,13 +254,23 @@ class _Scratch:
                 "denyWrite": ["/tmp/claude", "/private/tmp/claude"],
             },
         }
-        with tempfile.TemporaryDirectory(prefix="harness-srt-") as settings_dir:
+        # A sandboxed command can print any text to stderr. Keep that stream
+        # apart from the CLI's diagnostics and read from the original file
+        # handle even if a command replaces its path.
+        with (
+            tempfile.TemporaryDirectory(prefix="harness-srt-") as settings_dir,
+            tempfile.NamedTemporaryFile(
+                dir=self.path, prefix=".srt-stderr-", delete=False
+            ) as command_stderr,
+        ):
             settings = Path(settings_dir) / "settings.json"
             settings.write_text(json.dumps(config), encoding="utf-8")
+            stderr_path = Path(command_stderr.name)
             try:
                 exit_code, stdout, stderr = await self._spawn(
                     (
                         str(runtime),
+                        "--debug",
                         "--settings",
                         str(settings),
                         "--",
@@ -250,6 +279,7 @@ class _Scratch:
                         _COMMAND,
                         "sh",
                         marker,
+                        "./" + stderr_path.name,
                         _SYSTEM_PATH,
                         command,
                         *args,
@@ -262,18 +292,24 @@ class _Scratch:
                 raise SandboxUnavailable(
                     "OS sandbox could not launch sandbox-runtime"
                 ) from error
-        before, started, after = stderr.partition(f"{marker}\n".encode())
+            finally:
+                with suppress(FileNotFoundError):
+                    stderr_path.unlink()
+            stderr_text = command_stderr.read().decode(errors="replace")
+        _, started, diagnostics = stderr.partition(f"{marker}\n".encode())
         if not started:
-            detail = stderr.decode(errors="replace").strip() or f"exit {exit_code}"
-            _log.warning("sandbox-runtime startup failed: %s", detail)
+            _log.warning("sandbox-runtime startup failed with exit code %s", exit_code)
             support = "bubblewrap" if sys.platform == "linux" else "Seatbelt"
             raise SandboxUnavailable(
                 f"OS sandbox could not start sandbox-runtime with {support}"
             )
-        return CommandResult(
+        return NetworkCommandResult(
             exit_code=exit_code,
             stdout=stdout.decode(errors="replace"),
-            stderr=(before + after).decode(errors="replace"),
+            stderr=stderr_text,
+            refused_domains=tuple(
+                match.decode("ascii") for match in _REFUSAL.findall(diagnostics)
+            ),
         ), stdout
 
     async def _spawn(

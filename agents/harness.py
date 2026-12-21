@@ -1236,6 +1236,8 @@ class Harness:
                 network=config.network,
                 ttl_s=config.ttl_s,
             )
+            if config.backend == "os" and self.real_data_policy is None:
+                extension.audit = self._stores.audit
         return extension
 
     def _default_sandbox(self, config: SandboxConfig) -> SandboxBackend:
@@ -1246,7 +1248,9 @@ class Harness:
         if config.backend == "os":
             from ports.os_sandbox import OsSandbox
 
-            return OsSandbox(allowed_domains=config.allowed_domains)
+            return OsSandbox(
+                allowed_domains=config.allowed_domains if config.network else ()
+            )
         try:
             from ports.harness import DockerSandbox, E2BSandbox
         except MissingExtra as error:
