@@ -66,6 +66,23 @@ To grant additional spend after a run reaches a tenant limit, use the run API's 
 
 Send `DELETE /agents/{agent}/memory/{key}` with the caller's OIDC token or API key. The agent must have memory enabled. The route uses the caller's tenant and user and returns 204 when the note has been removed or is already absent from that scope. Send an `Idempotency-Key` to reuse the same operation on retry. [Memory deletion route](../../server/app.py "symbol:create_app.delete_memory") · [ADR 0182](../adr/0182-delete-live-user-memory.md)
 
-Existing pins, run records and replay receipts follow the current retention policy. A full erasure workflow is required before using real user data.
+Existing pins, run records and replay receipts follow the current retention policy.
+
+## How does an admin erase a reader or preserve a case?
+
+In real-data mode, `POST /erasure` accepts an `identifier` from a deployment
+admin. `just erase --url <deployment-origin>` reads that identifier on standard
+input and calls the same route. The receipt reports removals per store within
+the admin's tenant. Matching session content is erased at thread scope, with
+a coded audit trail and the ledger keys needed to prevent repeated effects.
+Register a tenant-scoped, retry-safe erase binding for each external storage
+add-on. The tracing adapter flushes before calling its deployment's binding.
+
+An admin can save a finished real-data run using
+`POST /threads/{thread_id}/runs/{run_id}/eval-case` and retrieve its masked case
+and record from `GET /eval-cases/{case_id}`. Saved cases remain available for
+offline scoring after ordinary retention and participate in reader erasure.
+[ADR 0258](../adr/0258-erase-matching-sessions-with-durable-store-counts.md) ·
+[ADR 0259](../adr/0259-save-masked-eval-cases-with-their-record.md)
 
 A direct host start on an existing HTTP thread requires a `RunContext` whose tenant ID matches that thread's owner. Starts with a different tenant ID or with no tenant ID are refused before run state is written. [ADR 0199](../adr/0199-require-owned-thread-context-on-direct-start.md)

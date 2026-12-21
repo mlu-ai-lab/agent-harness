@@ -1597,6 +1597,21 @@ def real_data_journey(run_id, variant, opts):
         ],
     )
     r.check("R1-S7/S8: both profiles enforce roles and automation signs in", code == 0)
+    code, _ = r.step(
+        "erasure-retention-eval",
+        [
+            "just",
+            "test",
+            "-v",
+            spec,
+            contract,
+            "-k",
+            "'R1_S9 or R1_S10 or R1_S11 or R1_C1'",
+        ],
+    )
+    r.check("R1-S9–S11/C1: erasure, retention and masked eval cases", code == 0)
+    code, _ = r.step("erasure-crash", ["just", "crash", "-v", "-k", "R1_C2"])
+    r.check("R1-C2: receipts survive interruption and restart", code == 0)
     return r.finish()
 
 
