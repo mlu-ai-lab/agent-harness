@@ -66,6 +66,7 @@ exit "$status"
 _COMMAND = """
 printf '%s\n' "$1" >&2
 exec 2>"$2"
+/bin/rm -f "$2"
 export PATH="$3" HOME="$PWD" TMPDIR="$PWD"
 command=$4
 shift 4
@@ -237,6 +238,11 @@ class _Scratch:
                     "OS sandbox requires the sandbox-runtime seccomp helper"
                 )
         scratch = {"path": str(self.path), "literal": True}
+        allowed_reads = [
+            *_RUNTIME_READS,
+            scratch,
+            {"path": str(vendor), "literal": True},
+        ]
         config = {
             "network": {
                 "allowedDomains": self.allowed_domains,
@@ -245,25 +251,31 @@ class _Scratch:
             },
             "filesystem": {
                 "denyRead": ["/"],
-                "allowRead": [
-                    *_RUNTIME_READS,
-                    scratch,
-                    {"path": str(vendor), "literal": True},
-                ],
+                "allowRead": allowed_reads,
                 "allowWrite": [scratch],
                 "denyWrite": ["/tmp/claude", "/private/tmp/claude"],
             },
         }
         # A sandboxed command can print any text to stderr. Keep that stream
-        # apart from the CLI's diagnostics and read from the original file
-        # handle even if a command replaces its path.
+        # apart from the CLI's diagnostics. The launcher opens and unlinks the
+        # file before executing the command. The harness retains a read handle.
         with (
-            tempfile.TemporaryDirectory(prefix="harness-srt-") as settings_dir,
+            tempfile.TemporaryDirectory(
+                prefix="harness-srt-", dir="/tmp" if sys.platform == "linux" else None
+            ) as settings_dir,
             tempfile.NamedTemporaryFile(
                 dir=self.path, prefix=".srt-stderr-", delete=False
             ) as command_stderr,
         ):
             settings = Path(settings_dir) / "settings.json"
+            env = {"PATH": search_path}
+            if sys.platform == "linux":
+                # The runtime's proxy relay needs its own socket after the read
+                # policy hides /tmp. Restore only its private directory.
+                runtime_tmp = settings.parent / "runtime"
+                runtime_tmp.mkdir(mode=0o700)
+                allowed_reads.append({"path": str(runtime_tmp), "literal": True})
+                env["TMPDIR"] = str(runtime_tmp)
             settings.write_text(json.dumps(config), encoding="utf-8")
             stderr_path = Path(command_stderr.name)
             try:
@@ -284,7 +296,7 @@ class _Scratch:
                         command,
                         *args,
                     ),
-                    search_path=search_path,
+                    env=env,
                     data=data,
                     timeout_s=timeout_s,
                 )
@@ -316,7 +328,7 @@ class _Scratch:
         self,
         argv: tuple[str, ...],
         *,
-        search_path: str,
+        env: dict[str, str],
         data: bytes | None,
         timeout_s: float | None,
     ) -> tuple[int, bytes, bytes]:
@@ -331,7 +343,7 @@ class _Scratch:
                     str(reader),
                     *argv,
                     cwd=self.path,
-                    env={"PATH": search_path},
+                    env=env,
                     pass_fds=(reader,),
                     start_new_session=True,
                     stdin=asyncio.subprocess.DEVNULL

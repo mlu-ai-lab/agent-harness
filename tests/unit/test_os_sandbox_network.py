@@ -22,9 +22,18 @@ async def test_policy_and_refusals_come_from_the_runtime(tmp_path, monkeypatch):
 
     async def spawn(self, argv, **kwargs):
         config = Path(argv[argv.index("--settings") + 1])
-        settings.append(json.loads(config.read_text())["network"])
+        policy = json.loads(config.read_text())
+        settings.append(policy["network"])
+        if os_sandbox.sys.platform == "linux":
+            runtime_directory = kwargs["env"]["TMPDIR"]
+            assert Path(runtime_directory).parent == config.parent
+            assert {"path": runtime_directory, "literal": True} in policy["filesystem"][
+                "allowRead"
+            ]
         marker, stderr_path = argv[argv.index("--") + 5 :][:2]
-        (self.path / stderr_path).write_bytes(command_stderr)
+        stream = self.path / stderr_path
+        stream.write_bytes(command_stderr)
+        stream.unlink()
         return (
             (0 if len(settings) == 1 else 7),
             b"command output",
