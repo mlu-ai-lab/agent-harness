@@ -147,6 +147,10 @@ class Events:
         data = result.model_dump(mode="json")
         self._emit(scope, key, "RUN_FINISHED", (), segment=segment, result=data)
 
+    def run_failed(self, scope: RunScope, segment: int, message: str) -> None:
+        key = event_key((), "RUN_FINISHED", segment)
+        self._emit(scope, key, "RUN_ERROR", (), message=message)
+
     def run_paused(
         self,
         scope: RunScope,

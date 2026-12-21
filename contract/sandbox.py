@@ -17,6 +17,7 @@ from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, JsonValue
 
+from kernel.agent import FailClosed
 from kernel.ids import RunScope
 
 
@@ -28,6 +29,10 @@ class CommandResult(BaseModel):
 
 class SandboxGone(Exception):
     """No sandbox has this name: deleted, lost in a reboot, or on another machine."""
+
+
+class SandboxUnavailable(FailClosed):
+    """The selected sandbox failed before it accepted the command."""
 
 
 class Sandbox(Protocol):

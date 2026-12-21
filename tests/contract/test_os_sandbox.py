@@ -1,6 +1,7 @@
 """OSB-C1–C4: the native backend and the existing sandbox log (F7)."""
 
 import shutil
+import sys
 from pathlib import Path
 from shlex import quote
 
@@ -19,7 +20,6 @@ THREAD = "native-contract"
 RUN = "first"
 NAME = sandbox_name(THREAD, RUN)
 OTHER = sandbox_name(THREAD, "second")
-EXECUTION = pytest.mark.xfail(strict=True, reason="#470", raises=NotImplementedError)
 
 
 @pytest.fixture
@@ -42,7 +42,12 @@ async def scratch(box: Sandbox, root: Path) -> Path:
     return path
 
 
-@EXECUTION
+@pytest.mark.xfail(
+    sys.platform not in ("linux", "darwin"),
+    strict=True,
+    reason="#470",
+    raises=NotImplementedError,
+)
 async def test_OSB_C1_commands_and_files_are_isolated(native, tmp_path):
     backend, root = native
     box = await backend.create(NAME)
@@ -61,14 +66,28 @@ async def test_OSB_C1_commands_and_files_are_isolated(native, tmp_path):
     private = await scratch(box, root)
     other_private = await scratch(other, root)
     assert private != other_private
-    await other.write("data.bin", b"other run")
+    peer_bytes = b"other run"
+    await other.write("data.bin", peer_bytes)
     host = tmp_path / "host.txt"
-    host.write_text("host fixture")
+    host_bytes = b"host fixture"
+    host.write_bytes(host_bytes)
+
+    # Seatbelt rejects the write. On Linux, a read-denied directory can be
+    # replaced by a private writable tmpfs, so a write can succeed there.
+    if sys.platform == "linux":
+        read = await box.run(f"cat {quote(str(host.resolve()))}")
+        assert read.exit_code != 0 and read.stdout == "", (
+            f"host read returned exit {read.exit_code} with stdout {read.stdout!r}"
+        )
     for target in (host.resolve(), other_private / "data.bin"):
         denied = await box.run(f"printf 'changed' > {quote(str(target))}")
-        assert denied.exit_code != 0
-    assert host.read_text() == "host fixture"
-    assert await other.read("data.bin") == b"other run"
+        if sys.platform == "darwin":
+            assert denied.exit_code != 0
+        context = f"write to {target} returned exit {denied.exit_code}"
+        assert host.read_bytes() == host_bytes, f"{context} and changed the host file"
+        assert await other.read("data.bin") == peer_bytes, (
+            f"{context} and changed the peer sandbox file"
+        )
 
     await backend.delete(NAME)
     await backend.delete(NAME)
@@ -76,7 +95,6 @@ async def test_OSB_C1_commands_and_files_are_isolated(native, tmp_path):
         await backend.attach(NAME)
 
 
-@EXECUTION
 async def test_OSB_C2_fresh_backend_reattaches_without_replaying(native):
     backend, root = native
     box = await backend.create(NAME)
@@ -120,7 +138,6 @@ def stores(tmp_path):
     return SQLiteSandboxLog(database), LedgerExtension(SQLiteLedgerStore(database))
 
 
-@EXECUTION
 async def test_OSB_C3_missing_scratch_is_rebuilt_in_log_order(native, tmp_path):
     backend, root = native
     log, ledger = stores(tmp_path)
@@ -140,7 +157,6 @@ async def test_OSB_C3_missing_scratch_is_rebuilt_in_log_order(native, tmp_path):
     assert (result["exit_code"], result["stdout"]) == (0, "ab")
 
 
-@EXECUTION
 async def test_OSB_C4_rebuild_exit_mismatch_rejects_one_new_call(native, tmp_path):
     backend, root = native
     log, ledger = stores(tmp_path)

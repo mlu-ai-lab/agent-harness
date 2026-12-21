@@ -1,8 +1,66 @@
-"""OS-level SandboxBackend acceptance seam (F7, ADR 0262)."""
+"""The optional Anthropic sandbox-runtime CLI backend (F7, ADRs 0262–0264)."""
 
-from pathlib import Path
+import asyncio
+import json
+import logging
+import os
+import platform
+import shutil
+import signal
+import stat
+import sys
+import tempfile
+from contextlib import suppress
+from pathlib import Path, PurePosixPath
+from uuid import uuid4
 
-from contract.sandbox import Sandbox, SandboxBackend
+from contract.sandbox import (
+    CommandResult,
+    Sandbox,
+    SandboxBackend,
+    SandboxGone,
+    SandboxUnavailable,
+)
+
+_log = logging.getLogger(__name__)
+
+# The CLI needs the host's tool search path. Inside the sandbox use only the
+# system tool directories, and point HOME and TMPDIR at the run's scratch.
+_SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+_RUNTIME_READS = (
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/System",
+    "/Library/Apple",
+)
+_IO_TIMEOUT = 30
+
+# srt launches the OS sandbox. This wrapper owns its process group and watches
+# a pipe held by the worker so the CLI is stopped even if the worker is killed.
+_SUPERVISE = """
+hold=$1
+shift
+( IFS= read -r _ <&"$hold"; kill -KILL "-$$" ) &
+watcher=$!
+( eval "exec $hold<&-"; exec "$@" )
+status=$?
+kill "$watcher" 2>/dev/null
+wait "$watcher" 2>/dev/null
+exit "$status"
+"""
+
+# The marker is emitted from inside the OS sandbox just before invoking the
+# command. It distinguishes failure to start from a command's own exit code.
+_COMMAND = """
+printf '%s\n' "$1" >&2
+export PATH="$2" HOME="$PWD" TMPDIR="$PWD"
+command=$3
+shift 3
+exec /bin/sh -c "$command" sh "$@"
+"""
 
 
 class OsSandbox(SandboxBackend):
@@ -12,13 +70,261 @@ class OsSandbox(SandboxBackend):
         *,
         allowed_domains: tuple[str, ...] = (),
     ) -> None:
-        raise NotImplementedError("OS-level sandbox backend (#470)")
+        uid = os.getuid() if sys.platform in ("linux", "darwin") else "unsupported"
+        self.root = (
+            root
+            if root is not None
+            else Path(tempfile.gettempdir()) / f"harness-os-{uid}"
+        ).absolute()
+        self.allowed_domains = allowed_domains
+
+    def _path(self, name: str) -> Path:
+        if not name or name in (".", "..") or "/" in name:
+            raise ValueError("An OS sandbox name must be one path component")
+        return self.root / name
 
     async def attach(self, name: str) -> Sandbox:
-        raise NotImplementedError("OS-level sandbox attach (#470)")
+        path = self._path(name)
+        if not path.exists():
+            raise SandboxGone(name)
+        _require_private(self.root)
+        _require_private(path)
+        return _Scratch(name, path.resolve())
 
     async def create(self, name: str, *, network: bool = False) -> Sandbox:
-        raise NotImplementedError("OS-level sandbox create (#470)")
+        if sys.platform not in ("linux", "darwin"):
+            raise SandboxUnavailable(
+                "OS sandbox requires Linux bubblewrap or macOS Seatbelt"
+            )
+        path = self._path(name)
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _require_private(self.root)
+        path.mkdir(mode=0o700, exist_ok=True)
+        box = await self.attach(name)
+        probe = await box.run(":", timeout_s=_IO_TIMEOUT)
+        if probe.exit_code:
+            raise SandboxUnavailable(
+                "OS sandbox-runtime readiness check did not finish"
+            )
+        return box
 
     async def delete(self, name: str) -> None:
-        raise NotImplementedError("OS-level sandbox delete (#470)")
+        path = self._path(name)
+        if self.root.exists():
+            _require_private(self.root)
+            with suppress(FileNotFoundError):
+                await asyncio.to_thread(shutil.rmtree, path)
+
+
+def _require_private(path: Path) -> None:
+    info = path.lstat()
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or info.st_mode & 0o077
+    ):
+        raise SandboxUnavailable("OS sandbox scratch must be a private directory")
+
+
+def _runtime(search_path: str) -> Path:
+    if not search_path or (runtime := shutil.which("srt", path=search_path)) is None:
+        raise SandboxUnavailable(
+            "OS sandbox requires Anthropic sandbox-runtime (srt) on PATH"
+        )
+    if sys.platform == "linux":
+        for tool, package in (("bwrap", "bubblewrap"), ("socat", "socat")):
+            if shutil.which(tool, path=search_path) is None:
+                raise SandboxUnavailable(
+                    f"OS sandbox requires {package} ({tool}) on PATH"
+                )
+    elif sys.platform == "darwin":
+        if not os.access("/usr/bin/sandbox-exec", os.X_OK):
+            raise SandboxUnavailable(
+                "OS sandbox requires macOS Seatbelt (sandbox-exec)"
+            )
+    else:
+        raise SandboxUnavailable(
+            "OS sandbox requires Linux bubblewrap or macOS Seatbelt"
+        )
+    return Path(runtime).absolute()
+
+
+class _Scratch:
+    def __init__(self, name: str, path: Path):
+        self.name = name
+        self.path = path
+
+    async def run(
+        self, command: str, *, timeout_s: float | None = None
+    ) -> CommandResult:
+        result, _ = await self._execute(command, timeout_s=timeout_s)
+        return result
+
+    @staticmethod
+    def _file(path: str) -> str:
+        relative = PurePosixPath(path)
+        if relative.is_absolute():
+            # The workspace feature addresses its copy at /workspace.
+            relative = relative.relative_to("/")
+            if not relative.parts or relative.parts[0] != "workspace":
+                raise ValueError(
+                    "OS sandbox file paths must be inside the scratch folder"
+                )
+        if not relative.parts or ".." in relative.parts:
+            raise ValueError("OS sandbox file paths must be inside the scratch folder")
+        return "./" + relative.as_posix()
+
+    async def read(self, path: str) -> bytes:
+        file = self._file(path)
+        result, data = await self._execute(
+            'if [ ! -e "$1" ]; then exit 44; fi\nexec cat "$1"',
+            args=(file,),
+            timeout_s=_IO_TIMEOUT,
+        )
+        if result.exit_code == 44:
+            raise FileNotFoundError(path)
+        if result.exit_code:
+            raise OSError(result.stderr)
+        return data
+
+    async def write(self, path: str, data: bytes) -> None:
+        file = self._file(path)
+        result, _ = await self._execute(
+            'mkdir -p "${1%/*}" && cat > "$1"',
+            args=(file,),
+            data=data,
+            timeout_s=_IO_TIMEOUT,
+        )
+        if result.exit_code:
+            raise OSError(result.stderr)
+
+    async def _execute(
+        self,
+        command: str,
+        *,
+        timeout_s: float | None,
+        args: tuple[str, ...] = (),
+        data: bytes | None = None,
+    ) -> tuple[CommandResult, bytes]:
+        # srt searches PATH after changing to the untrusted working directory.
+        search_path = os.pathsep.join(
+            item for item in os.get_exec_path() if os.path.isabs(item)
+        )
+        runtime = _runtime(search_path)
+        marker = f"srt-started-{uuid4().hex}"
+        # Make the pinned npm package's native helpers readable after srt
+        # applies its read policy, even when npm installed under the user's home.
+        vendor = runtime.resolve().parent.parent / "vendor"
+        if sys.platform == "linux":
+            arch = {"x86_64": "x64", "aarch64": "arm64"}.get(platform.machine(), "")
+            if not os.access(vendor / "seccomp" / arch / "apply-seccomp", os.X_OK):
+                raise SandboxUnavailable(
+                    "OS sandbox requires the sandbox-runtime seccomp helper"
+                )
+        scratch = {"path": str(self.path), "literal": True}
+        config = {
+            "network": {"allowedDomains": [], "deniedDomains": []},
+            "filesystem": {
+                "denyRead": ["/"],
+                "allowRead": [
+                    *_RUNTIME_READS,
+                    scratch,
+                    {"path": str(vendor), "literal": True},
+                ],
+                "allowWrite": [scratch],
+                "denyWrite": ["/tmp/claude", "/private/tmp/claude"],
+            },
+        }
+        with tempfile.TemporaryDirectory(prefix="harness-srt-") as settings_dir:
+            settings = Path(settings_dir) / "settings.json"
+            settings.write_text(json.dumps(config), encoding="utf-8")
+            try:
+                exit_code, stdout, stderr = await self._spawn(
+                    (
+                        str(runtime),
+                        "--settings",
+                        str(settings),
+                        "--",
+                        "/bin/sh",
+                        "-c",
+                        _COMMAND,
+                        "sh",
+                        marker,
+                        _SYSTEM_PATH,
+                        command,
+                        *args,
+                    ),
+                    search_path=search_path,
+                    data=data,
+                    timeout_s=timeout_s,
+                )
+            except OSError as error:
+                raise SandboxUnavailable(
+                    "OS sandbox could not launch sandbox-runtime"
+                ) from error
+        before, started, after = stderr.partition(f"{marker}\n".encode())
+        if not started:
+            detail = stderr.decode(errors="replace").strip() or f"exit {exit_code}"
+            _log.warning("sandbox-runtime startup failed: %s", detail)
+            support = "bubblewrap" if sys.platform == "linux" else "Seatbelt"
+            raise SandboxUnavailable(
+                f"OS sandbox could not start sandbox-runtime with {support}"
+            )
+        return CommandResult(
+            exit_code=exit_code,
+            stdout=stdout.decode(errors="replace"),
+            stderr=(before + after).decode(errors="replace"),
+        ), stdout
+
+    async def _spawn(
+        self,
+        argv: tuple[str, ...],
+        *,
+        search_path: str,
+        data: bytes | None,
+        timeout_s: float | None,
+    ) -> tuple[int, bytes, bytes]:
+        reader, hold = os.pipe()
+        try:
+            try:
+                child = await asyncio.create_subprocess_exec(
+                    "/bin/bash",
+                    "-c",
+                    _SUPERVISE,
+                    "sh",
+                    str(reader),
+                    *argv,
+                    cwd=self.path,
+                    env={"PATH": search_path},
+                    pass_fds=(reader,),
+                    start_new_session=True,
+                    stdin=asyncio.subprocess.DEVNULL
+                    if data is None
+                    else asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            finally:
+                os.close(reader)
+            output = asyncio.create_task(child.communicate(data))
+            try:
+                stdout, stderr = await asyncio.wait_for(
+                    asyncio.shield(output), timeout_s
+                )
+            except TimeoutError:
+                _kill_group(child.pid)
+                stdout, stderr = await output
+                return 124, stdout, stderr
+            except asyncio.CancelledError:
+                _kill_group(child.pid)
+                await output
+                raise
+            assert child.returncode is not None
+            return child.returncode, stdout, stderr
+        finally:
+            os.close(hold)
+
+
+def _kill_group(pid: int) -> None:
+    with suppress(ProcessLookupError):
+        os.killpg(pid, signal.SIGKILL)

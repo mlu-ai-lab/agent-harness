@@ -38,6 +38,7 @@ from contract.sandbox import (
     SandboxGone,
     SandboxIndex,
     SandboxLog,
+    SandboxUnavailable,
     sandbox_name,
 )
 from kernel.effects import ToolCall, ToolFailure, ToolSpec
@@ -189,7 +190,7 @@ class SandboxExtension:
         finished, and return its `CommandResult` as JSON."""
         try:
             box = await self.sandbox(scope)
-        except ToolFailure, StaleFence:
+        except SandboxUnavailable, ToolFailure, StaleFence:
             raise
         except Exception as error:  # the command never reached a sandbox
             raise ToolFailure(
@@ -199,6 +200,8 @@ class SandboxExtension:
             ) from error
         try:
             result = await box.run(command, timeout_s=COMMAND_TIMEOUT_S)
+        except SandboxUnavailable:
+            raise
         except Exception as error:  # it may have run, and changed the sandbox
             raise ToolFailure(
                 "unknown_outcome",

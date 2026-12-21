@@ -36,7 +36,7 @@
 
 "LangGraphHost._invoke" = "9a491332fd6968d9475b008d7f0d9e5355e522ac21ef9594b3905a5eff89ee54"
 
-"LangGraphHost._report_raised" = "f1e48b66671fabffa85b300e2891b6f2b4af8b622b73dd3a030bf565cb06fed6"
+"LangGraphHost._report_raised" = "b007b5e7c1ea3cf0aecc4c3b99199a8256c22d8396f26c0cddabc426e59fc617"
 
 "LangGraphHost._reserve_client_call" = "1903c87762c5c710494f8dee877d3f14db29d236a798bb3ff67b3230471e7d47"
 
@@ -359,6 +359,8 @@
 "from contract.runs import carried" = "e80c568b51aa45411de6e4e04b426dcac430de87d5b998664641d75d8f8a1346"
 
 "from contract.runs import previous_state" = "cf0d8056401df656520ee5605eaeb734ddf7ed0afd77bf5e4157c08186a990d3"
+
+"from contract.sandbox" = "eee71c68c2b0910aadf4553c73ccaadcb1585cbded05325f0049831ff510c80d"
 
 "from contract.spend" = "7ca256800e0b27483bb68223db611b43e30f04b13146d633f5933d7a3129f205"
 
