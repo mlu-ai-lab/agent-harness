@@ -3,6 +3,7 @@
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from threading import Lock
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -50,13 +51,34 @@ class DestinationUse:
 
 class DestinationPolicy:
     def __init__(
-        self, allowlist: Mapping[DestinationKind, Sequence[str]], audit: AuditSink
+        self,
+        allowlist: Mapping[DestinationKind, Sequence[str]],
+        audit: AuditSink,
+        *,
+        fixed: Sequence[DestinationUse] = (),
     ):
         self._approved = {
-            kind: frozenset(origin(endpoint) for endpoint in endpoints)
+            kind: tuple(dict.fromkeys(origin(endpoint) for endpoint in endpoints))
             for kind, endpoints in allowlist.items()
         }
         self.audit = audit
+        self._fixed = tuple(fixed)
+        self._change = Lock()
+        for use in self._fixed:
+            self.require(use)
+
+    def allowlist(self) -> dict[DestinationKind, tuple[str, ...]]:
+        return self._approved.copy()
+
+    def replace_allowlist(
+        self, allowlist: Mapping[DestinationKind, Sequence[str]]
+    ) -> None:
+        """Apply a validated policy to this composition and its bound adapters."""
+        with self._change:
+            candidate = DestinationPolicy(allowlist, self.audit, fixed=self._fixed)
+            if candidate._approved != self._approved:
+                self.audit.emit(AuditEvent("settings_changed"))
+                self._approved = candidate._approved
 
     def require(self, use: DestinationUse) -> None:
         """Check the transport's destination before transmitting any data."""

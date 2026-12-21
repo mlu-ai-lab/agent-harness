@@ -1060,6 +1060,14 @@ class PostgresThreadOwners(_Store, ThreadOwners):
             ).fetchone()
         return None if row is None else row[0]
 
+    def user_owner(self, thread_id: str, *, tenant_id: str) -> str | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT user_id FROM threads WHERE thread_id = %s AND tenant_id = %s",
+                (thread_id, tenant_id),
+            ).fetchone()
+        return None if row is None else row[0]
+
 
 class PostgresAPIKeys(_Store, APIKeyRows):
     """API key records and digests, as SQLiteAPIKeys keeps them (S3)."""

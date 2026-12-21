@@ -56,9 +56,15 @@ def notifications() -> Generator[tuple[NotificationSender | None, dict[str, bool
 
 def serve(root: Path) -> None:
     ports = Ports.from_env()
+    mappings = json.loads(os.environ["TAILSCALE_IDENTITIES"])
+    roles = {
+        login: mapping["role"]
+        for login, mapping in mappings.items()
+        if "role" in mapping
+    }
     identities = {
         login: RunContext(user_id=mapping["user_id"], tenant_id=mapping["tenant_id"])
-        for login, mapping in json.loads(os.environ["TAILSCALE_IDENTITIES"]).items()
+        for login, mapping in mappings.items()
     }
     model = load_settings().model
     if not model or not identities:
@@ -78,6 +84,7 @@ def serve(root: Path) -> None:
             app = create_tailscale_app(
                 harness,
                 identities=identities,
+                roles=roles,
                 serve_marker=os.environ[MARKER],
                 run_worker=bool(os.environ.get("HARNESS_CODE_VERSION")),
                 notification_sender=sender,

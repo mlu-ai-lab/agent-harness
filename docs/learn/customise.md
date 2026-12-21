@@ -70,11 +70,17 @@ The run API accepts a cost cap and a timeout per start, and a caller can supply 
 Specify the scheme, host and port if the transport declares one. Keep
 credentials, query parameters and resource paths in the transport
 configuration. The deployment supplies its destination declarations and an
-audit sink to `Harness`. Use `DestinationPolicy.require` before dispatch if an
+audit sink to `Harness`. Use `harness.real_data_policy.require` before dispatch if an
 adapter can select a different origin at runtime. A remote Postgres deployment
 specifies a single host and port. SQLite and the local file audit sink need no
-network approval. Restart after changing these settings. The remaining R1
-tickets supply masking, role checks, erasure, retention and profile wiring.
+network approval.
+
+In real-data mode, an admin can read the active destination allowlist with
+`GET /settings` and replace it with `PATCH /settings` using a
+`destination_allowlist` object. A replacement must include every destination
+the running composition declared as fixed. Changes are audited and apply to that
+server process. Update the deployment's configuration to carry a change across
+restarts or to other replicas.
 [Destination policy decision](../adr/0253-bind-real-data-destinations-at-composition.md)
 
 ## Other places to customise

@@ -154,7 +154,6 @@ async def test_R1_S6_missing_personal_field_declarations_prevent_start(
     assert not model.requests
 
 
-@stub_xfail("#464")
 @pytest.mark.parametrize("profile", ["mac-mini", "iap"])
 async def test_R1_S7_roles_follow_profile_sign_in(tmp_path, fake_oidc, profile):
     async with open_identity_server(tmp_path, profile=profile, oidc=fake_oidc) as app:
@@ -182,7 +181,6 @@ async def test_R1_S7_roles_follow_profile_sign_in(tmp_path, fake_oidc, profile):
         assert (await app.settings(admin)).destinations == changed
 
 
-@stub_xfail("#464")
 async def test_R1_S8_automation_uses_service_identity_without_a_shared_key(
     tmp_path, fake_oidc
 ):

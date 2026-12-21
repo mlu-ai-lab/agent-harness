@@ -50,6 +50,12 @@ after the original execution has stopped. A saved terminal error ends the run.
 
 The server supports OIDC and API-key authentication. The Mac mini profile can select Tailscale for each request. [Mac mini setup and checks](mac-mini.md)
 
+In real-data mode, the profile maps the verified identity to a runner or admin.
+Runners can start runs and read their own threads. Admins can read all threads
+in their tenant and manage the deployment allowlist. Run mutations require
+thread ownership. Automation signs in as the deployment's configured service
+identity and gets runner access.
+
 MCP OAuth callbacks can reach any replica using the same database, server configuration and tenant token key. Pending flows expire after ten minutes and are cleared by OAuth requests or the retention job. The [nightly provider key guide](../setup/live-keys.md) and [CI identity guide](../setup/ci-identity.md) document CI credentials. For production run data, the [retention setup](../setup/retention.md) documents scheduling and encryption at rest. [ADR 0105](../adr/0105-auth-and-tenancy-as-built.md) · [ADR 0140](../adr/0140-retention-as-built.md)
 
 The harness discards stdio MCP subprocess stderr because it can contain credentials. When a stdio connection, session or shutdown fails, the harness logs the configured MCP server name and the phase. [ADR 0198](../adr/0198-discard-mcp-stdio-stderr.md)

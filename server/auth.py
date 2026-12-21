@@ -19,7 +19,7 @@ import hashlib
 import logging
 import secrets
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
@@ -59,11 +59,16 @@ class Unauthorized(Exception):
     """No credentials, or credentials that don't verify: a 401."""
 
 
+type DeploymentRole = Literal["runner", "admin"]
+type RoleMapping = Callable[[str, str, Mapping[str, object]], DeploymentRole | None]
+
+
 class Caller(BaseModel):
     user_id: str
     tenant_id: str
     via: Literal["oidc", "api_key", "webhook", "tailscale"]
     role: Literal["tenant_admin"] | None = None
+    deployment_role: DeploymentRole | None = None
 
 
 class OIDCConfig(BaseModel):
@@ -82,8 +87,9 @@ class OIDCConfig(BaseModel):
 
 
 class OIDCVerifier:
-    def __init__(self, config: OIDCConfig):
+    def __init__(self, config: OIDCConfig, *, roles: RoleMapping | None = None):
         self.config = config
+        self.roles = roles
         self.jwks = jwt.PyJWKClient(
             config.jwks_url,
             lifespan=config.jwks_cache_s,
@@ -113,7 +119,15 @@ class OIDCVerifier:
         if not isinstance(tenant, str) or not tenant:
             raise Unauthorized(f"token has no {config.tenant_claim!r}")
         role = "tenant_admin" if claims.get("role") == "tenant_admin" else None
-        return Caller(user_id=user, tenant_id=tenant, via="oidc", role=role)
+        return Caller(
+            user_id=user,
+            tenant_id=tenant,
+            via="oidc",
+            role=role,
+            deployment_role=None
+            if self.roles is None
+            else self.roles(user, tenant, claims),
+        )
 
 
 class APIKeyStore(Protocol):

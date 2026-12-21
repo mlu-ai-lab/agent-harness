@@ -1572,6 +1572,17 @@ def real_data_journey(run_id, variant, opts):
         ["just", "test", "-v", f"{contract}::test_R1_C3_file_audit_sink_contract"],
     )
     r.check("R1-C3: the file sink preserves the coded event contract", code == 0)
+    code, _ = r.step(
+        "deployment-roles",
+        [
+            "just",
+            "test",
+            "-v",
+            f"{spec}::test_R1_S7_roles_follow_profile_sign_in",
+            f"{spec}::test_R1_S8_automation_uses_service_identity_without_a_shared_key",
+        ],
+    )
+    r.check("R1-S7/S8: both profiles enforce roles and automation signs in", code == 0)
     return r.finish()
 
 

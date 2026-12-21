@@ -268,11 +268,12 @@ class Harness:
                 raise FailClosed(
                     "Real-data mode requires an audit sink and deployment destination declarations"
                 )
-            policy = DestinationPolicy(settings.destination_allowlist, real_data_audit)
-            for use in destination_uses:
-                policy.require(use)
+            fixed = list(destination_uses)
             if database is not None:
-                policy.require(postgres_destination(database))
+                fixed.append(postgres_destination(database))
+            policy = DestinationPolicy(
+                settings.destination_allowlist, real_data_audit, fixed=fixed
+            )
             if mcp or isinstance(model, PydanticAIModel):
                 raise FailClosed(
                     "Real-data mode requires deployment adapters that check actual model and MCP destinations"

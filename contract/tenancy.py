@@ -25,6 +25,10 @@ class ThreadOwners(Protocol):
         """The tenant that owns the thread; None when nobody does."""
         raise NotImplementedError
 
+    def user_owner(self, thread_id: str, *, tenant_id: str) -> str | None:
+        """The thread's original user in this tenant, if one exists."""
+        raise NotImplementedError
+
 
 class APIKey(BaseModel):
     key_id: str

@@ -1,4 +1,4 @@
-# Real-data destination checks
+# Real-data destination and role checks
 
 The journey uses an HTTP server with synthetic endpoint receivers and the
 local file audit sink.
@@ -8,6 +8,8 @@ local file audit sink.
 - Real-data mode defaults to off. Listed destinations receive run traffic.
 - Each refused destination receives zero calls. The audit sink records the refusal.
 - The file sink preserves the coded audit-event contract.
+- Both sign-in profiles isolate runners' threads and let admins read them and
+  change settings. Automation signs in using the configured service identity.
 
 ## How to get to it (user POV)
 
