@@ -219,3 +219,7 @@ mac-mini-check root label_prefix:
 
 mac-mini-probe network url:
     uv run --locked python -m deployments.mac_mini "$@"
+
+# Read a reader identifier on stdin and erase through the deployment's admin endpoint.
+erase *args:
+    uv run python -m server.erase_cli {{args}}

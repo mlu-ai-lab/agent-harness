@@ -75,7 +75,16 @@ from agents.tools import FunctionTool, FunctionTools
 from contract.approvals import ASK_USER, ApprovalDesk, ApprovalsExtension
 from contract.audit import AuditEvent, AuditSink
 from contract.client_tools import client_tool_mutates
+from contract.erasure import (
+    Eraser,
+    EraseStore,
+    ErasureReceipt,
+    ErasureUnavailable,
+    erase_by_code,
+)
+from contract.evals import Case, Environment, SavedEvalCase
 from contract.extras import MissingExtra
+from contract.fence import fenced
 from contract.forks import ForkPrincipal
 from contract.ledger import (
     LedgerExtension,
@@ -89,7 +98,7 @@ from contract.pinning import Pinner
 from contract.real_data import DestinationPolicy, DestinationUse
 from contract.real_data_audit import AuditObserver
 from contract.records import RecordSink, RunRecord
-from contract.run_input import RunTask, user_task
+from contract.run_input import RunTask, task_text, user_task
 from contract.sandbox import SandboxBackend
 from contract.settings import load_settings
 from contract.spend import SpendLimit
@@ -247,6 +256,7 @@ class Harness:
         destination_uses: Sequence[DestinationUse] | None = None,
         masking_codes: StandInCodes | None = None,
         personal_sources: Sequence[PersonalSource] = (),
+        erasure_stores: Mapping[str, EraseStore] | None = None,
     ):
         """`agents`: agent files, Brains and `make_agent` Agents, as parents or
         children. `tools`: the @tool functions agent files name. `extensions`:
@@ -277,6 +287,10 @@ class Harness:
         `personal_sources` for any sources bound to the registered tools.
         """
         settings = load_settings()
+        self.real_data_retention_days = settings.real_data_retention_days
+        self._erasure_stores = dict(erasure_stores or {})
+        self._erasure_observers = tuple(observers)
+        self._erasure_memory = memory
         self.real_data_policy: DestinationPolicy | None = None
         self.masking: Masking | None = None
         sources = None
@@ -510,6 +524,7 @@ class Harness:
             if isinstance(model, PydanticAIModel)
             else None,
             redact=bool(self._redactors),
+            real_data=self.masking is not None,
             completed=self._export_record if self._record_sinks else None,
         )
         self.host: Host = self._host(
@@ -911,6 +926,76 @@ class Harness:
         return ReplayReport(
             result=status.result, first_divergence=None, live_calls=counted()
         )
+
+    def erase_reader(self, tenant_id: str, identifier: str) -> ErasureReceipt:
+        """Erase a reader after the server has verified the deployment admin."""
+        policy, masking = self.real_data_policy, self.masking
+        if policy is None or masking is None:
+            raise ErasureUnavailable("Erasure requires real-data mode")
+        if not identifier.strip() or masking.codes.is_code(identifier):
+            raise ValueError("A real identifier is required")
+
+        from runtimes.langgraph import LangGraphStores
+
+        stores = LangGraphStores(self.database, pool=self.pool).erase_stores()
+        addons = self._erasure_stores
+        if stores.keys() & addons.keys():
+            raise ErasureUnavailable("An add-on uses a built-in erasure store name")
+        if self._erasure_memory is not None and "external_memory" not in addons:
+            raise ErasureUnavailable("The memory provider needs an erasure binding")
+        if self._record_sinks and "external_run_records" not in addons:
+            raise ErasureUnavailable("The record sinks need an erasure binding")
+        if self._erasure_observers and "traces" not in addons:
+            raise ErasureUnavailable("The observer outputs need an erasure binding")
+        stores["traces"] = Eraser(lambda tenant, code: 0)
+        stores.update(addons)
+        return erase_by_code(
+            stores, tenant_id, masking.codes.code_for(identifier), audit=policy.audit
+        )
+
+    def save_eval_case(self, tenant_id: str, thread_id: str, run_id: str) -> str:
+        if self.masking is None or self._stores.owners.owner(thread_id) != tenant_id:
+            raise ValueError("No eligible run")
+        threads = self._stores.retention_threads
+        fence = threads.acquire(thread_id)
+        try:
+            with fenced(fence):
+                started = self._recordings.started(run_id)
+                if (
+                    started is None
+                    or started.thread_id != thread_id
+                    or started.finished is None
+                    or not started.real_data
+                ):
+                    raise ValueError("No eligible run")
+                record = self.record(run_id).model_copy(
+                    update={"user_id": None, "tenant_id": None, "trace_id": None}
+                )
+                masked = RunRecord.model_validate(
+                    self.masking.mask(record.model_dump(mode="json"), run_id=run_id)
+                )
+                saved = SavedEvalCase(
+                    case=Case(
+                        case_id=run_id,
+                        task=str(
+                            self.masking.mask(task_text(started.task), run_id=run_id)
+                        ),
+                        expected=masked.answer,
+                        environment=Environment(),
+                        tags=["masked-run"],
+                    ),
+                    record=masked,
+                )
+                self._stores.erasure.save_eval(
+                    tenant_id, run_id, saved.model_dump_json()
+                )
+                return run_id
+        finally:
+            threads.release(fence)
+
+    def saved_eval_case(self, tenant_id: str, case_id: str) -> SavedEvalCase | None:
+        payload = self._stores.erasure.eval_case(tenant_id, case_id)
+        return None if payload is None else SavedEvalCase.model_validate_json(payload)
 
     def record(self, run_id: str) -> RunRecord:
         """The run's record (E1, #225, ADR 0116), built from what it saved (the

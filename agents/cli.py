@@ -805,6 +805,10 @@ def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) ->
         return 0
     try:
         windows = retention_windows()
+        settings = load_settings()
+        real_data_days = (
+            settings.real_data_retention_days if settings.real_data else None
+        )
     except ValueError as error:
         print(f"just retention: {error}", file=sys.stderr)
         return USAGE_ERROR
@@ -813,7 +817,7 @@ def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) ->
     stores = LangGraphStores(database())
     now = clock()
     if dry_run:
-        runs = due(stores, now=now, windows=windows)
+        runs = due(stores, now=now, windows=windows, real_data_days=real_data_days)
         for run in runs:
             print(
                 f"{run.thread_id} {run.run_id} tenant={run.tenant_id}"
@@ -821,7 +825,7 @@ def retention(argv: Sequence[str] | None = None, *, clock: Clock = time.time) ->
             )
         print(f"just retention: {len(runs)} run(s) past their window; nothing deleted")
         return 0
-    deleted = retain(stores, now=now, windows=windows)
+    deleted = retain(stores, now=now, windows=windows, real_data_days=real_data_days)
     print(f"just retention: deleted {deleted} run(s), keeping a stub each")
     return 0
 

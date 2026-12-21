@@ -74,6 +74,10 @@
 
 "PostgresCallMarks.spend_calls" = "6c47ea1ca3c5686091f7e6a76c5568d5641f34f93104fcf5f58c0cac9497073f"
 
+"PostgresErasureStore" = "26c1698bd986eec75267935d01c7362ac17ea5cf416ad16b1966a49efbb86df7"
+
+"PostgresErasureStore.rows" = "cf71f10c9d7cd257faa39ebaeb281b813589c55dc39ba25fc45094e947a69c48"
+
 "PostgresFeedbackStore" = "1ae19e0d393a9597ed5917d99bafdfad70a86628d65df052c19b7bdfa3bb38e0"
 
 "PostgresFeedbackStore.<doc>" = "5f12555a65dea90338bfab0eea4676ce10eab5bc106b84815e869abf15389b39"
@@ -330,7 +334,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "c9e64021a940eb94bf322ed7ac809208ea190b6b426005fd201868e38c516412"
+"_LATER" = "8256641f0dbd211219e355c07f9ca2a8802e3bc5608e4fe50b70cdfcb3362057"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -423,6 +427,8 @@
 "from contract.attempts" = "42ad29574ce4b15be4b663ecbaf6fa1f248654f1677b427aafae2d126160b388"
 
 "from contract.audit" = "c597106bf2368d6e270b437d979ac0a2643c05513fa95b4ce1d840e4a4f309e2"
+
+"from contract.erasure_rows" = "b0a77f8b31849782c0e7815aba0aea62f195f790fdc70d54fb9673fb82688d68"
 
 "from contract.extras" = "7353126806ce30de66c8eabc84785ace9dccc0bffd1290762416641b5e4f45fa"
 
@@ -593,6 +599,8 @@
 "from contract.tokens import TokenKind" = "1e385b4bad58a92c1851c80c56467ad656fc4284ce4c5b9eb42dbf27a9f0f4b1"
 
 "from contract.tokens import _PendingAuthorizationQueries" = "6b36f26d77ea0fd9a6f284e342dcf2cb0e920dcc1c4100bf4a4bd1f8c22f4e7a"
+
+"from functools" = "229bdea34d12d6000d11d79387a47b9fe148c43d9f9bc2ade7681e23a6364ff6"
 
 "from kernel.brain" = "58d441313c1e9fa68bfaf3c2df33514861324596e956119fcda9e8748b1903f3"
 

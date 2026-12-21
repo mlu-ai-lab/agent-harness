@@ -76,6 +76,9 @@ async def masking_server(
     source_fields,
     secret_store,
     key_path,
+    observer=None,
+    build_app=None,
+    erasure_stores=None,
 ):
     other_source = other_source or ReaderSource(SECONDARY)
 
@@ -98,7 +101,7 @@ async def masking_server(
         source_binding("readers", source, source_fields),
         source_binding("other-readers", other_source, ("reader_id",)),
     ]
-    traces = RecordingObserver()
+    traces = observer or RecordingObserver()
     sink = FileAudit(root / "audit.jsonl")
     store = secret_store or FakeSecretManager({key_path: "synthetic-reader-test-key"})
     root.mkdir(parents=True, exist_ok=True)
@@ -118,8 +121,14 @@ async def masking_server(
             destination_uses=(),
             masking_codes=await masking_codes(store, key_path),
             personal_sources=bindings,
+            erasure_stores=erasure_stores,
         )
-        api = API(harness, create_app(harness, auth=DeploymentAuth()), oidc=None)
+        app = (
+            build_app(harness)
+            if build_app
+            else create_app(harness, auth=DeploymentAuth())
+        )
+        api = API(harness, app, oidc=None)
         try:
             yield MaskingServer(api, sink, traces)
         finally:

@@ -13,10 +13,9 @@ from tests.r1 import (
     open_erasure_stores,
     seed_erasure_stores,
 )
-from tests.support import backends, stub_xfail
+from tests.support import backends
 
 
-@stub_xfail("#465")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_R1_C2_process_restart_finishes_erasure_and_reports_prior_removals(
     tmp_path, tmp_stores

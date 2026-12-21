@@ -62,6 +62,7 @@ class RecordedRun(BaseModel):
     trace_id: str | None = None
     finished: AgentResult | None = None
     redact: bool = False
+    real_data: bool = False
 
 
 class RecordedDecision(BaseModel):

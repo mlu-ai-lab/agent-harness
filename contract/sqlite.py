@@ -6,6 +6,7 @@ import sqlite3
 import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing, contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -14,6 +15,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLog
+from contract.erasure_rows import ERASURE_SCHEMA, ErasureRows
 from contract.feedback import FeedbackStore
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFiles
@@ -1017,6 +1019,13 @@ class SQLiteRunRequests(_Store, RunRequests):
         return None if row is None else RunRequest.model_validate_json(row[0])
 
 
+class SQLiteErasureStore(_Store):
+    def rows(self) -> ErasureRows:
+        return ErasureRows(
+            self._query, partial(self._query, fenced=True), postgres=False
+        )
+
+
 class SQLiteRetentionStore(_Store, RetentionStore, RunContents):
     """The retention job's stubs, one per retained run, and the deletes that make
     them (S9, ADR 0140): plain SQL per table, one fenced transaction per run.
@@ -1325,6 +1334,8 @@ _LATER = (
     "CREATE INDEX IF NOT EXISTS inbox_client_deadline ON inbox_runs (client_deadline)"
     " WHERE phase = 'paused' AND client_deadline IS NOT NULL",
     *NOTIFICATION_SCHEMA,
+    *ERASURE_SCHEMA,
+    "ALTER TABLE recorded_runs ADD COLUMN real_data INTEGER NOT NULL DEFAULT 0",
 )
 
 _CHANGES = [

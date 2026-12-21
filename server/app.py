@@ -71,12 +71,15 @@ from hashlib import sha256
 from typing import Annotated, Any, Literal, Self
 from uuid import uuid4
 
-from pydantic import BaseModel, JsonValue, StrictBool, model_validator
+from pydantic import BaseModel, Field, JsonValue, SecretStr, StrictBool, model_validator
 
 from agents.harness import Harness, NoMemoryBlock
 from agents.inspector import inspect_thread
 from contract.audit import AuditLine, AuditLog
+from contract.erasure import ErasureReceipt, ErasureUnavailable
+from contract.evals import SavedEvalCase
 from contract.extras import extra_imports
+from contract.fence import ThreadBusy
 from contract.real_data import DestinationKind, DestinationRefused
 from contract.retention import retain
 from contract.run_input import UserMessage
@@ -270,6 +273,15 @@ class DestinationSettings(BaseModel, extra="forbid"):
     destination_allowlist: dict[DestinationKind, tuple[str, ...]]
 
 
+class RealDataSettings(DestinationSettings):
+    real_data: bool = True
+    retention_days: float
+
+
+class EraseReader(BaseModel, extra="forbid"):
+    identifier: SecretStr = Field(min_length=1, max_length=4096)
+
+
 def runs_of(request: Request) -> Runs:
     return request.app.state.runs
 
@@ -375,6 +387,7 @@ def create_app(
     run_worker: bool = False,
     retention_operators: Sequence[tuple[str, str]] = (),
     client_tool_clock: Callable[[], float] = time.time,
+    retention_clock: Callable[[], float] = time.time,
     notification_sender: NotificationSender | None = None,
     notification_types: Mapping[str, bool] | None = None,
 ) -> FastAPI:
@@ -455,6 +468,10 @@ def create_app(
     async def invalid_request(
         request: Request, error: RequestValidationError
     ) -> JSONResponse:
+        if request.url.path == "/erasure":
+            return JSONResponse(
+                {"detail": "A valid reader identifier is required"}, status_code=422
+            )
         errors = error.errors()
         if request.url.path.endswith("/runs"):
             # A rejected input may contain a large or private image.
@@ -532,18 +549,64 @@ def create_app(
         active_policy = policy
 
         @app.get("/settings", dependencies=[Depends(require_admin)])
-        def get_settings() -> DestinationSettings:
-            return DestinationSettings(destination_allowlist=active_policy.allowlist())
+        def get_settings(who: Who) -> RealDataSettings:
+            return RealDataSettings(
+                destination_allowlist=active_policy.allowlist(),
+                retention_days=retention_windows().get(
+                    who.tenant_id, harness.real_data_retention_days
+                ),
+            )
 
         @app.patch("/settings", dependencies=[Depends(require_admin)])
-        def update_settings(body: DestinationSettings) -> DestinationSettings:
+        def update_settings(body: DestinationSettings, who: Who) -> RealDataSettings:
             try:
                 active_policy.replace_allowlist(body.destination_allowlist)
             except DestinationRefused, ValueError:
                 raise Invalid(
                     "Invalid allowlist or missing active destination"
                 ) from None
-            return get_settings()
+            return get_settings(who)
+
+        @app.post("/erasure", dependencies=[Depends(require_admin)])
+        async def erase(body: EraseReader, who: Who) -> ErasureReceipt:
+            try:
+                return await asyncio.to_thread(
+                    harness.erase_reader,
+                    who.tenant_id,
+                    body.identifier.get_secret_value(),
+                )
+            except ValueError:
+                raise Invalid("A valid real identifier is required") from None
+            except ThreadBusy:
+                raise Conflict("A matching session is busy. Retry erasure.") from None
+            except ErasureUnavailable:
+                raise Conflict(
+                    "Erasure cannot complete for every registered store"
+                ) from None
+
+        @app.post(
+            "/threads/{thread_id}/runs/{run_id}/eval-case",
+            dependencies=[Depends(require_admin)],
+        )
+        async def save_eval(thread_id: str, run_id: str, who: Who) -> dict[str, str]:
+            try:
+                case_id = await asyncio.to_thread(
+                    harness.save_eval_case, who.tenant_id, thread_id, run_id
+                )
+            except ValueError:
+                raise NotFound("No eligible run") from None
+            except ThreadBusy:
+                raise Conflict("The session is busy. Retry saving the case.") from None
+            return {"case_id": case_id}
+
+        @app.get("/eval-cases/{case_id}", dependencies=[Depends(require_admin)])
+        async def read_eval(case_id: str, who: Who) -> SavedEvalCase:
+            case = await asyncio.to_thread(
+                harness.saved_eval_case, who.tenant_id, case_id
+            )
+            if case is None:
+                raise NotFound("No such eval case")
+            return case
 
     @app.post("/threads")
     async def create_thread(who: Who) -> dict[str, str]:
@@ -892,7 +955,13 @@ def create_app(
             require_admin(who)
         windows = retention_windows()
         deleted = await asyncio.to_thread(
-            retain, retained, now=time.time(), windows=windows
+            retain,
+            retained,
+            now=retention_clock(),
+            windows=windows,
+            real_data_days=harness.real_data_retention_days
+            if policy is not None
+            else None,
         )
         if policy is not None or (who.tenant_id, who.user_id) in retention_operator_ids:
             return {"status": "ok", "deleted": deleted}

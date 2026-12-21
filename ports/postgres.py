@@ -22,6 +22,7 @@ from contextlib import (
     asynccontextmanager,
     contextmanager,
 )
+from functools import partial
 from threading import Lock
 from typing import LiteralString, cast
 
@@ -30,6 +31,7 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLog
+from contract.erasure_rows import ERASURE_SCHEMA, ErasureRows
 from contract.extras import MissingExtra
 from contract.feedback import FeedbackStore
 from contract.fence import (
@@ -1293,6 +1295,8 @@ _LATER: tuple[LiteralString, ...] = (
     "CREATE INDEX IF NOT EXISTS inbox_client_deadline ON inbox_runs (client_deadline)"
     " WHERE phase = 'paused' AND client_deadline IS NOT NULL",
     *NOTIFICATION_SCHEMA,
+    *ERASURE_SCHEMA,
+    "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS real_data BOOLEAN NOT NULL DEFAULT FALSE",
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1470,6 +1474,13 @@ class _RawConnection:
         async with psycopg.AsyncRawCursor(self.db) as cursor:
             await cursor.execute(query, args)
             return await cursor.fetchall() if rows and cursor.description else []
+
+
+class PostgresErasureStore(_Store):
+    def rows(self) -> ErasureRows:
+        return ErasureRows(
+            self._query, partial(self._query, fenced=True), postgres=True
+        )
 
 
 class PostgresRetentionStore(_Store, RetentionStore, RunContents):

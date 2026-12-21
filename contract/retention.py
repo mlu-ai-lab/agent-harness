@@ -76,6 +76,9 @@ KEYED_TABLES = ("outbox", "ledger_scopes")
 # SQLite's outbox_floor preserves the counter from before ADR 0122.
 # Built-in memory belongs to its scope and outlives individual runs (ADR 0140).
 KEPT_TABLES = (
+    "erasure_counts",
+    "erasure_pending",
+    "saved_eval_cases",
     "ledger",
     "retention_stubs",
     "threads",
@@ -169,16 +172,37 @@ def window_s(tenant_id: str | None, windows: Mapping[str, float], default: float
     return float(days) * DAY_S
 
 
+def _run_window(
+    stores: object,
+    run: EndedRun,
+    windows: Mapping[str, float],
+    default_days: float,
+    real_data_days: float | None,
+) -> float:
+    if (
+        real_data_days is not None
+        and run.tenant_id not in windows
+        and cast(Any, stores).erasure.real_data_run(run.thread_id, run.run_id)
+    ):
+        return real_data_days * DAY_S
+    return window_s(run.tenant_id, windows, default_days)
+
+
 def due(
     stores: object,
     *,
     now: float,
     windows: Mapping[str, float],
     default_days: float = DEFAULT_DAYS,
+    real_data_days: float | None = None,
 ) -> list[EndedRun]:
     """The runs `retain` would delete at `now`, oldest first; changes nothing."""
     contents: RunContents = cast(Any, stores).retention
-    earliest_window = min(default_days, min(windows.values(), default=default_days))
+    earliest_window = min(
+        default_days,
+        real_data_days if real_data_days is not None else default_days,
+        min(windows.values(), default=default_days),
+    )
     indexed_read = getattr(contents, "ended_before", None)
     candidates = (
         contents.ended()
@@ -188,7 +212,8 @@ def due(
     return [
         run
         for run in candidates
-        if run.ended_at <= now - window_s(run.tenant_id, windows, default_days)
+        if run.ended_at
+        <= now - _run_window(stores, run, windows, default_days, real_data_days)
     ]
 
 
@@ -198,6 +223,7 @@ def retain(
     now: float,
     windows: Mapping[str, float],  # tenant id -> window in days
     default_days: float = DEFAULT_DAYS,
+    real_data_days: float | None = None,
 ) -> int:
     """Delete the contents of every run that ended more than its tenant's window
     before `now`, keeping a stub per run; returns the runs deleted. Idempotent.
@@ -218,7 +244,13 @@ def retain(
     threads: ThreadLock = getattr(backend, "retention_threads", None) or backend.threads
     checkpoints: Checkpoints | None = getattr(stores, "checkpoints", None)
     deleted = 0
-    for run in due(stores, now=now, windows=windows, default_days=default_days):
+    for run in due(
+        stores,
+        now=now,
+        windows=windows,
+        default_days=default_days,
+        real_data_days=real_data_days,
+    ):
         try:
             fence = threads.acquire(run.thread_id)
         except ThreadBusy:
@@ -229,8 +261,8 @@ def retain(
                 # this one no longer its thread's latest.
                 now_ended = {r.run_id: r for r in contents.ended(run.thread_id)}
                 current = now_ended.get(run.run_id)
-                if current is None or current.ended_at > now - window_s(
-                    current.tenant_id, windows, default_days
+                if current is None or current.ended_at > now - _run_window(
+                    stores, current, windows, default_days, real_data_days
                 ):
                     continue  # forgotten or ended again since the candidate read
                 if current.latest and checkpoints is not None:

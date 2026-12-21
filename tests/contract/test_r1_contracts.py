@@ -19,7 +19,6 @@ from tests.r1 import (
 from tests.support import backends, stub_xfail
 
 
-@stub_xfail("#465")
 @pytest.mark.parametrize("tmp_stores", backends(None), indirect=True)
 def test_R1_C1_each_registered_store_erases_only_the_target(tmp_path, tmp_stores):
     database = tmp_stores.database

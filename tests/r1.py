@@ -247,7 +247,11 @@ def open_retention_server(
     retention_days: int | None = None,
 ) -> AbstractAsyncContextManager[Server]:
     """Compose real-data erasure and retention with an optional clock and window."""
-    raise NotImplementedError("#465 real-data erasure and retention")
+    from tests.r1_erasure import retention_server
+
+    return retention_server(
+        root, model=model, source=source, clock=clock, retention_days=retention_days
+    )
 
 
 def text_of(value: object) -> str:
@@ -283,14 +287,23 @@ def open_erasure_stores(
     database: Database,
     root: Path,
 ) -> AbstractContextManager[Mapping[str, ReaderStore]]:
-    raise NotImplementedError("#465 registered storage adapters")
+    from tests.r1_erasure import erasure_stores
+
+    return erasure_stores(database, root)
 
 
 def erase_by_code(
     database: Database, stores: Mapping[str, ReaderStore], code: str
 ) -> Mapping[str, int]:
     """Invoke the same durable erase-by-code operation the admin entry points use."""
-    raise NotImplementedError("#465 erase-by-code contract")
+    from contract.erasure import Eraser
+    from contract.erasure import erase_by_code as execute
+
+    bindings = {
+        name: Eraser(lambda tenant, code, store=store: store.erase_by_code(code))
+        for name, store in stores.items()
+    }
+    return execute(bindings, "synthetic-tenant", code).removed
 
 
 def seed_erasure_stores(stores: Mapping[str, ReaderStore]):
