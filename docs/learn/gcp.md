@@ -7,11 +7,13 @@ The [infrastructure configuration](../../deployments/gcp/infra/versions.tf)
 takes project-specific values as inputs.
 
 The repository verifies the lifecycle with synthetic readers and stand-ins.
-The GCP admin erase action returns HTTP 409 with “Trace erasure is not wired
-for this deployment” before deleting anything. Langfuse queues trace deletions.
-[Issue #479](https://github.com/mlu-ai-lab/agent-harness/issues/479) will wire
-pending receipts and a later recheck. Use synthetic data with this profile
-until that path ships.
+The GCP admin erase action returns a pending trace result while Langfuse
+processes queued deletion. Schedule `POST /erasure/recheck` on the IAP admin
+service with an identity authorized for that service. The job verifies trace
+absence using the Observations v2 API, so select a Langfuse release that serves
+that endpoint. Use one Langfuse project per deployment tenant and monitor the
+audit log for `erasure_alert` events.
+[Erasure operation and delay](production.md#how-does-an-admin-erase-a-reader-or-preserve-a-case) ·
 [Langfuse trace deletion limitations](https://langfuse.com/docs/administration/data-deletion#trace-deletion-limitations)
 
 ## Private deployment inputs
@@ -54,7 +56,10 @@ image with version-pinned Langfuse web and worker services, ClickHouse, Redis,
 object storage and an HTTPS frontend. Configure them for one private project,
 with no external telemetry backends. The web listener serves OTLP/HTTP and API
 requests on port 443 using a certificate trusted by the harness container.
-The harness profile sends metadata spans. Keep any Langfuse administration
+The harness profile sends metadata spans. It saves the trace IDs of matching
+sessions before removing their checkpoints, so the recheck can find spans that
+arrive late. Keep Langfuse retention at or below the harness retention window
+for metadata traces whose checkpoints the retention job removes. Keep any Langfuse administration
 access on a private path.
 [Langfuse self-hosting](https://langfuse.com/self-hosting)
 

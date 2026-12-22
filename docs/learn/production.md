@@ -78,13 +78,20 @@ a coded audit trail and the ledger keys needed to prevent repeated effects.
 Register a tenant-scoped, retry-safe erase binding for each external storage
 add-on. The tracing adapter flushes before calling its deployment's binding.
 
-The R1 follow-up specifies a pending receipt for a store that accepts deletion
-and confirms it later. A recheck after a configurable delay of 24 hours by
-default deletes any matching data that remains or reappears. It records the
-result in the coded audit trail and closes the receipt after every store has
-confirmed removal. If the recheck cannot verify removal, the receipt stays
-open and the job raises an alert. The generic GCP profile will use this path
-for trace erasure. [ADR 0267](../adr/0267-keep-erasure-receipts-pending-until-verified.md)
+The receipt lists verified store counts in `removed` and unverified stores in
+`pending`. Save its `receipt_id` to correlate the response with the coded audit
+events. Schedule `POST /erasure/recheck` with a deployment admin identity for
+each tenant. The job processes due receipts and returns their updated results.
+`HARNESS_ERASURE_RECHECK_DELAY_S` or `erasure_recheck_delay_s` in the harness
+settings controls the first recheck. The default is 86,400 seconds.
+
+The recheck deletes matching data that remains or reappears. If absence cannot
+be verified, it returns `alert: true`, emits an `erasure_alert` audit event
+and makes the receipt eligible for another recheck after one minute. Once all
+stores confirm removal, the job closes the same receipt and records completion.
+Repeating an erasure request returns its saved receipt.
+[ADR 0267](../adr/0267-keep-erasure-receipts-pending-until-verified.md) ·
+[ADR 0268](../adr/0268-journal-erasure-receipts-and-audit.md)
 
 An admin can save a finished real-data run using
 `POST /threads/{thread_id}/runs/{run_id}/eval-case` and retrieve its masked case

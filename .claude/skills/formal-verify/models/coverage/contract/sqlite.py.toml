@@ -68,7 +68,9 @@
 
 "SQLiteErasureStore" = "89261940a90bdf16863717ead7c3f5d8b99ec7b1a7b543f1ab9bf8d5d86bbcd7"
 
-"SQLiteErasureStore.rows" = "ab553b3bc102a9400cd0ff285632d1df1e4cf70c18dd2103089118a3b62c8ba7"
+"SQLiteErasureStore._lock" = "e135034519c91cef03488a29fbfbdaac6730b08248226025ba3452f6672d77c9"
+
+"SQLiteErasureStore.rows" = "2d8eb16b3bdac62c8f6f0f07850dee2d009c0cc050ae93d4e9f6c3f6033f0d8c"
 
 "SQLiteFeedbackStore" = "ff2e820432b945492c58913e4668f0efbf32473e9657d6ab3b1aaec8dcfdf0bd"
 
@@ -274,7 +276,7 @@
 
 "_CHANGES" = "c1acf98f1cee7923ae7bc34401831e77a86132a3d7dd0e991600fd75837a8e58"
 
-"_LATER" = "5b82a3f3522b8359086c09df15368e81328b642fd046d1c2128c8c63e6feb5a1"
+"_LATER" = "1e4c4cf96eda2f4eae09ee5811ce1509397aa808df407ad5904fbe5cbb377bad"
 
 "_Store" = "30f259b4e49b1a2d84dbe0f5d4ae3e00d542764ef34f7c3764ac283147b982ba"
 
@@ -308,7 +310,15 @@
 
 "from contract.audit" = "c597106bf2368d6e270b437d979ac0a2643c05513fa95b4ce1d840e4a4f309e2"
 
-"from contract.erasure_rows" = "c88defaec65be771ab039a9ca36e7b8119aa051299b5ecfa2bc4c993eaf8f288"
+"from contract.erasure_rows" = "777beeb35b735b291996f10d0c162d83cce54e53803f2945b170ebd67ebf3cfc"
+
+"from contract.erasure_rows import ERASURE_SCHEMA" = "d6cad958bda48be5624b68ed4c4509ea918b29cd0417e9452cb16332207dd114"
+
+"from contract.erasure_rows import ErasureRows" = "27bae6f671de24a7249b1c5f4f34a0a016e99af554b22fee5f9151321052e5a8"
+
+"from contract.erasure_rows import MEMORY_SCOPES" = "fa117039fd1169e5f0a3e1a5b3d3eadd3c6cb1014bb36eb96145b79c799ee0d2"
+
+"from contract.erasure_rows import RECHECK_SCHEMA" = "ea68dc4a4272a269e479c651cb3bc4ca3b81bf1ba418efb3d83afac643542a2a"
 
 "from contract.feedback" = "b9a8e9dca5eeb8b2ba456c08154325c5e75eebf4ef7cca9339b00a0af4392f03"
 

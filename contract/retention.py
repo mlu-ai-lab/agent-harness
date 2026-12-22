@@ -78,6 +78,8 @@ KEYED_TABLES = ("outbox", "ledger_scopes")
 KEPT_TABLES = (
     "erasure_counts",
     "erasure_pending",
+    "erasure_receipts",
+    "erasure_trace_refs",
     "saved_eval_cases",
     "ledger",
     "retention_stubs",

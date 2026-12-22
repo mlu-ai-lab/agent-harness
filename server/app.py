@@ -388,6 +388,7 @@ def create_app(
     retention_operators: Sequence[tuple[str, str]] = (),
     client_tool_clock: Callable[[], float] = time.time,
     retention_clock: Callable[[], float] = time.time,
+    erasure_clock: Callable[[], float] = time.time,
     notification_sender: NotificationSender | None = None,
     notification_types: Mapping[str, bool] | None = None,
 ) -> FastAPI:
@@ -574,6 +575,7 @@ def create_app(
                     harness.erase_reader,
                     who.tenant_id,
                     body.identifier.get_secret_value(),
+                    now=erasure_clock(),
                 )
             except ValueError:
                 raise Invalid("A valid real identifier is required") from None
@@ -587,6 +589,12 @@ def create_app(
                 raise Conflict(
                     "Erasure cannot complete for every registered store"
                 ) from None
+
+        @app.post("/erasure/recheck", dependencies=[Depends(require_admin)])
+        async def recheck_erasures(who: Who) -> list[ErasureReceipt]:
+            return await asyncio.to_thread(
+                harness.recheck_erasures, who.tenant_id, now=erasure_clock()
+            )
 
         @app.post(
             "/threads/{thread_id}/runs/{run_id}/eval-case",

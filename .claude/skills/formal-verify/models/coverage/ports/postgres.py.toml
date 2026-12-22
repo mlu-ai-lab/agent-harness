@@ -78,7 +78,9 @@
 
 "PostgresErasureStore" = "26c1698bd986eec75267935d01c7362ac17ea5cf416ad16b1966a49efbb86df7"
 
-"PostgresErasureStore.rows" = "cf71f10c9d7cd257faa39ebaeb281b813589c55dc39ba25fc45094e947a69c48"
+"PostgresErasureStore._lock" = "31443575cdd3e807398cbbe3911ac21cf31fde035ebdac146f122723faf7d8b9"
+
+"PostgresErasureStore.rows" = "a14f62dd7df141dde425fd19eceb2ea8ff62d12903f001fed1598f4ef6d948c4"
 
 "PostgresFeedbackStore" = "1ae19e0d393a9597ed5917d99bafdfad70a86628d65df052c19b7bdfa3bb38e0"
 
@@ -336,7 +338,7 @@
 
 "_FENCES" = "14cf228c1acb0fed0785568fd082298b33777a75696fb6967bb2f1c54d76c07a"
 
-"_LATER" = "9657acc9462833cb2e979c2267c4c7711d25573e2a7ddfb4b7b036af708c1a84"
+"_LATER" = "ce21aa8e8bea759ef49991c962c7a12afc7d29ea88fab6c01325b7e885f31048"
 
 "_LEDGER_TENANT" = "8455e4d5e89489eafdce7eddabaf827b50f13962a770bad85fa117430b489ed2"
 
@@ -430,7 +432,15 @@
 
 "from contract.audit" = "c597106bf2368d6e270b437d979ac0a2643c05513fa95b4ce1d840e4a4f309e2"
 
-"from contract.erasure_rows" = "c88defaec65be771ab039a9ca36e7b8119aa051299b5ecfa2bc4c993eaf8f288"
+"from contract.erasure_rows" = "777beeb35b735b291996f10d0c162d83cce54e53803f2945b170ebd67ebf3cfc"
+
+"from contract.erasure_rows import ERASURE_SCHEMA" = "d6cad958bda48be5624b68ed4c4509ea918b29cd0417e9452cb16332207dd114"
+
+"from contract.erasure_rows import ErasureRows" = "27bae6f671de24a7249b1c5f4f34a0a016e99af554b22fee5f9151321052e5a8"
+
+"from contract.erasure_rows import MEMORY_SCOPES" = "fa117039fd1169e5f0a3e1a5b3d3eadd3c6cb1014bb36eb96145b79c799ee0d2"
+
+"from contract.erasure_rows import RECHECK_SCHEMA" = "ea68dc4a4272a269e479c651cb3bc4ca3b81bf1ba418efb3d83afac643542a2a"
 
 "from contract.extras" = "7353126806ce30de66c8eabc84785ace9dccc0bffd1290762416641b5e4f45fa"
 

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import LiteralString
 
-from contract.erasure import contains_code, erasure_key
+from contract.erasure import ErasureWork, contains_code, erasure_key
 from contract.inbox import Query
 from contract.outbox import prefix_end, thread_prefix
 from contract.retention import (
@@ -28,6 +28,18 @@ ERASURE_SCHEMA: tuple[LiteralString, ...] = (
 )
 
 
+RECHECK_SCHEMA: tuple[LiteralString, ...] = (
+    "CREATE TABLE IF NOT EXISTS erasure_receipts (tenant_id TEXT NOT NULL,"
+    " code TEXT NOT NULL, due DOUBLE PRECISION, has_audit INTEGER NOT NULL,"
+    " work TEXT NOT NULL, PRIMARY KEY (tenant_id, code))",
+    "CREATE INDEX IF NOT EXISTS erasure_rechecks ON erasure_receipts (tenant_id, due)"
+    " WHERE due IS NOT NULL OR has_audit = 1",
+    "CREATE TABLE IF NOT EXISTS erasure_trace_refs (tenant_id TEXT NOT NULL,"
+    " operation TEXT NOT NULL, trace_id TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0,"
+    " PRIMARY KEY (tenant_id, operation, trace_id))",
+)
+
+
 MEMORY_SCOPES = (
     "CREATE TABLE IF NOT EXISTS memory_scope_owners"
     " (prefix TEXT PRIMARY KEY, tenant_id TEXT NOT NULL)"
@@ -39,13 +51,64 @@ class ErasureRows:
         self,
         read: Callable[[], AbstractContextManager[Query]],
         transaction: Callable[[], AbstractContextManager[Query]],
+        lock: Callable[[str, str], AbstractContextManager[bool]],
         *,
         postgres: bool,
     ):
-        self.read, self.transaction = read, transaction
+        self.read, self.transaction, self.lock = read, transaction, lock
         self.memory_table = "agent_memory" if postgres else "memory_files"
         self.lock_outbox = postgres
         self.outbox_key = 'key COLLATE "C"' if postgres else "key"
+
+    def erasure_work(self, tenant: str, code: str) -> ErasureWork | None:
+        with self.read() as query:
+            row = query(
+                "SELECT work FROM erasure_receipts WHERE tenant_id = ? AND code = ?",
+                (tenant, code),
+            ).fetchone()
+        return None if row is None else ErasureWork.model_validate_json(row[0])
+
+    def save_erasure_work(self, tenant: str, code: str, work: ErasureWork) -> None:
+        with self.transaction() as query:
+            query(
+                "INSERT INTO erasure_receipts VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT (tenant_id, code) DO UPDATE SET due = excluded.due,"
+                " has_audit = excluded.has_audit, work = excluded.work",
+                (tenant, code, work.due, int(bool(work.audit)), work.model_dump_json()),
+            )
+
+    def due_erasures(self, tenant: str, now: float) -> list[str]:
+        with self.read() as query:
+            return [
+                row[0]
+                for row in query(
+                    "SELECT code FROM erasure_receipts WHERE tenant_id = ?"
+                    " AND (due <= ? OR has_audit = 1) ORDER BY due, code",
+                    (tenant, now),
+                )
+            ]
+
+    def remember_trace(
+        self, tenant: str, operation: str, trace_id: str, *, seen: bool = False
+    ) -> None:
+        with self.transaction() as query:
+            query(
+                "INSERT INTO erasure_trace_refs VALUES (?, ?, ?, ?)"
+                " ON CONFLICT (tenant_id, operation, trace_id) DO UPDATE"
+                " SET seen = excluded.seen WHERE excluded.seen = 1",
+                (tenant, operation, trace_id, int(seen)),
+            )
+
+    def trace_refs(self, tenant: str, operation: str) -> dict[str, bool]:
+        with self.read() as query:
+            return {
+                trace_id: bool(seen)
+                for trace_id, seen in query(
+                    "SELECT trace_id, seen FROM erasure_trace_refs"
+                    " WHERE tenant_id = ? AND operation = ? ORDER BY trace_id",
+                    (tenant, operation),
+                )
+            }
 
     def threads(self, tenant_id: str) -> list[str]:
         with self.read() as query:

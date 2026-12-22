@@ -5,6 +5,8 @@ from collections import deque
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 from pathlib import Path
+from time import time
+from types import SimpleNamespace
 
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExportResult
@@ -17,9 +19,11 @@ from deployments.gcp.server import build_harness, create_gcp_app, destination_us
 from deployments.real_data import real_data_harness
 from kernel.ports import RunContext
 from ports.file_audit import FileAudit
+from ports.langfuse import LangfuseTraceErasure
 from ports.otel import OpenTelemetryObserver
 from ports.postgres import postgres_destination
 from ports.secrets import SecretManagerCredentials
+from runtimes.wiring import Backend
 from server.tailscale import create_tailscale_app
 from tests.r1 import LoggingService
 from tests.r1_erasure import RetentionServer, TraceBackend, trace_adapter
@@ -73,6 +77,29 @@ class LangfuseService(TraceBackend):
         return self._read()["removed"].get(code, 0)
 
 
+class LangfuseAPIStandIn:
+    """Accept trace deletions and expose persisted observations until they run."""
+
+    def __init__(self, service):
+        self.service = service
+        self.observations = SimpleNamespace(get_many=self.get_many)
+        self.trace = SimpleNamespace(delete=self.delete)
+
+    def get_many(self, *, trace_id, **_):
+        return SimpleNamespace(
+            data=self.service._read()["traces"].get(trace_id, []),
+            meta=SimpleNamespace(cursor=None),
+        )
+
+    def delete(self, trace_id, **_):
+        def remove():
+            state = self.service._read()
+            state["traces"].pop(trace_id, None)
+            self.service._write(state)
+
+        self.service.deletions.append(remove)
+
+
 class DeploymentServer(RetentionServer):
     def __init__(self, api, admin_api, read_audit, trace_backend, oidc):
         super().__init__(api, None, trace_backend)
@@ -102,10 +129,21 @@ class DeploymentServer(RetentionServer):
 
 
 class Deployment:
-    def __init__(self, root: Path, name, oidc, *, wire_trace: bool = True):
+    def __init__(
+        self,
+        root: Path,
+        name,
+        oidc,
+        *,
+        wire_trace: bool = True,
+        asynchronous_traces: bool = False,
+        erasure_clock=time,
+    ):
         self.root, self.name, self.oidc = root, name, oidc
         self.stack: AsyncExitStack | None = None
         self.wire_trace = wire_trace
+        self.asynchronous_traces = asynchronous_traces
+        self.erasure_clock = erasure_clock
 
     async def start(self, *, source, model):
         @tool(personal_fields=("reader_id",), source="readers")
@@ -191,7 +229,14 @@ class Deployment:
                 provider = TracerProvider()
                 provider.add_span_processor(SimpleSpanProcessor(backend))
                 stack.callback(provider.shutdown)
-                trace = OpenTelemetryObserver(provider, content=True, erasure=backend)
+                binding = backend
+                if self.asynchronous_traces:
+                    api_stand_in = LangfuseAPIStandIn(backend)
+                    rows = Backend(database).erasure
+                    binding = LangfuseTraceErasure(
+                        TENANT, lambda: rows, lambda: api_stand_in
+                    )
+                trace = OpenTelemetryObserver(provider, content=True, erasure=binding)
 
                 async def service_api(role, oidc):
                     harness = await build_harness(
@@ -211,6 +256,7 @@ class Deployment:
                         tenant=TENANT,
                         role=role,
                         run_worker=role == "runner",
+                        erasure_clock=self.erasure_clock,
                     )
                     await stack.enter_async_context(app.router.lifespan_context(app))
                     return API(harness, app, oidc=None)

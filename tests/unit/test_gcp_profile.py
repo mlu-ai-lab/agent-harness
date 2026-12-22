@@ -131,23 +131,78 @@ async def test_unwired_trace_erasure_keeps_the_run_and_audit(tmp_path, fake_oidc
         await profile.stop()
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="#479")
-async def test_gcp_erasure_returns_a_pending_trace_receipt(tmp_path, fake_oidc):
+@pytest.mark.parametrize("entry", ["route", "command"])
+async def test_R1_S12_R1_D2_gcp_erasure_returns_a_pending_trace_receipt(
+    tmp_path, fake_oidc, entry, monkeypatch
+):
     from tests.r1 import PRIMARY, ReaderSource, lookup_model
     from tests.r1_deployment import Deployment
 
-    profile = Deployment(tmp_path, "gcp", fake_oidc, wire_trace=False)
+    now = 100.0
+    monkeypatch.setenv("HARNESS_ERASURE_RECHECK_DELAY_S", "10")
+    profile = Deployment(
+        tmp_path,
+        "gcp",
+        fake_oidc,
+        asynchronous_traces=True,
+        erasure_clock=lambda: now,
+    )
     try:
         app = await profile.start(source=ReaderSource(PRIMARY), model=lookup_model())
-        await app.run(await app.sign_in("runner-a"))
-        response = await app.erase(await app.sign_in("admin"), PRIMARY.identifier)
-        if response.status_code == 409 and (
-            "Trace erasure is not wired for this deployment" in response.text
-        ):
-            raise NotImplementedError(
-                "GCP trace erasure needs the pending receipt path"
-            )
-        assert response.is_success
-        assert "traces" in response.json()["pending"]
+        runner = await app.sign_in("runner-a")
+        await app.run(runner)
+        backend = app.trace_backend
+        late_spans = list(backend.ingestion)
+        while backend.ingestion:
+            backend.advance_ingestion()
+
+        admin = await app.sign_in("admin")
+        if entry == "route":
+            response = await app.erase(admin, PRIMARY.identifier)
+            assert response.is_success, response.text
+            receipt = response.json()
+        else:
+            receipt = await app.erase_command(admin, PRIMARY.identifier)
+        assert receipt["pending"] == ["traces"]
+        assert receipt["removed"]["run_records"] == 1
+        assert "traces" not in receipt["removed"]
+        requested = [e for e in app.audit() if e["kind"].startswith("erasure_")]
+        assert [e["kind"] for e in requested] == ["erasure_requested"]
+        assert backend._read()["traces"]
+        assert (await runner.post("/erasure/recheck")).status_code == 403
+
+        backend.advance_deletion()
+        assert not backend._read()["traces"]
+        for ingest in late_spans:
+            ingest()
+        assert backend._read()["traces"]
+        now = 109
+        assert (await admin.post("/erasure/recheck")).json() == []
+
+        now = 110
+        (alerted,) = (await admin.post("/erasure/recheck")).json()
+        assert alerted["receipt_id"] == receipt["receipt_id"]
+        assert alerted["alert"]
+        assert alerted["pending"] == ["traces"]
+        backend.advance_deletion()
+
+        now = 170
+        (verified,) = (await admin.post("/erasure/recheck")).json()
+        assert verified["receipt_id"] == receipt["receipt_id"]
+        assert not verified["alert"]
+        assert verified["pending"] == []
+        assert verified["removed"] == {**receipt["removed"], "traces": 1}
+        assert not backend._read()["traces"]
+        assert (await admin.post("/erasure/recheck")).json() == []
+        events = [e for e in app.audit() if e["kind"].startswith("erasure_")]
+        assert [e["kind"] for e in events] == [
+            "erasure_requested",
+            "erasure_rechecked",
+            "erasure_alert",
+            "erasure_rechecked",
+            "erasure_completed",
+        ]
+        assert all(e["reader_code"] == requested[0]["reader_code"] for e in events)
+        assert PRIMARY.identifier not in str(events)
     finally:
         await profile.stop()

@@ -1617,6 +1617,26 @@ def real_data_journey(run_id, variant, opts):
     code, _ = r.step("erasure-crash", ["just", "crash", "-v", "-k", "R1_C2"])
     r.check("R1-C2: receipts survive interruption and restart", code == 0)
     code, _ = r.step(
+        "pending-erasure",
+        [
+            "just",
+            "test",
+            "-v",
+            "tests/unit/test_erasure_recheck.py",
+            "tests/unit/test_gcp_profile.py",
+            "-k",
+            "'R1_S12 or R1_S13 or R1_D2'",
+        ],
+    )
+    r.check(
+        "R1-S12/S13/D2: pending receipts, alerts and verified GCP deletion", code == 0
+    )
+    code, _ = r.step(
+        "recheck-crash",
+        ["just", "crash", "-v", "-k", "R1_C6"],
+    )
+    r.check("R1-C5/C6: verified receipts recover on SQLite and Postgres", code == 0)
+    code, _ = r.step(
         "deployment-lifecycle",
         ["just", "test", "-v", "tests/spec/test_r1_deployment.py"],
     )

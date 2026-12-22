@@ -1,7 +1,8 @@
 """Real-data service composition with replaceable external transports."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from time import time
 
 from fastapi import FastAPI
 
@@ -80,7 +81,11 @@ def create_gcp_app(
     tenant: str,
     role: DeploymentRole,
     run_worker: bool,
+    erasure_clock: Callable[[], float] = time,
 ) -> FastAPI:
     return create_app(
-        harness, auth=IAPAuth(oidc, tenant=tenant, role=role), run_worker=run_worker
+        harness,
+        auth=IAPAuth(oidc, tenant=tenant, role=role),
+        run_worker=run_worker,
+        erasure_clock=erasure_clock,
     )

@@ -15,6 +15,7 @@ from pydantic import (
     TypeAdapter,
 )
 
+from contract.erasure import RECHECK_DELAY
 from contract.real_data import DestinationKind, origin
 from contract.retention import DEFAULT_DAYS, RETENTION_DAYS, parse_windows
 from contract.spend import SpendLimit
@@ -48,6 +49,7 @@ class HarnessSettings(BaseModel):
     worker_max_attempts: PositiveInt = 3
     real_data: bool = False
     real_data_retention_days: PositiveNumber = DEFAULT_DAYS
+    erasure_recheck_delay_s: PositiveNumber = RECHECK_DELAY
     destination_allowlist: dict[
         DestinationKind, tuple[Annotated[str, AfterValidator(origin)], ...]
     ] = Field(default_factory=dict)
