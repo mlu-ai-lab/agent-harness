@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import asdict
+from datetime import UTC, datetime
 
 from contract.audit import AuditEvent
 from contract.extras import extra_imports
@@ -20,7 +21,22 @@ class CloudLoggingAudit:
             from google.cloud.logging_v2 import Client
 
         logger = Client(project=project).logger(LOG_NAME)
-        return cls(logger.log_struct)
+
+        def write(payload: dict) -> None:
+            if payload.get("event_id") is None:
+                logger.log_struct(payload)
+            else:
+                logger.log_struct(
+                    payload,
+                    insert_id=payload["event_id"],
+                    timestamp=datetime.fromtimestamp(payload["occurred_at"], UTC),
+                )
+
+        return cls(write)
 
     def emit(self, event: AuditEvent) -> None:
-        self.write(asdict(event))
+        payload = asdict(event)
+        if event.event_id is None:
+            for key in ("event_id", "occurred_at", "receipt_id"):
+                del payload[key]
+        self.write(payload)

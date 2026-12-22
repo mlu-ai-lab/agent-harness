@@ -572,12 +572,9 @@ class LangGraphHost(HostBase, Host):
         Each run's input is its thread's checkpoint with source "input", whose
         `__start__` channel holds what `_start` saved; a resume's input holds
         the resume, not a run. Only reads: nothing about the run changes."""
-        with _saver(self.database, self.backend.pool) as saver:
-            for saved in saver.list(_config(thread_id), filter={"source": "input"}):
-                start = saved.checkpoint["channel_values"].get(_START)
-                if isinstance(start, dict) and start.get("run_id") == run_id:
-                    return start.get("trace_id") or derived_trace_id(run_id)
-        return None
+        return _run_trace_ids(
+            self.database, self.backend.pool, thread_id, only=run_id
+        ).get(run_id)
 
     async def _start(
         self,
@@ -1664,10 +1661,32 @@ class LangGraphStores(Backend):
                     ):
                         continue
                     rows.plan_thread(tenant, operation, thread)
+                    for trace_id in _run_trace_ids(
+                        self.database, self.pool, thread
+                    ).values():
+                        rows.remember_trace(tenant, operation, trace_id)
                     self.checkpoints.forget(thread)
                     rows.erase_thread(operation, tenant, thread)
             finally:
                 threads.release(fence)
+
+
+def _run_trace_ids(
+    database: Path | str, pool: Pool | None, thread: str, *, only: str | None = None
+) -> dict[str, str]:
+    with _saver(database, pool) as saver:
+        traces = {}
+        for saved in saver.list(_config(thread), filter={"source": "input"}):
+            start = saved.checkpoint["channel_values"].get(_START)
+            if not isinstance(start, dict) or not (run_id := start.get("run_id")):
+                continue
+            if only is None or only == run_id:
+                traces.setdefault(
+                    run_id, start.get("trace_id") or derived_trace_id(run_id)
+                )
+                if only is not None:
+                    break
+        return traces
 
 
 class _Checkpoints:

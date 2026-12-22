@@ -32,6 +32,20 @@ class AuditLog(Protocol):
         raise NotImplementedError
 
 
+AuditKind = Literal[
+    "run_started",
+    "tool_touched",
+    "source_touched",
+    "destination_refused",
+    "detector_warning",
+    "erasure_requested",
+    "erasure_completed",
+    "erasure_rechecked",
+    "erasure_alert",
+    "settings_changed",
+]
+
+
 @dataclass(frozen=True)
 class AuditEvent:
     """R1 audit payload. Person references must already be stand-in codes.
@@ -40,22 +54,19 @@ class AuditEvent:
     identity claims or exception text into an audit event.
     """
 
-    kind: Literal[
-        "run_started",
-        "tool_touched",
-        "source_touched",
-        "destination_refused",
-        "detector_warning",
-        "erasure_requested",
-        "erasure_completed",
-        "settings_changed",
-    ]
+    kind: AuditKind
     reader_code: str | None = None
     destination: str | None = None
     tool: str | None = None
     source: str | None = None
     run_id: str | None = None
 
+    event_id: str | None = None
+    occurred_at: float | None = None
+    receipt_id: str | None = None
+
 
 class AuditSink(Protocol):
-    def emit(self, event: AuditEvent) -> None: ...
+    def emit(self, event: AuditEvent) -> None:
+        """Deduplicate redelivered events by event_id when one is present."""
+        ...

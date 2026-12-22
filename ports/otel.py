@@ -46,7 +46,12 @@ from typing import Any
 
 from pydantic import JsonValue
 
-from contract.erasure import EraseStore, ErasureUnavailable
+from contract.erasure import (
+    EraseStore,
+    ErasureUnavailable,
+    PendingErasure,
+    RecheckStore,
+)
 from contract.extras import extra_imports
 from contract.guardrails import Redactor
 from contract.observer import (
@@ -168,10 +173,18 @@ class OpenTelemetryObserver(
         self.tasks: dict[_Key, str] = {}  # with content: each agent's task
         self.tools: dict[tuple[_Key, int], trace.Span] = {}  # by key and attempt
 
-    def erase_by_code(self, tenant_id: str, code: str) -> int:
+    def erase_by_code(self, tenant_id: str, code: str) -> int | PendingErasure:
         if self.erasure is None or not self.provider.force_flush():
             raise ErasureUnavailable("The tracing backend could not prepare erasure")
         return self.erasure.erase_by_code(tenant_id, code)
+
+    def recheck_by_code(self, tenant_id: str, code: str) -> int | PendingErasure:
+        if (
+            not isinstance(self.erasure, RecheckStore)
+            or not self.provider.force_flush()
+        ):
+            return PendingErasure()
+        return self.erasure.recheck_by_code(tenant_id, code)
 
     # Runs and agents
 
@@ -464,7 +477,11 @@ def otlp_tracer_provider() -> TracerProvider:
 
 @contextmanager
 def langfuse_observer(
-    *, endpoint: str, public_key: str, secret_key: str
+    *,
+    endpoint: str,
+    public_key: str,
+    secret_key: str,
+    erasure: EraseStore | None = None,
 ) -> Generator[OpenTelemetryObserver]:
     """Send metadata to a deployment-owned Langfuse OTLP/HTTP endpoint."""
     import requests
@@ -485,7 +502,7 @@ def langfuse_observer(
     provider = TracerProvider()
     provider.add_span_processor(BatchSpanProcessor(exporter))
     try:
-        yield OpenTelemetryObserver(provider)
+        yield OpenTelemetryObserver(provider, erasure=erasure)
     finally:
         provider.shutdown()
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from functools import cache
 from importlib import import_module
 from pathlib import Path
 from typing import Literal
@@ -12,9 +13,11 @@ from agents.cli import tools_in
 from deployments.gcp.audit import CloudLoggingAudit
 from deployments.gcp.auth import IAP_ISSUER, IAP_JWKS
 from deployments.gcp.server import build_harness, create_gcp_app
+from ports.langfuse import LangfuseTraceErasure
 from ports.model import vertex_model
 from ports.otel import langfuse_observer
 from ports.secrets import GoogleSecretManagerCredentials
+from runtimes.wiring import Backend
 from server.auth import OIDCConfig
 
 
@@ -32,6 +35,21 @@ async def serve() -> None:
             raise ValueError("Unknown IAP role")
 
     trace_origin = os.environ["GCP_LANGFUSE_ORIGIN"]
+    database = os.environ["GCP_DATABASE"]
+    public_key = os.environ["LANGFUSE_PUBLIC_KEY"]
+    secret_key = os.environ["LANGFUSE_SECRET_KEY"]
+
+    @cache
+    def erasure_rows():
+        return Backend(database).erasure
+
+    erasure = LangfuseTraceErasure.configured(
+        tenant,
+        erasure_rows,
+        endpoint=trace_origin,
+        public_key=public_key,
+        secret_key=secret_key,
+    )
     bindings = import_module(os.environ["GCP_BINDINGS_MODULE"])
     secrets = GoogleSecretManagerCredentials(project=project)
     audit = CloudLoggingAudit.for_project(project)
@@ -48,17 +66,19 @@ async def serve() -> None:
     ) as model:
         with langfuse_observer(
             endpoint=trace_origin,
-            public_key=os.environ["LANGFUSE_PUBLIC_KEY"],
-            secret_key=os.environ["LANGFUSE_SECRET_KEY"],
+            public_key=public_key,
+            secret_key=secret_key,
+            erasure=erasure,
         ) as trace:
             harness = await build_harness(
                 agents=Path(os.environ["HARNESS_AGENTS_DIR"]),
                 home=Path("/tmp/harness"),
-                database=os.environ["GCP_DATABASE"],
+                database=database,
                 region=region,
                 trace_origin=trace_origin,
                 model=model,
                 trace=trace,
+                trace_erasure=trace,
                 audit=audit,
                 secrets=secrets.store,
                 masking_key=os.environ["GCP_MASKING_KEY_SECRET"],

@@ -31,7 +31,12 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLog
-from contract.erasure_rows import ERASURE_SCHEMA, MEMORY_SCOPES, ErasureRows
+from contract.erasure_rows import (
+    ERASURE_SCHEMA,
+    MEMORY_SCOPES,
+    RECHECK_SCHEMA,
+    ErasureRows,
+)
 from contract.extras import MissingExtra
 from contract.feedback import FeedbackStore
 from contract.fence import (
@@ -1298,6 +1303,7 @@ _LATER: tuple[LiteralString, ...] = (
     *ERASURE_SCHEMA,
     "ALTER TABLE recorded_runs ADD COLUMN IF NOT EXISTS real_data BOOLEAN NOT NULL DEFAULT FALSE",
     MEMORY_SCOPES,
+    *RECHECK_SCHEMA,
 )
 
 # In contract/sqlite.py's order; the versions differ where the schemas do.
@@ -1487,9 +1493,17 @@ class _RawConnection:
 
 
 class PostgresErasureStore(_Store):
+    @contextmanager
+    def _lock(self, tenant: str, code: str) -> Generator[bool]:
+        with self._db() as db, db.transaction():
+            row = db.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended(current_schema() || ':erasure', 0))"
+            ).fetchone()
+            yield bool(row and row[0])
+
     def rows(self) -> ErasureRows:
         return ErasureRows(
-            self._query, partial(self._query, fenced=True), postgres=True
+            self._query, partial(self._query, fenced=True), self._lock, postgres=True
         )
 
 

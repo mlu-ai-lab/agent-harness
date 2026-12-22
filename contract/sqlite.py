@@ -15,7 +15,12 @@ from pydantic import JsonValue
 from contract.approvals import ApprovalStore, SavedChoice
 from contract.attempts import AttemptStore
 from contract.audit import AuditLog
-from contract.erasure_rows import ERASURE_SCHEMA, MEMORY_SCOPES, ErasureRows
+from contract.erasure_rows import (
+    ERASURE_SCHEMA,
+    MEMORY_SCOPES,
+    RECHECK_SCHEMA,
+    ErasureRows,
+)
 from contract.feedback import FeedbackStore
 from contract.fence import Fence, ThreadBusy, ThreadLock, check, in_force
 from contract.files import RunFiles
@@ -1020,9 +1025,27 @@ class SQLiteRunRequests(_Store, RunRequests):
 
 
 class SQLiteErasureStore(_Store):
+    @contextmanager
+    def _lock(self, tenant: str, code: str) -> Generator[bool]:
+        path = self.path.resolve()
+        fd = os.open(
+            path.with_suffix(path.suffix + ".erasure-lock"),
+            os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+            0o600,
+        )
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                yield False
+            else:
+                yield True
+        finally:
+            os.close(fd)
+
     def rows(self) -> ErasureRows:
         return ErasureRows(
-            self._query, partial(self._query, fenced=True), postgres=False
+            self._query, partial(self._query, fenced=True), self._lock, postgres=False
         )
 
 
@@ -1337,6 +1360,7 @@ _LATER = (
     *ERASURE_SCHEMA,
     "ALTER TABLE recorded_runs ADD COLUMN real_data INTEGER NOT NULL DEFAULT 0",
     MEMORY_SCOPES,
+    *RECHECK_SCHEMA,
 )
 
 _CHANGES = [

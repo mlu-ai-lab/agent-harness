@@ -78,10 +78,10 @@ from contract.client_tools import client_tool_mutates
 from contract.erasure import (
     Eraser,
     EraseStore,
+    ErasureJob,
     ErasureReceipt,
     ErasureUnavailable,
     TraceErasureUnwired,
-    erase_by_code,
 )
 from contract.evals import Case, Environment, SavedEvalCase
 from contract.extras import MissingExtra
@@ -293,6 +293,7 @@ class Harness:
         """
         settings = load_settings()
         self.real_data_retention_days = settings.real_data_retention_days
+        self.erasure_recheck_delay_s = settings.erasure_recheck_delay_s
         self._erasure_stores = dict(erasure_stores or {})
         self._has_external_observers = bool(observers)
         self._has_external_memory = memory is not None
@@ -932,13 +933,33 @@ class Harness:
             result=status.result, first_divergence=None, live_calls=counted()
         )
 
-    def erase_reader(self, tenant_id: str, identifier: str) -> ErasureReceipt:
+    def erase_reader(
+        self, tenant_id: str, identifier: str, *, now: float | None = None
+    ) -> ErasureReceipt:
         """Erase a reader after the server has verified the deployment admin."""
-        policy, masking = self.real_data_policy, self.masking
-        if policy is None or masking is None:
+        if self.masking is None:
             raise ErasureUnavailable("Erasure requires real-data mode")
-        if not identifier.strip() or masking.codes.is_code(identifier):
+        if not identifier.strip() or self.masking.codes.is_code(identifier):
             raise ValueError("A real identifier is required")
+        return self._erasure_job().erase(
+            tenant_id,
+            self.masking.codes.code_for(identifier),
+            now=time.time() if now is None else now,
+            delay=self.erasure_recheck_delay_s,
+        )
+
+    def recheck_erasures(self, tenant_id: str, *, now: float) -> list[ErasureReceipt]:
+        policy = self.real_data_policy
+        if policy is None:
+            raise ErasureUnavailable("Erasure requires real-data mode")
+        return ErasureJob(
+            self._stores.erasure, self._erasure_stores, audit=policy.audit
+        ).recheck(tenant_id, now=now)
+
+    def _erasure_job(self) -> ErasureJob:
+        policy = self.real_data_policy
+        if policy is None:
+            raise ErasureUnavailable("Erasure requires real-data mode")
 
         from runtimes.langgraph import LangGraphStores
 
@@ -954,9 +975,7 @@ class Harness:
             raise TraceErasureUnwired("Trace erasure is not wired for this deployment")
         stores["traces"] = Eraser(lambda tenant, code: 0)
         stores.update(addons)
-        return erase_by_code(
-            stores, tenant_id, masking.codes.code_for(identifier), audit=policy.audit
-        )
+        return ErasureJob(self._stores.erasure, stores, audit=policy.audit)
 
     def save_eval_case(self, tenant_id: str, thread_id: str, run_id: str) -> str:
         if self.masking is None or self._stores.owners.owner(thread_id) != tenant_id:

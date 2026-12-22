@@ -20,6 +20,9 @@ local file audit sink.
 
 - Admin erasure works through HTTP and the command. Receipts recover across a
   process crash. Retention preserves masked saved cases.
+- The GCP asynchronous trace stand-in leaves receipts pending. Rechecks retry
+  late arrivals and alert when absence is inconclusive. The receipt survives a
+  recheck process crash on each database.
 - Set `TEST_DATABASE_URL` to exercise the SQLite and Postgres erasure contracts.
 
 ## How to get to it (user POV)

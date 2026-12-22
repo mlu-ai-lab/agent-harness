@@ -19,10 +19,14 @@ The keys and the host come from the environment, under the SDK's own names:
 """
 
 import os
+from collections.abc import Callable
 from functools import cache
 from importlib.metadata import version
 
+from contract.erasure import ErasureUnavailable, PendingErasure, erasure_key
+from contract.erasure_rows import ErasureRows
 from contract.extras import extra_imports
+from contract.real_data import origin
 
 CLOUD = "https://cloud.langfuse.com"
 TIMEOUT_S = 10
@@ -74,4 +78,79 @@ def _client(base: str, public: str, secret: str):
         x_langfuse_sdk_name="python",
         x_langfuse_sdk_version=version("langfuse"),
         timeout=TIMEOUT_S,
+        follow_redirects=False,
     )
+
+
+class LangfuseTraceErasure:
+    """Delete metadata-only traces for this deployment's tenant and project."""
+
+    def __init__(self, tenant: str, rows: Callable[[], ErasureRows], client: Callable):
+        self.tenant, self.rows, self.client = tenant, rows, client
+
+    @classmethod
+    def configured(
+        cls,
+        tenant: str,
+        rows: Callable[[], ErasureRows],
+        *,
+        endpoint: str,
+        public_key: str,
+        secret_key: str,
+    ) -> LangfuseTraceErasure:
+        endpoint = origin(endpoint)
+        if not endpoint.startswith("https://") or not public_key or not secret_key:
+            raise ValueError("Set a private HTTPS Langfuse origin and project keys")
+
+        def client():
+            with extra_imports("langfuse"):
+                return _client(endpoint, public_key, secret_key)
+
+        return cls(tenant, rows, client)
+
+    def erase_by_code(self, tenant_id: str, code: str) -> PendingErasure:
+        self._submit(tenant_id, code)
+        return PendingErasure()
+
+    def recheck_by_code(self, tenant_id: str, code: str) -> int | PendingErasure:
+        rows, operation, client = self._submit(tenant_id, code)
+        refs = rows.trace_refs(tenant_id, operation)
+        if any(self._present(client, trace_id) for trace_id in refs):
+            return PendingErasure()
+        return sum(refs.values())
+
+    def _submit(self, tenant: str, code: str):
+        if tenant != self.tenant:
+            raise ErasureUnavailable("The trace project does not serve this tenant")
+        rows, operation, client = self.rows(), erasure_key(tenant, code), self.client()
+        try:
+            for trace_id, seen in rows.trace_refs(tenant, operation).items():
+                if self._present(client, trace_id):
+                    if not seen:
+                        # Persist before submitting: absence on restart would hide this count.
+                        rows.remember_trace(tenant, operation, trace_id, seen=True)
+                    client.trace.delete(trace_id, request_options={"max_retries": 0})
+        except Exception:
+            raise ErasureUnavailable(
+                "The trace backend could not accept erasure"
+            ) from None
+        return rows, operation, client
+
+    @staticmethod
+    def _present(client, trace_id: str) -> bool:
+        cursor = None
+        while True:
+            page = client.observations.get_many(
+                trace_id=trace_id,
+                fields="core",
+                limit=1,
+                cursor=cursor,
+                request_options={"max_retries": 0},
+            )
+            if page.data:
+                return True
+            if page.meta.cursor is None:
+                return False
+            if page.meta.cursor == cursor:
+                raise ErasureUnavailable("The trace backend returned a repeated cursor")
+            cursor = page.meta.cursor
